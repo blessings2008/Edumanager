@@ -58,7 +58,7 @@
 - Shared role/status unions are now exported from one source, including the distinct `school_owner` role and revoked membership state.
 - Static schema-contract tests compare the SQL constraint values with the shared TypeScript constants.
 - The migration is repository-only and has **not** been applied to Supabase. It includes a guard that refuses to guess domain kinds if domain rows already exist.
-- A repository-level, read-only review is recorded in [SCHEMA_ALIGNMENT_MIGRATION_REVIEW.md](./SCHEMA_ALIGNMENT_MIGRATION_REVIEW.md). It confirms the checked-in value mappings and non-destructive intent; live preflight, clean-database execution, migration-runner atomicity verification and founder approval remain pending.
+- A repository-level, read-only review is recorded in [SCHEMA_ALIGNMENT_MIGRATION_REVIEW.md](./SCHEMA_ALIGNMENT_MIGRATION_REVIEW.md). It confirms the checked-in value mappings and non-destructive intent; live preflight, hosted migration-runner atomicity verification and founder approval remain pending. Disposable PostgreSQL 17 execution is now verified separately below.
 - GitHub Actions now applies the initial and alignment SQL migrations to an ephemeral PostgreSQL 17 service. The integration test verifies legacy school-status and membership-role conversion, the new column nullability/defaults, school-domain kind constraints, RLS enablement and expected table grants. A separate populated-domain case confirms the guard aborts before changing the legacy schema. Each SQL file is run with `psql --single-transaction`; this does not verify the hosted migration runner's transaction behavior or touch Supabase.
 
 ### Deliberately not implemented yet
