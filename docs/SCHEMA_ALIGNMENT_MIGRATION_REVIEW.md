@@ -1,14 +1,14 @@
 # Read-only review: identity schema-alignment migration
 
 **Review date:** 2026-11-28  
-**Scope:** repository SQL, shared identity contracts and existing static schema tests only  
+**Scope:** repository SQL, shared identity contracts, static tests and disposable PostgreSQL 17 CI integration tests  
 **Decision:** review completed; migration application is **not approved by this document**.
 
 ## Executive summary
 
 The checked-in follow-up migration, `20261112153700_align_identity_schema_contracts.sql`, maps the initial tenancy schema's legacy school and membership values to the current shared TypeScript identity vocabulary. It adds the nullable email-verification timestamp and a required school-domain kind. The data changes are narrowly scoped and do not delete rows.
 
-The migration is still unapplied according to the implementation status. This review did not connect to Supabase or any other database, inspect live rows, run the migration, or verify the migration runner's transaction behavior. The repository's last recorded database check reported zero rows in the five foundation tables; that historical observation is not a current preflight.
+The migration remains unapplied to Supabase. GitHub Actions now executes both migration files against an ephemeral PostgreSQL 17 service using `psql --single-transaction`; this validates the SQL on a clean disposable schema and exercises the existing-domain guard. The integration test does not connect to Supabase, inspect live rows, or establish the selected hosted migration runner's transaction behavior. The repository's last recorded live database check reported zero rows in the five foundation tables; that historical observation is not a current preflight.
 
 ## Sources inspected
 
@@ -45,7 +45,9 @@ The two value conversions are lossless renames within the existing constrained v
 
 `apps/api/test/identity-schema.test.ts` statically compares the initial/follow-up constraint values with the shared TypeScript constants, checks the new identity columns, and checks that the domain-row guard appears before the schema alterations.
 
-These tests do **not** execute either migration against PostgreSQL. They do not prove clean-database application, rollback/atomicity, preservation of grants/RLS, or behavior when domain rows already exist.
+`apps/api/test/identity-migration-postgres.integration.test.ts` executes the initial migration and then the alignment migration against the disposable PostgreSQL 17 CI service. It verifies the legacy value conversions, nullable `email_verified_at`, required/constrained `school_domains.kind`, the new school-status default, RLS enablement and the expected browser-role/service-role table grants. A second case seeds a domain row, expects the guard to reject the alignment migration, and verifies that the legacy school status, membership role, columns and domain row remain unchanged. GitHub Actions run [#469](https://github.com/blessings2008/Edumanager/actions/runs/46151936572) passed with 102 tests, including both migration integration subtests.
+
+The integration harness wraps each SQL file with `psql --single-transaction`. It does not simulate a failure after an intermediate DDL statement, and it does not prove that the eventual hosted migration runner uses equivalent transaction semantics. The live database, its rows, migration history, grants and policies were not inspected by this test.
 
 ## Required read-only preflight before an approved run
 
@@ -85,14 +87,16 @@ Also verify the migration-history record and inspect the actual RLS/grant state 
 - [ ] Current live schema and migration history match the expected initial migration.
 - [ ] Current domain-row count is zero for this migration. If any rows exist, stop and prepare a separate explicit hostname-classification migration for founder review; this migration will abort.
 - [ ] Migration-runner transaction/rollback behavior is verified.
-- [ ] A disposable PostgreSQL 17 database applies the initial migration and then this migration successfully.
-- [ ] Clean-database tests verify the value conversions, defaults, new nullable/required columns and all resulting constraints.
-- [ ] A separate failure-path test proves the domain-row guard leaves no partial schema changes under the verified migration runner.
-- [ ] RLS enablement and grants are rechecked after the migration.
+- [x] A disposable PostgreSQL 17 database applies the initial migration and then this migration successfully in CI.
+- [x] Clean-database integration tests verify the value conversions, school-status default, new nullable/required columns and school-domain kind constraints.
+- [x] A populated-domain integration test confirms the guard rejects before changing the legacy schema under the test's `psql --single-transaction` execution.
+- [x] Disposable-database integration tests recheck RLS enablement and expected table grants after the migration.
+- [ ] Verify transaction/rollback behavior of the selected hosted migration runner; the disposable `psql` harness is not a substitute for this check.
+- [ ] Recheck live RLS enablement and grants during the approved live preflight.
 - [ ] A backup/restore point is verified before any production change.
 
 ## Conclusion
 
-**Repository review: complete. Migration execution: pending.**
+**Repository review and disposable PostgreSQL 17 execution: complete. Live migration execution: pending.**
 
-The checked-in SQL is consistent with the current shared identity value sets and has an explicit guard against inventing domain kinds. The remaining blockers are live-state preflight, clean PostgreSQL 17 execution, migration-runner atomicity verification, runtime-role/RLS design and explicit founder approval. No database action was taken during this review.
+The checked-in SQL is consistent with the current shared identity value sets, applies successfully on a clean disposable PostgreSQL 17 schema, preserves the tested RLS/grant state, and refuses to guess domain kinds when rows already exist. The remaining blockers are fresh live-state preflight, hosted migration-runner transaction/rollback verification, runtime-role/RLS policy design and explicit founder approval. No Supabase or production database action was taken.

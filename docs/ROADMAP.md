@@ -23,8 +23,9 @@ This roadmap is dependency-aware. Dates will be added only after the scope and d
 - [ ] Implement authentication, sessions, and account recovery.
 - [ ] Add role/permission checks and tenant-isolation tests.
 - [ ] Build initial school setup wizard.
-- [x] Complete a repository-level read-only review of the schema-contract alignment migration (see [review](./SCHEMA_ALIGNMENT_MIGRATION_REVIEW.md)); live preflight and clean-database execution remain pending.
-- [ ] Review and apply the schema-contract alignment migration, then verify it against a clean database before runtime integration.
+- [x] Complete a repository-level read-only review of the schema-contract alignment migration (see [review](./SCHEMA_ALIGNMENT_MIGRATION_REVIEW.md)); live preflight remains pending.
+- [x] Execute the initial and alignment SQL migrations against a disposable PostgreSQL 17 database in CI, including the existing-domain guard and post-migration RLS/grant checks.
+- [ ] Verify the selected hosted migration runner's transaction/rollback behavior, perform a fresh live preflight and obtain explicit founder approval before applying the alignment migration; only then proceed to runtime integration.
 - [ ] Wire the PostgreSQL 17 runtime-role inspector into fail-closed startup checks, provision and verify a least-privilege runtime role, and confirm the live connection cannot assume privileged or tenant-table-owner roles.
 
 **Exit criteria:** two test schools can be created, users can be assigned to each, and cross-school access tests pass.
