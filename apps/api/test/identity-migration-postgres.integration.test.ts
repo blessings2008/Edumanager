@@ -182,12 +182,26 @@ $assertions$;
       "true",
     );
     assert.equal(
-      query(`SELECT concat_ws('|',
-        has_table_privilege('anon', 'public.users', 'SELECT')::text,
-        has_table_privilege('authenticated', 'public.users', 'SELECT')::text,
-        has_table_privilege('service_role', 'public.users', 'SELECT')::text
-      );`),
-      "false|false|true",
+      query(`SELECT string_agg(
+        format('%s:%s:%s:%s',
+          table_grants.table_name,
+          table_grants.anon_has_any_privilege::text,
+          table_grants.authenticated_has_any_privilege::text,
+          table_grants.service_role_has_all_privileges::text
+        ),
+        '|' ORDER BY table_grants.table_name
+      )
+      FROM (
+        SELECT
+          tables.table_name,
+          bool_or(has_table_privilege('anon', format('public.%I', tables.table_name), privileges.privilege_name)) AS anon_has_any_privilege,
+          bool_or(has_table_privilege('authenticated', format('public.%I', tables.table_name), privileges.privilege_name)) AS authenticated_has_any_privilege,
+          bool_and(has_table_privilege('service_role', format('public.%I', tables.table_name), privileges.privilege_name)) AS service_role_has_all_privileges
+        FROM unnest(ARRAY['users', 'schools', 'school_memberships', 'school_domains', 'audit_events']) AS tables(table_name)
+        CROSS JOIN unnest(ARRAY['SELECT', 'INSERT', 'UPDATE', 'DELETE', 'TRUNCATE', 'REFERENCES', 'TRIGGER', 'MAINTAIN']) AS privileges(privilege_name)
+        GROUP BY tables.table_name
+      ) AS table_grants;`),
+      "audit_events:false:false:true|school_domains:false:false:true|school_memberships:false:false:true|schools:false:false:true|users:false:false:true",
     );
   });
 
