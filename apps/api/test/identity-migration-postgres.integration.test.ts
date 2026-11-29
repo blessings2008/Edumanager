@@ -229,7 +229,7 @@ $assertions$;
     runPsql(initialMigration, { singleTransaction: true });
     seedLegacyIdentityRows(false);
 
-    const firstAlignmentDdl = "ALTER TABLE public.users\\n  ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;";
+    const firstAlignmentDdl = "ALTER TABLE public.users\n  ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;";
     assert.ok(
       alignmentMigration.includes(firstAlignmentDdl),
       "Expected the alignment migration to add email_verified_at before the injected failure point.",
@@ -237,7 +237,7 @@ $assertions$;
 
     const failingMigration = alignmentMigration.replace(
       firstAlignmentDdl,
-      `${firstAlignmentDdl}\\n\\nSELECT 1 / 0;`,
+      `${firstAlignmentDdl}\n\nSELECT 1 / 0;`,
     );
     const failure = runPsql(failingMigration, {
       singleTransaction: true,
