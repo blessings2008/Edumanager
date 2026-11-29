@@ -47,7 +47,7 @@ The two value conversions are lossless renames within the existing constrained v
 
 `apps/api/test/identity-migration-postgres.integration.test.ts` executes the initial migration and then the alignment migration against the disposable PostgreSQL 17 CI service. It verifies the legacy value conversions, nullable `email_verified_at`, required/constrained `school_domains.kind`, the new school-status default, RLS enablement and the expected browser-role/service-role table grants. A second case seeds a domain row, expects the guard to reject the alignment migration, and verifies that the legacy school status, membership role, columns and domain row remain unchanged. GitHub Actions run [#469](https://github.com/blessings2008/Edumanager/actions/runs/46151936572) passed with 102 tests, including both migration integration subtests.
 
-The integration harness wraps each SQL file with `psql --single-transaction`. It does not simulate a failure after an intermediate DDL statement, and it does not prove that the eventual hosted migration runner uses equivalent transaction semantics. The live database, its rows, migration history, grants and policies were not inspected by this test.
+The integration harness wraps each SQL file with `psql --single-transaction`. A third subtest injects a deterministic division-by-zero failure immediately after the first alignment DDL statement, then confirms that the added column, legacy school status, legacy membership role and original constraints remain unchanged. This demonstrates rollback for the disposable `psql` invocation only; it does not prove that the eventual hosted migration runner uses equivalent transaction semantics. The live database, its rows, migration history, grants and policies were not inspected by these tests.
 
 ## Required read-only preflight before an approved run
 
@@ -90,6 +90,7 @@ Also verify the migration-history record and inspect the actual RLS/grant state 
 - [x] A disposable PostgreSQL 17 database applies the initial migration and then this migration successfully in CI.
 - [x] Clean-database integration tests verify the value conversions, school-status default, new nullable/required columns and school-domain kind constraints.
 - [x] A populated-domain integration test confirms the guard rejects before changing the legacy schema under the test's `psql --single-transaction` execution.
+- [x] A disposable PostgreSQL 17 test injects a failure after the first alignment DDL statement and confirms the `psql --single-transaction` harness rolls back the earlier DDL and preserves legacy values/constraints.
 - [x] Disposable-database integration tests recheck RLS enablement and expected table grants after the migration.
 - [ ] Verify transaction/rollback behavior of the selected hosted migration runner; the disposable `psql` harness is not a substitute for this check.
 - [ ] Recheck live RLS enablement and grants during the approved live preflight.
@@ -99,4 +100,4 @@ Also verify the migration-history record and inspect the actual RLS/grant state 
 
 **Repository review and disposable PostgreSQL 17 execution: complete. Live migration execution: pending.**
 
-The checked-in SQL is consistent with the current shared identity value sets, applies successfully on a clean disposable PostgreSQL 17 schema, preserves the tested RLS/grant state, and refuses to guess domain kinds when rows already exist. The remaining blockers are fresh live-state preflight, hosted migration-runner transaction/rollback verification, runtime-role/RLS policy design and explicit founder approval. No Supabase or production database action was taken.
+The checked-in SQL is consistent with the current shared identity value sets, applies successfully on a clean disposable PostgreSQL 17 schema, preserves the tested RLS/grant state, refuses to guess domain kinds when rows already exist, and rolls back the injected mid-file failure under the disposable `psql --single-transaction` harness. The remaining blockers are fresh live-state preflight, hosted migration-runner transaction/rollback verification, runtime-role/RLS policy design and explicit founder approval. No Supabase or production database action was taken.
