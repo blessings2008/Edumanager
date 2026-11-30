@@ -203,6 +203,17 @@ $assertions$;
       ) AS table_grants;`),
       "audit_events:false:false:true|school_domains:false:false:true|school_memberships:false:false:true|schools:false:false:true|users:false:false:true",
     );
+    assert.equal(
+      query(`SELECT string_agg(
+        format('%s:%s',
+          roles.role_name,
+          has_function_privilege(roles.role_name, 'public.set_updated_at()', 'EXECUTE')::text
+        ),
+        '|' ORDER BY roles.role_name
+      )
+      FROM unnest(ARRAY['anon', 'authenticated', 'service_role']) AS roles(role_name);`),
+      "anon:false|authenticated:false|service_role:false",
+    );
   });
 
   await t.test("refuses existing domain rows before changing the legacy schema", () => {
