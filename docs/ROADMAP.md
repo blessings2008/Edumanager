@@ -45,6 +45,8 @@ This roadmap is dependency-aware. Dates will be added only after the scope and d
 - [ ] Guardian profiles and verified student links.
 - [ ] Student promotion and historical class records.
 
+**Verified partial school-profile API boundary (not persistent school administration):** a read-only profile route now requires authenticated, server-resolved school membership and the shared `school:read` role permission. Its injected reader receives only the trusted tenant context, and the API rejects a returned profile whose school ID does not match that context. No reader is configured in the server entry point; persistence, RLS and cross-school database verification remain pending. The School profile and branding roadmap item remains unchecked.
+
 **Exit criteria:** a school can configure its structure and maintain complete student/staff records.
 
 ## Phase 3 — Academic operations

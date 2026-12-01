@@ -2,8 +2,13 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildApp } from "../src/app.js";
 import { readConfig } from "../src/config.js";
-import { createTenantContextResolver } from "../../../packages/contracts/src/authorization.js";
-import { SCHOOL_ROLES } from "../../../packages/contracts/src/identity.js";
+import { createTenantContextResolver, hasSchoolPermission } from "../../../packages/contracts/src/authorization.js";
+import { SCHOOL_ROLES, SCHOOL_STATUSES } from "../../../packages/contracts/src/identity.js";
+import {
+  canReadSchoolProfile,
+  parseSchoolProfile,
+  SCHOOL_PROFILE_STATUSES,
+} from "../src/domain/school-profile.js";
 import { TENANT_SCHOOL_ROLES } from "../src/domain/tenant-authorization.js";
 
 const config = {
@@ -525,6 +530,232 @@ test("school context route composes trusted membership snapshots and denies anot
       { authenticatedUserId: userId, requestedSchoolId: schoolA },
       { authenticatedUserId: userId, requestedSchoolId: schoolB },
     ]);
+  } finally {
+    await app.close();
+  }
+});
+
+
+const sampleSchoolProfile = {
+  id: "school-a",
+  name: "Day Star Academy",
+  slug: "day-star-academy",
+  countryCode: "MW",
+  timezone: "Africa/Blantyre",
+  status: "active",
+};
+
+test("school-profile read roles and statuses stay aligned with shared contracts", () => {
+  for (const role of SCHOOL_ROLES) {
+    assert.equal(
+      canReadSchoolProfile(role),
+      hasSchoolPermission(role, "school:read"),
+      `school:read permission mismatch for ${role}`,
+    );
+  }
+  assert.deepEqual(SCHOOL_PROFILE_STATUSES, SCHOOL_STATUSES);
+});
+
+test("school profile parser snapshots an allowlisted record and enforces its tenant ID", () => {
+  const reads = { id: 0, name: 0, slug: 0, countryCode: 0, timezone: 0, status: 0 };
+  const record = {
+    get id() { reads.id += 1; return "school-a"; },
+    get name() { reads.name += 1; return "Day Star Academy"; },
+    get slug() { reads.slug += 1; return "day-star-academy"; },
+    get countryCode() { reads.countryCode += 1; return "MW"; },
+    get timezone() { reads.timezone += 1; return "Africa/Blantyre"; },
+    get status() { reads.status += 1; return "active"; },
+    privateInternalField: "must not be returned",
+  };
+
+  assert.deepEqual(parseSchoolProfile(record, "school-a"), sampleSchoolProfile);
+  assert.deepEqual(reads, {
+    id: 1, name: 1, slug: 1, countryCode: 1, timezone: 1, status: 1,
+  });
+  assert.equal(parseSchoolProfile({ ...sampleSchoolProfile, id: "school-b" }, "school-a"), null);
+  assert.equal(parseSchoolProfile({ ...sampleSchoolProfile, slug: "Bad Slug" }, "school-a"), null);
+  assert.equal(parseSchoolProfile({ ...sampleSchoolProfile, countryCode: "mal" }, "school-a"), null);
+  assert.equal(parseSchoolProfile({ ...sampleSchoolProfile, timezone: " " }, "school-a"), null);
+  assert.equal(parseSchoolProfile({ ...sampleSchoolProfile, status: "deleted" }, "school-a"), null);
+});
+
+test("GET school profile reads only through the authenticated tenant context", async () => {
+  const readerContexts: unknown[] = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: "user-a",
+      userStatus: "active",
+      schoolId: "forged-school",
+      role: "school_owner",
+    }),
+    resolveTenantContext: async (input) => ({
+      userId: input.authenticatedUserId,
+      schoolId: input.requestedSchoolId,
+      membershipId: "membership-a",
+      role: "teacher",
+    }),
+    readSchoolProfile: async (context) => {
+      readerContexts.push(context);
+      return { ...sampleSchoolProfile, privateInternalField: "must not leak" };
+    },
+  });
+
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/schools/school-a/profile?schoolId=school-b",
+      headers: { "x-school-id": "school-b", "x-forwarded-host": "school-b.example" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), sampleSchoolProfile);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(readerContexts, [{
+      userId: "user-a",
+      schoolId: "school-a",
+      membershipId: "membership-a",
+      role: "teacher",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("GET school profile denies roles without school:read before calling persistence", async () => {
+  let readerCalls = 0;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: "user-a",
+      userStatus: "active",
+      role: "school_admin",
+    }),
+    resolveTenantContext: async (input) => ({
+      userId: input.authenticatedUserId,
+      schoolId: input.requestedSchoolId,
+      membershipId: "membership-a",
+      role: "student",
+    }),
+    readSchoolProfile: async () => {
+      readerCalls += 1;
+      return sampleSchoolProfile;
+    },
+  });
+
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/schools/school-a/profile",
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(readerCalls, 0);
+    assert.equal(response.json().error, "Forbidden");
+  } finally {
+    await app.close();
+  }
+});
+
+test("GET school profile fails closed when its server-side reader is not configured", async () => {
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId: "user-a", userStatus: "active" }),
+    resolveTenantContext: async (input) => ({
+      userId: input.authenticatedUserId,
+      schoolId: input.requestedSchoolId,
+      membershipId: "membership-a",
+      role: "school_admin",
+    }),
+  });
+
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/schools/school-a/profile",
+    });
+    assert.equal(response.statusCode, 503);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(response.json(), {
+      error: "Service Unavailable",
+      message: "School profile access is not configured.",
+    });
+  } finally {
+    await app.close();
+  }
+});
+
+test("GET school profile returns not found without exposing persistence details", async () => {
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId: "user-a", userStatus: "active" }),
+    resolveTenantContext: async (input) => ({
+      userId: input.authenticatedUserId,
+      schoolId: input.requestedSchoolId,
+      membershipId: "membership-a",
+      role: "school_admin",
+    }),
+    readSchoolProfile: async () => null,
+  });
+
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/schools/school-a/profile",
+    });
+    assert.equal(response.statusCode, 404);
+    assert.equal(response.headers["cache-control"], "no-store");
+  } finally {
+    await app.close();
+  }
+});
+
+test("GET school profile rejects cross-tenant and malformed reader results", async () => {
+  const invalidProfiles = [
+    { ...sampleSchoolProfile, id: "school-b", name: "Private School B" },
+    { ...sampleSchoolProfile, slug: "INVALID SLUG" },
+  ];
+
+  for (const invalidProfile of invalidProfiles) {
+    const app = buildApp(config, false, {
+      authenticateRequest: async () => ({ userId: "user-a", userStatus: "active" }),
+      resolveTenantContext: async (input) => ({
+        userId: input.authenticatedUserId,
+        schoolId: input.requestedSchoolId,
+        membershipId: "membership-a",
+        role: "school_admin",
+      }),
+      readSchoolProfile: async () => invalidProfile,
+    });
+
+    try {
+      const response = await app.inject({
+        method: "GET",
+        url: "/api/v1/schools/school-a/profile",
+      });
+      assert.equal(response.statusCode, 503);
+      assert.equal(JSON.stringify(response.json()).includes("Private School B"), false);
+    } finally {
+      await app.close();
+    }
+  }
+});
+
+test("GET school profile normalizes reader failures and never returns private errors", async () => {
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId: "user-a", userStatus: "active" }),
+    resolveTenantContext: async (input) => ({
+      userId: input.authenticatedUserId,
+      schoolId: input.requestedSchoolId,
+      membershipId: "membership-a",
+      role: "school_admin",
+    }),
+    readSchoolProfile: async () => {
+      throw Object.assign(new Error("private database connection detail"), { statusCode: 403 });
+    },
+  });
+
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/schools/school-a/profile",
+    });
+    assert.equal(response.statusCode, 503);
+    assert.equal(JSON.stringify(response.json()).includes("private database connection detail"), false);
   } finally {
     await app.close();
   }
