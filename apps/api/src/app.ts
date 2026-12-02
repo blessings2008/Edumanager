@@ -9,12 +9,19 @@ import {
   parseTenantRequestContext,
   type TenantContextResolver,
 } from "./domain/tenant-authorization.js";
+import {
+  canReadSchoolProfile,
+  parseSchoolProfile,
+  type SchoolProfileReader,
+} from "./domain/school-profile.js";
 
 export interface ApiDependencies {
   /** Optional trusted verifier. No adapter means protected routes deny by default. */
   authenticateRequest?: AuthenticationAdapter;
   /** Server-side membership lookup. It must use trusted persistence and fail closed. */
   resolveTenantContext?: TenantContextResolver;
+  /** Server-side, tenant-scoped school profile reader. It receives only trusted context. */
+  readSchoolProfile?: SchoolProfileReader;
 }
 
 export function buildApp(
@@ -130,6 +137,25 @@ export function buildApp(
     request.tenantContext = context;
   };
 
+  const requireSchoolProfileRead = async (request: FastifyRequest, reply: FastifyReply) => {
+    const context = request.tenantContext;
+    if (!context) {
+      reply.code(401).send({
+        error: "Unauthorized",
+        message: "Authentication is required.",
+      });
+      return;
+    }
+
+    if (!canReadSchoolProfile(context.role)) {
+      reply.code(403).send({
+        error: "Forbidden",
+        message: "You do not have permission to read this school profile.",
+      });
+      return;
+    }
+  };
+
   app.get("/health", async () => ({
     status: "ok",
     service: "edumanager-api",
@@ -160,6 +186,54 @@ export function buildApp(
         schoolId: request.tenantContext!.schoolId,
         role: request.tenantContext!.role,
       };
+    },
+  );
+
+  // Read-only school profile boundary. Persistence is supplied only by a trusted server-side adapter.
+  app.get(
+    "/api/v1/schools/:schoolId/profile",
+    { preHandler: [requireAuthentication, requireTenantContext, requireSchoolProfileRead] },
+    async (request, reply) => {
+      const context = request.tenantContext!;
+      reply.header("Cache-Control", "no-store");
+      const reader = dependencies.readSchoolProfile;
+      if (!reader) {
+        return reply.code(503).send({
+          error: "Service Unavailable",
+          message: "School profile access is not configured.",
+        });
+      }
+
+      let readerResult: unknown;
+      try {
+        readerResult = await reader(context);
+      } catch (error) {
+        request.log.error({ err: error }, "School profile reader failed");
+        return reply.code(503).send({
+          error: "Service Unavailable",
+          message: "School profile access is temporarily unavailable.",
+        });
+      }
+
+      if (readerResult === null || readerResult === undefined) {
+        return reply.code(404).send({
+          error: "Not Found",
+          message: "The school profile was not found.",
+        });
+      }
+
+      const profile = parseSchoolProfile(readerResult, context.schoolId);
+      if (!profile) {
+        request.log.error(
+          { schoolId: context.schoolId },
+          "School profile reader returned an invalid or mismatched record",
+        );
+        return reply.code(503).send({
+          error: "Service Unavailable",
+          message: "School profile access is temporarily unavailable.",
+        });
+      }
+      return profile;
     },
   );
 
