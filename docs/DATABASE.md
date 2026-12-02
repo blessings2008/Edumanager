@@ -79,7 +79,13 @@ The API currently uses Supabase Auth plus the RLS-protected Data API. Do not add
 - Port: 10000
 - Current deployment includes Supabase Auth, tenant resolution, school profile reads and paginated read-only school-record endpoints.
 
-The frontend has not yet been connected to this production API. WEB_ORIGIN should be updated when the frontend is deployed.
+The web frontend is now deployed on Render at https://edumanager-web-mvtd.onrender.com. Its production build uses the Supabase project URL and publishable key as browser-safe configuration, and calls https://edumanager-api-live.onrender.com for identity verification. The API's WEB_ORIGIN is set to the deployed frontend origin. The static-site service currently tracks feature/web-auth-session-onboarding; PR #73 has been merged to main, and the service branch should be switched to main during the next Render service maintenance pass.
+
+The web entry point now uses an invitation-only Supabase Auth sign-in flow with password reset, persisted PKCE sessions and sign-out. After sign-in, it calls GET /api/v1/me. It does not render the previous sample-data dashboard. If an Auth identity has no matching public.users mapping, the user sees an account-setup-pending state and no school data is shown.
+
+Before the first real login, configure the Supabase Auth Site URL and redirect allow-list to include https://edumanager-web-mvtd.onrender.com (and the local development origin if required). The available Supabase connector does not expose Auth URL-configuration or Admin invite operations, so the first administrator invitation must be completed through the Supabase Dashboard or a separately reviewed trusted provisioning workflow.
+
+The intended first administrator email has been supplied by the founder. No Auth user, application user, school or membership has been created yet; all four production counts were rechecked as zero on 2026-12-03.
 
 ## Account provisioning
 
@@ -89,8 +95,8 @@ There are currently no users, schools, memberships or school records in the prod
 
 ## Remaining work
 
-1. Connect the frontend login/session lifecycle to Supabase Auth and the production API.
-2. Build the trusted school and first-admin provisioning flow.
+1. Configure Supabase Auth Site URL and redirect allow-list for the deployed frontend.
+2. Build and test the trusted first-admin invitation and school-provisioning flow.
 3. Add role- and relationship-scoped access for teachers, students and guardians.
 4. Add write endpoints only after matching API authorization, database policies and cross-school tests exist.
 5. Design a trusted audit-event write path and school-domain verification workflow.
