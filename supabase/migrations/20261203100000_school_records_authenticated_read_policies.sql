@@ -38,6 +38,19 @@ BEGIN
 END
 $migration$;
 
+-- Preserve the transaction-local membership policy for the separately
+-- configured server-only PostgreSQL path. PostgREST callers do not set these
+-- GUCs, so this policy cannot replace the auth.uid()-based membership policy.
+CREATE POLICY school_memberships_transaction_context_read
+  ON public.school_memberships
+  FOR SELECT
+  TO PUBLIC
+  USING (
+    user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
+    AND school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
+    AND status = 'active'
+  );
+
 GRANT SELECT ON TABLE
   public.academic_years,
   public.academic_terms,
@@ -57,4 +70,3 @@ REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE
   public.student_guardians,
   public.class_enrolments
 FROM anon, authenticated;
-
