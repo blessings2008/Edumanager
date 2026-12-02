@@ -1,0 +1,209 @@
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
+import type { Session } from "@supabase/supabase-js";
+import { ArrowRight, BookOpen, CheckCircle2, Eye, EyeOff, GraduationCap, LockKeyhole, Mail, ShieldCheck, Sparkles } from "lucide-react";
+import { supabase } from "./supabase";
+import "./auth.css";
+
+const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
+
+type IdentityState =
+  | { status: "checking" }
+  | { status: "ready"; userId: string }
+  | { status: "unprovisioned" }
+  | { status: "error"; message: string };
+
+export default function AuthApp() {
+  const [session, setSession] = useState<Session | null>(null);
+  const [sessionReady, setSessionReady] = useState(false);
+  const [email, setEmail] = useState("madalitsotambala2@gmail.com");
+  const [password, setPassword] = useState("");
+  const [showPassword, setShowPassword] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [messageType, setMessageType] = useState<"error" | "success">("error");
+  const [identity, setIdentity] = useState<IdentityState>({ status: "checking" });
+
+  useEffect(() => {
+    if (!supabase) {
+      setSessionReady(true);
+      return;
+    }
+    let active = true;
+    supabase.auth.getSession().then(({ data, error }) => {
+      if (!active) return;
+      if (error) showError(error.message);
+      setSession(data.session);
+      setSessionReady(true);
+    });
+    const { data: listener } = supabase.auth.onAuthStateChange((_event, nextSession) => {
+      setSession(nextSession);
+      setMessage("");
+    });
+    return () => {
+      active = false;
+      listener.subscription.unsubscribe();
+    };
+  }, []);
+
+  useEffect(() => {
+    if (!session?.access_token) {
+      setIdentity({ status: "checking" });
+      return;
+    }
+    let active = true;
+    setIdentity({ status: "checking" });
+    fetch(`${API_URL}/api/v1/me`, {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+      cache: "no-store",
+    }).then(async (response) => {
+      if (response.status === 401 || response.status === 403) {
+        if (active) setIdentity({ status: "unprovisioned" });
+        return;
+      }
+      if (!response.ok) throw new Error("EduManager could not verify your account right now.");
+      const body = await response.json() as { userId?: string };
+      if (!body.userId) throw new Error("The account verification response was incomplete.");
+      if (active) setIdentity({ status: "ready", userId: body.userId });
+    }).catch((error: unknown) => {
+      if (active) setIdentity({ status: "error", message: error instanceof Error ? error.message : "Unable to reach EduManager." });
+    });
+    return () => { active = false; };
+  }, [session?.access_token]);
+
+  function showError(value: string) {
+    setMessage(value);
+    setMessageType("error");
+  }
+
+  async function handleSignIn(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase) return;
+    setBusy(true);
+    setMessage("");
+    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+    setBusy(false);
+    if (error) showError(error.message);
+  }
+
+  async function handleReset() {
+    if (!supabase) return;
+    if (!email.trim()) {
+      showError("Enter your email address first, then request a password reset.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo: window.location.origin,
+    });
+    setBusy(false);
+    if (error) showError(error.message);
+    else {
+      setMessage("If an account exists for this email, a password-reset link will be sent.");
+      setMessageType("success");
+    }
+  }
+
+  async function handleSignOut() {
+    if (!supabase) return;
+    setBusy(true);
+    const { error } = await supabase.auth.signOut();
+    setBusy(false);
+    if (error) showError(error.message);
+    else {
+      setPassword("");
+      setIdentity({ status: "checking" });
+    }
+  }
+
+  if (!sessionReady) return <div className="auth-loading">Preparing your secure workspace…</div>;
+
+  if (session && identity.status === "ready") {
+    return (
+      <main className="auth-page">
+        <section className="auth-card account-card">
+          <Brand />
+          <div className="account-success"><CheckCircle2 size={25} /></div>
+          <span className="auth-eyebrow">IDENTITY VERIFIED</span>
+          <h1>You're signed in.</h1>
+          <p className="auth-description">Your EduManager identity has been verified securely. Your school workspace will appear here once a school administrator provisions your membership.</p>
+          <div className="identity-row"><span>Signed in as</span><strong>{session.user.email}</strong></div>
+          <div className="identity-row"><span>Account reference</span><strong>{identity.userId}</strong></div>
+          <div className="setup-note"><ShieldCheck size={18} /><span>School records remain protected until your active school membership is confirmed.</span></div>
+          <button className="auth-button secondary-auth-button" onClick={handleSignOut} disabled={busy}>{busy ? "Signing out…" : "Sign out"}</button>
+        </section>
+      </main>
+    );
+  }
+
+  if (session && identity.status === "unprovisioned") {
+    return (
+      <main className="auth-page">
+        <section className="auth-card account-card">
+          <Brand />
+          <div className="pending-icon"><LockKeyhole size={24} /></div>
+          <span className="auth-eyebrow">ACCOUNT SETUP</span>
+          <h1>Your sign-in is valid.</h1>
+          <p className="auth-description">This email is not yet linked to an active EduManager user profile. The secure account-to-school setup must be completed before any school information can be opened.</p>
+          <div className="identity-row"><span>Signed in as</span><strong>{session.user.email}</strong></div>
+          <div className="setup-note"><ShieldCheck size={18} /><span>No school data has been exposed. You can safely sign out while account provisioning is completed.</span></div>
+          <button className="auth-button secondary-auth-button" onClick={handleSignOut} disabled={busy}>{busy ? "Signing out…" : "Sign out"}</button>
+        </section>
+      </main>
+    );
+  }
+
+  if (session && identity.status === "error") {
+    return (
+      <main className="auth-page">
+        <section className="auth-card account-card">
+          <Brand />
+          <div className="pending-icon"><LockKeyhole size={24} /></div>
+          <span className="auth-eyebrow">SECURE CONNECTION</span>
+          <h1>We couldn't verify your workspace.</h1>
+          <p className="auth-description">{identity.message}</p>
+          <button className="auth-button" onClick={() => window.location.reload()}>Try again <ArrowRight size={17} /></button>
+          <button className="auth-text-button" onClick={handleSignOut}>Sign out</button>
+        </section>
+      </main>
+    );
+  }
+
+  return (
+    <main className="auth-page">
+      <section className="auth-card">
+        <div className="auth-visual">
+          <Brand />
+          <div className="visual-copy">
+            <span className="visual-kicker"><Sparkles size={14} /> BUILT FOR MALAWIAN SCHOOLS</span>
+            <h1>One school.<br />One clear picture.</h1>
+            <p>Bring your school's people, learning and daily operations together in one secure workspace.</p>
+          </div>
+          <div className="visual-bottom"><span><ShieldCheck size={15} /> Secure by design</span><span><BookOpen size={15} /> School-first tools</span></div>
+        </div>
+        <div className="auth-form-panel">
+          <div className="mobile-brand"><Brand /></div>
+          <span className="auth-eyebrow">WELCOME BACK</span>
+          <h2>Sign in to EduManager</h2>
+          <p className="auth-description">Use the email address linked to your school account.</p>
+          {!supabase && <div className="auth-alert">Authentication is not configured. Add the VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY environment variables to the web service.</div>}
+          {message && <div className={`auth-alert ${messageType === "success" ? "auth-success" : ""}`}>{message}</div>}
+          <form onSubmit={handleSignIn}>
+            <label htmlFor="email">Email address</label>
+            <div className="auth-input-wrap"><Mail size={17} /><input id="email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@school.mw" required /></div>
+            <div className="password-label"><label htmlFor="password">Password</label><button type="button" className="auth-text-button" onClick={handleReset} disabled={busy}>Forgot password?</button></div>
+            <div className="auth-input-wrap"><LockKeyhole size={17} /><input id="password" type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" required /><button className="password-toggle" type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
+            <button className="auth-button" type="submit" disabled={busy || !supabase}>{busy ? "Signing in…" : "Sign in"} <ArrowRight size={17} /></button>
+          </form>
+          <p className="auth-footnote"><ShieldCheck size={14} /> Access is invitation-only. Public self-registration is disabled.</p>
+        </div>
+      </section>
+      <footer className="auth-footer">© 2026 EduManager <span>·</span> A Tambala Technologies product</footer>
+    </main>
+  );
+}
+
+function Brand() {
+  return <div className="auth-brand"><span className="auth-brand-mark"><GraduationCap size={22} /></span><span>edu<strong>manager</strong></span></div>;
+}
