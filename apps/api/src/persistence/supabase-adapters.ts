@@ -1,0 +1,161 @@
+import type { FastifyRequest } from "fastify";
+import type { AuthenticationAdapter } from "../domain/authentication.js";
+import type { TenantContextResolver } from "../domain/tenant-authorization.js";
+import type { SchoolProfileReader } from "../domain/school-profile.js";
+
+type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
+
+export interface SupabaseAdapterConfig {
+  url: string;
+  publishableKey: string;
+  fetcher?: FetchLike;
+}
+
+function bearerToken(request: FastifyRequest): string | null {
+  const header = request.headers.authorization;
+  if (typeof header !== "string") return null;
+  const match = /^Bearer ([A-Za-z0-9._~-]+)$/.exec(header);
+  return match?.[1] ?? null;
+}
+
+function isUuid(value: unknown): value is string {
+  return typeof value === "string"
+    && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function createDataApi(config: SupabaseAdapterConfig) {
+  const base = config.url.replace(/\/$/, "");
+  const fetcher = config.fetcher ?? fetch;
+
+  async function request<T>(path: string, accessToken: string): Promise<T> {
+    const response = await fetcher(new URL(path, base), {
+      method: "GET",
+      headers: {
+        apikey: config.publishableKey,
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw Object.assign(new Error("Supabase request was not authorized."), { statusCode: response.status });
+      }
+      throw new Error("Supabase data request failed.");
+    }
+    return await response.json() as T;
+  }
+
+  return { request };
+}
+
+/**
+ * Supabase Auth is checked on the server, then the verified Auth subject is
+ * mapped to the application's own active user row through RLS-protected
+ * PostgREST. No service-role or database password is used.
+ */
+export function createSupabaseAuthenticationAdapter(config: SupabaseAdapterConfig): AuthenticationAdapter {
+  const api = createDataApi(config);
+  return async (request) => {
+    const accessToken = bearerToken(request);
+    if (!accessToken) return null;
+
+    const authResponse = await (config.fetcher ?? fetch)(new URL("/auth/v1/user", config.url), {
+      method: "GET",
+      headers: {
+        apikey: config.publishableKey,
+        Authorization: `Bearer ${accessToken}`,
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (authResponse.status === 401 || authResponse.status === 403) return null;
+    if (!authResponse.ok) throw new Error("Supabase Auth verification failed.");
+
+    const authUser: unknown = await authResponse.json();
+    if (!isRecord(authUser) || !isUuid(authUser.id)) return null;
+
+    const params = new URLSearchParams({
+      select: "id,status",
+      auth_user_id: `eq.${authUser.id}`,
+      limit: "2",
+    });
+    const rows = await api.request<unknown>(`/rest/v1/users?${params.toString()}`, accessToken);
+    if (!Array.isArray(rows) || rows.length !== 1 || !isRecord(rows[0])) return null;
+    const userId = rows[0].id;
+    const status = rows[0].status;
+    if (!isUuid(userId) || status !== "active") return null;
+
+    return { userId, userStatus: "active", accessToken };
+  };
+}
+
+/** Membership and school state are resolved from persisted rows, under RLS. */
+export function createSupabaseTenantContextResolver(config: SupabaseAdapterConfig): TenantContextResolver {
+  const api = createDataApi(config);
+  return async ({ authenticatedUserId, requestedSchoolId, accessToken }) => {
+    if (!isUuid(authenticatedUserId) || !isUuid(requestedSchoolId)
+      || typeof accessToken !== "string" || accessToken.length < 20) return null;
+
+    const membershipParams = new URLSearchParams({
+      select: "id,user_id,school_id,role,status",
+      user_id: `eq.${authenticatedUserId}`,
+      school_id: `eq.${requestedSchoolId}`,
+      limit: "2",
+    });
+    const memberships = await api.request<unknown>(
+      `/rest/v1/school_memberships?${membershipParams.toString()}`,
+      accessToken,
+    );
+    if (!Array.isArray(memberships) || memberships.length !== 1 || !isRecord(memberships[0])) return null;
+    const membership = memberships[0];
+    if (membership.user_id !== authenticatedUserId
+      || membership.school_id !== requestedSchoolId
+      || membership.status !== "active"
+      || typeof membership.id !== "string"
+      || typeof membership.role !== "string") return null;
+
+    const schoolParams = new URLSearchParams({
+      select: "id,status",
+      id: `eq.${requestedSchoolId}`,
+      limit: "2",
+    });
+    const schools = await api.request<unknown>(`/rest/v1/schools?${schoolParams.toString()}`, accessToken);
+    if (!Array.isArray(schools) || schools.length !== 1 || !isRecord(schools[0])) return null;
+    if (schools[0].id !== requestedSchoolId || schools[0].status !== "active") return null;
+
+    return {
+      userId: authenticatedUserId,
+      schoolId: requestedSchoolId,
+      membershipId: membership.id,
+      role: membership.role,
+    };
+  };
+}
+
+export function createSupabaseSchoolProfileReader(config: SupabaseAdapterConfig): SchoolProfileReader {
+  const api = createDataApi(config);
+  return async (context, accessToken) => {
+    if (typeof accessToken !== "string" || accessToken.length < 20 || !isUuid(context.schoolId)) return null;
+    const params = new URLSearchParams({
+      select: "id,name,slug,country_code,timezone,status",
+      id: `eq.${context.schoolId}`,
+      limit: "2",
+    });
+    const rows = await api.request<unknown>(`/rest/v1/schools?${params.toString()}`, accessToken);
+    if (!Array.isArray(rows) || rows.length !== 1 || !isRecord(rows[0])) return null;
+    const row = rows[0];
+    return {
+      id: row.id,
+      name: row.name,
+      slug: row.slug,
+      countryCode: row.country_code,
+      timezone: row.timezone,
+      status: row.status,
+    };
+  };
+}
