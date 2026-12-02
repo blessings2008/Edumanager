@@ -54,7 +54,7 @@ CREATE TABLE public.school_classes (
   updated_at timestamptz NOT NULL DEFAULT now(),
   CONSTRAINT school_classes_name_nonblank CHECK (length(btrim(name)) > 0),
   CONSTRAINT school_classes_school_year_name_stream_unique
-    UNIQUE (school_id, academic_year_id, name, stream),
+    UNIQUE NULLS NOT DISTINCT (school_id, academic_year_id, name, stream),
   CONSTRAINT school_classes_school_id_unique UNIQUE (school_id, id),
   CONSTRAINT school_classes_school_id_year_unique UNIQUE (school_id, id, academic_year_id),
   CONSTRAINT school_classes_year_same_school_fk
