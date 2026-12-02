@@ -1,0 +1,226 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const databaseUrl = process.env.EDUMANAGER_MIGRATION_TEST_DATABASE_URL;
+const skipReason = databaseUrl
+  ? false
+  : "Set EDUMANAGER_MIGRATION_TEST_DATABASE_URL to run disposable PostgreSQL migration integration tests.";
+
+const initialMigration = await readFile(
+  new URL("../../../supabase/migrations/20261111174756_initial_school_tenancy_foundation.sql", import.meta.url),
+  "utf8",
+);
+const alignmentMigration = await readFile(
+  new URL("../../../supabase/migrations/20261112153700_align_identity_schema_contracts.sql", import.meta.url),
+  "utf8",
+);
+
+const userId = "10000000-0000-4000-8000-000000000001";
+const schoolId = "20000000-0000-4000-8000-000000000001";
+const membershipId = "30000000-0000-4000-8000-000000000001";
+const domainId = "40000000-0000-4000-8000-000000000001";
+
+type PsqlOptions = {
+  singleTransaction?: boolean;
+  expectFailure?: boolean;
+};
+
+function runPsql(sql: string, options: PsqlOptions = {}): { stdout: string; stderr: string } {
+  assert.ok(databaseUrl, "A disposable PostgreSQL database URL is required.");
+
+  const args = [
+    "--no-psqlrc",
+    "--quiet",
+    "--tuples-only",
+    "--no-align",
+    "--set",
+    "ON_ERROR_STOP=1",
+  ];
+
+  if (options.singleTransaction) {
+    args.push("--single-transaction");
+  }
+
+  args.push("--file", "-", "--dbname", databaseUrl);
+
+  const result = spawnSync("psql", args, {
+    input: sql,
+    encoding: "utf8",
+    maxBuffer: 1024 * 1024,
+  });
+
+  if (result.error) {
+    throw result.error;
+  }
+
+  if (options.expectFailure) {
+    assert.notEqual(result.status, 0, "Expected psql to reject the migration.");
+  } else {
+    assert.equal(
+      result.status,
+      0,
+      `psql exited with ${String(result.status)}: ${result.stderr}`,
+    );
+  }
+
+  return { stdout: result.stdout, stderr: result.stderr };
+}
+
+function query(sql: string): string {
+  return runPsql(sql).stdout.trim();
+}
+
+function resetSchema(): void {
+  runPsql(`
+DO $roles$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
+    EXECUTE 'CREATE ROLE anon NOLOGIN';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN
+    EXECUTE 'CREATE ROLE authenticated NOLOGIN';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN
+    EXECUTE 'CREATE ROLE service_role NOLOGIN';
+  END IF;
+END
+$roles$;
+
+DROP SCHEMA IF EXISTS public CASCADE;
+CREATE SCHEMA public AUTHORIZATION CURRENT_USER;
+GRANT ALL ON SCHEMA public TO PUBLIC;
+`);
+}
+
+function seedLegacyIdentityRows(includeDomain: boolean): void {
+  runPsql(`
+INSERT INTO public.users (id, email, full_name)
+VALUES ('${userId}', 'owner@example.test', 'School Owner');
+
+INSERT INTO public.schools (id, name, slug, status)
+VALUES ('${schoolId}', 'School A', 'school-a', 'onboarding');
+
+INSERT INTO public.school_memberships (id, school_id, user_id, role, status)
+VALUES ('${membershipId}', '${schoolId}', '${userId}', 'staff', 'active');
+
+${includeDomain
+  ? `INSERT INTO public.school_domains (id, school_id, hostname)
+VALUES ('${domainId}', '${schoolId}', 'school-a.example.test');`
+  : ""}
+`);
+}
+
+test("identity migrations execute safely on disposable PostgreSQL 17", { skip: skipReason }, async (t) => {
+  await t.test("aligns legacy values and preserves RLS and grants on a clean schema", () => {
+    resetSchema();
+    runPsql(initialMigration, { singleTransaction: true });
+    seedLegacyIdentityRows(false);
+    runPsql(alignmentMigration, { singleTransaction: true });
+
+    assert.equal(
+      query(`SELECT status FROM public.schools WHERE id = '${schoolId}';`),
+      "provisioning",
+    );
+    assert.equal(
+      query(`SELECT role FROM public.school_memberships WHERE id = '${membershipId}';`),
+      "school_staff",
+    );
+    assert.equal(
+      query(`SELECT is_nullable FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'email_verified_at';`),
+      "YES",
+    );
+    assert.equal(
+      query(`SELECT is_nullable FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'school_domains' AND column_name = 'kind';`),
+      "NO",
+    );
+    assert.match(
+      query(`SELECT column_default FROM information_schema.columns
+        WHERE table_schema = 'public' AND table_name = 'schools' AND column_name = 'status';`),
+      /provisioning/,
+    );
+
+    runPsql(`
+INSERT INTO public.schools (id, name, slug)
+VALUES ('20000000-0000-4000-8000-000000000002', 'School B', 'school-b');
+
+DO $assertions$
+BEGIN
+  BEGIN
+    INSERT INTO public.school_domains (school_id, hostname)
+    VALUES ('${schoolId}', 'missing-kind.example.test');
+    RAISE EXCEPTION 'school_domains.kind unexpectedly accepted NULL';
+  EXCEPTION WHEN not_null_violation THEN
+    NULL;
+  END;
+
+  BEGIN
+    INSERT INTO public.school_domains (school_id, hostname, kind)
+    VALUES ('${schoolId}', 'invalid-kind.example.test', 'unknown');
+    RAISE EXCEPTION 'school_domains.kind unexpectedly accepted an unknown value';
+  EXCEPTION WHEN check_violation THEN
+    NULL;
+  END;
+END
+$assertions$;
+`);
+
+    assert.equal(
+      query(`SELECT status FROM public.schools
+        WHERE id = '20000000-0000-4000-8000-000000000002';`),
+      "provisioning",
+    );
+    assert.equal(
+      query(`SELECT bool_and(c.relrowsecurity)::text
+        FROM pg_class AS c
+        JOIN pg_namespace AS n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relname = ANY (ARRAY['users', 'schools', 'school_memberships', 'school_domains', 'audit_events']);`),
+      "true",
+    );
+    assert.equal(
+      query(`SELECT concat_ws('|',
+        has_table_privilege('anon', 'public.users', 'SELECT')::text,
+        has_table_privilege('authenticated', 'public.users', 'SELECT')::text,
+        has_table_privilege('service_role', 'public.users', 'SELECT')::text
+      );`),
+      "false|false|true",
+    );
+  });
+
+  await t.test("refuses existing domain rows before changing the legacy schema", () => {
+    resetSchema();
+    runPsql(initialMigration, { singleTransaction: true });
+    seedLegacyIdentityRows(true);
+
+    const failure = runPsql(alignmentMigration, {
+      singleTransaction: true,
+      expectFailure: true,
+    });
+    assert.match(failure.stderr, /Cannot infer school_domains\.kind for existing rows/);
+
+    assert.equal(
+      query(`SELECT concat_ws('|',
+        (SELECT status FROM public.schools WHERE id = '${schoolId}'),
+        (SELECT role FROM public.school_memberships WHERE id = '${membershipId}'),
+        EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'email_verified_at')::text,
+        EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'school_domains' AND column_name = 'kind')::text,
+        (SELECT count(*)::text FROM public.school_domains)
+      );`),
+      "onboarding|staff|false|false|1",
+    );
+    assert.equal(
+      query(`SELECT bool_and(c.relrowsecurity)::text
+        FROM pg_class AS c
+        JOIN pg_namespace AS n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relname = ANY (ARRAY['users', 'schools', 'school_memberships', 'school_domains', 'audit_events']);`),
+      "true",
+    );
+  });
+});

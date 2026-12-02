@@ -48,7 +48,7 @@
 - Added school/user membership uniqueness, status and role constraints, hostname uniqueness, lookup indexes and updated-at triggers.
 - Enabled RLS on all five tables.
 - Revoked browser-role access and granted table access only to the Supabase `service_role`; no end-user RLS policies are installed yet.
-- Confirmed all five tables exist and RLS is enabled; all five tables currently contain zero rows.
+- Confirmed all five tables exist and RLS is enabled. The last recorded check found zero rows in all five tables; that observation is historical and is not a current live preflight.
 - Security advisor reports only the expected informational finding that RLS is enabled without policies. This is intentional until the auth and tenant policy model is implemented.
 - Performance advisor reports unused indexes; the database is empty, so usage cannot yet be meaningfully evaluated.
 
@@ -58,18 +58,19 @@
 - Shared role/status unions are now exported from one source, including the distinct `school_owner` role and revoked membership state.
 - Static schema-contract tests compare the SQL constraint values with the shared TypeScript constants.
 - The migration is repository-only and has **not** been applied to Supabase. It includes a guard that refuses to guess domain kinds if domain rows already exist.
-- A repository-level, read-only review is recorded in [SCHEMA_ALIGNMENT_MIGRATION_REVIEW.md](./SCHEMA_ALIGNMENT_MIGRATION_REVIEW.md). It confirms the checked-in value mappings and non-destructive intent; live preflight, clean-database execution, migration-runner atomicity verification and founder approval remain pending.
+- A repository-level, read-only review is recorded in [SCHEMA_ALIGNMENT_MIGRATION_REVIEW.md](./SCHEMA_ALIGNMENT_MIGRATION_REVIEW.md). It confirms the checked-in value mappings and non-destructive intent; live preflight, hosted migration-runner atomicity verification and founder approval remain pending. Disposable PostgreSQL 17 execution is now verified separately below.
+- GitHub Actions now applies the initial and alignment SQL migrations to an ephemeral PostgreSQL 17 service. The integration test verifies legacy school-status and membership-role conversion, the new column nullability/defaults, school-domain kind constraints, RLS enablement and expected table grants. A separate populated-domain case confirms the guard aborts before changing the legacy schema. Each SQL file is run with `psql --single-transaction`; this does not verify the hosted migration runner's transaction behavior or touch Supabase.
 
 ### Deliberately not implemented yet
 - Authentication provider, credential/session lifecycle and application-user identity mapping.
 - Runtime database client, connection pool and startup wiring remain unconfigured. The provider-neutral safety contract now has a concrete PostgreSQL 17 catalog inspector that uses one parameterized query through an injected server-only executor. It reports the current role, the session login's complete `SET ROLE` closure, RLS enablement and ownership for configured ordinary/partitioned tenant tables, and whether any settable role inherits table-owner privileges. Unit tests use a fake executor only: no live role has been inspected, no credentials or pool are configured, and policy expressions, grants and actual cross-school isolation are not verified. The membership reader and transaction helper remain unconfigured adapters; do not wire tenant-owned operations through a privileged RLS-bypass credential.
-- Tenant-aware RLS policies and cross-school database integration tests.
+- Tenant-aware RLS policies and cross-school data-isolation integration tests.
 - Student, guardian, staff, class, academic or finance tables.
 - Database-backed repositories and API routes.
 - Production deployment configuration.
 
 ### Remaining integration blockers
-The live database still has only the initial migration applied, so its persisted role/status vocabulary does not yet fully match the updated shared contracts. The follow-up migration must be reviewed and explicitly applied before the membership reader can safely be wired. The membership reader, transaction helper and PostgreSQL 17 role inspector have no configured runtime query executor, pool or credential; the inspector has not examined a live role and is not wired into startup. It reports catalog role/table capabilities but does not validate RLS policy expressions, grants or actual cross-tenant behavior. Authentication architecture, secure identity mapping, tenant-scoped database access, RLS policies and cross-tenant integration tests also remain pending.
+The live database still has only the initial migration applied, so its persisted role/status vocabulary does not yet fully match the updated shared contracts. The follow-up migration has passed disposable PostgreSQL 17 integration tests but remains unapplied; hosted migration-runner atomicity, a fresh live preflight and explicit founder approval are still required before runtime integration. The membership reader, transaction helper and PostgreSQL 17 role inspector have no configured runtime query executor, pool or credential; the inspector has not examined a live role and is not wired into startup. It reports catalog role/table capabilities but does not validate RLS policy expressions, grants or actual cross-tenant behavior. Authentication architecture, secure identity mapping, tenant-scoped database access, RLS policies and cross-tenant integration tests also remain pending.
 
 The database foundation is not a production-ready application data layer. Do not add real student or school data or enable browser access until authentication, a non-bypass least-privilege runtime role, tenant-scoped runtime access, resource relationship checks, RLS policies and cross-tenant integration tests are implemented and verified.
 
