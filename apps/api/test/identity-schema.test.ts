@@ -45,11 +45,11 @@ function initialInlineConstraintValues(pattern: RegExp, description: string): st
 
 test("initial user and domain verification values match the shared contracts", () => {
   const userStatuses = initialInlineConstraintValues(
-    /status text not null default 'active'\\s+check \\(status in \\(([^)]*)\\)\\)/i,
+    /status text not null default 'active'\s+check \(status in \(([^)]*)\)\)/i,
     "user status constraint",
   );
   const domainStatuses = initialInlineConstraintValues(
-    /verification_status text not null default 'pending'\\s+check \\(verification_status in \\(([^)]*)\\)\\)/i,
+    /verification_status text not null default 'pending'\s+check \(verification_status in \(([^)]*)\)\)/i,
     "domain verification constraint",
   );
   assert.deepEqual(userStatuses, [...USER_STATUSES].sort());
@@ -65,24 +65,24 @@ test("alignment migration school and membership constraints match the shared con
 
 test("school-domain kinds match the shared contracts and are never guessed for existing rows", () => {
   assert.deepEqual(addedConstraintValues("school_domains_kind_check", "kind"), [...SCHOOL_DOMAIN_KINDS].sort());
-  assert.match(alignmentMigration, /IF EXISTS \\(SELECT 1 FROM public\\.school_domains\\) THEN[\\s\\S]*RAISE EXCEPTION/i);
+  assert.match(alignmentMigration, /IF EXISTS \(SELECT 1 FROM public\.school_domains\) THEN[\s\S]*RAISE EXCEPTION/i);
   assert.ok(alignmentMigration.indexOf("DO $migration$") < alignmentMigration.indexOf("ALTER TABLE public.users"));
 });
 
 test("database columns required by user and school identity contracts exist", () => {
   assert.match(initialMigration, /full_name text not null/i);
   assert.match(alignmentMigration, /ADD COLUMN IF NOT EXISTS email_verified_at timestamptz/i);
-  assert.match(initialMigration, /country_code char\\(2\\) not null/i);
+  assert.match(initialMigration, /country_code char\(2\) not null/i);
   assert.match(initialMigration, /timezone text not null/i);
 });
 
 test("Supabase Auth identity mapping uses a unique provider subject and read-only RLS policies", () => {
   assert.match(authMappingMigration, /ADD COLUMN IF NOT EXISTS auth_user_id uuid/i);
   assert.match(authMappingMigration, /CREATE UNIQUE INDEX IF NOT EXISTS users_auth_user_id_unique_idx/i);
-  assert.match(authMappingMigration, /auth_user_id = \\(SELECT auth\\.uid\\(\\)\\)/i);
+  assert.match(authMappingMigration, /auth_user_id = \(SELECT auth\.uid\(\)\)/i);
   assert.match(authMappingMigration, /CREATE POLICY school_memberships_authenticated_self_read/i);
   assert.match(authMappingMigration, /CREATE POLICY schools_authenticated_active_member_read/i);
-  assert.match(authMappingMigration, /GRANT SELECT ON TABLE public\\.users, public\\.schools, public\\.school_memberships TO authenticated/i);
-  assert.match(authMappingMigration, /REVOKE ALL ON TABLE public\\.users, public\\.schools, public\\.school_memberships FROM anon/i);
+  assert.match(authMappingMigration, /GRANT SELECT ON TABLE public\.users, public\.schools, public\.school_memberships TO authenticated/i);
+  assert.match(authMappingMigration, /REVOKE ALL ON TABLE public\.users, public\.schools, public\.school_memberships FROM anon/i);
   assert.doesNotMatch(authMappingMigration, /GRANT (INSERT|UPDATE|DELETE|ALL)/i);
 });
