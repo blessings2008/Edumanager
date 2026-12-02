@@ -6,6 +6,10 @@ const migration = await readFile(
   new URL("../../../supabase/migrations/20261203100000_school_records_authenticated_read_policies.sql", import.meta.url),
   "utf8",
 );
+const runtimeRoleMigration = await readFile(
+  new URL("../../../supabase/migrations/20261203110000_scope_transaction_rls_to_runtime_role.sql", import.meta.url),
+  "utf8",
+);
 
 const schoolTables = [
   "academic_years",
@@ -34,6 +38,7 @@ test("school-record reads require an active mapped school administrator", () => 
 test("server-only transaction context membership policy is retained", () => {
   assert.match(migration, /DROP POLICY IF EXISTS school_memberships_active_self_read/);
   assert.match(migration, /CREATE POLICY school_memberships_transaction_context_read/);
+  assert.match(migration, /TO edumanager_runtime/);
   assert.match(migration, /current_setting\('app\.user_id', true\)/);
   assert.match(migration, /current_setting\('app\.school_id', true\)/);
 });
@@ -42,4 +47,12 @@ test("Supabase Data API grants read-only access to authenticated users", () => {
   assert.match(migration, /GRANT SELECT ON TABLE[\s\S]*TO authenticated/);
   assert.match(migration, /REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE[\s\S]*FROM anon, authenticated/);
   assert.doesNotMatch(migration, /GRANT (INSERT|UPDATE|DELETE|ALL)/i);
+});
+
+test("transaction-local policies are limited to a non-login, non-bypass runtime role", () => {
+  assert.match(runtimeRoleMigration, /CREATE ROLE edumanager_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS/);
+  assert.match(runtimeRoleMigration, /FOR ALL TO edumanager_runtime/);
+  assert.match(runtimeRoleMigration, /FOR SELECT[\s\S]*TO edumanager_runtime/);
+  assert.match(runtimeRoleMigration, /NULLIF\(\(SELECT pg_catalog\.current_setting\(''app\.school_id'', true\)\), ''''\)::uuid/);
+  assert.doesNotMatch(runtimeRoleMigration, /TO PUBLIC/);
 });

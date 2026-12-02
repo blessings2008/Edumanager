@@ -1,3 +1,11 @@
+DO $role$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_catalog.pg_roles WHERE rolname = 'edumanager_runtime') THEN
+    EXECUTE 'CREATE ROLE edumanager_runtime NOLOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS';
+  END IF;
+END
+$role$;
+
 -- Core school records: academic structure, students and guardians.
 -- Repository-only migration. Do not apply to the hosted project until the
 -- authentication/runtime-role/RLS rollout is approved and preflighted.
@@ -206,163 +214,163 @@ ALTER TABLE public.class_enrolments ENABLE ROW LEVEL SECURITY;
 CREATE POLICY school_memberships_active_self_read
   ON public.school_memberships
   FOR SELECT
-  TO PUBLIC
+  TO edumanager_runtime
   USING (
-    user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
-    AND school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
+    user_id = NULLIF((SELECT pg_catalog.current_setting('app.user_id', true)), '')::uuid
+    AND school_id = NULLIF((SELECT pg_catalog.current_setting('app.school_id', true)), '')::uuid
     AND status = 'active'
   );
 
 CREATE POLICY academic_years_active_member_tenant
   ON public.academic_years
-  FOR ALL TO PUBLIC
+  FOR ALL TO edumanager_runtime
   USING (
-    school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
+    school_id = NULLIF((SELECT pg_catalog.current_setting('app.school_id', true)), '')::uuid
     AND EXISTS (
       SELECT 1 FROM public.school_memberships membership
       WHERE membership.school_id = academic_years.school_id
-        AND membership.user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
+        AND membership.user_id = NULLIF((SELECT pg_catalog.current_setting('app.user_id', true)), '')::uuid
         AND membership.status = 'active'
     )
   )
   WITH CHECK (
-    school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
+    school_id = NULLIF((SELECT pg_catalog.current_setting('app.school_id', true)), '')::uuid
     AND EXISTS (
       SELECT 1 FROM public.school_memberships membership
       WHERE membership.school_id = academic_years.school_id
-        AND membership.user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
+        AND membership.user_id = NULLIF((SELECT pg_catalog.current_setting('app.user_id', true)), '')::uuid
         AND membership.status = 'active'
     )
   );
 
 CREATE POLICY academic_terms_active_member_tenant
   ON public.academic_terms
-  FOR ALL TO PUBLIC
+  FOR ALL TO edumanager_runtime
   USING (
-    school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
+    school_id = NULLIF((SELECT pg_catalog.current_setting('app.school_id', true)), '')::uuid
     AND EXISTS (
       SELECT 1 FROM public.school_memberships membership
       WHERE membership.school_id = academic_terms.school_id
-        AND membership.user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
+        AND membership.user_id = NULLIF((SELECT pg_catalog.current_setting('app.user_id', true)), '')::uuid
         AND membership.status = 'active'
     )
   )
   WITH CHECK (
-    school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
+    school_id = NULLIF((SELECT pg_catalog.current_setting('app.school_id', true)), '')::uuid
     AND EXISTS (
       SELECT 1 FROM public.school_memberships membership
       WHERE membership.school_id = academic_terms.school_id
-        AND membership.user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
+        AND membership.user_id = NULLIF((SELECT pg_catalog.current_setting('app.user_id', true)), '')::uuid
         AND membership.status = 'active'
     )
   );
 
 CREATE POLICY school_classes_active_member_tenant
   ON public.school_classes
-  FOR ALL TO PUBLIC
+  FOR ALL TO edumanager_runtime
   USING (
-    school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
+    school_id = NULLIF((SELECT pg_catalog.current_setting('app.school_id', true)), '')::uuid
     AND EXISTS (
       SELECT 1 FROM public.school_memberships membership
       WHERE membership.school_id = school_classes.school_id
-        AND membership.user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
+        AND membership.user_id = NULLIF((SELECT pg_catalog.current_setting('app.user_id', true)), '')::uuid
         AND membership.status = 'active'
     )
   )
   WITH CHECK (
-    school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
+    school_id = NULLIF((SELECT pg_catalog.current_setting('app.school_id', true)), '')::uuid
     AND EXISTS (
       SELECT 1 FROM public.school_memberships membership
       WHERE membership.school_id = school_classes.school_id
-        AND membership.user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
+        AND membership.user_id = NULLIF((SELECT pg_catalog.current_setting('app.user_id', true)), '')::uuid
         AND membership.status = 'active'
     )
   );
 
 CREATE POLICY students_active_member_tenant
   ON public.students
-  FOR ALL TO PUBLIC
+  FOR ALL TO edumanager_runtime
   USING (
-    school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
+    school_id = NULLIF((SELECT pg_catalog.current_setting('app.school_id', true)), '')::uuid
     AND EXISTS (
       SELECT 1 FROM public.school_memberships membership
       WHERE membership.school_id = students.school_id
-        AND membership.user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
+        AND membership.user_id = NULLIF((SELECT pg_catalog.current_setting('app.user_id', true)), '')::uuid
         AND membership.status = 'active'
     )
   )
   WITH CHECK (
-    school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
+    school_id = NULLIF((SELECT pg_catalog.current_setting('app.school_id', true)), '')::uuid
     AND EXISTS (
       SELECT 1 FROM public.school_memberships membership
       WHERE membership.school_id = students.school_id
-        AND membership.user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
+        AND membership.user_id = NULLIF((SELECT pg_catalog.current_setting('app.user_id', true)), '')::uuid
         AND membership.status = 'active'
     )
   );
 
 CREATE POLICY guardians_active_member_tenant
   ON public.guardians
-  FOR ALL TO PUBLIC
+  FOR ALL TO edumanager_runtime
   USING (
-    school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
+    school_id = NULLIF((SELECT pg_catalog.current_setting('app.school_id', true)), '')::uuid
     AND EXISTS (
       SELECT 1 FROM public.school_memberships membership
       WHERE membership.school_id = guardians.school_id
-        AND membership.user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
+        AND membership.user_id = NULLIF((SELECT pg_catalog.current_setting('app.user_id', true)), '')::uuid
         AND membership.status = 'active'
     )
   )
   WITH CHECK (
-    school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
+    school_id = NULLIF((SELECT pg_catalog.current_setting('app.school_id', true)), '')::uuid
     AND EXISTS (
       SELECT 1 FROM public.school_memberships membership
       WHERE membership.school_id = guardians.school_id
-        AND membership.user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
+        AND membership.user_id = NULLIF((SELECT pg_catalog.current_setting('app.user_id', true)), '')::uuid
         AND membership.status = 'active'
     )
   );
 
 CREATE POLICY student_guardians_active_member_tenant
   ON public.student_guardians
-  FOR ALL TO PUBLIC
+  FOR ALL TO edumanager_runtime
   USING (
-    school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
+    school_id = NULLIF((SELECT pg_catalog.current_setting('app.school_id', true)), '')::uuid
     AND EXISTS (
       SELECT 1 FROM public.school_memberships membership
       WHERE membership.school_id = student_guardians.school_id
-        AND membership.user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
+        AND membership.user_id = NULLIF((SELECT pg_catalog.current_setting('app.user_id', true)), '')::uuid
         AND membership.status = 'active'
     )
   )
   WITH CHECK (
-    school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
+    school_id = NULLIF((SELECT pg_catalog.current_setting('app.school_id', true)), '')::uuid
     AND EXISTS (
       SELECT 1 FROM public.school_memberships membership
       WHERE membership.school_id = student_guardians.school_id
-        AND membership.user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
+        AND membership.user_id = NULLIF((SELECT pg_catalog.current_setting('app.user_id', true)), '')::uuid
         AND membership.status = 'active'
     )
   );
 
 CREATE POLICY class_enrolments_active_member_tenant
   ON public.class_enrolments
-  FOR ALL TO PUBLIC
+  FOR ALL TO edumanager_runtime
   USING (
-    school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
+    school_id = NULLIF((SELECT pg_catalog.current_setting('app.school_id', true)), '')::uuid
     AND EXISTS (
       SELECT 1 FROM public.school_memberships membership
       WHERE membership.school_id = class_enrolments.school_id
-        AND membership.user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
+        AND membership.user_id = NULLIF((SELECT pg_catalog.current_setting('app.user_id', true)), '')::uuid
         AND membership.status = 'active'
     )
   )
   WITH CHECK (
-    school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
+    school_id = NULLIF((SELECT pg_catalog.current_setting('app.school_id', true)), '')::uuid
     AND EXISTS (
       SELECT 1 FROM public.school_memberships membership
       WHERE membership.school_id = class_enrolments.school_id
-        AND membership.user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
+        AND membership.user_id = NULLIF((SELECT pg_catalog.current_setting('app.user_id', true)), '')::uuid
         AND membership.status = 'active'
     )
   );

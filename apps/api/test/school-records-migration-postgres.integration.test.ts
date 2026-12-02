@@ -24,6 +24,9 @@ const authMappingMigration = await readFile(
 const authReadPoliciesMigration = await readFile(
   new URL("../../../supabase/migrations/20261203100000_school_records_authenticated_read_policies.sql", import.meta.url), "utf8",
 );
+const runtimeRolePoliciesMigration = await readFile(
+  new URL("../../../supabase/migrations/20261203110000_scope_transaction_rls_to_runtime_role.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -87,8 +90,10 @@ test("school-record migration enforces tenant isolation and same-school relation
   runPsql(schoolRecordsMigration);
   runPsql(authMappingMigration);
   runPsql(authReadPoliciesMigration);
+  runPsql(runtimeRolePoliciesMigration);
   runPsql(`
 CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOBYPASSRLS;
+GRANT edumanager_runtime TO ${role};
 GRANT USAGE ON SCHEMA public TO ${role};
 GRANT SELECT ON public.school_memberships TO ${role};
 GRANT SELECT, INSERT, UPDATE, DELETE ON
