@@ -4,6 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import { ArrowRight, BookOpen, CheckCircle2, Eye, EyeOff, GraduationCap, LockKeyhole, Mail, ShieldCheck, Sparkles } from "lucide-react";
 import { supabase } from "./supabase";
 import "./auth.css";
+import SchoolWorkspace from "./SchoolWorkspace";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
@@ -181,33 +182,7 @@ export default function AuthApp() {
   }
 
   if (session && identity.status === "ready") {
-    return (
-      <main className="auth-page">
-        <section className="auth-card account-card">
-          <Brand />
-          <div className="account-success"><CheckCircle2 size={25} /></div>
-          <span className="auth-eyebrow">IDENTITY VERIFIED</span>
-          <h1>You're signed in.</h1>
-          <p className="auth-description">Your EduManager identity has been verified securely. Your school workspace will appear here once a school administrator provisions your membership.</p>
-          <div className="identity-row"><span>Signed in as</span><strong>{session.user.email}</strong></div>
-          <div className="identity-row"><span>Account reference</span><strong>{identity.userId}</strong></div>
-          <div className="school-memberships">
-            <div className="school-memberships-heading"><strong>Your schools</strong><span>{identity.schools.length} active membership{identity.schools.length === 1 ? "" : "s"}</span></div>
-            {identity.schools.length === 0 ? (
-              <div className="school-empty">No active school membership is linked to this account yet. Your school workspace will appear here after onboarding.</div>
-            ) : identity.schools.map((school) => (
-              <div className="school-membership-row" key={school.id}>
-                <span className="school-membership-icon"><BookOpen size={18} /></span>
-                <span className="school-membership-copy"><strong>{school.name}</strong><small>{school.role.replaceAll("_", " ")} · {school.countryCode} · {school.timezone}</small></span>
-                <span className={`school-status ${school.status}`}>{school.status}</span>
-              </div>
-            ))}
-          </div>
-          <div className="setup-note"><ShieldCheck size={18} /><span>School membership visibility is checked against your authenticated account and database access policies.</span></div>
-          <button className="auth-button secondary-auth-button" onClick={handleSignOut} disabled={busy}>{busy ? "Signing out…" : "Sign out"}</button>
-        </section>
-      </main>
-    );
+    return <SchoolWorkspace session={session} schools={identity.schools} onSignOut={handleSignOut} signingOut={busy} />;
   }
 
   if (session && identity.status === "unprovisioned") {
