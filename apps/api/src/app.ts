@@ -105,6 +105,13 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
   };
 
+  app.get("/", async () => ({
+    name: "EduManager API",
+    status: "ok",
+    health: "/health",
+    api: "/api/v1",
+  }));
+
   app.get("/health", async () => ({
     status: "ok",
     service: "edumanager-api",
