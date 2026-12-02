@@ -32,6 +32,7 @@ test("school-record reads require an active mapped school administrator", () => 
 });
 
 test("server-only transaction context membership policy is retained", () => {
+  assert.match(migration, /DROP POLICY IF EXISTS school_memberships_active_self_read/);
   assert.match(migration, /CREATE POLICY school_memberships_transaction_context_read/);
   assert.match(migration, /current_setting\('app\.user_id', true\)/);
   assert.match(migration, /current_setting\('app\.school_id', true\)/);
