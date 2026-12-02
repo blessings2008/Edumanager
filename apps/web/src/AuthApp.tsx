@@ -7,9 +7,10 @@ import "./auth.css";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
+type SchoolMembership = { id: string; name: string; slug: string; role: string; countryCode: string; timezone: string; status: string };
 type IdentityState =
   | { status: "checking" }
-  | { status: "ready"; userId: string }
+  | { status: "ready"; userId: string; schools: SchoolMembership[] }
   | { status: "unprovisioned" }
   | { status: "error"; message: string };
 
@@ -64,7 +65,14 @@ export default function AuthApp() {
       if (!response.ok) throw new Error("EduManager could not verify your account right now.");
       const body = await response.json() as { userId?: string };
       if (!body.userId) throw new Error("The account verification response was incomplete.");
-      if (active) setIdentity({ status: "ready", userId: body.userId });
+      const schoolsResponse = await fetch(`${API_URL}/api/v1/me/schools`, {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        cache: "no-store",
+      });
+      if (!schoolsResponse.ok) throw new Error("Your account is verified, but school memberships could not be loaded.");
+      const schoolsBody = await schoolsResponse.json() as { data?: SchoolMembership[] };
+      if (!Array.isArray(schoolsBody.data)) throw new Error("The school membership response was incomplete.");
+      if (active) setIdentity({ status: "ready", userId: body.userId, schools: schoolsBody.data });
     }).catch((error: unknown) => {
       if (active) setIdentity({ status: "error", message: error instanceof Error ? error.message : "Unable to reach EduManager." });
     });
@@ -130,7 +138,19 @@ export default function AuthApp() {
           <p className="auth-description">Your EduManager identity has been verified securely. Your school workspace will appear here once a school administrator provisions your membership.</p>
           <div className="identity-row"><span>Signed in as</span><strong>{session.user.email}</strong></div>
           <div className="identity-row"><span>Account reference</span><strong>{identity.userId}</strong></div>
-          <div className="setup-note"><ShieldCheck size={18} /><span>School records remain protected until your active school membership is confirmed.</span></div>
+          <div className="school-memberships">
+            <div className="school-memberships-heading"><strong>Your schools</strong><span>{identity.schools.length} active membership{identity.schools.length === 1 ? "" : "s"}</span></div>
+            {identity.schools.length === 0 ? (
+              <div className="school-empty">No active school membership is linked to this account yet. Your school workspace will appear here after onboarding.</div>
+            ) : identity.schools.map((school) => (
+              <div className="school-membership-row" key={school.id}>
+                <span className="school-membership-icon"><BookOpen size={18} /></span>
+                <span className="school-membership-copy"><strong>{school.name}</strong><small>{school.role.replaceAll("_", " ")} · {school.countryCode} · {school.timezone}</small></span>
+                <span className={`school-status ${school.status}`}>{school.status}</span>
+              </div>
+            ))}
+          </div>
+          <div className="setup-note"><ShieldCheck size={18} /><span>School membership visibility is checked against your authenticated account and database access policies.</span></div>
           <button className="auth-button secondary-auth-button" onClick={handleSignOut} disabled={busy}>{busy ? "Signing out…" : "Sign out"}</button>
         </section>
       </main>

@@ -777,3 +777,54 @@ test("root route returns a lightweight service status response", async () => {
     await app.close();
   }
 });
+
+
+test("GET /api/v1/me/schools returns only the authenticated user's validated school memberships", async () => {
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    listUserSchools: async (receivedUserId, accessToken) => {
+      assert.equal(receivedUserId, userId);
+      assert.equal(accessToken, "valid.access.token.value");
+      return [{
+        id: "d0000000-0000-4000-8000-000000000004",
+        name: "Day Star Academy",
+        slug: "day-star-academy",
+        role: "school_admin",
+        countryCode: "MW",
+        timezone: "Africa/Blantyre",
+        status: "active",
+      }];
+    },
+  });
+  try {
+    const response = await app.inject({ method: "GET", url: "/api/v1/me/schools" });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), {
+      data: [{
+        id: "d0000000-0000-4000-8000-000000000004",
+        name: "Day Star Academy",
+        slug: "day-star-academy",
+        role: "school_admin",
+        countryCode: "MW",
+        timezone: "Africa/Blantyre",
+        status: "active",
+      }],
+    });
+    assert.equal(response.headers["cache-control"], "no-store");
+  } finally {
+    await app.close();
+  }
+});
+
+test("GET /api/v1/me/schools denies unauthenticated requests", async () => {
+  const app = buildApp(config, false, {
+    listUserSchools: async () => [],
+  });
+  try {
+    const response = await app.inject({ method: "GET", url: "/api/v1/me/schools" });
+    assert.equal(response.statusCode, 401);
+  } finally {
+    await app.close();
+  }
+});

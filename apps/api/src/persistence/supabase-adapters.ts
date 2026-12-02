@@ -3,6 +3,7 @@ import type { AuthenticationAdapter } from "../domain/authentication.js";
 import type { TenantContextResolver } from "../domain/tenant-authorization.js";
 import type { SchoolProfileReader } from "../domain/school-profile.js";
 import type { SchoolRecordResource, SchoolRecordsReader } from "../domain/school-records.js";
+import type { UserSchoolsReader } from "../domain/user-schools.js";
 
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
@@ -212,5 +213,36 @@ export function createSupabaseSchoolRecordsReader(config: SupabaseAdapterConfig)
       accessToken,
     );
     return Array.isArray(rows) ? rows : null;
+  };
+}
+
+
+/** Lists only the caller's active memberships and their RLS-visible school profiles. */
+export function createSupabaseUserSchoolsReader(config: SupabaseAdapterConfig): UserSchoolsReader {
+  const api = createDataApi(config);
+  return async (userId, accessToken) => {
+    if (!isUuid(userId) || typeof accessToken !== "string" || accessToken.length < 20) return null;
+    const params = new URLSearchParams({
+      select: "role,school:schools!school_memberships_school_id_fkey(id,name,slug,country_code,timezone,status)",
+      user_id: `eq.${userId}`,
+      status: "eq.active",
+      order: "created_at.asc",
+      limit: "1000",
+    });
+    const rows = await api.request<unknown>(`/rest/v1/school_memberships?${params.toString()}`, accessToken);
+    if (!Array.isArray(rows)) return null;
+    return rows.flatMap((row) => {
+      if (!isRecord(row) || typeof row.role !== "string" || !isRecord(row.school)) return [];
+      const school = row.school;
+      return [{
+        id: school.id,
+        name: school.name,
+        slug: school.slug,
+        role: row.role,
+        countryCode: school.country_code,
+        timezone: school.timezone,
+        status: school.status,
+      }];
+    });
   };
 }

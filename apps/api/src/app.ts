@@ -5,12 +5,14 @@ import { parseAuthenticatedPrincipal, type AuthenticationAdapter } from "./domai
 import { parseTenantRequestContext, type TenantContextResolver } from "./domain/tenant-authorization.js";
 import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } from "./domain/school-profile.js";
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
+import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
   resolveTenantContext?: TenantContextResolver;
   readSchoolProfile?: SchoolProfileReader;
   readSchoolRecords?: SchoolRecordsReader;
+  listUserSchools?: UserSchoolsReader;
 }
 
 export function buildApp(config: ApiConfig, logger: boolean | object = true, dependencies: ApiDependencies = {}): FastifyInstance {
@@ -123,6 +125,27 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   app.get("/api/v1/me", { preHandler: requireAuthentication }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     return { userId: request.authenticatedPrincipal!.userId };
+  });
+
+  app.get("/api/v1/me/schools", { preHandler: requireAuthentication }, async (request, reply) => {
+    const principal = request.authenticatedPrincipal!;
+    const reader = dependencies.listUserSchools;
+    reply.header("Cache-Control", "no-store");
+    if (!reader) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "School memberships are not configured." });
+    }
+    let result: unknown;
+    try {
+      result = await reader(principal.userId, principal.accessToken);
+    } catch (error) {
+      request.log.error({ err: error }, "User school membership reader failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "School memberships are temporarily unavailable." });
+    }
+    const schools = parseUserSchools(result);
+    if (!schools) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "School memberships are temporarily unavailable." });
+    }
+    return { data: schools };
   });
 
   app.get("/api/v1/schools/:schoolId/context", {

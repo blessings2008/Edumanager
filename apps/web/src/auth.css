@@ -54,3 +54,16 @@
 .account-card>.auth-button{width:100%}
 .account-card>.auth-text-button{align-self:center;margin-top:14px}
 @media(max-width:760px){.auth-page{padding:18px 14px;justify-content:flex-start}.auth-card{grid-template-columns:1fr;min-height:0;max-width:480px;border-radius:17px}.auth-visual{display:none}.auth-form-panel{padding:28px 25px 31px}.mobile-brand{display:block;margin-bottom:38px}.mobile-brand .auth-brand{color:#173444}.auth-form-panel h2{font-size:25px}.auth-footer{margin:18px 0}.account-card{padding:29px 25px}.account-card .auth-brand{margin-bottom:34px}.visual-bottom{display:none}}
+
+.school-memberships{margin:22px 0 4px}
+.school-memberships-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px;font-size:12px;color:#304351}
+.school-memberships-heading span{font-size:10px;color:#84919a}
+.school-empty{padding:15px;background:#f7f9fa;border:1px dashed #d9e2e6;border-radius:9px;color:#78858e;font-size:11px;line-height:1.7}
+.school-membership-row{display:flex;align-items:center;gap:11px;padding:12px;border:1px solid #e7ecef;border-radius:10px;margin-top:8px}
+.school-membership-icon{width:34px;height:34px;display:grid;place-items:center;border-radius:9px;background:#edf7f4;color:#26766d;flex-shrink:0}
+.school-membership-copy{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1}
+.school-membership-copy strong{font-size:11px;color:#304351}
+.school-membership-copy small{font-size:9px;color:#84919a;text-transform:capitalize;overflow-wrap:anywhere}
+.school-status{font-size:9px;font-weight:700;text-transform:capitalize;color:#687a83;background:#eef2f4;padding:5px 7px;border-radius:6px}
+.school-status.active{background:#eaf7f0;color:#287451}
+.school-status.provisioning{background:#fff5e8;color:#9a692e}
