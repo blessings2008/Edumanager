@@ -16,7 +16,7 @@ type IdentityState =
 
 export default function AuthApp() {
   const [session, setSession] = useState<Session | null>(null);
-  const [sessionReady, setSessionReady] = useState(false);
+  const [sessionReady, setSessionReady] = useState(false);\n  const [recoveryMode, setRecoveryMode] = useState(false);\n  const [newPassword, setNewPassword] = useState("");\n  const [confirmPassword, setConfirmPassword] = useState("");
   const [email, setEmail] = useState("madalitsotambala2@gmail.com");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
@@ -113,6 +113,32 @@ export default function AuthApp() {
     }
   }
 
+  async function handleUpdatePassword(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase) return;
+    if (newPassword.length < 10) {
+      showError("Choose a password with at least 10 characters.");
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      showError("The passwords do not match.");
+      return;
+    }
+    setBusy(true);
+    setMessage("");
+    const { error } = await supabase.auth.updateUser({ password: newPassword });
+    setBusy(false);
+    if (error) {
+      showError(error.message);
+      return;
+    }
+    setNewPassword("");
+    setConfirmPassword("");
+    setRecoveryMode(false);
+    setMessage("Your password has been updated. You can continue to your secure account.");
+    setMessageType("success");
+  }
+
   async function handleSignOut() {
     if (!supabase) return;
     setBusy(true);
@@ -126,6 +152,29 @@ export default function AuthApp() {
   }
 
   if (!sessionReady) return <div className="auth-loading">Preparing your secure workspace…</div>;
+
+  if (recoveryMode && session) {
+    return (
+      <main className="auth-page">
+        <section className="auth-card account-card">
+          <Brand />
+          <div className="pending-icon"><LockKeyhole size={24} /></div>
+          <span className="auth-eyebrow">SECURE PASSWORD RESET</span>
+          <h1>Choose a new password.</h1>
+          <p className="auth-description">Set a new password for your EduManager account. Use at least 10 characters.</p>
+          {message && <div className={`auth-alert ${messageType === "success" ? "auth-success" : ""}`}>{message}</div>}
+          <form onSubmit={handleUpdatePassword}>
+            <label htmlFor="new-password">New password</label>
+            <div className="auth-input-wrap"><LockKeyhole size={17} /><input id="new-password" type="password" autoComplete="new-password" minLength={10} value={newPassword} onChange={(event) => setNewPassword(event.target.value)} required /></div>
+            <label htmlFor="confirm-password">Confirm new password</label>
+            <div className="auth-input-wrap"><LockKeyhole size={17} /><input id="confirm-password" type="password" autoComplete="new-password" minLength={10} value={confirmPassword} onChange={(event) => setConfirmPassword(event.target.value)} required /></div>
+            <button className="auth-button" type="submit" disabled={busy || !supabase}>{busy ? "Updating password…" : "Update password"} <ArrowRight size={17} /></button>
+          </form>
+          <button className="auth-text-button" onClick={handleSignOut}>Cancel and sign out</button>
+        </section>
+      </main>
+    );
+  }
 
   if (session && identity.status === "ready") {
     return (
