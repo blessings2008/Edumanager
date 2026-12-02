@@ -3,7 +3,8 @@ import test from "node:test";
 import {
   createSupabaseAuthenticationAdapter,
   createSupabaseSchoolProfileReader,
-  createSupabaseSchoolRecordsReader,\n  createSupabaseUserSchoolsReader,
+  createSupabaseSchoolRecordsReader,
+  createSupabaseUserSchoolsReader,
   createSupabaseTenantContextResolver,
 } from "../src/persistence/supabase-adapters.js";
 
