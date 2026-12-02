@@ -46,10 +46,10 @@ DROP POLICY IF EXISTS school_memberships_active_self_read ON public.school_membe
 CREATE POLICY school_memberships_transaction_context_read
   ON public.school_memberships
   FOR SELECT
-  TO PUBLIC
+  TO edumanager_runtime
   USING (
-    user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
-    AND school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
+    user_id = NULLIF((SELECT pg_catalog.current_setting('app.user_id', true)), '')::uuid
+    AND school_id = NULLIF((SELECT pg_catalog.current_setting('app.school_id', true)), '')::uuid
     AND status = 'active'
   );
 
