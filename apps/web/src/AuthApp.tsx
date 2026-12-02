@@ -16,7 +16,10 @@ type IdentityState =
 
 export default function AuthApp() {
   const [session, setSession] = useState<Session | null>(null);
-  const [sessionReady, setSessionReady] = useState(false);\n  const [recoveryMode, setRecoveryMode] = useState(false);\n  const [newPassword, setNewPassword] = useState("");\n  const [confirmPassword, setConfirmPassword] = useState("");
+  const [sessionReady, setSessionReady] = useState(false);
+  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [newPassword, setNewPassword] = useState("");
+  const [confirmPassword, setConfirmPassword] = useState("");
   const [email, setEmail] = useState("madalitsotambala2@gmail.com");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
