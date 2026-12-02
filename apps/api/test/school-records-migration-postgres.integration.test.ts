@@ -124,7 +124,7 @@ VALUES ('${schoolA}', 'A-002', 'Second', 'Student');
 SELECT count(*) FROM public.students;
 COMMIT;
 `);
-  assert.equal(inserted.split("\\n").at(-1), "2", "A member can insert a student in their own school");
+  assert.equal(inserted.split("\n").at(-1), "2", "A member can insert a student in their own school");
 
   runPsql(`
 BEGIN;
@@ -148,7 +148,7 @@ WITH changed AS (
 SELECT count(*) FROM changed;
 COMMIT;
 `);
-  assert.equal(changedRows.split("\\n").at(-1), "0", "School A must not update School B's student");
+  assert.equal(changedRows.split("\n").at(-1), "0", "School A must not update School B's student");
 
   runPsql(`
 BEGIN;
