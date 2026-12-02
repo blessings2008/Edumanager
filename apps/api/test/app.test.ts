@@ -760,3 +760,20 @@ test("GET school profile normalizes reader failures and never returns private er
   }
 });
 
+
+
+test("root route returns a lightweight service status response", async () => {
+  const app = buildApp(config, false);
+  try {
+    const response = await app.inject({ method: "GET", url: "/" });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), {
+      name: "EduManager API",
+      status: "ok",
+      health: "/health",
+      api: "/api/v1",
+    });
+  } finally {
+    await app.close();
+  }
+});
