@@ -97,6 +97,7 @@ export default function SchoolWorkspace({
 }) {
   const [selectedSchoolId, setSelectedSchoolId] = useState(schools[0]?.id ?? "");
   const [loadState, setLoadState] = useState<LoadState>({ status: "idle" });
+  const [retryCount, setRetryCount] = useState(0);
   const selectedSchool = useMemo(() => schools.find((school) => school.id === selectedSchoolId) ?? null, [schools, selectedSchoolId]);
 
   useEffect(() => {
@@ -116,7 +117,7 @@ export default function SchoolWorkspace({
       if (active) setLoadState({ status: "error", message: error instanceof Error ? error.message : "Unable to load this school's workspace." });
     });
     return () => { active = false; };
-  }, [selectedSchoolId, session.access_token]);
+  }, [selectedSchoolId, session.access_token, retryCount]);
 
   const data = loadState.status === "ready" ? loadState.data : null;
 
@@ -164,7 +165,7 @@ export default function SchoolWorkspace({
               <div className="workspace-error" role="alert">
                 <strong>Workspace data could not be loaded</strong>
                 <p>{loadState.message}</p>
-                <button type="button" onClick={() => setSelectedSchoolId((value) => value)}>Try again</button>
+                <button type="button" onClick={() => setRetryCount((value) => value + 1)}>Try again</button>
               </div>
             )}
             {data && (
