@@ -2,6 +2,7 @@ import type { FastifyRequest } from "fastify";
 import type { AuthenticationAdapter } from "../domain/authentication.js";
 import type { TenantContextResolver } from "../domain/tenant-authorization.js";
 import type { SchoolProfileReader } from "../domain/school-profile.js";
+import type { SchoolRecordResource, SchoolRecordsReader } from "../domain/school-records.js";
 
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
@@ -157,5 +158,59 @@ export function createSupabaseSchoolProfileReader(config: SupabaseAdapterConfig)
       timezone: row.timezone,
       status: row.status,
     };
+  };
+}
+
+
+const SCHOOL_RECORD_TABLES: Record<SchoolRecordResource, { table: string; select: string }> = {
+  "academic-years": {
+    table: "academic_years",
+    select: "id,school_id,name,starts_on,ends_on,status,created_at,updated_at",
+  },
+  "academic-terms": {
+    table: "academic_terms",
+    select: "id,school_id,academic_year_id,name,starts_on,ends_on,status,created_at,updated_at",
+  },
+  classes: {
+    table: "school_classes",
+    select: "id,school_id,academic_year_id,name,level_code,stream,capacity,status,created_at,updated_at",
+  },
+  students: {
+    table: "students",
+    select: "id,school_id,admission_number,first_name,last_name,other_names,date_of_birth,admission_date,status,created_at,updated_at",
+  },
+  guardians: {
+    table: "guardians",
+    select: "id,school_id,user_id,full_name,phone,email,created_at,updated_at",
+  },
+  "student-guardians": {
+    table: "student_guardians",
+    select: "id,school_id,student_id,guardian_id,relationship,is_primary,can_receive_sms,verified_at,created_at",
+  },
+  enrolments: {
+    table: "class_enrolments",
+    select: "id,school_id,student_id,class_id,academic_year_id,start_date,end_date,status,created_at,updated_at",
+  },
+};
+
+/** Read-only, paginated records; Postgres RLS remains the final tenant boundary. */
+export function createSupabaseSchoolRecordsReader(config: SupabaseAdapterConfig): SchoolRecordsReader {
+  const api = createDataApi(config);
+  return async (context, accessToken, resource, page) => {
+    if (typeof accessToken !== "string" || accessToken.length < 20 || !isUuid(context.schoolId)) return null;
+    const definition = SCHOOL_RECORD_TABLES[resource];
+    if (!definition) return null;
+    const params = new URLSearchParams({
+      select: definition.select,
+      school_id: `eq.${context.schoolId}`,
+      order: "created_at.desc",
+      limit: String(page.limit),
+      offset: String(page.offset),
+    });
+    const rows = await api.request<unknown>(
+      `/rest/v1/${definition.table}?${params.toString()}`,
+      accessToken,
+    );
+    return Array.isArray(rows) ? rows : null;
   };
 }
