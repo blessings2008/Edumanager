@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildApp } from "../src/app.js";
+import type { SchoolRecordsReader } from "../src/domain/school-records.js";
 
 const config = {
   port: 4000,
@@ -11,7 +12,7 @@ const config = {
 const schoolId = "a0000000-0000-4000-8000-000000000001";
 const accessToken = "valid.access.token.value";
 
-function dependencies(role = "school_admin", reader?: (...args: any[]) => Promise<unknown>) {
+function dependencies(role = "school_admin", reader?: SchoolRecordsReader) {
   return {
     authenticateRequest: async () => ({
       userId: "b0000000-0000-4000-8000-000000000002",
