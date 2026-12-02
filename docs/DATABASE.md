@@ -102,4 +102,4 @@ There are currently no users, schools, memberships or school records in the prod
 4. Add write endpoints only after matching API authorization, database policies and cross-school tests exist.
 5. Design a trusted audit-event write path and school-domain verification workflow.
 6. Add backups, restore drills, monitoring and operational alerts before a live school pilot.
-\n\n## Password recovery\n\nThe web client detects the Supabase Auth PASSWORD_RECOVERY event and displays a dedicated password update screen. Password updates require a matching password of at least 10 characters and are submitted directly to Supabase Auth using the active recovery session. This flow is included in PR #76.\n
+\n\n## Password recovery\n\nThe web client detects the Supabase Auth PASSWORD_RECOVERY event and displays a dedicated password update screen. Password updates require a matching password of at least 10 characters and are submitted directly to Supabase Auth using the active recovery session. This flow is included in PR #76 and deployed to Render.\n
