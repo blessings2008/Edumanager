@@ -217,3 +217,57 @@ test("Supabase school-record reader rejects missing session tokens", async () =>
   assert.equal(result, null);
   assert.equal(calls, 0);
 });
+
+
+test("Supabase user-school reader lists only the caller's RLS-visible active memberships", async () => {
+  let requestUrl: URL | null = null;
+  const reader = createSupabaseUserSchoolsReader({
+    ...config,
+    fetcher: async (input, init) => {
+      requestUrl = new URL(String(input));
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get("authorization"), "Bearer valid.access.token.value");
+      assert.equal(headers.get("apikey"), config.publishableKey);
+      return jsonResponse([{
+        role: "school_admin",
+        school: {
+          id: "d0000000-0000-4000-8000-000000000004",
+          name: "Day Star Academy",
+          slug: "day-star-academy",
+          country_code: "MW",
+          timezone: "Africa/Blantyre",
+          status: "active",
+        },
+      }]);
+    },
+  });
+  const result = await reader("b0000000-0000-4000-8000-000000000002", "valid.access.token.value");
+  assert.deepEqual(result, [{
+    id: "d0000000-0000-4000-8000-000000000004",
+    name: "Day Star Academy",
+    slug: "day-star-academy",
+    role: "school_admin",
+    countryCode: "MW",
+    timezone: "Africa/Blantyre",
+    status: "active",
+  }]);
+  assert.ok(requestUrl);
+  assert.equal(requestUrl.pathname, "/rest/v1/school_memberships");
+  assert.equal(requestUrl.searchParams.get("user_id"), "eq.b0000000-0000-4000-8000-000000000002");
+  assert.equal(requestUrl.searchParams.get("status"), "eq.active");
+  assert.ok(requestUrl.searchParams.get("select")?.includes("school:schools!school_memberships_school_id_fkey"));
+});
+
+test("Supabase user-school reader rejects a missing access token without network access", async () => {
+  let calls = 0;
+  const reader = createSupabaseUserSchoolsReader({
+    ...config,
+    fetcher: async () => {
+      calls += 1;
+      return jsonResponse([]);
+    },
+  });
+  const result = await reader("b0000000-0000-4000-8000-000000000002", undefined);
+  assert.equal(result, null);
+  assert.equal(calls, 0);
+});
