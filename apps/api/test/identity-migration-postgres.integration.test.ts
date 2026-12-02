@@ -223,4 +223,42 @@ $assertions$;
       "true",
     );
   });
+
+  await t.test("rolls back earlier migration DDL after an injected mid-file failure", () => {
+    resetSchema();
+    runPsql(initialMigration, { singleTransaction: true });
+    seedLegacyIdentityRows(false);
+
+    const firstAlignmentDdl = "ALTER TABLE public.users\n  ADD COLUMN IF NOT EXISTS email_verified_at timestamptz;";
+    assert.ok(
+      alignmentMigration.includes(firstAlignmentDdl),
+      "Expected the alignment migration to add email_verified_at before the injected failure point.",
+    );
+
+    const failingMigration = alignmentMigration.replace(
+      firstAlignmentDdl,
+      `${firstAlignmentDdl}\n\nSELECT 1 / 0;`,
+    );
+    const failure = runPsql(failingMigration, {
+      singleTransaction: true,
+      expectFailure: true,
+    });
+    assert.match(failure.stderr, /division by zero/i);
+
+    assert.equal(
+      query(`SELECT concat_ws('|',
+        EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'users' AND column_name = 'email_verified_at')::text,
+        (SELECT status FROM public.schools WHERE id = '${schoolId}'),
+        (SELECT role FROM public.school_memberships WHERE id = '${membershipId}'),
+        EXISTS (SELECT 1 FROM pg_constraint
+          WHERE conrelid = 'public.schools'::regclass AND conname = 'schools_status_check')::text,
+        EXISTS (SELECT 1 FROM pg_constraint
+          WHERE conrelid = 'public.school_memberships'::regclass AND conname = 'school_memberships_role_check')::text,
+        EXISTS (SELECT 1 FROM information_schema.columns
+          WHERE table_schema = 'public' AND table_name = 'school_domains' AND column_name = 'kind')::text
+      );`),
+      "false|onboarding|staff|true|true|false",
+    );
+  });
 });
