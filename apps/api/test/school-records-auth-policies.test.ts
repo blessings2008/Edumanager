@@ -31,6 +31,12 @@ test("school-record reads require an active mapped school administrator", () => 
   assert.match(migration, /app_user\.auth_user_id = \(SELECT auth\.uid\(\)\)/);
 });
 
+test("server-only transaction context membership policy is retained", () => {
+  assert.match(migration, /CREATE POLICY school_memberships_transaction_context_read/);
+  assert.match(migration, /current_setting\('app\.user_id', true\)/);
+  assert.match(migration, /current_setting\('app\.school_id', true\)/);
+});
+
 test("Supabase Data API grants read-only access to authenticated users", () => {
   assert.match(migration, /GRANT SELECT ON TABLE[\s\S]*TO authenticated/);
   assert.match(migration, /REVOKE INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON TABLE[\s\S]*FROM anon, authenticated/);
