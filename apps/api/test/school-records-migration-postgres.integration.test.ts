@@ -4,7 +4,7 @@ import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const databaseUrl = process.env.EDUMANAGER_MIGRATION_TEST_DATABASE_URL;
+const databaseUrl = process.env.EDUMANAGER_SCHOOL_RECORDS_TEST_DATABASE_URL;
 const skipReason = databaseUrl
   ? false
   : "Set EDUMANAGER_MIGRATION_TEST_DATABASE_URL to run disposable PostgreSQL school-record migration tests.";
