@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   createSupabaseAuthenticationAdapter,
   createSupabaseSchoolProfileReader,
+  createSupabaseSchoolRecordsReader,
   createSupabaseTenantContextResolver,
 } from "../src/persistence/supabase-adapters.js";
 
@@ -167,4 +168,52 @@ test("Supabase school profile reader maps only the requested school's public pro
     timezone: "Africa/Blantyre",
     status: "active",
   });
+});
+
+
+test("Supabase school-record reader uses a fixed table allowlist, tenant filter and bearer token", async () => {
+  const requestUrls: URL[] = [];
+  const reader = createSupabaseSchoolRecordsReader({
+    ...config,
+    fetcher: async (input, init) => {
+      requestUrls.push(new URL(String(input)));
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer valid.access.token.value");
+      assert.equal(new Headers(init?.headers).get("apikey"), config.publishableKey);
+      return jsonResponse([{ id: "student-1", school_id: "d0000000-0000-4000-8000-000000000004" }]);
+    },
+  });
+  const result = await reader({
+    userId: "b0000000-0000-4000-8000-000000000002",
+    schoolId: "d0000000-0000-4000-8000-000000000004",
+    membershipId: "c0000000-0000-4000-8000-000000000003",
+    role: "school_admin",
+  }, "valid.access.token.value", "students", { limit: 25, offset: 50 });
+
+  assert.deepEqual(result, [{ id: "student-1", school_id: "d0000000-0000-4000-8000-000000000004" }]);
+  const requestUrl = requestUrls[0];
+  assert.ok(requestUrl);
+  assert.equal(requestUrl.pathname, "/rest/v1/students");
+  assert.equal(requestUrl.searchParams.get("school_id"), "eq.d0000000-0000-4000-8000-000000000004");
+  assert.equal(requestUrl.searchParams.get("limit"), "25");
+  assert.equal(requestUrl.searchParams.get("offset"), "50");
+  assert.equal(requestUrl.searchParams.get("select"), "id,school_id,admission_number,first_name,last_name,other_names,date_of_birth,admission_date,status,created_at,updated_at");
+});
+
+test("Supabase school-record reader rejects missing session tokens", async () => {
+  let calls = 0;
+  const reader = createSupabaseSchoolRecordsReader({
+    ...config,
+    fetcher: async () => {
+      calls += 1;
+      return jsonResponse([]);
+    },
+  });
+  const result = await reader({
+    userId: "b0000000-0000-4000-8000-000000000002",
+    schoolId: "d0000000-0000-4000-8000-000000000004",
+    membershipId: "c0000000-0000-4000-8000-000000000003",
+    role: "school_admin",
+  }, undefined, "students", { limit: 10, offset: 0 });
+  assert.equal(result, null);
+  assert.equal(calls, 0);
 });

@@ -3,6 +3,7 @@ import { readConfig } from "./config.js";
 import {
   createSupabaseAuthenticationAdapter,
   createSupabaseSchoolProfileReader,
+  createSupabaseSchoolRecordsReader,
   createSupabaseTenantContextResolver,
 } from "./persistence/supabase-adapters.js";
 
@@ -18,6 +19,7 @@ const app = buildApp(config, true, supabase ? {
   authenticateRequest: createSupabaseAuthenticationAdapter(supabase),
   resolveTenantContext: createSupabaseTenantContextResolver(supabase),
   readSchoolProfile: createSupabaseSchoolProfileReader(supabase),
+  readSchoolRecords: createSupabaseSchoolRecordsReader(supabase),
 } : {});
 
 try {
