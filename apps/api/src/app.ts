@@ -12,6 +12,7 @@ export interface ApiDependencies {
   resolveTenantContext?: TenantContextResolver;
   readSchoolProfile?: SchoolProfileReader;
   readSchoolRecords?: SchoolRecordsReader;
+  listUserSchools?: UserSchoolsReader;
 }
 
 export function buildApp(config: ApiConfig, logger: boolean | object = true, dependencies: ApiDependencies = {}): FastifyInstance {
