@@ -38,6 +38,8 @@ BEGIN
 END
 $migration$;
 
+DROP POLICY IF EXISTS school_memberships_active_self_read ON public.school_memberships;
+
 -- Preserve the transaction-local membership policy for the separately
 -- configured server-only PostgreSQL path. PostgREST callers do not set these
 -- GUCs, so this policy cannot replace the auth.uid()-based membership policy.
