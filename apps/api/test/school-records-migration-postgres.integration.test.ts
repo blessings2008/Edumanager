@@ -121,9 +121,10 @@ SELECT set_config('app.user_id', '${userA}', true);
 SELECT set_config('app.school_id', '${schoolA}', true);
 INSERT INTO public.students (school_id, admission_number, first_name, last_name)
 VALUES ('${schoolA}', 'A-002', 'Second', 'Student');
+SELECT count(*) FROM public.students;
 COMMIT;
 `);
-  assert.ok(inserted.length >= 0);
+  assert.equal(inserted.split("\\n").at(-1), "2", "A member can insert a student in their own school");
 
   runPsql(`
 BEGIN;
