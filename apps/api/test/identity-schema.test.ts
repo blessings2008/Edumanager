@@ -18,6 +18,10 @@ const alignmentMigration = await readFile(
   new URL("../../../supabase/migrations/20261112153700_align_identity_schema_contracts.sql", import.meta.url),
   "utf8",
 );
+const authMappingMigration = await readFile(
+  new URL("../../../supabase/migrations/20261203090000_supabase_auth_identity_mapping.sql", import.meta.url),
+  "utf8",
+);
 
 function quotedValues(source: string): string[] {
   return [...source.matchAll(/'([^']+)'/g)].map((match) => match[1] ?? "").sort();
@@ -48,7 +52,6 @@ test("initial user and domain verification values match the shared contracts", (
     /verification_status text not null default 'pending'\s+check \(verification_status in \(([^)]*)\)\)/i,
     "domain verification constraint",
   );
-
   assert.deepEqual(userStatuses, [...USER_STATUSES].sort());
   assert.deepEqual(domainStatuses, [...SCHOOL_DOMAIN_VERIFICATION_STATUSES].sort());
 });
@@ -71,4 +74,15 @@ test("database columns required by user and school identity contracts exist", ()
   assert.match(alignmentMigration, /ADD COLUMN IF NOT EXISTS email_verified_at timestamptz/i);
   assert.match(initialMigration, /country_code char\(2\) not null/i);
   assert.match(initialMigration, /timezone text not null/i);
+});
+
+test("Supabase Auth identity mapping uses a unique provider subject and read-only RLS policies", () => {
+  assert.match(authMappingMigration, /ADD COLUMN IF NOT EXISTS auth_user_id uuid/i);
+  assert.match(authMappingMigration, /CREATE UNIQUE INDEX IF NOT EXISTS users_auth_user_id_unique_idx/i);
+  assert.match(authMappingMigration, /auth_user_id = \(SELECT auth\.uid\(\)\)/i);
+  assert.match(authMappingMigration, /CREATE POLICY school_memberships_authenticated_self_read/i);
+  assert.match(authMappingMigration, /CREATE POLICY schools_authenticated_active_member_read/i);
+  assert.match(authMappingMigration, /GRANT SELECT ON TABLE public\.users, public\.schools, public\.school_memberships TO authenticated/i);
+  assert.match(authMappingMigration, /REVOKE ALL ON TABLE public\.users, public\.schools, public\.school_memberships FROM anon/i);
+  assert.doesNotMatch(authMappingMigration, /GRANT (INSERT|UPDATE|DELETE|ALL)/i);
 });

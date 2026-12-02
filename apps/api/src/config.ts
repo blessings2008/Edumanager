@@ -5,6 +5,8 @@ export type ApiConfig = {
   host: string;
   webOrigins: string[];
   trustedProxies: string[];
+  supabaseUrl?: string;
+  supabasePublishableKey?: string;
 };
 
 type Environment = Record<string, string | undefined>;
@@ -23,45 +25,46 @@ function isValidIpOrCidr(value: string): boolean {
 export function readConfig(env: Environment = process.env): ApiConfig {
   const rawPort = env.API_PORT ?? "4000";
   const port = Number(rawPort);
-
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
     throw new Error("API_PORT must be an integer between 1 and 65535.");
   }
 
   const webOrigins = (env.WEB_ORIGIN ?? "http://localhost:5173")
-    .split(",")
-    .map((origin) => origin.trim())
-    .filter(Boolean);
-
-  if (webOrigins.length === 0) {
-    throw new Error("WEB_ORIGIN must contain at least one allowed origin.");
-  }
-
+    .split(",").map((origin) => origin.trim()).filter(Boolean);
+  if (webOrigins.length === 0) throw new Error("WEB_ORIGIN must contain at least one allowed origin.");
   for (const origin of webOrigins) {
     try {
       const parsed = new URL(origin);
-      if (![ "http:", "https:" ].includes(parsed.protocol)
-        || parsed.origin !== origin
-        || parsed.username !== ""
-        || parsed.password !== ""
-        || parsed.pathname !== "/"
-        || parsed.search !== ""
-        || parsed.hash !== "") {
-        throw new Error();
-      }
+      if (!["http:", "https:"].includes(parsed.protocol) || parsed.origin !== origin
+        || parsed.username !== "" || parsed.password !== "" || parsed.pathname !== "/"
+        || parsed.search !== "" || parsed.hash !== "") throw new Error();
     } catch {
       throw new Error(`WEB_ORIGIN must contain only HTTP(S) origins without paths or credentials: ${origin}`);
     }
   }
 
-  const trustedProxies = (env.TRUSTED_PROXIES ?? "")
-    .split(",")
-    .map((entry) => entry.trim())
-    .filter(Boolean);
-
+  const trustedProxies = (env.TRUSTED_PROXIES ?? "").split(",").map((entry) => entry.trim()).filter(Boolean);
   for (const proxy of trustedProxies) {
-    if (!isValidIpOrCidr(proxy)) {
-      throw new Error(`TRUSTED_PROXIES contains an invalid IP address or CIDR range: ${proxy}`);
+    if (!isValidIpOrCidr(proxy)) throw new Error(`TRUSTED_PROXIES contains an invalid IP address or CIDR range: ${proxy}`);
+  }
+
+  const supabaseUrl = env.SUPABASE_URL?.trim();
+  const supabasePublishableKey = env.SUPABASE_PUBLISHABLE_KEY?.trim();
+  if (Boolean(supabaseUrl) !== Boolean(supabasePublishableKey)) {
+    throw new Error("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY must be configured together.");
+  }
+  if (supabaseUrl) {
+    try {
+      const parsed = new URL(supabaseUrl);
+      const isHosted = parsed.protocol === "https:" && parsed.hostname.endsWith(".supabase.co");
+      const isLocal = parsed.protocol === "http:" && ["localhost", "127.0.0.1"].includes(parsed.hostname);
+      if ((!isHosted && !isLocal) || parsed.origin !== supabaseUrl || parsed.pathname !== "/"
+        || parsed.search || parsed.hash || parsed.username || parsed.password) throw new Error();
+    } catch {
+      throw new Error("SUPABASE_URL must be a valid Supabase project origin.");
+    }
+    if (!supabasePublishableKey || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(supabasePublishableKey)) {
+      throw new Error("SUPABASE_PUBLISHABLE_KEY must be a Supabase publishable key, not a secret or service-role key.");
     }
   }
 
@@ -70,5 +73,6 @@ export function readConfig(env: Environment = process.env): ApiConfig {
     host: env.API_HOST ?? "0.0.0.0",
     webOrigins,
     trustedProxies,
+    ...(supabaseUrl && supabasePublishableKey ? { supabaseUrl, supabasePublishableKey } : {}),
   };
 }

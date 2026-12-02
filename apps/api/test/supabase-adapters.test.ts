@@ -1,0 +1,170 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  createSupabaseAuthenticationAdapter,
+  createSupabaseSchoolProfileReader,
+  createSupabaseTenantContextResolver,
+} from "../src/persistence/supabase-adapters.js";
+
+const config = {
+  url: "https://project.supabase.co",
+  publishableKey: "sb_publishable_test_key",
+};
+
+function jsonResponse(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "Content-Type": "application/json" },
+  });
+}
+
+test("Supabase authentication rejects a missing bearer token without network access", async () => {
+  let calls = 0;
+  const adapter = createSupabaseAuthenticationAdapter({
+    ...config,
+    fetcher: async () => {
+      calls += 1;
+      return jsonResponse({});
+    },
+  });
+  const result = await adapter({ headers: {} } as never);
+  assert.equal(result, null);
+  assert.equal(calls, 0);
+});
+
+test("Supabase authentication verifies the access token and maps the Auth subject to an active app user", async () => {
+  const requests: Array<{ url: string; authorization: string | null; apikey: string | null }> = [];
+  const token = "valid.access.token.value";
+  const adapter = createSupabaseAuthenticationAdapter({
+    ...config,
+    fetcher: async (input, init) => {
+      const headers = new Headers(init?.headers);
+      requests.push({
+        url: String(input),
+        authorization: headers.get("authorization"),
+        apikey: headers.get("apikey"),
+      });
+      if (String(input).includes("/auth/v1/user")) {
+        return jsonResponse({ id: "a0000000-0000-4000-8000-000000000001" });
+      }
+      return jsonResponse([{ id: "b0000000-0000-4000-8000-000000000002", status: "active" }]);
+    },
+  });
+
+  const result = await adapter({
+    headers: { authorization: `Bearer ${token}` },
+  } as never);
+
+  assert.deepEqual(result, {
+    userId: "b0000000-0000-4000-8000-000000000002",
+    userStatus: "active",
+    accessToken: token,
+  });
+  assert.equal(requests.length, 2);
+  assert.ok(requests.every((request) => request.authorization === `Bearer ${token}`));
+  assert.ok(requests.every((request) => request.apikey === config.publishableKey));
+  assert.ok(requests[1].url.includes("auth_user_id=eq."));
+});
+
+test("Supabase authentication rejects valid Auth users without an active internal user mapping", async () => {
+  const adapter = createSupabaseAuthenticationAdapter({
+    ...config,
+    fetcher: async (input) => String(input).includes("/auth/v1/user")
+      ? jsonResponse({ id: "a0000000-0000-4000-8000-000000000001" })
+      : jsonResponse([]),
+  });
+  const result = await adapter({
+    headers: { authorization: "Bearer valid.access.token.value" },
+  } as never);
+  assert.equal(result, null);
+});
+
+test("Supabase tenant resolver requires one active membership and an active school", async () => {
+  const requests: string[] = [];
+  const resolver = createSupabaseTenantContextResolver({
+    ...config,
+    fetcher: async (input, init) => {
+      requests.push(String(input));
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer valid.access.token.value");
+      if (String(input).includes("/school_memberships?")) {
+        return jsonResponse([{
+          id: "c0000000-0000-4000-8000-000000000003",
+          user_id: "b0000000-0000-4000-8000-000000000002",
+          school_id: "d0000000-0000-4000-8000-000000000004",
+          role: "school_admin",
+          status: "active",
+        }]);
+      }
+      return jsonResponse([{ id: "d0000000-0000-4000-8000-000000000004", status: "active" }]);
+    },
+  });
+
+  const result = await resolver({
+    authenticatedUserId: "b0000000-0000-4000-8000-000000000002",
+    requestedSchoolId: "d0000000-0000-4000-8000-000000000004",
+    accessToken: "valid.access.token.value",
+  });
+
+  assert.deepEqual(result, {
+    userId: "b0000000-0000-4000-8000-000000000002",
+    schoolId: "d0000000-0000-4000-8000-000000000004",
+    membershipId: "c0000000-0000-4000-8000-000000000003",
+    role: "school_admin",
+  });
+  assert.equal(requests.length, 2);
+});
+
+test("Supabase tenant resolver denies missing or inactive membership and school records", async () => {
+  const resolver = createSupabaseTenantContextResolver({
+    ...config,
+    fetcher: async (input) => String(input).includes("/school_memberships?")
+      ? jsonResponse([{
+          id: "c0000000-0000-4000-8000-000000000003",
+          user_id: "b0000000-0000-4000-8000-000000000002",
+          school_id: "d0000000-0000-4000-8000-000000000004",
+          role: "school_admin",
+          status: "active",
+        }])
+      : jsonResponse([{ id: "d0000000-0000-4000-8000-000000000004", status: "suspended" }]),
+  });
+  const result = await resolver({
+    authenticatedUserId: "b0000000-0000-4000-8000-000000000002",
+    requestedSchoolId: "d0000000-0000-4000-8000-000000000004",
+    accessToken: "valid.access.token.value",
+  });
+  assert.equal(result, null);
+});
+
+test("Supabase school profile reader maps only the requested school's public profile fields", async () => {
+  const reader = createSupabaseSchoolProfileReader({
+    ...config,
+    fetcher: async (input, init) => {
+      assert.ok(String(input).includes("id=eq.d0000000-0000-4000-8000-000000000004"));
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer valid.access.token.value");
+      return jsonResponse([{
+        id: "d0000000-0000-4000-8000-000000000004",
+        name: "Day Star Academy",
+        slug: "day-star-academy",
+        country_code: "MW",
+        timezone: "Africa/Blantyre",
+        status: "active",
+        private_field: "must not leak",
+      }]);
+    },
+  });
+  const result = await reader({
+    userId: "b0000000-0000-4000-8000-000000000002",
+    schoolId: "d0000000-0000-4000-8000-000000000004",
+    membershipId: "c0000000-0000-4000-8000-000000000003",
+    role: "school_admin",
+  }, "valid.access.token.value");
+
+  assert.deepEqual(result, {
+    id: "d0000000-0000-4000-8000-000000000004",
+    name: "Day Star Academy",
+    slug: "day-star-academy",
+    countryCode: "MW",
+    timezone: "Africa/Blantyre",
+    status: "active",
+  });
+});
