@@ -82,7 +82,7 @@ The API currently uses Supabase Auth plus the RLS-protected Data API. Do not add
 
 The web frontend is now deployed on Render at https://edumanager-web-mvtd.onrender.com. Its production build uses the Supabase project URL and publishable key as browser-safe configuration, and calls https://edumanager-api-live.onrender.com for identity verification. The API's WEB_ORIGIN is set to the deployed frontend origin. The static-site service currently tracks feature/web-auth-session-onboarding; PR #73 has been merged to main, and the service branch should be switched to main during the next Render service maintenance pass.
 
-The web entry point now uses an invitation-only Supabase Auth sign-in flow with password reset, persisted PKCE sessions and sign-out. After sign-in, it calls GET /api/v1/me and GET /api/v1/me/schools. The latter returns only the caller's RLS-visible active memberships and the limited school profile fields needed for workspace selection; responses are not cached. It does not render the previous sample-data dashboard. If an Auth identity has no matching public.users mapping, the user sees an account-setup-pending state and no school data is shown.
+The web entry point now presents a sign-in-only Supabase Auth flow with password reset, persisted PKCE sessions and sign-out. It has no self-registration form. The Supabase project's global “Allow new users to sign up” setting still needs to be disabled manually in Auth settings; the connected Supabase management tools do not expose that setting, so it must not be assumed disabled. After sign-in, it calls GET /api/v1/me and GET /api/v1/me/schools. The latter returns only the caller's RLS-visible active memberships and the limited school profile fields needed for workspace selection; responses are not cached. It does not render the previous sample-data dashboard. If an Auth identity has no matching public.users mapping, the user sees an account-setup-pending state and no school data is shown.
 
 Before the first real login, configure the Supabase Auth Site URL and redirect allow-list to include https://edumanager-web-mvtd.onrender.com (and the local development origin if required). The available Supabase connector does not expose Auth URL-configuration or Admin invite operations, so the first administrator invitation must be completed through the Supabase Dashboard or a separately reviewed trusted provisioning workflow.
 
@@ -90,7 +90,7 @@ The intended first administrator email has been supplied by the founder. No Auth
 
 ## Account provisioning
 
-A Supabase Auth account alone is not an EduManager school account. A trusted onboarding process must create the matching public.users row with auth_user_id and create the school_memberships row. No public self-signup or email-based auto-linking is enabled.
+A Supabase Auth account alone is not an EduManager school account. A trusted onboarding process must create the matching public.users row with auth_user_id and create the school_memberships row. Email-based auto-linking is not enabled. The frontend has no public self-registration form, but the project-level Supabase Auth signup toggle must be disabled manually before pilot.
 
 There are currently no users, schools, memberships or school records in the production project. The next end-to-end verification requires a real Auth account and its explicitly provisioned school membership.
 
