@@ -317,7 +317,7 @@ CREATE POLICY guardians_active_member_tenant
     school_id = NULLIF(pg_catalog.current_setting('app.school_id', true), '')::uuid
     AND EXISTS (
       SELECT 1 FROM public.school_memberships membership
-      WHERE membership.school_id = student_guardians.school_id
+      WHERE membership.school_id = guardians.school_id
         AND membership.user_id = NULLIF(pg_catalog.current_setting('app.user_id', true), '')::uuid
         AND membership.status = 'active'
     )
