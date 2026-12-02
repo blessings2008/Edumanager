@@ -19,7 +19,8 @@
 | 20261202220659_supabase_auth_identity_mapping | Map Supabase Auth subjects to internal users and enable read-only identity RLS |
 | 20261202221434_school_records_foundation | Academic years, terms, classes, students, guardians, guardian links and class enrolments |
 | 20261202221440_school_records_authenticated_read_policies | Read-only school-record access for active school administrators and staff |
-| 20261202221854_scope_transaction_rls_to_runtime_role | Restrict transaction-local RLS policies to a dedicated non-login runtime role |\n| 20261202223550_index_school_record_foreign_keys | Add indexes covering composite class-enrolment and guardian-user foreign keys |
+| 20261202221854_scope_transaction_rls_to_runtime_role | Restrict transaction-local RLS policies to a dedicated non-login runtime role |
+| 20261202223550_index_school_record_foreign_keys | Add indexes covering composite class-enrolment and guardian-user foreign keys |
 
 All seven school-record tables were verified with RLS enabled. They currently contain zero rows. No school or student data has been seeded.
 
