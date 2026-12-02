@@ -141,11 +141,14 @@ BEGIN;
 SET LOCAL ROLE ${role};
 SELECT set_config('app.user_id', '${userA}', true);
 SELECT set_config('app.school_id', '${schoolA}', true);
-UPDATE public.students SET last_name = 'Changed'
-WHERE id = '${studentB}' RETURNING id;
+WITH changed AS (
+  UPDATE public.students SET last_name = 'Changed'
+  WHERE id = '${studentB}' RETURNING id
+)
+SELECT count(*) FROM changed;
 COMMIT;
 `);
-  assert.equal(changedRows, "", "School A must not update School B's student");
+  assert.equal(changedRows.split("\\n").at(-1), "0", "School A must not update School B's student");
 
   runPsql(`
 BEGIN;
