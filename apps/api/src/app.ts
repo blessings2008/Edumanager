@@ -4,11 +4,13 @@ import type { ApiConfig } from "./config.js";
 import { parseAuthenticatedPrincipal, type AuthenticationAdapter } from "./domain/authentication.js";
 import { parseTenantRequestContext, type TenantContextResolver } from "./domain/tenant-authorization.js";
 import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } from "./domain/school-profile.js";
+import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
   resolveTenantContext?: TenantContextResolver;
   readSchoolProfile?: SchoolProfileReader;
+  readSchoolRecords?: SchoolRecordsReader;
 }
 
 export function buildApp(config: ApiConfig, logger: boolean | object = true, dependencies: ApiDependencies = {}): FastifyInstance {
@@ -92,6 +94,17 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
   };
 
+  const requireSchoolRecordsRead = async (request: FastifyRequest, reply: FastifyReply) => {
+    const context = request.tenantContext;
+    if (!context) {
+      reply.code(401).send({ error: "Unauthorized", message: "Authentication is required." });
+      return;
+    }
+    if (!canReadSchoolRecords(context.role)) {
+      reply.code(403).send({ error: "Forbidden", message: "You do not have permission to read school records." });
+    }
+  };
+
   app.get("/health", async () => ({
     status: "ok",
     service: "edumanager-api",
@@ -138,6 +151,37 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return reply.code(503).send({ error: "Service Unavailable", message: "School profile access is temporarily unavailable." });
     }
     return profile;
+  });
+
+  app.get("/api/v1/schools/:schoolId/records/:resource", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolRecordsRead],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    const { resource: rawResource } = request.params as { resource?: unknown };
+    const resource = parseSchoolRecordResource(rawResource);
+    if (!resource) {
+      return reply.code(404).send({ error: "Not Found", message: "The requested school-record resource does not exist." });
+    }
+    const page = parseSchoolRecordPage(request.query);
+    if (!page) {
+      return reply.code(400).send({ error: "Bad Request", message: "Pagination must use limit 1–100 and offset 0–1000000." });
+    }
+    const reader = dependencies.readSchoolRecords;
+    if (!reader) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "School-record access is not configured." });
+    }
+    reply.header("Cache-Control", "no-store");
+    let records: unknown;
+    try {
+      records = await reader(context, request.authenticatedPrincipal?.accessToken, resource, page);
+    } catch (error) {
+      request.log.error({ err: error }, "School-record reader failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "School-record access is temporarily unavailable." });
+    }
+    if (!Array.isArray(records)) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "School-record access is temporarily unavailable." });
+    }
+    return { data: records, pagination: page };
   });
 
   app.setNotFoundHandler(async (_request, reply) => reply.code(404).send({
