@@ -19,7 +19,7 @@
 | 20261202220659_supabase_auth_identity_mapping | Map Supabase Auth subjects to internal users and enable read-only identity RLS |
 | 20261202221434_school_records_foundation | Academic years, terms, classes, students, guardians, guardian links and class enrolments |
 | 20261202221440_school_records_authenticated_read_policies | Read-only school-record access for active school administrators and staff |
-| 20261202221854_scope_transaction_rls_to_runtime_role | Restrict transaction-local RLS policies to a dedicated non-login runtime role |
+| 20261202221854_scope_transaction_rls_to_runtime_role | Restrict transaction-local RLS policies to a dedicated non-login runtime role |\n| 20261202223550_index_school_record_foreign_keys | Add indexes covering composite class-enrolment and guardian-user foreign keys |
 
 All seven school-record tables were verified with RLS enabled. They currently contain zero rows. No school or student data has been seeded.
 
@@ -77,11 +77,11 @@ The API currently uses Supabase Auth plus the RLS-protected Data API. Do not add
 - URL: https://edumanager-api-live.onrender.com
 - Runtime: Node 22.12.0
 - Port: 10000
-- Current deployment includes Supabase Auth, tenant resolution, school profile reads and paginated read-only school-record endpoints.
+- Current deployment includes Supabase Auth, tenant resolution, school profile reads, authenticated current-user school membership discovery (GET /api/v1/me/schools) and paginated read-only school-record endpoints.
 
 The web frontend is now deployed on Render at https://edumanager-web-mvtd.onrender.com. Its production build uses the Supabase project URL and publishable key as browser-safe configuration, and calls https://edumanager-api-live.onrender.com for identity verification. The API's WEB_ORIGIN is set to the deployed frontend origin. The static-site service currently tracks feature/web-auth-session-onboarding; PR #73 has been merged to main, and the service branch should be switched to main during the next Render service maintenance pass.
 
-The web entry point now uses an invitation-only Supabase Auth sign-in flow with password reset, persisted PKCE sessions and sign-out. After sign-in, it calls GET /api/v1/me. It does not render the previous sample-data dashboard. If an Auth identity has no matching public.users mapping, the user sees an account-setup-pending state and no school data is shown.
+The web entry point now uses an invitation-only Supabase Auth sign-in flow with password reset, persisted PKCE sessions and sign-out. After sign-in, it calls GET /api/v1/me and GET /api/v1/me/schools. The latter returns only the caller's RLS-visible active memberships and the limited school profile fields needed for workspace selection; responses are not cached. It does not render the previous sample-data dashboard. If an Auth identity has no matching public.users mapping, the user sees an account-setup-pending state and no school data is shown.
 
 Before the first real login, configure the Supabase Auth Site URL and redirect allow-list to include https://edumanager-web-mvtd.onrender.com (and the local development origin if required). The available Supabase connector does not expose Auth URL-configuration or Admin invite operations, so the first administrator invitation must be completed through the Supabase Dashboard or a separately reviewed trusted provisioning workflow.
 
