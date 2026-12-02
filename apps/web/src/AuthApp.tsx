@@ -7,9 +7,10 @@ import "./auth.css";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
+type SchoolMembership = { id: string; name: string; slug: string; role: string; countryCode: string; timezone: string; status: string };
 type IdentityState =
   | { status: "checking" }
-  | { status: "ready"; userId: string }
+  | { status: "ready"; userId: string; schools: SchoolMembership[] }
   | { status: "unprovisioned" }
   | { status: "error"; message: string };
 
