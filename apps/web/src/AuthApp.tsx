@@ -1,4 +1,5 @@
-import { FormEvent, useEffect, useState } from "react";
+import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { ArrowRight, BookOpen, CheckCircle2, Eye, EyeOff, GraduationCap, LockKeyhole, Mail, ShieldCheck, Sparkles } from "lucide-react";
 import { supabase } from "./supabase";
@@ -162,7 +163,7 @@ export default function AuthApp() {
           <span className="auth-eyebrow">SECURE CONNECTION</span>
           <h1>We couldn't verify your workspace.</h1>
           <p className="auth-description">{identity.message}</p>
-          <button className="auth-button" onClick={() => setIdentity({ status: "checking" })}>Try again <ArrowRight size={17} /></button>
+          <button className="auth-button" onClick={() => window.location.reload()}>Try again <ArrowRight size={17} /></button>
           <button className="auth-text-button" onClick={handleSignOut}>Sign out</button>
         </section>
       </main>
