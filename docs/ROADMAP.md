@@ -149,3 +149,15 @@ Admissions, online exams/CBT, timetables, assignments, library, payroll, transpo
 - [x] Add searchable notices, category/status filters, pinned updates, detail views and compose/publish preview.
 - [x] Add temporary in-browser archive and pin interactions.
 - [ ] Implement verified recipient targeting, consent/preferences, delivery adapters, read receipts, delivery history, persistence and school-scoped authorization.
+
+
+## Verified delivery update — 2026-12-03
+
+- Supabase Auth login/session handling, global identity mapping, authenticated membership discovery and the password-recovery implementation are merged to `main`. Recovery email delivery still needs an end-to-end verification.
+- The live Supabase project has seven recorded migrations and 12 RLS-enabled public tables; all currently contain zero rows. The Auth identity and school-record read-policy migrations are applied. No school or first administrator has been provisioned.
+- Authenticated read-only endpoints now cover academic years, academic terms, classes, students, guardians, student-guardian links and enrolments. The draft authenticated workspace PR #78 consumes the academic-years, academic-terms and classes endpoints with real loading/error/empty states; it remains unmerged and undeployed pending CI and Founder review.
+- The remaining Phase 1 gates are production least-privilege runtime-role verification, a complete policy/grant review, application-schema cross-school integration tests, and a safe school provisioning workflow. Read-only endpoints do not satisfy write-path or pilot-readiness criteria.
+- Render API is attached to `main`; Render web is still attached to `feature/web-auth-session-onboarding`. Neither service was changed in this session. Do not switch deployment branches or deploy PR #78 without Founder approval.
+- The Supabase security advisor currently reports informational no-policy findings for `school_domains` and `audit_events`. Keep them closed until a narrowly scoped server-side policy/use case is designed and tested.
+
+**Next dependency-aware work:** finish CI and review for PR #78; then add component-level tests for the authenticated workspace and verify the web/API journey in a controlled test tenant. Production school provisioning remains blocked on the Founder's pilot-school and administrator authorisation.
