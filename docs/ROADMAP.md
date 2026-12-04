@@ -161,3 +161,11 @@ Admissions, online exams/CBT, timetables, assignments, library, payroll, transpo
 - The Supabase security advisor currently reports informational no-policy findings for `school_domains` and `audit_events`. Keep them closed until a narrowly scoped server-side policy/use case is designed and tested.
 
 **Next dependency-aware work:** finish CI and review for PR #78; then add component-level tests for the authenticated workspace and verify the web/API journey in a controlled test tenant. Production school provisioning remains blocked on the Founder's pilot-school and administrator authorisation.
+
+
+### Verification refresh — 2026-12-04
+- [x] PR #78 authenticated academic workspace branch passes GitHub Actions tests, type-check and production build.
+- [ ] Founder review and merge of PR #78.
+- [ ] Controlled authenticated end-to-end verification using an explicitly authorised test tenant; do not create production school data for this check.
+- [ ] Align the live Render web deployment with an approved reviewed branch only after Founder approval. The live web service currently tracks `feature/web-auth-session-onboarding`; the API tracks `main`.
+- [ ] Complete runtime database-role/grant verification and application-schema cross-school tests before enabling school-record writes.
