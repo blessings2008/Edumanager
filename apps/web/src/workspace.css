@@ -146,3 +146,9 @@
 @media(max-width:680px){.school-invite-form{grid-template-columns:1fr}.school-invite-form .workspace-primary{width:100%}.school-invitation-row{flex-wrap:wrap}.school-invitation-row>div{flex-basis:100%}}
 
 .school-access-explainer{border:1px solid #e5ecee;background:#f8fafb;border-radius:11px;padding:15px 17px;margin:0 0 20px;color:#5d6d76;font-size:11px;line-height:1.7}.school-access-explainer strong{display:block;color:#304351;font-size:12px;margin-bottom:5px}.school-access-explainer p{margin:0 0 7px}.school-access-explainer ul{margin:0;padding-left:18px}.school-access-explainer li{padding:2px 0}
+
+/* Accessible, explicit multi-school selector */
+.workspace-school-select{position:relative;cursor:pointer}
+.workspace-school-select select{min-width:0;max-width:112px;width:112px;border:0;background:transparent;color:#314b53;font:600 10px "DM Sans",Arial,sans-serif;outline-offset:3px;cursor:pointer}
+.workspace-school-select select option{color:#243d44;background:#fff}
+@media(max-width:760px){.workspace-school-select select{max-width:48%;width:48%;font-size:10px}}
