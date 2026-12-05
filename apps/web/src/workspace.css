@@ -144,3 +144,5 @@
 .school-invitation-row button.invitation-decline{background:#f2f4f5;color:#6d7c84}
 .school-invitation-row button:disabled{opacity:.5;cursor:not-allowed}
 @media(max-width:680px){.school-invite-form{grid-template-columns:1fr}.school-invite-form .workspace-primary{width:100%}.school-invitation-row{flex-wrap:wrap}.school-invitation-row>div{flex-basis:100%}}
+
+.school-access-explainer{border:1px solid #e5ecee;background:#f8fafb;border-radius:11px;padding:15px 17px;margin:0 0 20px;color:#5d6d76;font-size:11px;line-height:1.7}.school-access-explainer strong{display:block;color:#304351;font-size:12px;margin-bottom:5px}.school-access-explainer p{margin:0 0 7px}.school-access-explainer ul{margin:0;padding-left:18px}.school-access-explainer li{padding:2px 0}
