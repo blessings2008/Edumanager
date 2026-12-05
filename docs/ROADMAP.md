@@ -169,3 +169,10 @@ Admissions, online exams/CBT, timetables, assignments, library, payroll, transpo
 - [ ] Controlled authenticated end-to-end verification using an explicitly authorised test tenant; do not create production school data for this check.
 - [ ] Align the live Render web deployment with an approved reviewed branch only after Founder approval. The live web service currently tracks `feature/web-auth-session-onboarding`; the API tracks `main`.
 - [ ] Complete runtime database-role/grant verification and application-schema cross-school tests before enabling school-record writes.
+
+
+### Verified workspace completeness improvement — 2026-12-05
+- [x] Fetch academic years, terms and classes using the API pagination contract instead of silently displaying only the first 100 records.
+- [x] Stop with an explicit limit message at 10,000 records rather than reporting incomplete totals as complete.
+- [ ] Add a dedicated frontend component-test setup and cover multi-page responses, malformed pages, membership switching and session expiry.
+- [ ] Complete controlled authenticated end-to-end verification; this remains blocked on an authorised test tenant/account and is not a reason to provision production school data.
