@@ -10,6 +10,7 @@ import "./workspace.css";
 import StudentProfile from "./StudentProfile";
 import StudentTransfers from "./StudentTransfers";
 import SchoolSchedules from "./SchoolSchedules";
+import SchoolInvitations from "./SchoolInvitations";
 
 export type SchoolMembership = {
   id: string; name: string; slug: string; schoolNumber: string; role: string;
@@ -248,7 +249,8 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   if (!schools.length) return <main className="school-onboarding-page"><section className="school-onboarding-card">
     <div className="workspace-brand"><span className="brand-mark"><GraduationCap size={22} /></span><strong>edu<span>manager</span></strong></div>
     <span className="workspace-eyebrow">FIRST-TIME SCHOOL SETUP</span><h1>Let’s register your school.</h1>
-    <p>Complete this one-time setup to create your school workspace. EduManager will automatically assign its permanent school number.</p>
+    <p>Create a school workspace, or accept an invitation from an existing school. Your account only gets school access after an invitation is accepted or a school is registered.</p>
+    <SchoolInvitations session={session} />
     {schoolSetupError && <div className="workspace-form-error" role="alert">{schoolSetupError}</div>}
     <form onSubmit={completeInitialSetup}>
       <div className="workspace-form-section"><strong>1. School identity</strong><span>Official details used to identify your institution.</span></div>
@@ -305,6 +307,8 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
         <header className="workspace-topbar"><div><span className="workspace-breadcrumb">{selectedSchool?.name ?? "School"}</span><span className="breadcrumb-divider">/</span><strong>{pageTitle}</strong></div><div className="workspace-top-actions"><span className="workspace-live"><i /> Live school data</span><button onClick={onSignOut} disabled={signingOut}><LogOut size={16} /> Sign out</button></div></header>
         <div className="workspace-content">
           <section className="workspace-page-heading"><div><span className="workspace-eyebrow">SCHOOL WORKSPACE</span><h1>{page === "Overview" ? `Welcome to ${selectedSchool?.name ?? "your school"}` : page}</h1><p>{page === "Overview" ? "A clear view of your school's academic records and activity." : page === "Students" ? "Manage student profiles and admission records." : page === "Academics" ? "Set up academic years and terms for your school." : page === "Transfers" ? "Verify student identities and manage school-to-school transfer requests." : page === "Schedules" ? "Create and manage uniquely numbered school timetables and schedule entries." : "Organise classes, streams and capacity."}</p></div>{canManage && setupComplete && page !== "Transfers" && page !== "Schedules" && <button className="workspace-primary" onClick={() => setModal(page === "Students" ? "student" : page === "Academics" ? "year" : "class")}><Plus size={17} />{page === "Students" ? "Register student" : page === "Academics" ? "Add academic year" : "Add class"}</button>}</section>
+          {canManage && <SchoolInvitations session={session} schoolId={selectedSchoolId} canManage={canManage} />}
+
 
           {notice && <div className="workspace-notice" role="status">{notice}<button onClick={() => setNotice("")}><X size={15} /></button></div>}
           {state.status === "loading" && <div className="workspace-loading"><span className="loading-spinner" />Loading your school's records…</div>}
