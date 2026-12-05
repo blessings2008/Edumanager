@@ -125,6 +125,11 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
     let values: Record<string, unknown> = { school_id: selectedSchool.id };
     if (modal === "student") {
       const textValue = (key: string) => String(form.get(key) ?? "").trim() || null;
+      if (Boolean(textValue("class_id")) !== Boolean(textValue("academic_year_id"))) {
+        setSaving(false);
+        setError("Select both an academic year and a class, or leave both unassigned.");
+        return;
+      }
       const { data: createdStudent, error: studentError } = await supabase.rpc("register_student", {
         p_school_id: selectedSchool.id,
         p_first_name: String(form.get("first_name") ?? "").trim(),
