@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import { CalendarRange, CheckCircle2, Clock3, Plus, RefreshCw, ShieldCheck } from "lucide-react";
 import { supabase } from "./supabase";
 
@@ -86,7 +87,7 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
 
   useEffect(() => { void load(); }, [schoolId]);
 
-  async function createSchedule(event: React.FormEvent<HTMLFormElement>) {
+  async function createSchedule(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !canManage) return;
     if (!scheduleDraft.name.trim() || !scheduleDraft.academic_year_id) {
@@ -111,7 +112,7 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
     setSelectedId(data.id);
   }
 
-  async function createEntry(event: React.FormEvent<HTMLFormElement>) {
+  async function createEntry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !canManage || !selectedSchedule) return;
     if (!entryDraft.class_id || !entryDraft.subject.trim()) { setError("Select a class and enter a subject."); return; }
