@@ -35,7 +35,7 @@ export function parseUserSchools(value: unknown): UserSchool[] | null {
     const timezone = entry.timezone, status = entry.status;
     if (!canonicalText(id, 128) || !canonicalText(name, 160)
       || !canonicalText(slug, 63) || !/^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])?$/.test(slug)
-      || !canonicalText(schoolNumber, 12) || !/^\\d{3,12}$/.test(schoolNumber)
+      || !canonicalText(schoolNumber, 12) || !/^\d{3,12}$/.test(schoolNumber)
       || typeof role !== "string" || !ROLES.includes(role)
       || typeof countryCode !== "string" || !/^[A-Z]{2}$/.test(countryCode)
       || !canonicalText(timezone, 64) || typeof status !== "string" || !STATUSES.includes(status)) return null;
