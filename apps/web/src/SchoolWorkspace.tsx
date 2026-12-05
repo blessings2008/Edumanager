@@ -61,21 +61,35 @@ function parseRows<T>(payload: unknown, parseRow: (value: unknown) => T | null):
   return rows as T[];
 }
 
+const SCHOOL_RECORD_PAGE_SIZE = 100;
+const SCHOOL_RECORD_MAX_ROWS = 10_000;
+
 async function loadResource<T>(
   schoolId: string,
   resource: string,
   accessToken: string,
   parseRow: (value: unknown) => T | null,
 ): Promise<T[]> {
-  const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/records/${resource}?limit=100&offset=0`, {
-    headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
-    cache: "no-store",
-  });
-  if (response.status === 401) throw new Error("Your session has expired. Sign out and sign in again.");
-  if (response.status === 403) throw new Error("Your school membership does not currently allow access to academic records.");
-  if (response.status === 503) throw new Error("School data is temporarily unavailable. Please try again shortly.");
-  if (!response.ok) throw new Error("EduManager could not load this school's academic records.");
-  return parseRows(await response.json() as unknown, parseRow);
+  const records: T[] = [];
+  for (let offset = 0; offset < SCHOOL_RECORD_MAX_ROWS; offset += SCHOOL_RECORD_PAGE_SIZE) {
+    const response = await fetch(
+      `${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/records/${resource}?limit=${SCHOOL_RECORD_PAGE_SIZE}&offset=${offset}`,
+      {
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+        cache: "no-store",
+      },
+    );
+    if (response.status === 401) throw new Error("Your session has expired. Sign out and sign in again.");
+    if (response.status === 403) throw new Error("Your school membership does not currently allow access to academic records.");
+    if (response.status === 503) throw new Error("School data is temporarily unavailable. Please try again shortly.");
+    if (!response.ok) throw new Error("EduManager could not load this school's academic records.");
+
+    const page = parseRows(await response.json() as unknown, parseRow);
+    records.push(...page);
+    if (page.length < SCHOOL_RECORD_PAGE_SIZE) return records;
+  }
+
+  throw new Error("This school has more than 10,000 records in one section. The workspace stopped rather than showing incomplete totals.");
 }
 
 function formatDate(value: string | null): string {
