@@ -173,6 +173,6 @@ Admissions, online exams/CBT, timetables, assignments, library, payroll, transpo
 
 ### Verified workspace completeness improvement — 2026-12-05
 - [x] Fetch academic years, terms and classes using the API pagination contract instead of silently displaying only the first 100 records.
-- [x] Stop with an explicit limit message at 10,000 records rather than reporting incomplete totals as complete.
+- [x] Verify the 10,000-record safety ceiling with a one-row probe, accepting exactly 10,000 records and rejecting overflow rather than reporting incomplete totals as complete.
 - [ ] Add a dedicated frontend component-test setup and cover multi-page responses, malformed pages, membership switching and session expiry.
 - [ ] Complete controlled authenticated end-to-end verification; this remains blocked on an authorised test tenant/account and is not a reason to provision production school data.
