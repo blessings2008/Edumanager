@@ -16,7 +16,7 @@ export type SchoolMembership = {
 type AcademicYear = { id: string; name: string; starts_on: string | null; ends_on: string | null; status: string };
 type AcademicTerm = { id: string; name: string; academic_year_id: string; starts_on: string | null; ends_on: string | null; status: string };
 type SchoolClass = { id: string; name: string; level_code: string | null; stream: string | null; capacity: number | null; status: string; academic_year_id?: string };
-type Student = { id: string; admission_number: string; first_name: string; last_name: string; other_names: string | null; date_of_birth: string | null; admission_date: string; status: string };
+type Student = { id: string; student_id_number: string; admission_number: string; first_name: string; last_name: string; other_names: string | null; date_of_birth: string | null; admission_date: string; status: string };
 type WorkspaceData = { years: AcademicYear[]; terms: AcademicTerm[]; classes: SchoolClass[]; students: Student[] };
 type Page = "Overview" | "Students" | "Academics" | "Classes";
 type LoadState = { status: "loading" } | { status: "ready"; data: WorkspaceData } | { status: "error"; message: string };
@@ -47,8 +47,8 @@ function parseClass(value: unknown): SchoolClass | null {
   return { id: value.id, name: value.name, level_code: stringOrNull(value.level_code), stream: stringOrNull(value.stream), capacity: typeof value.capacity === "number" ? value.capacity : null, status: value.status, academic_year_id: stringOrNull(value.academic_year_id) ?? undefined };
 }
 function parseStudent(value: unknown): Student | null {
-  if (!isRecord(value) || typeof value.id !== "string" || typeof value.admission_number !== "string" || typeof value.first_name !== "string" || typeof value.last_name !== "string" || typeof value.status !== "string" || typeof value.admission_date !== "string") return null;
-  return { id: value.id, admission_number: value.admission_number, first_name: value.first_name, last_name: value.last_name, other_names: stringOrNull(value.other_names), date_of_birth: stringOrNull(value.date_of_birth), admission_date: value.admission_date, status: value.status };
+  if (!isRecord(value) || typeof value.id !== "string" || typeof value.student_id_number !== "string" || typeof value.admission_number !== "string" || typeof value.first_name !== "string" || typeof value.last_name !== "string" || typeof value.status !== "string" || typeof value.admission_date !== "string") return null;
+  return { id: value.id, student_id_number: value.student_id_number, admission_number: value.admission_number, first_name: value.first_name, last_name: value.last_name, other_names: stringOrNull(value.other_names), date_of_birth: stringOrNull(value.date_of_birth), admission_date: value.admission_date, status: value.status };
 }
 async function loadResource<T>(schoolId: string, resource: string, token: string, parse: (row: unknown) => T | null): Promise<T[]> {
   const result: T[] = [];
@@ -83,6 +83,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState("");
+  const [studentAcademicYearId, setStudentAcademicYearId] = useState("");
   const [modal, setModal] = useState<"student" | "year" | "term" | "class" | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
@@ -110,7 +111,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
 
   const data = state.status === "ready" ? state.data : null;
   const filteredStudents = useMemo(() => (data?.students ?? []).filter((student) =>
-    [displayName(student), student.admission_number, student.status].join(" ").toLowerCase().includes(query.toLowerCase())
+    [displayName(student), student.student_id_number, student.admission_number, student.status].join(" ").toLowerCase().includes(query.toLowerCase())
   ), [data?.students, query]);
 
   async function saveRecord(event: FormEvent<HTMLFormElement>) {
@@ -124,8 +125,48 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
     let table = "";
     let values: Record<string, unknown> = { school_id: selectedSchool.id };
     if (modal === "student") {
-      table = "students";
-      values = { ...values, admission_number: String(form.get("admission_number") ?? "").trim(), first_name: String(form.get("first_name") ?? "").trim(), last_name: String(form.get("last_name") ?? "").trim(), other_names: String(form.get("other_names") ?? "").trim() || null, date_of_birth: String(form.get("date_of_birth") ?? "") || null, admission_date: String(form.get("admission_date") ?? ""), status: "active" };
+      const textValue = (key: string) => String(form.get(key) ?? "").trim() || null;
+      if (Boolean(textValue("class_id")) !== Boolean(textValue("academic_year_id"))) {
+        setSaving(false);
+        setError("Select both an academic year and a class, or leave both unassigned.");
+        return;
+      }
+      const { data: createdStudent, error: studentError } = await supabase.rpc("register_student", {
+        p_school_id: selectedSchool.id,
+        p_first_name: String(form.get("first_name") ?? "").trim(),
+        p_last_name: String(form.get("last_name") ?? "").trim(),
+        p_other_names: textValue("other_names"),
+        p_date_of_birth: textValue("date_of_birth"),
+        p_admission_date: textValue("admission_date"),
+        p_sex: textValue("sex"),
+        p_nationality: textValue("nationality"),
+        p_district: textValue("district"),
+        p_traditional_authority: textValue("traditional_authority"),
+        p_village: textValue("village"),
+        p_residential_address: textValue("residential_address"),
+        p_student_phone: textValue("student_phone"),
+        p_student_email: textValue("student_email"),
+        p_previous_school: textValue("previous_school"),
+        p_guardian_1_name: textValue("guardian_1_name"),
+        p_guardian_1_relationship: textValue("guardian_1_relationship"),
+        p_guardian_1_phone: textValue("guardian_1_phone"),
+        p_guardian_1_email: textValue("guardian_1_email"),
+        p_guardian_2_name: textValue("guardian_2_name"),
+        p_guardian_2_relationship: textValue("guardian_2_relationship"),
+        p_guardian_2_phone: textValue("guardian_2_phone"),
+        p_guardian_2_email: textValue("guardian_2_email"),
+        p_class_id: textValue("class_id"),
+        p_academic_year_id: textValue("academic_year_id"),
+      });
+      setSaving(false);
+      if (studentError) {
+        setError(studentError.message.includes("not authorized") ? "Only an active school owner or administrator can register students." : studentError.message.includes("class") ? studentError.message : "We couldn't register this student. Check the details and try again.");
+        return;
+      }
+      const record = Array.isArray(createdStudent) ? createdStudent[0] : createdStudent;
+      const identifiers = isRecord(record) ? `Student ID: ${String(record.student_id_number ?? "assigned")} · Admission No: ${String(record.admission_number ?? "assigned")}` : "Both student numbers have been assigned.";
+      setModal(null); setNotice(`Student registered successfully. ${identifiers}`); reload();
+      return;
     } else if (modal === "year") {
       table = "academic_years";
       values = { ...values, name: String(form.get("name") ?? "").trim(), starts_on: String(form.get("starts_on") ?? ""), ends_on: String(form.get("ends_on") ?? ""), status: "active" };
@@ -175,7 +216,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
             </div>
             <div className="workspace-dashboard-grid">
               <section className="workspace-card"><div className="workspace-card-heading"><div><h2>Recent students</h2><p>Latest student registrations</p></div><button onClick={() => setPage("Students")}>View all</button></div>
-                {data.students.length ? <div className="workspace-table-wrap"><table><thead><tr><th>STUDENT</th><th>ADMISSION NO.</th><th>STATUS</th></tr></thead><tbody>{data.students.slice(0,5).map((student) => <tr key={student.id}><td><strong>{displayName(student)}</strong></td><td>{student.admission_number}</td><td><span className={`record-status status-${student.status}`}>{student.status}</span></td></tr>)}</tbody></table></div> : <EmptyState title="No students registered yet" detail="Register your first student to start building your school's records." action={canManage ? () => setModal("student") : undefined} actionLabel="Register student" />}</section>
+                {data.students.length ? <div className="workspace-table-wrap"><table><thead><tr><th>STUDENT</th><th>STUDENT ID</th><th>ADMISSION NO.</th><th>STATUS</th></tr></thead><tbody>{data.students.slice(0,5).map((student) => <tr key={student.id}><td><strong>{displayName(student)}</strong></td><td>{student.student_id_number}</td><td>{student.admission_number}</td><td><span className={`record-status status-${student.status}`}>{student.status}</span></td></tr>)}</tbody></table></div> : <EmptyState title="No students registered yet" detail="Register your first student to start building your school's records." action={canManage ? () => setModal("student") : undefined} actionLabel="Register student" />}</section>
               <section className="workspace-card"><div className="workspace-card-heading"><div><h2>Academic setup</h2><p>Years, terms and classes</p></div><button onClick={() => setPage("Academics")}>Manage</button></div>
                 <div className="setup-list"><div><CalendarRange size={18} /><span><strong>{data.years.length} academic years</strong><small>{data.years.find((year) => year.status === "active")?.name ?? "No active academic year"}</small></span></div><div><BookOpen size={18} /><span><strong>{data.terms.length} academic terms</strong><small>Term structure configured for your school</small></span></div><div><Layers3 size={18} /><span><strong>{data.classes.length} classes</strong><small>Class and stream structure</small></span></div></div>
                 {!data.years.length && canManage && <button className="workspace-inline-action" onClick={() => setModal("year")}><Plus size={15} /> Set up academic year</button>}
@@ -185,7 +226,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
           </>}
 
           {data && page === "Students" && <section className="workspace-card workspace-list-card"><div className="workspace-card-heading"><div><h2>Student register</h2><p>{data.students.length} student records in this school</p></div>{canManage && <button className="workspace-primary compact" onClick={() => setModal("student")}><Plus size={16} /> Register student</button>}</div><div className="workspace-search"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by student name or admission number" /></div>
-            {filteredStudents.length ? <div className="workspace-table-wrap"><table><thead><tr><th>STUDENT</th><th>ADMISSION NO.</th><th>DATE OF BIRTH</th><th>ADMISSION DATE</th><th>STATUS</th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><strong>{displayName(student)}</strong></td><td>{student.admission_number}</td><td>{formatDate(student.date_of_birth)}</td><td>{formatDate(student.admission_date)}</td><td><span className={`record-status status-${student.status}`}>{student.status}</span></td></tr>)}</tbody></table></div> : <EmptyState title={query ? "No matching students" : "No students registered yet"} detail={query ? "Try a different name or admission number." : "Student records added here will belong to this school."} action={!query && canManage ? () => setModal("student") : undefined} actionLabel="Register student" />}</section>}
+            {filteredStudents.length ? <div className="workspace-table-wrap"><table><thead><tr><th>STUDENT</th><th>STUDENT ID</th><th>ADMISSION NO.</th><th>DATE OF BIRTH</th><th>ADMISSION DATE</th><th>STATUS</th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><strong>{displayName(student)}</strong></td><td>{student.student_id_number}</td><td>{student.admission_number}</td><td>{formatDate(student.date_of_birth)}</td><td>{formatDate(student.admission_date)}</td><td><span className={`record-status status-${student.status}`}>{student.status}</span></td></tr>)}</tbody></table></div> : <EmptyState title={query ? "No matching students" : "No students registered yet"} detail={query ? "Try a different name or admission number." : "Student records added here will belong to this school."} action={!query && canManage ? () => setModal("student") : undefined} actionLabel="Register student" />}</section>}
 
           {data && page === "Academics" && <div className="workspace-academic-grid"><section className="workspace-card"><div className="workspace-card-heading"><div><h2>Academic years</h2><p>Define the school's academic calendar</p></div>{canManage && <button className="workspace-primary compact" onClick={() => setModal("year")}><Plus size={15} /> Add year</button>}</div>{data.years.length ? <div className="workspace-record-list">{data.years.map((year) => <article key={year.id}><div><strong>{year.name}</strong><small>{formatDate(year.starts_on)} – {formatDate(year.ends_on)}</small></div><span className={`record-status status-${year.status}`}>{year.status}</span></article>)}</div> : <EmptyState title="No academic years yet" detail="Create an academic year before setting up terms and classes." action={canManage ? () => setModal("year") : undefined} actionLabel="Add academic year" />}</section>
             <section className="workspace-card"><div className="workspace-card-heading"><div><h2>Academic terms</h2><p>Terms within each academic year</p></div>{canManage && <button className="workspace-primary compact" disabled={!data.years.length} onClick={() => setModal("term")}><Plus size={15} /> Add term</button>}</div>{data.terms.length ? <div className="workspace-record-list">{data.terms.map((term) => <article key={term.id}><div><strong>{term.name}</strong><small>{data.years.find((year) => year.id === term.academic_year_id)?.name ?? "Academic year"} · {formatDate(term.starts_on)} – {formatDate(term.ends_on)}</small></div><span className={`record-status status-${term.status}`}>{term.status}</span></article>)}</div> : <EmptyState title="No academic terms yet" detail="Add terms after creating an academic year." action={canManage && data.years.length ? () => setModal("term") : undefined} actionLabel="Add term" />}</section></div>}
@@ -199,7 +240,28 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
       {modal && <div className="workspace-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { setModal(null); setError(""); } }}><section className="workspace-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="workspace-modal-heading"><div><span className="workspace-eyebrow">SCHOOL RECORDS</span><h2 id="modal-title">{modal === "student" ? "Register a student" : modal === "year" ? "Add academic year" : modal === "term" ? "Add academic term" : "Add a class"}</h2></div><button onClick={() => { setModal(null); setError(""); }} aria-label="Close"><X size={19} /></button></div>
         {error && <div className="workspace-form-error" role="alert">{error}</div>}
         <form onSubmit={saveRecord}>
-          {modal === "student" && <><label>Admission number<input name="admission_number" required maxLength={40} placeholder="e.g. EMA-2026-001" /></label><div className="workspace-form-row"><label>First name<input name="first_name" required maxLength={80} /></label><label>Last name<input name="last_name" required maxLength={80} /></label></div><label>Other names (optional)<input name="other_names" maxLength={100} /></label><div className="workspace-form-row"><label>Date of birth<input name="date_of_birth" type="date" /></label><label>Admission date<input name="admission_date" type="date" required defaultValue={new Date().toISOString().slice(0,10)} /></label></div></>}
+          {modal === "student" && <>
+            <div className="workspace-form-section"><strong>Student details</strong><span>Both student numbers are generated automatically after a successful registration.</span></div>
+            <div className="workspace-form-row"><label>First name *<input name="first_name" required maxLength={80} /></label><label>Last name *<input name="last_name" required maxLength={80} /></label></div>
+            <label>Other names<input name="other_names" maxLength={100} /></label>
+            <div className="workspace-form-row"><label>Date of birth<input name="date_of_birth" type="date" /></label><label>Admission date *<input name="admission_date" type="date" required defaultValue={new Date().toISOString().slice(0,10)} /></label></div>
+            <div className="workspace-form-row"><label>Sex<select name="sex" defaultValue=""><option value="">Select (optional)</option><option value="Female">Female</option><option value="Male">Male</option><option value="Prefer not to say">Prefer not to say</option></select></label><label>Nationality<input name="nationality" maxLength={80} placeholder="e.g. Malawian" /></label></div>
+            <div className="workspace-form-section"><strong>Home and contact information</strong><span>Optional details help the school keep an accurate student record.</span></div>
+            <div className="workspace-form-row"><label>District<input name="district" maxLength={80} /></label><label>Traditional authority<input name="traditional_authority" maxLength={100} /></label></div>
+            <div className="workspace-form-row"><label>Village / area<input name="village" maxLength={100} /></label><label>Residential address<input name="residential_address" maxLength={200} /></label></div>
+            <div className="workspace-form-row"><label>Student phone<input name="student_phone" type="tel" maxLength={40} /></label><label>Student email<input name="student_email" type="email" maxLength={254} /></label></div>
+            <label>Previous school<input name="previous_school" maxLength={160} /></label>
+            <div className="workspace-form-section"><strong>Parent / guardian 1</strong><span>At least one parent or guardian is recommended.</span></div>
+            <label>Full name<input name="guardian_1_name" maxLength={160} /></label>
+            <div className="workspace-form-row"><label>Relationship<input name="guardian_1_relationship" maxLength={60} placeholder="e.g. Mother, Father, Guardian" /></label><label>Phone number<input name="guardian_1_phone" type="tel" maxLength={40} /></label></div>
+            <label>Email address<input name="guardian_1_email" type="email" maxLength={254} /></label>
+            <div className="workspace-form-section"><strong>Alternative contact (optional)</strong><span>Useful when the primary guardian cannot be reached.</span></div>
+            <label>Full name<input name="guardian_2_name" maxLength={160} /></label>
+            <div className="workspace-form-row"><label>Relationship<input name="guardian_2_relationship" maxLength={60} /></label><label>Phone number<input name="guardian_2_phone" type="tel" maxLength={40} /></label></div>
+            <label>Email address<input name="guardian_2_email" type="email" maxLength={254} /></label>
+            <div className="workspace-form-section"><strong>Class placement (optional)</strong><span>You can assign the student to a class now or later.</span></div>
+            <div className="workspace-form-row"><label>Academic year<select name="academic_year_id" value={studentAcademicYearId} onChange={(event) => setStudentAcademicYearId(event.target.value)}><option value="">Not assigned</option>{data?.years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label><label>Class<select name="class_id" defaultValue=""><option value="">Not assigned</option>{data?.classes.filter((item) => item.status === "active" && item.academic_year_id === studentAcademicYearId).map((item) => <option key={item.id} value={item.id}>{item.name}{item.stream ? ` · ${item.stream}` : ""}</option>)}</select></label></div>
+          </>}
           {modal === "year" && <><label>Academic year name<input name="name" required placeholder="e.g. 2027 Academic Year" maxLength={80} /></label><div className="workspace-form-row"><label>Start date<input name="starts_on" type="date" required /></label><label>End date<input name="ends_on" type="date" required /></label></div></>}
           {modal === "term" && <><label>Academic year<select name="academic_year_id" required defaultValue=""><option value="" disabled>Select academic year</option>{data?.years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label><label>Term name<input name="name" required placeholder="e.g. Term 1" maxLength={80} /></label><div className="workspace-form-row"><label>Start date<input name="starts_on" type="date" required /></label><label>End date<input name="ends_on" type="date" required /></label></div></>}
           {modal === "class" && <><label>Academic year<select name="academic_year_id" required defaultValue=""><option value="" disabled>Select academic year</option>{data?.years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label><label>Class name<input name="name" required placeholder="e.g. Standard 1" maxLength={80} /></label><div className="workspace-form-row"><label>Level code (optional)<input name="level_code" placeholder="e.g. STD1" maxLength={30} /></label><label>Stream (optional)<input name="stream" placeholder="e.g. North" maxLength={40} /></label></div><label>Capacity (optional)<input name="capacity" type="number" min="1" max="500" /></label></>}

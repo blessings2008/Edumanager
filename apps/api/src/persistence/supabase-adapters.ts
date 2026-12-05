@@ -178,7 +178,7 @@ const SCHOOL_RECORD_TABLES: Record<SchoolRecordResource, { table: string; select
   },
   students: {
     table: "students",
-    select: "id,school_id,admission_number,first_name,last_name,other_names,date_of_birth,admission_date,status,created_at,updated_at",
+    select: "id,school_id,student_id_number,admission_number,first_name,last_name,other_names,date_of_birth,admission_date,status,created_at,updated_at",
   },
   guardians: {
     table: "guardians",
