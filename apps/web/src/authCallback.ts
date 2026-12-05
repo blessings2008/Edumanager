@@ -15,6 +15,7 @@ export function getAuthCallbackMode(location: AuthCallbackLocation): AuthCallbac
   // Password recovery uses the site root so static hosting never has to resolve
   // a nested route. Supabase's PKCE code can coexist with this marker.
   if (query.get("auth")?.toLowerCase() === "recovery") return "recovery";
+  if (query.get("auth")?.toLowerCase() === "signup") return null;
 
   const callbackType = (query.get("type") || hash.get("type") || "").toLowerCase();
 
