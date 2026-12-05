@@ -19,7 +19,7 @@ type IdentityState =
 export default function AuthApp() {
   const [session, setSession] = useState<Session | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
-  const [credentialMode, setCredentialMode] = useState<"invite" | "recovery" | null>(() => getAuthCallbackMode(window.location));
+  const [credentialMode, setCredentialMode] = useState<"invite" | "recovery" | "error" | null>(() => getAuthCallbackMode(window.location));
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [email, setEmail] = useState("madalitsotambala2@gmail.com");
@@ -161,6 +161,26 @@ export default function AuthApp() {
   }
 
   if (!sessionReady) return <div className="auth-loading">Preparing your secure workspace…</div>;
+
+  if (credentialMode === "error") {
+    const callbackError = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("error_description")
+      || new URLSearchParams(window.location.search).get("error_description");
+    const expired = /expired|invalid|one.time|token not found/i.test(callbackError || "");
+    return (
+      <main className="auth-page">
+        <section className="auth-card account-card">
+          <Brand />
+          <div className="pending-icon"><LockKeyhole size={24} /></div>
+          <span className="auth-eyebrow">SECURE LINK CHECK</span>
+          <h1>{expired ? "This link has expired or was already used." : "We couldn't verify this link."}</h1>
+          <p className="auth-description">{expired
+            ? "This sign-in link can only be used once and is no longer valid. Return to sign in and request a fresh password-reset link when available."
+            : "Supabase returned an error while verifying this sign-in link. Return to sign in and try again with a fresh link."}</p>
+          <button className="auth-button" onClick={() => { setCredentialMode(null); window.history.replaceState({}, document.title, window.location.origin); }}>Return to sign in <ArrowRight size={17} /></button>
+        </section>
+      </main>
+    );
+  }
 
   if (credentialMode && session) {
     return (
