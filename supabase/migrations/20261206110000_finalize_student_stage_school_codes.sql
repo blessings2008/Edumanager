@@ -1,3 +1,10 @@
+-- Reset the sequence so an empty fresh database receives school number 001.
+select setval(
+  'public.school_number_seq',
+  coalesce((select max(school_number::bigint) from public.schools where school_number ~ '^[0-9]+$'), 1),
+  exists(select 1 from public.schools where school_number ~ '^[0-9]+$')
+);
+
 -- Finalize immutable school codes and derive the permanent stage from the
 -- student's first class placement (not later promotions).
 -- school numbers. The ID never changes during academic progression.
