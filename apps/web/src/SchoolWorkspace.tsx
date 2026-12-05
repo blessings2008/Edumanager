@@ -1,239 +1,215 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { BookOpen, CalendarDays, GraduationCap, LogOut, School, ShieldCheck } from "lucide-react";
+import {
+  Activity, BookOpen, CalendarDays, ChevronDown, GraduationCap, LayoutDashboard,
+  LogOut, Plus, School, Search, ShieldCheck, Users, X, Layers3, CalendarRange,
+} from "lucide-react";
+import { supabase } from "./supabase";
 import "./workspace.css";
 
 export type SchoolMembership = {
-  id: string;
-  name: string;
-  slug: string;
-  role: string;
-  countryCode: string;
-  timezone: string;
-  status: string;
+  id: string; name: string; slug: string; role: string;
+  countryCode: string; timezone: string; status: string;
 };
 
 type AcademicYear = { id: string; name: string; starts_on: string | null; ends_on: string | null; status: string };
 type AcademicTerm = { id: string; name: string; academic_year_id: string; starts_on: string | null; ends_on: string | null; status: string };
-type SchoolClass = { id: string; name: string; level_code: string | null; stream: string | null; capacity: number | null; status: string };
-type WorkspaceData = { years: AcademicYear[]; terms: AcademicTerm[]; classes: SchoolClass[] };
-type LoadState =
-  | { status: "idle" | "loading" }
-  | { status: "ready"; data: WorkspaceData }
-  | { status: "error"; message: string };
+type SchoolClass = { id: string; name: string; level_code: string | null; stream: string | null; capacity: number | null; status: string; academic_year_id?: string };
+type Student = { id: string; admission_number: string; first_name: string; last_name: string; other_names: string | null; date_of_birth: string | null; admission_date: string; status: string };
+type WorkspaceData = { years: AcademicYear[]; terms: AcademicTerm[]; classes: SchoolClass[]; students: Student[] };
+type Page = "Overview" | "Students" | "Academics" | "Classes";
+type LoadState = { status: "loading" } | { status: "ready"; data: WorkspaceData } | { status: "error"; message: string };
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
+const PAGE_SIZE = 100;
+const nav = [
+  { label: "Overview" as Page, icon: LayoutDashboard, group: "WORKSPACE" },
+  { label: "Students" as Page, icon: Users, group: "WORKSPACE" },
+  { label: "Academics" as Page, icon: BookOpen, group: "ACADEMICS" },
+  { label: "Classes" as Page, icon: Layers3, group: "ACADEMICS" },
+];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
-
-function optionalString(value: unknown): string | null {
-  return typeof value === "string" ? value : null;
-}
-
-function parseAcademicYear(value: unknown): AcademicYear | null {
+function stringOrNull(value: unknown): string | null { return typeof value === "string" ? value : null; }
+function parseYear(value: unknown): AcademicYear | null {
   if (!isRecord(value) || typeof value.id !== "string" || typeof value.name !== "string" || typeof value.status !== "string") return null;
-  return { id: value.id, name: value.name, starts_on: optionalString(value.starts_on), ends_on: optionalString(value.ends_on), status: value.status };
+  return { id: value.id, name: value.name, starts_on: stringOrNull(value.starts_on), ends_on: stringOrNull(value.ends_on), status: value.status };
 }
-
-function parseAcademicTerm(value: unknown): AcademicTerm | null {
+function parseTerm(value: unknown): AcademicTerm | null {
   if (!isRecord(value) || typeof value.id !== "string" || typeof value.name !== "string" || typeof value.academic_year_id !== "string" || typeof value.status !== "string") return null;
-  return { id: value.id, name: value.name, academic_year_id: value.academic_year_id, starts_on: optionalString(value.starts_on), ends_on: optionalString(value.ends_on), status: value.status };
+  return { id: value.id, name: value.name, academic_year_id: value.academic_year_id, starts_on: stringOrNull(value.starts_on), ends_on: stringOrNull(value.ends_on), status: value.status };
 }
-
-function parseSchoolClass(value: unknown): SchoolClass | null {
+function parseClass(value: unknown): SchoolClass | null {
   if (!isRecord(value) || typeof value.id !== "string" || typeof value.name !== "string" || typeof value.status !== "string") return null;
-  return {
-    id: value.id,
-    name: value.name,
-    level_code: optionalString(value.level_code),
-    stream: optionalString(value.stream),
-    capacity: typeof value.capacity === "number" && Number.isFinite(value.capacity) ? value.capacity : null,
-    status: value.status,
-  };
+  return { id: value.id, name: value.name, level_code: stringOrNull(value.level_code), stream: stringOrNull(value.stream), capacity: typeof value.capacity === "number" ? value.capacity : null, status: value.status, academic_year_id: stringOrNull(value.academic_year_id) ?? undefined };
 }
-
-function parseRows<T>(payload: unknown, parseRow: (value: unknown) => T | null): T[] {
-  if (!isRecord(payload) || !Array.isArray(payload.data)) throw new Error("The school data response was incomplete.");
-  const rows = payload.data.map(parseRow);
-  if (rows.some((row) => row === null)) throw new Error("The school data response contained an invalid record.");
-  return rows as T[];
+function parseStudent(value: unknown): Student | null {
+  if (!isRecord(value) || typeof value.id !== "string" || typeof value.admission_number !== "string" || typeof value.first_name !== "string" || typeof value.last_name !== "string" || typeof value.status !== "string" || typeof value.admission_date !== "string") return null;
+  return { id: value.id, admission_number: value.admission_number, first_name: value.first_name, last_name: value.last_name, other_names: stringOrNull(value.other_names), date_of_birth: stringOrNull(value.date_of_birth), admission_date: value.admission_date, status: value.status };
 }
-
-const SCHOOL_RECORD_PAGE_SIZE = 100;
-const SCHOOL_RECORD_MAX_ROWS = 10_000;
-
-async function loadResource<T>(
-  schoolId: string,
-  resource: string,
-  accessToken: string,
-  parseRow: (value: unknown) => T | null,
-): Promise<T[]> {
-  const records: T[] = [];
-  for (let offset = 0; offset < SCHOOL_RECORD_MAX_ROWS; offset += SCHOOL_RECORD_PAGE_SIZE) {
-    const response = await fetch(
-      `${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/records/${resource}?limit=${SCHOOL_RECORD_PAGE_SIZE}&offset=${offset}`,
-      {
-        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
-        cache: "no-store",
-      },
-    );
-    if (response.status === 401) throw new Error("Your session has expired. Sign out and sign in again.");
-    if (response.status === 403) throw new Error("Your school membership does not currently allow access to academic records.");
-    if (response.status === 503) throw new Error("School data is temporarily unavailable. Please try again shortly.");
-    if (!response.ok) throw new Error("EduManager could not load this school's academic records.");
-
-    const page = parseRows(await response.json() as unknown, parseRow);
-    records.push(...page);
-    if (page.length < SCHOOL_RECORD_PAGE_SIZE) return records;
+async function loadResource<T>(schoolId: string, resource: string, token: string, parse: (row: unknown) => T | null): Promise<T[]> {
+  const result: T[] = [];
+  for (let offset = 0; offset < 10000; offset += PAGE_SIZE) {
+    const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/records/${resource}?limit=${PAGE_SIZE}&offset=${offset}`, { headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, cache: "no-store" });
+    if (response.status === 401) throw new Error("Your session has expired. Please sign in again.");
+    if (response.status === 403) throw new Error("Your membership does not have permission to view these records.");
+    if (!response.ok) throw new Error("EduManager could not load school records. Please try again.");
+    const body: unknown = await response.json();
+    if (!isRecord(body) || !Array.isArray(body.data)) throw new Error("The school records response was incomplete.");
+    const rows = body.data.map(parse);
+    if (rows.some((row) => row === null)) throw new Error("EduManager received an invalid school record.");
+    result.push(...rows as T[]);
+    if (body.data.length < PAGE_SIZE) return result;
   }
-
-  const probe = await fetch(
-    `${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/records/${resource}?limit=1&offset=${SCHOOL_RECORD_MAX_ROWS}`,
-    {
-      headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
-      cache: "no-store",
-    },
-  );
-  if (probe.status === 401) throw new Error("Your session has expired. Sign out and sign in again.");
-  if (probe.status === 403) throw new Error("Your school membership does not currently allow access to academic records.");
-  if (probe.status === 503) throw new Error("School data is temporarily unavailable. Please try again shortly.");
-  if (!probe.ok) throw new Error("EduManager could not load this school's academic records.");
-  if (parseRows(await probe.json() as unknown, parseRow).length > 0) {
-    throw new Error("This school has more than 10,000 records in one section. The workspace stopped rather than showing incomplete totals.");
-  }
-  return records;
+  throw new Error("This section contains more than 10,000 records. Narrow the view before loading more.");
 }
-
 function formatDate(value: string | null): string {
   if (!value) return "Not set";
   const date = new Date(`${value}T00:00:00`);
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("en-MW", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Blantyre" }).format(date);
 }
+function displayName(student: Student): string {
+  return [student.first_name, student.other_names, student.last_name].filter(Boolean).join(" ");
+}
 
-export default function SchoolWorkspace({
-  session,
-  schools,
-  onSignOut,
-  signingOut,
-}: {
-  session: Session;
-  schools: SchoolMembership[];
-  onSignOut: () => void;
-  signingOut: boolean;
+export default function SchoolWorkspace({ session, schools, onSignOut, signingOut }: {
+  session: Session; schools: SchoolMembership[]; onSignOut: () => void; signingOut: boolean;
 }) {
+  const [page, setPage] = useState<Page>("Overview");
   const [selectedSchoolId, setSelectedSchoolId] = useState(schools[0]?.id ?? "");
-  const [loadState, setLoadState] = useState<LoadState>({ status: "idle" });
-  const [retryCount, setRetryCount] = useState(0);
+  const [state, setState] = useState<LoadState>({ status: "loading" });
+  const [refresh, setRefresh] = useState(0);
+  const [query, setQuery] = useState("");
+  const [modal, setModal] = useState<"student" | "year" | "term" | "class" | null>(null);
+  const [saving, setSaving] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
   const selectedSchool = useMemo(() => schools.find((school) => school.id === selectedSchoolId) ?? null, [schools, selectedSchoolId]);
+  const canManage = selectedSchool?.role === "school_owner" || selectedSchool?.role === "school_admin";
 
+  const reload = useCallback(() => setRefresh((value) => value + 1), []);
   useEffect(() => {
-    if (!selectedSchoolId || !session.access_token) {
-      setLoadState({ status: "idle" });
-      return;
-    }
+    if (!selectedSchoolId || !session.access_token) return;
     let active = true;
-    setLoadState({ status: "loading" });
+    setState({ status: "loading" });
     Promise.all([
-      loadResource(selectedSchoolId, "academic-years", session.access_token, parseAcademicYear),
-      loadResource(selectedSchoolId, "academic-terms", session.access_token, parseAcademicTerm),
-      loadResource(selectedSchoolId, "classes", session.access_token, parseSchoolClass),
-    ]).then(([years, terms, classes]) => {
-      if (active) setLoadState({ status: "ready", data: { years, terms, classes } });
-    }).catch((error: unknown) => {
-      if (active) setLoadState({ status: "error", message: error instanceof Error ? error.message : "Unable to load this school's workspace." });
+      loadResource(selectedSchoolId, "academic-years", session.access_token, parseYear),
+      loadResource(selectedSchoolId, "academic-terms", session.access_token, parseTerm),
+      loadResource(selectedSchoolId, "classes", session.access_token, parseClass),
+      loadResource(selectedSchoolId, "students", session.access_token, parseStudent),
+    ]).then(([years, terms, classes, students]) => {
+      if (active) setState({ status: "ready", data: { years, terms, classes, students } });
+    }).catch((reason: unknown) => {
+      if (active) setState({ status: "error", message: reason instanceof Error ? reason.message : "Unable to load your school workspace." });
     });
     return () => { active = false; };
-  }, [selectedSchoolId, session.access_token, retryCount]);
+  }, [selectedSchoolId, session.access_token, refresh]);
 
-  const data = loadState.status === "ready" ? loadState.data : null;
+  const data = state.status === "ready" ? state.data : null;
+  const filteredStudents = useMemo(() => (data?.students ?? []).filter((student) =>
+    [displayName(student), student.admission_number, student.status].join(" ").toLowerCase().includes(query.toLowerCase())
+  ), [data?.students, query]);
 
+  async function saveRecord(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !selectedSchool || !canManage) {
+      setError("Only school owners and administrators can add records.");
+      return;
+    }
+    setSaving(true); setError(""); setNotice("");
+    const form = new FormData(event.currentTarget);
+    let table = "";
+    let values: Record<string, unknown> = { school_id: selectedSchool.id };
+    if (modal === "student") {
+      table = "students";
+      values = { ...values, admission_number: String(form.get("admission_number") ?? "").trim(), first_name: String(form.get("first_name") ?? "").trim(), last_name: String(form.get("last_name") ?? "").trim(), other_names: String(form.get("other_names") ?? "").trim() || null, date_of_birth: String(form.get("date_of_birth") ?? "") || null, admission_date: String(form.get("admission_date") ?? ""), status: "active" };
+    } else if (modal === "year") {
+      table = "academic_years";
+      values = { ...values, name: String(form.get("name") ?? "").trim(), starts_on: String(form.get("starts_on") ?? ""), ends_on: String(form.get("ends_on") ?? ""), status: "active" };
+    } else if (modal === "term") {
+      table = "academic_terms";
+      values = { ...values, academic_year_id: String(form.get("academic_year_id") ?? ""), name: String(form.get("name") ?? "").trim(), starts_on: String(form.get("starts_on") ?? ""), ends_on: String(form.get("ends_on") ?? ""), status: "planned" };
+    } else if (modal === "class") {
+      table = "school_classes";
+      values = { ...values, academic_year_id: String(form.get("academic_year_id") ?? ""), name: String(form.get("name") ?? "").trim(), level_code: String(form.get("level_code") ?? "").trim() || null, stream: String(form.get("stream") ?? "").trim() || null, capacity: form.get("capacity") ? Number(form.get("capacity")) : null, status: "active" };
+    }
+    const { error: saveError } = await supabase.from(table).insert(values);
+    setSaving(false);
+    if (saveError) {
+      setError(saveError.code === "23505" ? "That record already exists. Check the name or admission number." : saveError.message === "new row violates row-level security policy for table" ? "Your account does not have permission to add this record." : "We couldn't save that record. Check the details and try again.");
+      return;
+    }
+    setModal(null); setNotice("Record saved successfully."); reload();
+  }
+
+  const pageTitle = page === "Overview" ? "School overview" : page;
   return (
-    <main className="workspace-page">
-      <header className="workspace-topbar">
-        <div className="workspace-brand"><span><GraduationCap size={22} /></span><strong>edu<span>manager</span></strong></div>
-        <div className="workspace-account">
-          <span>{session.user.email}</span>
-          <button type="button" onClick={onSignOut} disabled={signingOut}><LogOut size={16} />{signingOut ? "Signing out…" : "Sign out"}</button>
+    <div className="workspace-shell">
+      <aside className="workspace-sidebar">
+        <div className="workspace-brand"><span className="brand-mark"><GraduationCap size={22} /></span><strong>edu<span>manager</span></strong></div>
+        <button className="workspace-school-switch" type="button" onClick={() => schools.length > 1 && setSelectedSchoolId(schools.find((s) => s.id !== selectedSchoolId)?.id ?? selectedSchoolId)}>
+          <span className="school-mark"><School size={18} /></span><span className="school-switch-copy"><strong>{selectedSchool?.name ?? "Your school"}</strong><small>{selectedSchool?.role.replaceAll("_", " ") ?? "School workspace"}</small></span>{schools.length > 1 && <ChevronDown size={15} />}
+        </button>
+        {["WORKSPACE", "ACADEMICS"].map((group) => <div className="workspace-nav-group" key={group}><span>{group}</span>{nav.filter((item) => item.group === group).map(({ label, icon: Icon }) => <button key={label} className={page === label ? "active" : ""} onClick={() => { setPage(label); setQuery(""); }}><Icon size={18} /><span>{label}</span></button>)}</div>)}
+        <div className="workspace-sidebar-bottom"><div className="workspace-secure"><ShieldCheck size={16} /><span>Secure school data</span></div><div className="workspace-user"><span className="user-avatar">{(session.user.email?.[0] ?? "U").toUpperCase()}</span><span><strong>{session.user.email}</strong><small>{selectedSchool?.role.replaceAll("_", " ")}</small></span><button onClick={onSignOut} disabled={signingOut} aria-label="Sign out"><LogOut size={17} /></button></div></div>
+      </aside>
+
+      <main className="workspace-main">
+        <header className="workspace-topbar"><div><span className="workspace-breadcrumb">{selectedSchool?.name ?? "School"}</span><span className="breadcrumb-divider">/</span><strong>{pageTitle}</strong></div><div className="workspace-top-actions"><span className="workspace-live"><i /> Live school data</span><button onClick={onSignOut} disabled={signingOut}><LogOut size={16} /> Sign out</button></div></header>
+        <div className="workspace-content">
+          <section className="workspace-page-heading"><div><span className="workspace-eyebrow">SCHOOL WORKSPACE</span><h1>{page === "Overview" ? `Welcome to ${selectedSchool?.name ?? "your school"}` : page}</h1><p>{page === "Overview" ? "A clear view of your school's academic records and activity." : page === "Students" ? "Manage student profiles and admission records." : page === "Academics" ? "Set up academic years and terms for your school." : "Organise classes, streams and capacity."}</p></div>{canManage && <button className="workspace-primary" onClick={() => setModal(page === "Students" ? "student" : page === "Academics" ? "year" : "class")}><Plus size={17} />{page === "Students" ? "Register student" : page === "Academics" ? "Add academic year" : "Add class"}</button>}</section>
+
+          {notice && <div className="workspace-notice" role="status">{notice}<button onClick={() => setNotice("")}><X size={15} /></button></div>}
+          {state.status === "loading" && <div className="workspace-loading"><span className="loading-spinner" />Loading your school's records…</div>}
+          {state.status === "error" && <div className="workspace-error"><strong>We couldn't load your workspace</strong><p>{state.message}</p><button onClick={reload}>Try again</button></div>}
+
+          {data && page === "Overview" && <>
+            <div className="workspace-stat-grid">
+              <article><span className="stat-icon stat-blue"><Users size={19} /></span><div><strong>{data.students.length}</strong><small>Total students</small></div></article>
+              <article><span className="stat-icon stat-green"><CalendarDays size={19} /></span><div><strong>{data.years.length}</strong><small>Academic years</small></div></article>
+              <article><span className="stat-icon stat-amber"><BookOpen size={19} /></span><div><strong>{data.terms.length}</strong><small>Academic terms</small></div></article>
+              <article><span className="stat-icon stat-purple"><Layers3 size={19} /></span><div><strong>{data.classes.length}</strong><small>Classes & streams</small></div></article>
+            </div>
+            <div className="workspace-dashboard-grid">
+              <section className="workspace-card"><div className="workspace-card-heading"><div><h2>Recent students</h2><p>Latest student registrations</p></div><button onClick={() => setPage("Students")}>View all</button></div>
+                {data.students.length ? <div className="workspace-table-wrap"><table><thead><tr><th>STUDENT</th><th>ADMISSION NO.</th><th>STATUS</th></tr></thead><tbody>{data.students.slice(0,5).map((student) => <tr key={student.id}><td><strong>{displayName(student)}</strong></td><td>{student.admission_number}</td><td><span className={`record-status status-${student.status}`}>{student.status}</span></td></tr>)}</tbody></table></div> : <EmptyState title="No students registered yet" detail="Register your first student to start building your school's records." action={canManage ? () => setModal("student") : undefined} actionLabel="Register student" />}</section>
+              <section className="workspace-card"><div className="workspace-card-heading"><div><h2>Academic setup</h2><p>Years, terms and classes</p></div><button onClick={() => setPage("Academics")}>Manage</button></div>
+                <div className="setup-list"><div><CalendarRange size={18} /><span><strong>{data.years.length} academic years</strong><small>{data.years.find((year) => year.status === "active")?.name ?? "No active academic year"}</small></span></div><div><BookOpen size={18} /><span><strong>{data.terms.length} academic terms</strong><small>Term structure configured for your school</small></span></div><div><Layers3 size={18} /><span><strong>{data.classes.length} classes</strong><small>Class and stream structure</small></span></div></div>
+                {!data.years.length && canManage && <button className="workspace-inline-action" onClick={() => setModal("year")}><Plus size={15} /> Set up academic year</button>}
+              </section>
+            </div>
+            <div className="workspace-info-strip"><Activity size={17} /><span><strong>More school tools are being connected.</strong> Attendance, finance, staff and reporting will be introduced as their live data workflows are completed. No sample figures are displayed.</span></div>
+          </>}
+
+          {data && page === "Students" && <section className="workspace-card workspace-list-card"><div className="workspace-card-heading"><div><h2>Student register</h2><p>{data.students.length} student records in this school</p></div>{canManage && <button className="workspace-primary compact" onClick={() => setModal("student")}><Plus size={16} /> Register student</button>}</div><div className="workspace-search"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by student name or admission number" /></div>
+            {filteredStudents.length ? <div className="workspace-table-wrap"><table><thead><tr><th>STUDENT</th><th>ADMISSION NO.</th><th>DATE OF BIRTH</th><th>ADMISSION DATE</th><th>STATUS</th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><strong>{displayName(student)}</strong></td><td>{student.admission_number}</td><td>{formatDate(student.date_of_birth)}</td><td>{formatDate(student.admission_date)}</td><td><span className={`record-status status-${student.status}`}>{student.status}</span></td></tr>)}</tbody></table></div> : <EmptyState title={query ? "No matching students" : "No students registered yet"} detail={query ? "Try a different name or admission number." : "Student records added here will belong to this school."} action={!query && canManage ? () => setModal("student") : undefined} actionLabel="Register student" />}</section>}
+
+          {data && page === "Academics" && <div className="workspace-academic-grid"><section className="workspace-card"><div className="workspace-card-heading"><div><h2>Academic years</h2><p>Define the school's academic calendar</p></div>{canManage && <button className="workspace-primary compact" onClick={() => setModal("year")}><Plus size={15} /> Add year</button>}</div>{data.years.length ? <div className="workspace-record-list">{data.years.map((year) => <article key={year.id}><div><strong>{year.name}</strong><small>{formatDate(year.starts_on)} – {formatDate(year.ends_on)}</small></div><span className={`record-status status-${year.status}`}>{year.status}</span></article>)}</div> : <EmptyState title="No academic years yet" detail="Create an academic year before setting up terms and classes." action={canManage ? () => setModal("year") : undefined} actionLabel="Add academic year" />}</section>
+            <section className="workspace-card"><div className="workspace-card-heading"><div><h2>Academic terms</h2><p>Terms within each academic year</p></div>{canManage && <button className="workspace-primary compact" disabled={!data.years.length} onClick={() => setModal("term")}><Plus size={15} /> Add term</button>}</div>{data.terms.length ? <div className="workspace-record-list">{data.terms.map((term) => <article key={term.id}><div><strong>{term.name}</strong><small>{data.years.find((year) => year.id === term.academic_year_id)?.name ?? "Academic year"} · {formatDate(term.starts_on)} – {formatDate(term.ends_on)}</small></div><span className={`record-status status-${term.status}`}>{term.status}</span></article>)}</div> : <EmptyState title="No academic terms yet" detail="Add terms after creating an academic year." action={canManage && data.years.length ? () => setModal("term") : undefined} actionLabel="Add term" />}</section></div>}
+
+          {data && page === "Classes" && <section className="workspace-card"><div className="workspace-card-heading"><div><h2>Classes & streams</h2><p>{data.classes.length} classes configured</p></div>{canManage && <button className="workspace-primary compact" disabled={!data.years.length} onClick={() => setModal("class")}><Plus size={15} /> Add class</button>}</div>{data.classes.length ? <div className="workspace-class-grid">{data.classes.map((schoolClass) => <article key={schoolClass.id}><span className="class-icon"><School size={19} /></span><strong>{schoolClass.name}</strong><small>{[schoolClass.level_code, schoolClass.stream].filter(Boolean).join(" · ") || "No stream specified"}</small><div><span>{schoolClass.capacity === null ? "Capacity not set" : `Capacity: ${schoolClass.capacity}`}</span><span className={`record-status status-${schoolClass.status}`}>{schoolClass.status}</span></div></article>)}</div> : <EmptyState title="No classes configured" detail="Create an academic year first, then add the classes your school uses." action={canManage && data.years.length ? () => setModal("class") : undefined} actionLabel="Add class" />}</section>}
+
+          <footer className="workspace-footer"><span>© {new Date().getFullYear()} EduManager · A Tambala Technologies product</span><span><ShieldCheck size={14} /> School records are protected by membership checks and database policies.</span></footer>
         </div>
-      </header>
+      </main>
 
-      <div className="workspace-content">
-        {schools.length === 0 ? (
-          <section className="workspace-empty-account">
-            <span className="workspace-icon"><ShieldCheck size={25} /></span>
-            <p className="workspace-eyebrow">ACCOUNT VERIFIED</p>
-            <h1>Your account is ready.</h1>
-            <p>No active school membership is linked to this account yet. Your school workspace will appear here after the trusted onboarding process is completed.</p>
-            <button type="button" className="workspace-signout" onClick={onSignOut} disabled={signingOut}>{signingOut ? "Signing out…" : "Sign out"}</button>
-          </section>
-        ) : (
-          <>
-            <section className="workspace-heading">
-              <div>
-                <p className="workspace-eyebrow">SECURE SCHOOL WORKSPACE</p>
-                <h1>{selectedSchool?.name ?? "Choose a school"}</h1>
-                <p>Academic records available to your verified school membership.</p>
-              </div>
-              <div className="workspace-school-controls">
-                {schools.length > 1 ? (
-                  <label>School
-                    <select value={selectedSchoolId} onChange={(event) => setSelectedSchoolId(event.target.value)}>
-                      {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
-                    </select>
-                  </label>
-                ) : selectedSchool ? <div className="workspace-role"><School size={16} /><span>{selectedSchool.role.replaceAll("_", " ")}</span></div> : null}
-                {selectedSchool && <small>{selectedSchool.countryCode} · {selectedSchool.timezone}</small>}
-              </div>
-            </section>
-
-            {loadState.status === "loading" && <div className="workspace-state" role="status">Loading school records securely…</div>}
-            {loadState.status === "error" && (
-              <div className="workspace-error" role="alert">
-                <strong>Workspace data could not be loaded</strong>
-                <p>{loadState.message}</p>
-                <button type="button" onClick={() => setRetryCount((value) => value + 1)}>Try again</button>
-              </div>
-            )}
-            {data && (
-              <>
-                <section className="workspace-stats" aria-label="Academic record totals">
-                  <article><span><CalendarDays size={17} /></span><strong>{data.years.length}</strong><small>Academic years</small></article>
-                  <article><span><BookOpen size={17} /></span><strong>{data.terms.length}</strong><small>Academic terms</small></article>
-                  <article><span><School size={17} /></span><strong>{data.classes.length}</strong><small>Classes & streams</small></article>
-                </section>
-
-                <section className="workspace-panels">
-                  <article className="workspace-panel">
-                    <div className="workspace-panel-heading"><div><h2>Academic years</h2><p>School calendar years</p></div><span>{data.years.length}</span></div>
-                    {data.years.length === 0 ? <p className="workspace-no-records">No academic years have been configured for this school yet.</p> : (
-                      <ul>{data.years.map((year) => <li key={year.id}><span><strong>{year.name}</strong><small>{formatDate(year.starts_on)} – {formatDate(year.ends_on)}</small></span><em>{year.status.replaceAll("_", " ")}</em></li>)}</ul>
-                    )}
-                  </article>
-                  <article className="workspace-panel">
-                    <div className="workspace-panel-heading"><div><h2>Academic terms</h2><p>Terms within academic years</p></div><span>{data.terms.length}</span></div>
-                    {data.terms.length === 0 ? <p className="workspace-no-records">No academic terms have been configured for this school yet.</p> : (
-                      <ul>{data.terms.map((term) => {
-                        const year = data.years.find((item) => item.id === term.academic_year_id);
-                        return <li key={term.id}><span><strong>{term.name}</strong><small>{year?.name ?? "Academic year"} · {formatDate(term.starts_on)} – {formatDate(term.ends_on)}</small></span><em>{term.status.replaceAll("_", " ")}</em></li>;
-                      })}</ul>
-                    )}
-                  </article>
-                </section>
-
-                <section className="workspace-panel workspace-classes">
-                  <div className="workspace-panel-heading"><div><h2>Classes & streams</h2><p>School class structure</p></div><span>{data.classes.length}</span></div>
-                  {data.classes.length === 0 ? <p className="workspace-no-records">No classes have been configured for this school yet.</p> : (
-                    <div className="workspace-class-grid">{data.classes.map((schoolClass) => <article key={schoolClass.id}><strong>{schoolClass.name}</strong><small>{[schoolClass.level_code, schoolClass.stream].filter(Boolean).join(" · ") || "Class details not set"}</small><span>{schoolClass.capacity === null ? "Capacity not set" : `Capacity ${schoolClass.capacity}`} · {schoolClass.status.replaceAll("_", " ")}</span></article>)}</div>
-                  )}
-                </section>
-              </>
-            )}
-            <p className="workspace-security-note"><ShieldCheck size={15} /> Every record request is re-authorised by the API and Supabase row-level security for the selected school. No sample records are shown.</p>
-          </>
-        )}
-      </div>
-    </main>
+      {modal && <div className="workspace-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) { setModal(null); setError(""); } }}><section className="workspace-modal" role="dialog" aria-modal="true" aria-labelledby="modal-title"><div className="workspace-modal-heading"><div><span className="workspace-eyebrow">SCHOOL RECORDS</span><h2 id="modal-title">{modal === "student" ? "Register a student" : modal === "year" ? "Add academic year" : modal === "term" ? "Add academic term" : "Add a class"}</h2></div><button onClick={() => { setModal(null); setError(""); }} aria-label="Close"><X size={19} /></button></div>
+        {error && <div className="workspace-form-error" role="alert">{error}</div>}
+        <form onSubmit={saveRecord}>
+          {modal === "student" && <><label>Admission number<input name="admission_number" required maxLength={40} placeholder="e.g. EMA-2026-001" /></label><div className="workspace-form-row"><label>First name<input name="first_name" required maxLength={80} /></label><label>Last name<input name="last_name" required maxLength={80} /></label></div><label>Other names (optional)<input name="other_names" maxLength={100} /></label><div className="workspace-form-row"><label>Date of birth<input name="date_of_birth" type="date" /></label><label>Admission date<input name="admission_date" type="date" required defaultValue={new Date().toISOString().slice(0,10)} /></label></div></>}
+          {modal === "year" && <><label>Academic year name<input name="name" required placeholder="e.g. 2027 Academic Year" maxLength={80} /></label><div className="workspace-form-row"><label>Start date<input name="starts_on" type="date" required /></label><label>End date<input name="ends_on" type="date" required /></label></div></>}
+          {modal === "term" && <><label>Academic year<select name="academic_year_id" required defaultValue=""><option value="" disabled>Select academic year</option>{data?.years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label><label>Term name<input name="name" required placeholder="e.g. Term 1" maxLength={80} /></label><div className="workspace-form-row"><label>Start date<input name="starts_on" type="date" required /></label><label>End date<input name="ends_on" type="date" required /></label></div></>}
+          {modal === "class" && <><label>Academic year<select name="academic_year_id" required defaultValue=""><option value="" disabled>Select academic year</option>{data?.years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label><label>Class name<input name="name" required placeholder="e.g. Standard 1" maxLength={80} /></label><div className="workspace-form-row"><label>Level code (optional)<input name="level_code" placeholder="e.g. STD1" maxLength={30} /></label><label>Stream (optional)<input name="stream" placeholder="e.g. North" maxLength={40} /></label></div><label>Capacity (optional)<input name="capacity" type="number" min="1" max="500" /></label></>}
+          <div className="workspace-modal-actions"><button type="button" className="workspace-secondary" onClick={() => { setModal(null); setError(""); }}>Cancel</button><button type="submit" className="workspace-primary" disabled={saving}>{saving ? "Saving…" : "Save record"}</button></div>
+        </form>
+      </section></div>}
+    </div>
   );
+}
+
+function EmptyState({ title, detail, action, actionLabel }: { title: string; detail: string; action?: () => void; actionLabel?: string }) {
+  return <div className="workspace-empty"><span><BookOpen size={21} /></span><strong>{title}</strong><p>{detail}</p>{action && <button onClick={action}><Plus size={15} />{actionLabel ?? "Add record"}</button>}</div>;
 }
