@@ -123,7 +123,7 @@ export default function AuthApp() {
     setBusy(true); setMessage("");
     const { data, error } = await supabase.auth.signUp({
       email: email.trim(), password,
-      options: { data: { full_name: fullName.trim() }, emailRedirectTo: `${window.location.origin}/` },
+      options: { data: { full_name: fullName.trim() }, emailRedirectTo: `${window.location.origin}/?auth=signup` },
     });
     setBusy(false);
     if (error) { showError(error.message); return; }
