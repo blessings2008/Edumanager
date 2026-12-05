@@ -221,11 +221,11 @@ test("Supabase school-record reader rejects missing session tokens", async () =>
 
 
 test("Supabase user-school reader lists only the caller's RLS-visible active memberships", async () => {
-  let requestUrl: URL | null = null;
+  const requestUrls: URL[] = [];
   const reader = createSupabaseUserSchoolsReader({
     ...config,
     fetcher: async (input, init) => {
-      requestUrl = new URL(String(input));
+      requestUrls.push(new URL(String(input)));
       const headers = new Headers(init?.headers);
       assert.equal(headers.get("authorization"), "Bearer valid.access.token.value");
       assert.equal(headers.get("apikey"), config.publishableKey);
@@ -252,6 +252,7 @@ test("Supabase user-school reader lists only the caller's RLS-visible active mem
     timezone: "Africa/Blantyre",
     status: "active",
   }]);
+  const requestUrl = requestUrls[0];
   assert.ok(requestUrl);
   assert.equal(requestUrl.pathname, "/rest/v1/school_memberships");
   assert.equal(requestUrl.searchParams.get("user_id"), "eq.b0000000-0000-4000-8000-000000000002");
