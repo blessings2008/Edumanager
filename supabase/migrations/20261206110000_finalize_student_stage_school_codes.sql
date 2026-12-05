@@ -1,27 +1,5 @@
 -- Finalize immutable school codes and derive the permanent stage from the
 -- student's first class placement (not later promotions).
-select setval(
-  'public.school_number_seq',
-  coalesce((select max(school_number::bigint) from public.schools where school_number ~ '^[0-9]+create or replace function public.assign_school_number()
-returns trigger
-language plpgsql
-security definer
-set search_path = public, pg_temp
-as $$
-begin
-  if new.school_number is null or btrim(new.school_number) = '' then
-    new.school_number := lpad(nextval('public.school_number_seq')::text, 3, '0');
-  end if;
-  return new;
-end;
-$$;
-revoke all on function public.assign_school_number() from public, anon, authenticated, service_role;
-drop trigger if exists schools_assign_school_number on public.schools;
-create trigger schools_assign_school_number
-before insert on public.schools
-for each row execute function public.assign_school_number();
-
--- Reformat the already-registered students deterministically after assigning
 -- school numbers. The ID never changes during academic progression.
 with ranked as (
   select s.id, s.original_stage_code, sc.school_number,
