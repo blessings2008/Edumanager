@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { Mail, ShieldCheck, Users, Check, X } from "lucide-react";
 import { supabase } from "./supabase";
@@ -32,11 +33,11 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
     if (accept) window.location.reload();
   }
 
-  async function invite(event: React.FormEvent<HTMLFormElement>) {
+  async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !schoolId || !canManage) return;
     setBusy(true); setError(""); setMessage("");
-    const { data, error: inviteError } = await supabase.rpc("create_school_invitation", { p_school_id: schoolId, p_email: email.trim().toLowerCase(), p_role: role });
+    const { error: inviteError } = await supabase.rpc("create_school_invitation", { p_school_id: schoolId, p_email: email.trim().toLowerCase(), p_role: role });
     if (inviteError) { setBusy(false); setError(inviteError.message); return; }
     const { error: emailError } = await supabase.auth.signInWithOtp({
       email: email.trim().toLowerCase(),
