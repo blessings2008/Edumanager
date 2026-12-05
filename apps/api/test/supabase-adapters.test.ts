@@ -7,6 +7,7 @@ import {
   createSupabaseUserSchoolsReader,
   createSupabaseTenantContextResolver,
 } from "../src/persistence/supabase-adapters.js";
+import { parseUserSchools } from "../src/domain/user-schools.js";
 
 const config = {
   url: "https://project.supabase.co",
@@ -306,4 +307,20 @@ test("Supabase user school reader returns the permanent school number", async ()
     timezone: "Africa/Blantyre",
     status: "active",
   }]);
+});
+
+
+test("user school parsing requires the permanent numeric school number", () => {
+  const valid = [{
+    id: "d0000000-0000-4000-8000-000000000004",
+    name: "Day Star Academy",
+    slug: "day-star-academy",
+    schoolNumber: "001",
+    role: "school_owner",
+    countryCode: "MW",
+    timezone: "Africa/Blantyre",
+    status: "active",
+  }];
+  assert.deepEqual(parseUserSchools(valid), valid);
+  assert.equal(parseUserSchools([{ ...valid[0], schoolNumber: "ABC" }]), null);
 });
