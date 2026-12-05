@@ -119,3 +119,30 @@
 .school-created-card{max-width:620px}
 @media(max-width:900px){.schedule-layout{grid-template-columns:1fr}.schedule-list-card{max-height:280px;overflow:auto}}
 @media(max-width:600px){.school-level-options,.schedule-form-grid,.schedule-entry-form{grid-template-columns:1fr}.schedule-entry-actions{grid-column:auto}.schedule-summary{align-items:flex-start;flex-direction:column}.schedule-detail-heading{flex-direction:column}.school-number-display strong{font-size:34px}}
+
+
+.school-invitations-panel{background:#fff;border:1px solid #e5ecee;border-radius:13px;padding:18px 20px;margin:0 0 22px;box-shadow:0 4px 16px rgba(25,48,60,.035)}
+.school-invitations-heading{display:flex;align-items:center;gap:12px;margin-bottom:15px}
+.school-invitations-icon{width:36px;height:36px;display:grid;place-items:center;background:#edf7f4;color:#26766d;border-radius:10px;flex-shrink:0}
+.school-invitations-heading div{display:flex;flex-direction:column;gap:4px}
+.school-invitations-heading strong{font-size:13px;color:#304351}
+.school-invitations-heading small{font-size:10px;color:#84919a}
+.school-invite-form{display:grid;grid-template-columns:minmax(180px,1.5fr) minmax(150px,1fr) auto;gap:12px;align-items:end}
+.school-invite-form label{display:flex;flex-direction:column;gap:7px;font-size:10px;font-weight:700;color:#53636d}
+.school-invite-form input,.school-invite-form select{height:40px;border:1px solid #dce4e7;border-radius:8px;padding:0 10px;background:#fff;color:#263b49;font:12px "DM Sans",sans-serif;min-width:0}
+.school-invite-form .workspace-primary{height:40px;margin:0;white-space:nowrap}
+.invitation-footnote{display:flex;align-items:flex-start;gap:7px;font-size:10px;line-height:1.6;color:#788a8e;margin:12px 0 0}
+.invitation-footnote svg{flex-shrink:0}
+.invitation-message{padding:10px 12px;border-radius:8px;background:#edf8f2;color:#26734e;font-size:11px;line-height:1.6;margin:10px 0}
+.invitation-error{padding:10px 12px;border-radius:8px;background:#fff2ef;color:#a34231;font-size:11px;line-height:1.6;margin:10px 0}
+.school-invitations-empty{padding:12px;background:#f7f9fa;border:1px dashed #d9e2e6;border-radius:8px;color:#78858e;font-size:11px;line-height:1.7;margin:0}
+.school-invitation-row{display:flex;align-items:center;gap:8px;padding:12px 0;border-top:1px solid #edf0f2}
+.school-invitation-row>div{display:flex;flex-direction:column;gap:5px;min-width:0;flex:1}
+.school-invitation-row strong{font-size:12px;color:#304351}
+.school-invitation-row small{font-size:10px;color:#84919a;text-transform:capitalize}
+.school-invitation-row button{display:flex;align-items:center;gap:5px;border:0;border-radius:7px;background:#eaf7f0;color:#287451;padding:8px 10px;font-size:10px;font-weight:700;cursor:pointer}
+.school-invitation-row button.invitation-decline{background:#f2f4f5;color:#6d7c84}
+.school-invitation-row button:disabled{opacity:.5;cursor:not-allowed}
+@media(max-width:680px){.school-invite-form{grid-template-columns:1fr}.school-invite-form .workspace-primary{width:100%}.school-invitation-row{flex-wrap:wrap}.school-invitation-row>div{flex-basis:100%}}
+
+.school-access-explainer{border:1px solid #e5ecee;background:#f8fafb;border-radius:11px;padding:15px 17px;margin:0 0 20px;color:#5d6d76;font-size:11px;line-height:1.7}.school-access-explainer strong{display:block;color:#304351;font-size:12px;margin-bottom:5px}.school-access-explainer p{margin:0 0 7px}.school-access-explainer ul{margin:0;padding-left:18px}.school-access-explainer li{padding:2px 0}

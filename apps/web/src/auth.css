@@ -67,3 +67,6 @@
 .school-status{font-size:9px;font-weight:700;text-transform:capitalize;color:#687a83;background:#eef2f4;padding:5px 7px;border-radius:6px}
 .school-status.active{background:#eaf7f0;color:#287451}
 .school-status.provisioning{background:#fff5e8;color:#9a692e}
+
+.auth-switch{border:0;background:none;color:#218477;font:600 11px "DM Sans",sans-serif;cursor:pointer;padding:12px 0 0;text-align:center}
+.auth-switch:hover{text-decoration:underline}

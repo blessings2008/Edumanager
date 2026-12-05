@@ -15,10 +15,14 @@ export function getAuthCallbackMode(location: AuthCallbackLocation): AuthCallbac
   // Password recovery uses the site root so static hosting never has to resolve
   // a nested route. Supabase's PKCE code can coexist with this marker.
   if (query.get("auth")?.toLowerCase() === "recovery") return "recovery";
+  if (query.get("auth")?.toLowerCase() === "signup") return null;
 
   const callbackType = (query.get("type") || hash.get("type") || "").toLowerCase();
 
-  if (callbackType === "invite" || callbackType === "signup") return "invite";
+  if (callbackType === "invite") return "invite";
+  // Public self-registration already collected a password; after email confirmation
+  // continue into the normal authenticated account flow instead of asking again.
+  if (callbackType === "signup") return null;
   if (callbackType === "recovery") return "recovery";
 
   // Supabase Dashboard invitations may fall back to the configured Site URL

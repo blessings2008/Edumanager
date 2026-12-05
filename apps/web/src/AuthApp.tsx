@@ -22,7 +22,9 @@ export default function AuthApp() {
   const [credentialMode, setCredentialMode] = useState<"invite" | "recovery" | "error" | null>(() => getAuthCallbackMode(window.location));
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [email, setEmail] = useState("madalitsotambala2@gmail.com");
+  const [email, setEmail] = useState("");
+  const [fullName, setFullName] = useState("");
+  const [authMode, setAuthMode] = useState<"signin" | "signup">("signin");
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -111,6 +113,24 @@ export default function AuthApp() {
     const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
     setBusy(false);
     if (error) showError(error.message);
+  }
+
+  async function handleSignUp(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase) return;
+    if (password.length < 10) { showError("Choose a password with at least 10 characters."); return; }
+    if (fullName.trim().length < 2) { showError("Enter your full name."); return; }
+    setBusy(true); setMessage("");
+    const { data, error } = await supabase.auth.signUp({
+      email: email.trim(), password,
+      options: { data: { full_name: fullName.trim() }, emailRedirectTo: `${window.location.origin}/?auth=signup` },
+    });
+    setBusy(false);
+    if (error) { showError(error.message); return; }
+    if (data.session) setMessage("Your account has been created. You can now connect it to a school or register a school.");
+    else setMessage("Check your email and confirm your address before signing in.");
+    setMessageType("success");
+    setAuthMode("signin");
   }
 
   async function handleReset() {
@@ -284,19 +304,21 @@ export default function AuthApp() {
         </div>
         <div className="auth-form-panel">
           <div className="mobile-brand"><Brand /></div>
-          <span className="auth-eyebrow">WELCOME BACK</span>
-          <h2>Sign in to EduManager</h2>
-          <p className="auth-description">Use the email address linked to your school account.</p>
+          <span className="auth-eyebrow">{authMode === "signin" ? "WELCOME TO EDUMANAGER" : "CREATE YOUR ACCOUNT"}</span>
+          <h2>{authMode === "signin" ? "Sign in to EduManager" : "Create your EduManager account"}</h2>
+          <p className="auth-description">{authMode === "signin" ? "Sign in to continue. Your school access is managed separately from your account." : "Anyone can create an EduManager account. You will only access school information after joining an active school."}</p>
           {!supabase && <div className="auth-alert">Authentication is not configured. Add the VITE_SUPABASE_URL and VITE_SUPABASE_PUBLISHABLE_KEY environment variables to the web service.</div>}
           {message && <div className={`auth-alert ${messageType === "success" ? "auth-success" : ""}`}>{message}</div>}
-          <form onSubmit={handleSignIn}>
+          <form onSubmit={authMode === "signin" ? handleSignIn : handleSignUp}>
+            {authMode === "signup" && <><label htmlFor="full-name">Full name</label><div className="auth-input-wrap"><Mail size={17} /><input id="full-name" type="text" autoComplete="name" value={fullName} onChange={(event) => setFullName(event.target.value)} placeholder="Your full name" required maxLength={120} /></div></>}
             <label htmlFor="email">Email address</label>
             <div className="auth-input-wrap"><Mail size={17} /><input id="email" type="email" autoComplete="username" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@school.mw" required /></div>
-            <div className="password-label"><label htmlFor="password">Password</label><button type="button" className="auth-text-button" onClick={handleReset} disabled={busy}>Forgot password?</button></div>
-            <div className="auth-input-wrap"><LockKeyhole size={17} /><input id="password" type={showPassword ? "text" : "password"} autoComplete="current-password" value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" required /><button className="password-toggle" type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
-            <button className="auth-button" type="submit" disabled={busy || !supabase}>{busy ? "Signing in…" : "Sign in"} <ArrowRight size={17} /></button>
+            <div className="password-label"><label htmlFor="password">Password</label>{authMode === "signin" && <button type="button" className="auth-text-button" onClick={handleReset} disabled={busy}>Forgot password?</button>}</div>
+            <div className="auth-input-wrap"><LockKeyhole size={17} /><input id="password" type={showPassword ? "text" : "password"} autoComplete={authMode === "signin" ? "current-password" : "new-password"} minLength={authMode === "signup" ? 10 : undefined} value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" required /><button className="password-toggle" type="button" onClick={() => setShowPassword((value) => !value)} aria-label={showPassword ? "Hide password" : "Show password"}>{showPassword ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
+            <button className="auth-button" type="submit" disabled={busy || !supabase}>{busy ? (authMode === "signin" ? "Signing in…" : "Creating account…") : (authMode === "signin" ? "Sign in" : "Create account")} <ArrowRight size={17} /></button>
           </form>
-          <p className="auth-footnote"><ShieldCheck size={14} /> Access is invitation-only. Public self-registration is disabled.</p>
+          <p className="auth-footnote"><ShieldCheck size={14} /> {authMode === "signin" ? "School access is only granted by active school membership." : "A verified email is required. Creating an account does not grant school access."}</p>
+          <button type="button" className="auth-switch" onClick={() => { setAuthMode(authMode === "signin" ? "signup" : "signin"); setMessage(""); setPassword(""); }}>{authMode === "signin" ? "New to EduManager? Create an account" : "Already have an account? Sign in"}</button>
         </div>
       </section>
       <footer className="auth-footer">© 2026 EduManager <span>·</span> A Tambala Technologies product</footer>
