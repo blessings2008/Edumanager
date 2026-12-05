@@ -23,10 +23,11 @@ function isValidIpOrCidr(value: string): boolean {
 }
 
 export function readConfig(env: Environment = process.env): ApiConfig {
-  const rawPort = env.API_PORT ?? "4000";
+  // Render supplies PORT for web services. Keep API_PORT as a local/custom fallback.
+  const rawPort = env.PORT ?? env.API_PORT ?? "4000";
   const port = Number(rawPort);
   if (!Number.isInteger(port) || port < 1 || port > 65535) {
-    throw new Error("API_PORT must be an integer between 1 and 65535.");
+    throw new Error("PORT or API_PORT must be an integer between 1 and 65535.");
   }
 
   const webOrigins = (env.WEB_ORIGIN ?? "http://localhost:5173")
