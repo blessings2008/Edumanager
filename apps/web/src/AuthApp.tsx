@@ -5,6 +5,7 @@ import { ArrowRight, BookOpen, Eye, EyeOff, GraduationCap, LockKeyhole, Mail, Sh
 import { supabase } from "./supabase";
 import "./auth.css";
 import SchoolWorkspace from "./SchoolWorkspace";
+import { getAuthCallbackMode } from "./authCallback";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
@@ -18,7 +19,7 @@ type IdentityState =
 export default function AuthApp() {
   const [session, setSession] = useState<Session | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
-  const [recoveryMode, setRecoveryMode] = useState(false);
+  const [credentialMode, setCredentialMode] = useState<"invite" | "recovery" | null>(() => getAuthCallbackMode(window.location));
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [email, setEmail] = useState("madalitsotambala2@gmail.com");
@@ -42,7 +43,7 @@ export default function AuthApp() {
       setSessionReady(true);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
-      if (event === "PASSWORD_RECOVERY") setRecoveryMode(true);
+      if (event === "PASSWORD_RECOVERY") setCredentialMode("recovery");
       setSession(nextSession);
       setMessage("");
     });
@@ -53,7 +54,7 @@ export default function AuthApp() {
   }, []);
 
   useEffect(() => {
-    if (!session?.access_token) {
+    if (!session?.access_token || credentialMode) {
       setIdentity({ status: "checking" });
       return;
     }
@@ -82,7 +83,7 @@ export default function AuthApp() {
       if (active) setIdentity({ status: "error", message: error instanceof Error ? error.message : "Unable to reach EduManager." });
     });
     return () => { active = false; };
-  }, [session?.access_token]);
+  }, [session?.access_token, credentialMode]);
 
   function showError(value: string) {
     setMessage(value);
@@ -108,7 +109,7 @@ export default function AuthApp() {
     setBusy(true);
     setMessage("");
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: window.location.origin,
+      redirectTo: `${window.location.origin}/auth/reset-password`,
     });
     setBusy(false);
     if (error) showError(error.message);
@@ -139,7 +140,8 @@ export default function AuthApp() {
     }
     setNewPassword("");
     setConfirmPassword("");
-    setRecoveryMode(false);
+    setCredentialMode(null);
+    window.history.replaceState({}, document.title, window.location.origin);
     setMessage("Your password has been updated. You can continue to your secure account.");
     setMessageType("success");
   }
@@ -152,21 +154,23 @@ export default function AuthApp() {
     if (error) showError(error.message);
     else {
       setPassword("");
+      setCredentialMode(null);
+      window.history.replaceState({}, document.title, window.location.origin);
       setIdentity({ status: "checking" });
     }
   }
 
   if (!sessionReady) return <div className="auth-loading">Preparing your secure workspace…</div>;
 
-  if (recoveryMode && session) {
+  if (credentialMode && session) {
     return (
       <main className="auth-page">
         <section className="auth-card account-card">
           <Brand />
           <div className="pending-icon"><LockKeyhole size={24} /></div>
-          <span className="auth-eyebrow">SECURE PASSWORD RESET</span>
-          <h1>Choose a new password.</h1>
-          <p className="auth-description">Set a new password for your EduManager account. Use at least 10 characters.</p>
+          <span className="auth-eyebrow">{credentialMode === "invite" ? "INVITATION ACCEPTANCE" : "SECURE PASSWORD RESET"}</span>
+          <h1>{credentialMode === "invite" ? "Set your EduManager password." : "Choose a new password."}</h1>
+          <p className="auth-description">{credentialMode === "invite" ? "Your invitation is verified. Create a password to finish setting up your sign-in. School access will remain restricted until an authorised school membership exists." : "Set a new password for your EduManager account. Use at least 10 characters."}</p>
           {message && <div className={`auth-alert ${messageType === "success" ? "auth-success" : ""}`}>{message}</div>}
           <form onSubmit={handleUpdatePassword}>
             <label htmlFor="new-password">New password</label>
@@ -176,6 +180,21 @@ export default function AuthApp() {
             <button className="auth-button" type="submit" disabled={busy || !supabase}>{busy ? "Updating password…" : "Update password"} <ArrowRight size={17} /></button>
           </form>
           <button className="auth-text-button" onClick={handleSignOut}>Cancel and sign out</button>
+        </section>
+      </main>
+    );
+  }
+
+  if (credentialMode && !session) {
+    return (
+      <main className="auth-page">
+        <section className="auth-card account-card">
+          <Brand />
+          <div className="pending-icon"><LockKeyhole size={24} /></div>
+          <span className="auth-eyebrow">SECURE LINK CHECK</span>
+          <h1>This link could not be verified.</h1>
+          <p className="auth-description">The invitation or password-reset link may have expired, already been used, or returned without a valid session. Request a fresh link and open it in the same browser where EduManager is loaded.</p>
+          <button className="auth-button" onClick={() => { setCredentialMode(null); window.history.replaceState({}, document.title, window.location.origin); }}>Return to sign in <ArrowRight size={17} /></button>
         </section>
       </main>
     );
