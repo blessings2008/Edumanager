@@ -1,4 +1,4 @@
-export type AuthCallbackMode = "invite" | "recovery";
+export type AuthCallbackMode = "invite" | "recovery" | "error";
 
 type AuthCallbackLocation = Pick<Location, "pathname" | "search" | "hash">;
 
@@ -9,7 +9,7 @@ export function getAuthCallbackMode(location: AuthCallbackLocation): AuthCallbac
 
   const query = new URLSearchParams(location.search);
   const hash = new URLSearchParams(location.hash.replace(/^#/, ""));
-  const callbackType = (query.get("type") || hash.get("type") || "").toLowerCase();
+  // Surface Supabase callback failures instead of silently falling through to sign-in.\n  if (query.has("error") || query.has("error_code") || hash.has("error") || hash.has("error_code")) return "error";\n\n  const callbackType = (query.get("type") || hash.get("type") || "").toLowerCase();
 
   if (callbackType === "invite" || callbackType === "signup") return "invite";
   if (callbackType === "recovery") return "recovery";
