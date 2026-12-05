@@ -7,6 +7,7 @@ import {
   createSupabaseUserSchoolsReader,
   createSupabaseTenantContextResolver,
 } from "../src/persistence/supabase-adapters.js";
+import { parseUserSchools } from "../src/domain/user-schools.js";
 
 const config = {
   url: "https://project.supabase.co",
@@ -235,6 +236,7 @@ test("Supabase user-school reader lists only the caller's RLS-visible active mem
           id: "d0000000-0000-4000-8000-000000000004",
           name: "Day Star Academy",
           slug: "day-star-academy",
+          school_number: "001",
           country_code: "MW",
           timezone: "Africa/Blantyre",
           status: "active",
@@ -247,6 +249,7 @@ test("Supabase user-school reader lists only the caller's RLS-visible active mem
     id: "d0000000-0000-4000-8000-000000000004",
     name: "Day Star Academy",
     slug: "day-star-academy",
+    schoolNumber: "001",
     role: "school_admin",
     countryCode: "MW",
     timezone: "Africa/Blantyre",
@@ -272,4 +275,54 @@ test("Supabase user-school reader rejects a missing access token without network
   const result = await reader("b0000000-0000-4000-8000-000000000002", undefined);
   assert.equal(result, null);
   assert.equal(calls, 0);
+});
+
+
+test("Supabase user school reader returns the permanent school number", async () => {
+  const reader = createSupabaseUserSchoolsReader({
+    ...config,
+    fetcher: async (input) => {
+      const url = new URL(String(input));
+      assert.ok(url.searchParams.get("select")?.includes("school_number"));
+      return jsonResponse([{
+        role: "school_owner",
+        school: {
+          id: "d0000000-0000-4000-8000-000000000004",
+          name: "Day Star Academy",
+          slug: "day-star-academy",
+          school_number: "001",
+          country_code: "MW",
+          timezone: "Africa/Blantyre",
+          status: "active",
+        },
+      }]);
+    },
+  });
+  const result = await reader("b0000000-0000-4000-8000-000000000002", "valid.access.token.value");
+  assert.deepEqual(result, [{
+    id: "d0000000-0000-4000-8000-000000000004",
+    name: "Day Star Academy",
+    slug: "day-star-academy",
+    schoolNumber: "001",
+    role: "school_owner",
+    countryCode: "MW",
+    timezone: "Africa/Blantyre",
+    status: "active",
+  }]);
+});
+
+
+test("user school parsing requires the permanent numeric school number", () => {
+  const valid = [{
+    id: "d0000000-0000-4000-8000-000000000004",
+    name: "Day Star Academy",
+    slug: "day-star-academy",
+    schoolNumber: "001",
+    role: "school_owner",
+    countryCode: "MW",
+    timezone: "Africa/Blantyre",
+    status: "active",
+  }];
+  assert.deepEqual(parseUserSchools(valid), valid);
+  assert.equal(parseUserSchools([{ ...valid[0], schoolNumber: "ABC" }]), null);
 });

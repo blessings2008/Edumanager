@@ -1,0 +1,225 @@
+import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
+import { CalendarRange, CheckCircle2, Clock3, Plus, RefreshCw, ShieldCheck } from "lucide-react";
+import { supabase } from "./supabase";
+
+type AcademicYear = { id: string; name: string; status: string };
+type SchoolClass = { id: string; name: string; stream: string | null; status: string };
+type Schedule = {
+  id: string;
+  schedule_number: string;
+  name: string;
+  schedule_type: string;
+  status: string;
+  academic_year_id: string;
+  effective_from: string | null;
+  effective_to: string | null;
+  created_at: string;
+};
+type ScheduleEntry = {
+  id: string;
+  entry_number: string;
+  schedule_id: string;
+  class_id: string;
+  day_of_week: number;
+  start_time: string;
+  end_time: string;
+  subject: string;
+  teacher_name: string | null;
+  room: string | null;
+};
+const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
+const scheduleTypes: Record<string,string> = {
+  class_timetable: "Class timetable",
+  examination: "Examination schedule",
+  activities: "School activities",
+  other: "Other schedule",
+};
+
+export default function SchoolSchedules({ schoolId, years, classes, canManage }: {
+  schoolId: string; years: AcademicYear[]; classes: SchoolClass[]; canManage: boolean;
+}) {
+  const [schedules, setSchedules] = useState<Schedule[]>([]);
+  const [entries, setEntries] = useState<ScheduleEntry[]>([]);
+  const [selectedId, setSelectedId] = useState("");
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [showScheduleForm, setShowScheduleForm] = useState(false);
+  const [showEntryForm, setShowEntryForm] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [scheduleDraft, setScheduleDraft] = useState({
+    name: "", academic_year_id: years.find((year) => year.status === "active")?.id ?? years[0]?.id ?? "",
+    schedule_type: "class_timetable", effective_from: "", effective_to: "",
+  });
+  const [entryDraft, setEntryDraft] = useState({
+    class_id: classes.find((item) => item.status === "active")?.id ?? "",
+    day_of_week: "1", start_time: "07:30", end_time: "08:20",
+    subject: "", teacher_name: "", room: "",
+  });
+
+  const selectedSchedule = schedules.find((schedule) => schedule.id === selectedId) ?? schedules[0] ?? null;
+  const selectedEntries = useMemo(() => entries
+    .filter((entry) => entry.schedule_id === selectedSchedule?.id)
+    .sort((a,b) => a.day_of_week - b.day_of_week || a.start_time.localeCompare(b.start_time)),
+  [entries, selectedSchedule?.id]);
+  const activeClasses = classes.filter((item) => item.status === "active");
+
+  async function load() {
+    if (!supabase) { setError("Schedule storage is not configured."); setLoading(false); return; }
+    setLoading(true); setError("");
+    const [scheduleResult, entryResult] = await Promise.all([
+      supabase.from("school_schedules")
+        .select("id,schedule_number,name,schedule_type,status,academic_year_id,effective_from,effective_to,created_at")
+        .eq("school_id", schoolId).order("created_at", { ascending: false }),
+      supabase.from("schedule_entries")
+        .select("id,entry_number,schedule_id,class_id,day_of_week,start_time,end_time,subject,teacher_name,room")
+        .eq("school_id", schoolId).order("day_of_week").order("start_time"),
+    ]);
+    setLoading(false);
+    if (scheduleResult.error) { setError(scheduleResult.error.message); return; }
+    if (entryResult.error) { setError(entryResult.error.message); return; }
+    const nextSchedules = (scheduleResult.data ?? []) as Schedule[];
+    setSchedules(nextSchedules);
+    setEntries((entryResult.data ?? []) as ScheduleEntry[]);
+    if (!nextSchedules.some((schedule) => schedule.id === selectedId)) setSelectedId(nextSchedules[0]?.id ?? "");
+  }
+
+  useEffect(() => { void load(); }, [schoolId]);
+
+  async function createSchedule(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !canManage) return;
+    if (!scheduleDraft.name.trim() || !scheduleDraft.academic_year_id) {
+      setError("Enter a schedule name and select an academic year."); return;
+    }
+    setBusy(true); setError(""); setNotice("");
+    const { data, error: insertError } = await supabase.from("school_schedules").insert({
+      school_id: schoolId,
+      academic_year_id: scheduleDraft.academic_year_id,
+      name: scheduleDraft.name.trim(),
+      schedule_type: scheduleDraft.schedule_type,
+      effective_from: scheduleDraft.effective_from || null,
+      effective_to: scheduleDraft.effective_to || null,
+    }).select("id,schedule_number").single();
+    setBusy(false);
+    if (insertError) { setError(insertError.message); return; }
+    if (!data?.id || !data?.schedule_number) { setError("The schedule was saved, but its number was not returned."); return; }
+    setNotice(`Schedule created: ${data.schedule_number}`);
+    setShowScheduleForm(false);
+    setScheduleDraft({ name: "", academic_year_id: scheduleDraft.academic_year_id, schedule_type: "class_timetable", effective_from: "", effective_to: "" });
+    await load();
+    setSelectedId(data.id);
+  }
+
+  async function createEntry(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !canManage || !selectedSchedule) return;
+    if (!entryDraft.class_id || !entryDraft.subject.trim()) { setError("Select a class and enter a subject."); return; }
+    if (entryDraft.end_time <= entryDraft.start_time) { setError("The end time must be after the start time."); return; }
+    const start = entryDraft.start_time;
+    const end = entryDraft.end_time;
+    const sameDay = selectedEntries.filter((entry) => entry.day_of_week === Number(entryDraft.day_of_week));
+    const overlaps = sameDay.some((entry) => {
+      const overlapsTime = start < entry.end_time.slice(0,5) && end > entry.start_time.slice(0,5);
+      if (!overlapsTime) return false;
+      const sameClass = entry.class_id === entryDraft.class_id;
+      const sameTeacher = Boolean(entryDraft.teacher_name.trim()) && entry.teacher_name?.toLowerCase() === entryDraft.teacher_name.trim().toLowerCase();
+      const sameRoom = Boolean(entryDraft.room.trim()) && entry.room?.toLowerCase() === entryDraft.room.trim().toLowerCase();
+      return sameClass || sameTeacher || sameRoom;
+    });
+    if (overlaps) { setError("That time overlaps an existing lesson for the same class, teacher or room."); return; }
+
+    setBusy(true); setError(""); setNotice("");
+    const { data, error: insertError } = await supabase.from("schedule_entries").insert({
+      school_id: schoolId,
+      schedule_id: selectedSchedule.id,
+      class_id: entryDraft.class_id,
+      day_of_week: Number(entryDraft.day_of_week),
+      start_time: start,
+      end_time: end,
+      subject: entryDraft.subject.trim(),
+      teacher_name: entryDraft.teacher_name.trim() || null,
+      room: entryDraft.room.trim() || null,
+    }).select("id,entry_number,schedule_id,class_id,day_of_week,start_time,end_time,subject,teacher_name,room").single();
+    setBusy(false);
+    if (insertError) { setError(insertError.message); return; }
+    if (!data?.entry_number) { setError("The lesson was saved, but its reference number was not returned."); return; }
+    setEntries((current) => [...current, data as ScheduleEntry]);
+    setNotice(`Schedule entry created: ${data.entry_number}`);
+    setShowEntryForm(false);
+    setEntryDraft({ ...entryDraft, subject: "", teacher_name: "", room: "" });
+  }
+
+  async function publishSchedule() {
+    if (!supabase || !canManage || !selectedSchedule) return;
+    if (!selectedEntries.length) { setError("Add at least one schedule entry before publishing."); return; }
+    setBusy(true); setError(""); setNotice("");
+    const { error: updateError } = await supabase.from("school_schedules")
+      .update({ status: "published" }).eq("id", selectedSchedule.id).eq("school_id", schoolId);
+    setBusy(false);
+    if (updateError) { setError(updateError.message); return; }
+    setNotice(`${selectedSchedule.schedule_number} is now published.`);
+    await load();
+  }
+
+  function className(classId: string) {
+    const item = classes.find((candidate) => candidate.id === classId);
+    return item ? [item.name, item.stream].filter(Boolean).join(" · ") : "Class unavailable";
+  }
+
+  return <div className="school-schedules">
+    <div className="schedule-summary">
+      <div><span className="workspace-eyebrow">ACADEMIC PLANNING</span><h2>School schedules</h2><p>Every timetable receives its own permanent schedule number. Individual lesson slots receive separate references.</p></div>
+      {canManage && <button className="workspace-primary" onClick={() => { setError(""); setShowScheduleForm((value) => !value); }}><Plus size={16}/>{showScheduleForm ? "Close form" : "Create schedule"}</button>}
+    </div>
+
+    {notice && <div className="workspace-notice" role="status"><CheckCircle2 size={16}/>{notice}</div>}
+    {error && <div className="workspace-form-error" role="alert">{error}</div>}
+
+    {showScheduleForm && <section className="workspace-card schedule-create-card">
+      <h3>Create a schedule</h3>
+      <form className="schedule-form-grid" onSubmit={createSchedule}>
+        <label>Schedule name<input value={scheduleDraft.name} onChange={(event) => setScheduleDraft({ ...scheduleDraft, name: event.target.value })} placeholder="e.g. 2027 Term 1 Class Timetable" maxLength={120} required /></label>
+        <label>Academic year<select value={scheduleDraft.academic_year_id} onChange={(event) => setScheduleDraft({ ...scheduleDraft, academic_year_id: event.target.value })} required>{years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label>
+        <label>Schedule type<select value={scheduleDraft.schedule_type} onChange={(event) => setScheduleDraft({ ...scheduleDraft, schedule_type: event.target.value })}>{Object.entries(scheduleTypes).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label>Effective from<input type="date" value={scheduleDraft.effective_from} onChange={(event) => setScheduleDraft({ ...scheduleDraft, effective_from: event.target.value })}/></label>
+        <label>Effective to<input type="date" value={scheduleDraft.effective_to} onChange={(event) => setScheduleDraft({ ...scheduleDraft, effective_to: event.target.value })}/></label>
+        <button className="workspace-primary" type="submit" disabled={busy}>{busy ? "Creating…" : "Create schedule and assign number"}</button>
+      </form>
+    </section>}
+
+    {loading ? <div className="workspace-loading"><span className="loading-spinner"/>Loading school schedules…</div> :
+      schedules.length === 0 ? <div className="workspace-empty"><span><CalendarRange size={22}/></span><strong>No schedules yet</strong><p>Create your first timetable or school activity schedule. EduManager will generate its permanent reference automatically.</p>{canManage && <button onClick={() => setShowScheduleForm(true)}><Plus size={15}/>Create first schedule</button>}</div> :
+      <div className="schedule-layout">
+        <section className="workspace-card schedule-list-card">
+          <div className="schedule-card-heading"><h3>Schedules</h3><button className="workspace-icon-button" onClick={() => void load()} aria-label="Refresh schedules"><RefreshCw size={15}/></button></div>
+          {schedules.map((schedule) => <button key={schedule.id} className={`schedule-list-item ${selectedSchedule?.id === schedule.id ? "selected" : ""}`} onClick={() => setSelectedId(schedule.id)}>
+            <span><strong>{schedule.name}</strong><small>{schedule.schedule_number} · {scheduleTypes[schedule.schedule_type] ?? schedule.schedule_type}</small></span>
+            <span className={`schedule-status ${schedule.status}`}>{schedule.status}</span>
+          </button>)}
+        </section>
+        {selectedSchedule && <section className="workspace-card schedule-detail-card">
+          <div className="schedule-detail-heading"><div><span className="workspace-eyebrow">PERMANENT SCHEDULE NUMBER</span><h3>{selectedSchedule.name}</h3><p>{scheduleTypes[selectedSchedule.schedule_type] ?? selectedSchedule.schedule_type} · {years.find((year) => year.id === selectedSchedule.academic_year_id)?.name ?? "Academic year"}</p></div><span className="schedule-number">{selectedSchedule.schedule_number}</span></div>
+          <div className="schedule-meta"><span>Status: <strong>{selectedSchedule.status}</strong></span><span>Effective: <strong>{selectedSchedule.effective_from || "Not set"} – {selectedSchedule.effective_to || "Not set"}</strong></span><span><strong>{selectedEntries.length}</strong> entries</span></div>
+          <div className="schedule-entries-heading"><div><h4>Schedule entries</h4><p>Each lesson has its own reference number.</p></div>{canManage && <button className="workspace-primary compact" onClick={() => { setError(""); setShowEntryForm((value) => !value); }}><Plus size={15}/>{showEntryForm ? "Close" : "Add lesson"}</button>}</div>
+          {showEntryForm && <form className="schedule-entry-form" onSubmit={createEntry}>
+            <label>Class<select value={entryDraft.class_id} onChange={(event) => setEntryDraft({ ...entryDraft, class_id: event.target.value })} required>{activeClasses.map((item) => <option key={item.id} value={item.id}>{className(item.id)}</option>)}</select></label>
+            <label>Day<select value={entryDraft.day_of_week} onChange={(event) => setEntryDraft({ ...entryDraft, day_of_week: event.target.value })}>{weekdays.map((day,index) => <option key={day} value={index+1}>{day}</option>)}</select></label>
+            <label>Subject<input value={entryDraft.subject} onChange={(event) => setEntryDraft({ ...entryDraft, subject: event.target.value })} maxLength={100} required placeholder="e.g. Mathematics"/></label>
+            <label>Teacher (optional)<input value={entryDraft.teacher_name} onChange={(event) => setEntryDraft({ ...entryDraft, teacher_name: event.target.value })} maxLength={120} placeholder="Teacher name"/></label>
+            <label>Start time<input type="time" value={entryDraft.start_time} onChange={(event) => setEntryDraft({ ...entryDraft, start_time: event.target.value })} required/></label>
+            <label>End time<input type="time" value={entryDraft.end_time} onChange={(event) => setEntryDraft({ ...entryDraft, end_time: event.target.value })} required/></label>
+            <label>Room (optional)<input value={entryDraft.room} onChange={(event) => setEntryDraft({ ...entryDraft, room: event.target.value })} maxLength={80} placeholder="e.g. Room 04"/></label>
+            <div className="schedule-entry-actions"><button className="workspace-secondary" type="button" onClick={() => setShowEntryForm(false)}>Cancel</button><button className="workspace-primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Save lesson and assign ID"}</button></div>
+          </form>}
+          {selectedEntries.length === 0 ? <div className="schedule-empty-entries"><Clock3 size={19}/><span>No lessons have been added to this schedule yet.</span></div> :
+            <div className="schedule-entry-list">{selectedEntries.map((entry) => <article className="schedule-entry-row" key={entry.id}>
+              <div className="schedule-entry-time"><strong>{entry.start_time.slice(0,5)}</strong><small>{entry.end_time.slice(0,5)}</small></div>
+              <div className="schedule-entry-main"><strong>{entry.subject}</strong><small>{className(entry.class_id)} · {weekdays[entry.day_of_week-1] ?? "Day"}{entry.teacher_name ? ` · ${entry.teacher_name}` : ""}{entry.room ? ` · ${entry.room}` : ""}</small><code>{entry.entry_number}</code></div>
+            </article>)}</div>}
+          {canManage && selectedSchedule.status === "draft" && <div className="schedule-publish-row"><button className="workspace-primary" onClick={() => void publishSchedule()} disabled={busy}><ShieldCheck size={15}/>Publish schedule</button><small>Publishing makes this timetable the active reference for staff and classes.</small></div>}
+        </section>}
+      </div>}
+  </div>;
+}
