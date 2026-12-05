@@ -3,7 +3,7 @@ export type AuthCallbackMode = "invite" | "recovery" | "error";
 type AuthCallbackLocation = Pick<Location, "pathname" | "search" | "hash">;
 
 export function getAuthCallbackMode(location: AuthCallbackLocation): AuthCallbackMode | null {
-  const path = location.pathname.replace(/\\/+$/, "").toLowerCase();
+  const path = location.pathname.replace(/\/+$/, "").toLowerCase();
   if (path.endsWith("/auth/accept-invite") || path.endsWith("/accept-invite")) return "invite";
   if (path.endsWith("/auth/reset-password") || path.endsWith("/reset-password")) return "recovery";
 
