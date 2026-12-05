@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import {
   Activity, BookOpen, CalendarDays, ChevronDown, GraduationCap, LayoutDashboard,
@@ -112,7 +113,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
     [displayName(student), student.admission_number, student.status].join(" ").toLowerCase().includes(query.toLowerCase())
   ), [data?.students, query]);
 
-  async function saveRecord(event: React.FormEvent<HTMLFormElement>) {
+  async function saveRecord(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !selectedSchool || !canManage) {
       setError("Only school owners and administrators can add records.");
