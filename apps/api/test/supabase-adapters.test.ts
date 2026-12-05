@@ -273,3 +273,37 @@ test("Supabase user-school reader rejects a missing access token without network
   assert.equal(result, null);
   assert.equal(calls, 0);
 });
+
+
+test("Supabase user school reader returns the permanent school number", async () => {
+  const reader = createSupabaseUserSchoolsReader({
+    ...config,
+    fetcher: async (input) => {
+      const url = new URL(String(input));
+      assert.ok(url.searchParams.get("select")?.includes("school_number"));
+      return jsonResponse([{
+        role: "school_owner",
+        school: {
+          id: "d0000000-0000-4000-8000-000000000004",
+          name: "Day Star Academy",
+          slug: "day-star-academy",
+          school_number: "001",
+          country_code: "MW",
+          timezone: "Africa/Blantyre",
+          status: "active",
+        },
+      }]);
+    },
+  });
+  const result = await reader("b0000000-0000-4000-8000-000000000002", "valid.access.token.value");
+  assert.deepEqual(result, [{
+    id: "d0000000-0000-4000-8000-000000000004",
+    name: "Day Star Academy",
+    slug: "day-star-academy",
+    schoolNumber: "001",
+    role: "school_owner",
+    countryCode: "MW",
+    timezone: "Africa/Blantyre",
+    status: "active",
+  }]);
+});
