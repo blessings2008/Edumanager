@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import {
-  Activity, BookOpen, CalendarDays, ChevronDown, GraduationCap, LayoutDashboard,
+  Activity, BookOpen, CalendarDays, GraduationCap, LayoutDashboard,
   LogOut, Plus, School, Search, ShieldCheck, Users, X, Layers3, CalendarRange, ArrowLeftRight, Mail,
 } from "lucide-react";
 import { supabase } from "./supabase";
