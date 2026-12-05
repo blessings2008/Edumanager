@@ -83,6 +83,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState("");
+  const [studentAcademicYearId, setStudentAcademicYearId] = useState("");
   const [modal, setModal] = useState<"student" | "year" | "term" | "class" | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
@@ -110,7 +111,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
 
   const data = state.status === "ready" ? state.data : null;
   const filteredStudents = useMemo(() => (data?.students ?? []).filter((student) =>
-    [displayName(student), student.admission_number, student.status].join(" ").toLowerCase().includes(query.toLowerCase())
+    [displayName(student), student.student_id_number, student.admission_number, student.status].join(" ").toLowerCase().includes(query.toLowerCase())
   ), [data?.students, query]);
 
   async function saveRecord(event: FormEvent<HTMLFormElement>) {
@@ -259,7 +260,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
             <div className="workspace-form-row"><label>Relationship<input name="guardian_2_relationship" maxLength={60} /></label><label>Phone number<input name="guardian_2_phone" type="tel" maxLength={40} /></label></div>
             <label>Email address<input name="guardian_2_email" type="email" maxLength={254} /></label>
             <div className="workspace-form-section"><strong>Class placement (optional)</strong><span>You can assign the student to a class now or later.</span></div>
-            <div className="workspace-form-row"><label>Academic year<select name="academic_year_id" defaultValue=""><option value="">Not assigned</option>{data?.years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label><label>Class<select name="class_id" defaultValue=""><option value="">Not assigned</option>{data?.classes.filter((item) => item.status === "active").map((item) => <option key={item.id} value={item.id}>{item.name}{item.stream ? ` · ${item.stream}` : ""}</option>)}</select></label></div>
+            <div className="workspace-form-row"><label>Academic year<select name="academic_year_id" value={studentAcademicYearId} onChange={(event) => setStudentAcademicYearId(event.target.value)}><option value="">Not assigned</option>{data?.years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label><label>Class<select name="class_id" defaultValue=""><option value="">Not assigned</option>{data?.classes.filter((item) => item.status === "active" && item.academic_year_id === studentAcademicYearId).map((item) => <option key={item.id} value={item.id}>{item.name}{item.stream ? ` · ${item.stream}` : ""}</option>)}</select></label></div>
           </>}
           {modal === "year" && <><label>Academic year name<input name="name" required placeholder="e.g. 2027 Academic Year" maxLength={80} /></label><div className="workspace-form-row"><label>Start date<input name="starts_on" type="date" required /></label><label>End date<input name="ends_on" type="date" required /></label></div></>}
           {modal === "term" && <><label>Academic year<select name="academic_year_id" required defaultValue=""><option value="" disabled>Select academic year</option>{data?.years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label><label>Term name<input name="name" required placeholder="e.g. Term 1" maxLength={80} /></label><div className="workspace-form-row"><label>Start date<input name="starts_on" type="date" required /></label><label>End date<input name="ends_on" type="date" required /></label></div></>}
