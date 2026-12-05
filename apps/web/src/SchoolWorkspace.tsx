@@ -251,6 +251,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
     <span className="workspace-eyebrow">FIRST-TIME SCHOOL SETUP</span><h1>Let’s register your school.</h1>
     <p>Create a school workspace, or accept an invitation from an existing school. Your account only gets school access after an invitation is accepted or a school is registered.</p>
     <SchoolInvitations session={session} />
+    <div className="school-access-explainer"><strong>Your account is ready — connect it to a school</strong><p>Signed in as {session.user.email}. An EduManager account is not the same as a school membership, so your school records stay private until you join an active school.</p><ul><li>Accept an invitation to join an existing school with the role assigned to you.</li><li>Or register a school below. You will become its school owner.</li><li>Every registered school receives a permanent school number used when generating student IDs.</li></ul></div>
     {schoolSetupError && <div className="workspace-form-error" role="alert">{schoolSetupError}</div>}
     <form onSubmit={completeInitialSetup}>
       <div className="workspace-form-section"><strong>1. School identity</strong><span>Official details used to identify your institution.</span></div>
