@@ -2,6 +2,22 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { readConfig } from "../src/config.js";
 
+test("readConfig uses the Render PORT when supplied", () => {
+  const config = readConfig({ PORT: "10000", API_PORT: "4000" });
+  assert.equal(config.port, 10000);
+});
+
+test("readConfig supports API_PORT as a fallback and defaults locally", () => {
+  assert.equal(readConfig({ API_PORT: "4100" }).port, 4100);
+  assert.equal(readConfig({}).port, 4000);
+});
+
+test("readConfig rejects invalid port values", () => {
+  for (const value of ["0", "-1", "65536", "not-a-port"]) {
+    assert.throws(() => readConfig({ PORT: value }), /PORT or API_PORT/);
+  }
+});
+
 test("readConfig accepts a matching Supabase project URL and publishable key", () => {
   const config = readConfig({
     SUPABASE_URL: "https://project.supabase.co",
