@@ -13,5 +13,12 @@ export function getAuthCallbackMode(location: AuthCallbackLocation): AuthCallbac
 
   if (callbackType === "invite" || callbackType === "signup") return "invite";
   if (callbackType === "recovery") return "recovery";
+
+  // Supabase Dashboard invitations may fall back to the configured Site URL
+  // and return a PKCE ?code=... without a callback type. Recovery links use
+  // the dedicated reset route above, so a root-level PKCE callback is treated
+  // as invitation acceptance rather than silently rendering the login form.
+  if (query.has("code")) return "invite";
+
   return null;
 }
