@@ -76,10 +76,6 @@ begin
 
   select school_number into school_code from public.schools where id = new.school_id;
 
-  update public.student_stage_counters
-  set last_value = greatest(last_value - 1, 0)
-  where school_id = new.school_id and stage_code = student_row.original_stage_code;
-
   insert into public.student_stage_counters(school_id, stage_code, last_value)
   values(new.school_id, detected_stage, 1)
   on conflict(school_id, stage_code) do update
