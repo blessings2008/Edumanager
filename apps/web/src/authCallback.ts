@@ -12,6 +12,10 @@ export function getAuthCallbackMode(location: AuthCallbackLocation): AuthCallbac
   // Surface Supabase callback failures instead of silently falling through to sign-in.
   if (query.has("error") || query.has("error_code") || hash.has("error") || hash.has("error_code")) return "error";
 
+  // Password recovery uses the site root so static hosting never has to resolve
+  // a nested route. Supabase's PKCE code can coexist with this marker.
+  if (query.get("auth")?.toLowerCase() === "recovery") return "recovery";
+
   const callbackType = (query.get("type") || hash.get("type") || "").toLowerCase();
 
   if (callbackType === "invite" || callbackType === "signup") return "invite";
@@ -19,8 +23,7 @@ export function getAuthCallbackMode(location: AuthCallbackLocation): AuthCallbac
 
   // Supabase Dashboard invitations may fall back to the configured Site URL
   // and return a PKCE ?code=... without a callback type. Recovery links use
-  // the dedicated reset route above, so a root-level PKCE callback is treated
-  // as invitation acceptance rather than silently rendering the login form.
+  // the explicit auth=recovery marker above.
   if (query.has("code")) return "invite";
 
   return null;

@@ -109,7 +109,7 @@ export default function AuthApp() {
     setBusy(true);
     setMessage("");
     const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: `${window.location.origin}/auth/reset-password`,
+      redirectTo: `${window.location.origin}/?auth=recovery`,
     });
     setBusy(false);
     if (error) showError(error.message);
