@@ -143,3 +143,33 @@ Run checks with pnpm test, pnpm typecheck and pnpm build. GitHub Actions must pa
 - PR #43 merged the timetable and notices workspaces into `main` on 2026-11-23. The timetable preview includes weekday switching, class/teacher filters, lesson search and read-only details, plus temporary in-browser lesson creation with convenience-only overlap checks.
 - The notices preview includes search, category/status filters, pinned updates, detail views, compose/publish preview, and temporary archive/pin interactions.
 - All timetable and notice content is illustrative client-side state. No persistent school data, recipient authorization, actual message delivery, audit history, server-side timetable validation or tenant isolation is implemented by these previews.
+
+
+## Verified live-platform snapshot — 2026-12-03
+
+This dated snapshot supersedes older statements above wherever they describe the live authentication, migration, or academic read foundation. It does not imply that the full product or production tenant write paths are complete.
+
+- **Repository:** default branch is `main`. Draft PR #78 adds the authenticated school workspace; it remains open, unmerged and undeployed. Its frontend displays only API-returned academic records and provides loading, error, empty and school-switching states. GitHub Actions run `47058078479` for head `dbb39545341f6063227bb2249d7f3693580e3eb2` completed successfully on 2026-12-04: PostgreSQL migration tests, school-record integration tests, the full test command, TypeScript type-check and production build all passed. This is CI evidence for the PR branch, not a live authenticated end-to-end test.
+- **Authentication:** Supabase Auth is the selected provider. The web login/session flow, authenticated identity mapping, school-membership discovery and password-recovery UI/API are merged to `main`; the live web deployment includes the password-recovery commit. Supabase Auth URL settings and public-signup restriction were confirmed in the current setup notes. Password-recovery email delivery has not been end-to-end verified.
+- **Live Supabase:** project `rtcpeatxwuisefdymocp` is `ACTIVE_HEALTHY`, PostgreSQL 17.11. Seven migrations are recorded: initial tenancy foundation, identity-contract alignment, Supabase Auth identity mapping, school-record foundation, authenticated read policies, transaction RLS role scoping, and school-record foreign-key indexes.
+- **Current public schema:** 12 tables are present: `users`, `schools`, `school_memberships`, `school_domains`, `audit_events`, `academic_years`, `academic_terms`, `school_classes`, `students`, `guardians`, `student_guardians`, and `class_enrolments`. RLS is enabled on all 12. Every table currently reports zero rows. No school, student, guardian, membership, or first administrator has been provisioned.
+- **Read boundary:** authenticated, RLS-scoped read endpoints exist for academic years, academic terms, classes, students, guardians, student-guardian links and enrolments. The current workspace UI consumes only the academic-years, academic-terms and classes endpoints. Write workflows, verified teacher assignment access, guardian relationship portals, and student login linking remain unimplemented.
+- **Security advisor:** two informational `rls_enabled_no_policy` findings remain for `school_domains` and `audit_events`. These tables remain closed; do not add broad policies simply to silence the linter. Performance advisor unused-index notices are expected while the schema contains no application rows.
+- **Runtime limitation:** the current read-only path is not a complete production application data layer. Production role inspection, least-privilege runtime-role verification, policy/grant review, and application-schema two-school isolation tests remain required before any writes or real school provisioning.
+- **Render:** `edumanager-api-live` is attached to `main` and its latest recorded deployment is live. Its logs show the process listening and root requests returning HTTP 200. `edumanager-web-mvtd` is attached to `feature/web-auth-session-onboarding`, not `main`; its latest recorded deployment is live at the password-recovery commit. PR #78 is not deployed. No Render configuration or deployment was changed during this session.
+
+The first pilot school and first administrator remain Founder-controlled decisions. Keep production school data empty until explicit provisioning approval.
+
+
+### Verification refresh — 2026-12-04
+- PR #78 CI is now green (GitHub Actions run `47058078479`): tests, type-check and build all completed successfully. The PR remains draft and is not merged or deployed.
+- Current Render service inspection confirms `edumanager-api-live` is attached to `main` and its latest deployment is `live`; `edumanager-web-mvtd` remains attached to `feature/web-auth-session-onboarding` and its latest deployment is `live`. The authenticated workspace PR is therefore not present in the deployed web branch.
+- Current Supabase inspection still reports 12 public tables with RLS enabled and zero rows. Security advisor informational findings remain on `audit_events` and `school_domains`; keep both closed until specific safe access patterns are designed.
+- No production migration, deployment, school provisioning, membership creation or administrator invitation was performed.
+
+
+### Verified academic workspace pagination hardening — 2026-12-05
+- The authenticated academic workspace now follows the API's `limit`/`offset` contract in pages of 100 for academic years, terms and classes instead of silently treating the first page as the complete dataset.
+- The loader stops only when a short page is returned. At the 10,000-record safety ceiling it performs a one-row probe, allowing exactly 10,000 records while failing explicitly if more exist rather than presenting truncated counts as complete.
+- Requests remain authenticated, uncached and school-scoped; every page is independently checked by the API and Supabase policies. This is a frontend completeness improvement only; it adds no write paths or production data.
+- Automated frontend component tests are not yet configured. The branch's GitHub Actions type-check and production build are required to validate this change; no local execution result is claimed.
