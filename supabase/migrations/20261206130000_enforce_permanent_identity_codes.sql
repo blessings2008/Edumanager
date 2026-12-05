@@ -6,7 +6,7 @@ set search_path = public, pg_temp
 as $$
 begin
   if new.school_number is distinct from old.school_number then
-    raise exception 'A school's permanent EduManager school number cannot be changed';
+    raise exception 'A school''s permanent EduManager school number cannot be changed';
   end if;
   return new;
 end;
