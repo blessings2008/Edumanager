@@ -9,9 +9,10 @@ import { supabase } from "./supabase";
 import "./workspace.css";
 import StudentProfile from "./StudentProfile";
 import StudentTransfers from "./StudentTransfers";
+import SchoolSchedules from "./SchoolSchedules";
 
 export type SchoolMembership = {
-  id: string; name: string; slug: string; role: string;
+  id: string; name: string; slug: string; schoolNumber: string; role: string;
   countryCode: string; timezone: string; status: string;
 };
 
@@ -20,7 +21,7 @@ type AcademicTerm = { id: string; name: string; academic_year_id: string; starts
 type SchoolClass = { id: string; name: string; level_code: string | null; stream: string | null; capacity: number | null; status: string; academic_year_id?: string };
 type Student = { id: string; student_id_number: string; admission_number: string; first_name: string; last_name: string; other_names: string | null; date_of_birth: string | null; admission_date: string; status: string };
 type WorkspaceData = { years: AcademicYear[]; terms: AcademicTerm[]; classes: SchoolClass[]; students: Student[] };
-type Page = "Overview" | "Students" | "Academics" | "Classes" | "Transfers";
+type Page = "Overview" | "Students" | "Academics" | "Classes" | "Transfers" | "Schedules";
 type LoadState = { status: "loading" } | { status: "ready"; data: WorkspaceData } | { status: "error"; message: string };
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
@@ -29,6 +30,7 @@ const nav = [
   { label: "Overview" as Page, icon: LayoutDashboard, group: "WORKSPACE" },
   { label: "Students" as Page, icon: Users, group: "WORKSPACE" },
   { label: "Transfers" as Page, icon: ArrowLeftRight, group: "WORKSPACE" },
+  { label: "Schedules" as Page, icon: CalendarRange, group: "ACADEMICS" },
   { label: "Academics" as Page, icon: BookOpen, group: "ACADEMICS" },
   { label: "Classes" as Page, icon: Layers3, group: "ACADEMICS" },
 ];
@@ -90,6 +92,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
   const [schoolSetupBusy, setSchoolSetupBusy] = useState(false);
   const [schoolSetupError, setSchoolSetupError] = useState("");
+  const [schoolCreated, setSchoolCreated] = useState<{ name: string; schoolNumber: string } | null>(null);
   const [modal, setModal] = useState<"student" | "year" | "term" | "class" | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
@@ -127,16 +130,38 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
     if (!supabase) { setSchoolSetupError("Secure school setup is unavailable."); return; }
     setSchoolSetupBusy(true); setSchoolSetupError("");
     const form = new FormData(event.currentTarget);
-    const { error: setupError } = await supabase.rpc("complete_school_onboarding", {
+    const { data: setupData, error: setupError } = await supabase.rpc("complete_school_onboarding_v2", {
       p_school_name: String(form.get("school_name") ?? "").trim(),
+      p_school_type: String(form.get("school_type") ?? "other"),
+      p_education_levels: form.getAll("education_levels").map((value) => String(value)),
+      p_registration_number: String(form.get("registration_number") ?? "").trim() || null,
+      p_school_phone: String(form.get("school_phone") ?? "").trim() || null,
+      p_school_email: String(form.get("school_email") ?? "").trim() || null,
+      p_website: String(form.get("website") ?? "").trim() || null,
+      p_district: String(form.get("district") ?? "").trim() || null,
+      p_physical_address: String(form.get("physical_address") ?? "").trim() || null,
       p_academic_year_name: String(form.get("academic_year_name") ?? "").trim(),
       p_year_starts_on: String(form.get("year_starts_on") ?? ""),
       p_year_ends_on: String(form.get("year_ends_on") ?? ""),
       p_initial_class_name: String(form.get("initial_class_name") ?? "").trim(),
+      p_initial_class_level: String(form.get("initial_class_level") ?? "primary"),
     });
     setSchoolSetupBusy(false);
-    if (setupError) { setSchoolSetupError(setupError.message.includes("pending invitation") ? "A school invitation is already waiting for this account. Ask the school administrator to complete your access." : "We couldn’t complete school setup. Check the details and try again."); return; }
-    window.location.reload();
+    if (setupError) {
+      setSchoolSetupError(
+        setupError.message.includes("pending invitation") || setupError.message.includes("membership")
+          ? "A school invitation or membership is already linked to this account. Ask the school administrator to complete your access."
+          : setupError.message.includes("invitation-only")
+            ? "This account needs a verified EduManager invitation before it can register a school."
+            : setupError.message
+      );
+      return;
+    }
+    if (!isRecord(setupData) || typeof setupData.school_number !== "string" || typeof setupData.school_name !== "string") {
+      setSchoolSetupError("Your school was created, but EduManager could not confirm its permanent school number. Please refresh the page.");
+      return;
+    }
+    setSchoolCreated({ name: setupData.school_name, schoolNumber: setupData.school_number });
   }
   async function saveRecord(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -210,7 +235,59 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
     setModal(null); setNotice("Record saved successfully."); reload();
   }
 
-  if (!schools.length) return <main className="school-onboarding-page"><section className="school-onboarding-card"><div className="workspace-brand"><span className="brand-mark"><GraduationCap size={22} /></span><strong>edu<span>manager</span></strong></div><span className="workspace-eyebrow">WELCOME TO EDUMANAGER</span><h1>Set up your school workspace</h1><p>Complete these essential details once. Your workspace stays locked until the academic year and first class are created.</p>{schoolSetupError && <div className="workspace-form-error" role="alert">{schoolSetupError}</div>}<form onSubmit={completeInitialSetup}><div className="workspace-form-section"><strong>1. School information</strong></div><label>School name *<input name="school_name" required maxLength={120} placeholder="e.g. Day Star Academy" /></label><div className="workspace-form-section"><strong>2. Academic year</strong></div><label>Academic year name *<input name="academic_year_name" required maxLength={80} placeholder="e.g. 2027 Academic Year" /></label><div className="workspace-form-row"><label>Start date *<input name="year_starts_on" type="date" required defaultValue={new Date().getFullYear()+"-01-01"} /></label><label>End date *<input name="year_ends_on" type="date" required defaultValue={new Date().getFullYear()+"-12-31"} /></label></div><div className="workspace-form-section"><strong>3. First class</strong></div><label>First class name *<input name="initial_class_name" required maxLength={80} placeholder="e.g. Standard 1" /></label><button className="workspace-primary onboarding-submit" type="submit" disabled={schoolSetupBusy}>{schoolSetupBusy ? "Creating school workspace…" : "Complete school setup"}</button></form><button className="workspace-secondary onboarding-signout" onClick={onSignOut} disabled={signingOut}>Sign out</button></section></main>;
+  if (schoolCreated) return <main className="school-onboarding-page"><section className="school-onboarding-card school-created-card">
+    <div className="workspace-brand"><span className="brand-mark"><GraduationCap size={22} /></span><strong>edu<span>manager</span></strong></div>
+    <span className="workspace-eyebrow">SCHOOL REGISTERED SUCCESSFULLY</span>
+    <h1>{schoolCreated.name} is ready.</h1>
+    <p>Your school has been registered and assigned a permanent EduManager number. Keep this number safe; it forms part of every student’s permanent ID.</p>
+    <div className="school-number-display"><span>YOUR PERMANENT SCHOOL NUMBER</span><strong>{schoolCreated.schoolNumber}</strong><small>Student IDs will use this school number, for example P/{schoolCreated.schoolNumber}/001.</small></div>
+    <button className="workspace-primary onboarding-submit" onClick={() => window.location.reload()}>Continue to school workspace</button>
+    <button className="workspace-secondary onboarding-signout" onClick={onSignOut} disabled={signingOut}>Sign out</button>
+  </section></main>;
+
+  if (!schools.length) return <main className="school-onboarding-page"><section className="school-onboarding-card">
+    <div className="workspace-brand"><span className="brand-mark"><GraduationCap size={22} /></span><strong>edu<span>manager</span></strong></div>
+    <span className="workspace-eyebrow">FIRST-TIME SCHOOL SETUP</span><h1>Let’s register your school.</h1>
+    <p>Complete this one-time setup to create your school workspace. EduManager will automatically assign its permanent school number.</p>
+    {schoolSetupError && <div className="workspace-form-error" role="alert">{schoolSetupError}</div>}
+    <form onSubmit={completeInitialSetup}>
+      <div className="workspace-form-section"><strong>1. School identity</strong><span>Official details used to identify your institution.</span></div>
+      <label>Official school name *<input name="school_name" required maxLength={120} placeholder="e.g. Day Star Academy" /></label>
+      <div className="workspace-form-row">
+        <label>School type *<select name="school_type" required defaultValue="private"><option value="government">Government</option><option value="private">Private</option><option value="faith_based">Faith-based</option><option value="community">Community</option><option value="international">International</option><option value="other">Other</option></select></label>
+        <label>Registration number (optional)<input name="registration_number" maxLength={80} placeholder="Ministry / examination registration" /></label>
+      </div>
+      <div className="workspace-form-section"><strong>Education levels offered *</strong><span>Select every level the school provides.</span></div>
+      <div className="school-level-options">
+        <label><input type="checkbox" name="education_levels" value="early_childhood" /> Early childhood / pre-school</label>
+        <label><input type="checkbox" name="education_levels" value="primary" /> Primary</label>
+        <label><input type="checkbox" name="education_levels" value="secondary" /> Secondary</label>
+        <label><input type="checkbox" name="education_levels" value="college" /> College</label>
+        <label><input type="checkbox" name="education_levels" value="technical_vocational" /> Technical / vocational</label>
+        <label><input type="checkbox" name="education_levels" value="other" /> Other</label>
+      </div>
+      <div className="workspace-form-section"><strong>2. Contact and location</strong><span>These details can be updated later in school settings.</span></div>
+      <div className="workspace-form-row">
+        <label>School phone<input name="school_phone" type="tel" maxLength={30} placeholder="+265…" /></label>
+        <label>School email<input name="school_email" type="email" maxLength={160} placeholder="office@school.mw" /></label>
+      </div>
+      <div className="workspace-form-row">
+        <label>District<input name="district" maxLength={80} placeholder="e.g. Ntcheu" /></label>
+        <label>Website (optional)<input name="website" type="url" maxLength={200} placeholder="https://…" /></label>
+      </div>
+      <label>Physical address / area<input name="physical_address" maxLength={240} placeholder="Village, trading centre, town or street" /></label>
+      <div className="workspace-form-section"><strong>3. Academic setup</strong></div>
+      <label>Academic year name *<input name="academic_year_name" required maxLength={80} placeholder="e.g. 2027 Academic Year" /></label>
+      <div className="workspace-form-row"><label>Start date *<input name="year_starts_on" type="date" required defaultValue={new Date().getFullYear()+"-01-01"} /></label><label>End date *<input name="year_ends_on" type="date" required defaultValue={new Date().getFullYear()+"-12-31"} /></label></div>
+      <div className="workspace-form-section"><strong>4. First class</strong><span>This helps EduManager assign the correct permanent student ID stage.</span></div>
+      <div className="workspace-form-row">
+        <label>First class name *<input name="initial_class_name" required maxLength={80} placeholder="e.g. Standard 1" /></label>
+        <label>Education stage *<select name="initial_class_level" required defaultValue="primary"><option value="early_childhood">Early childhood / pre-school</option><option value="primary">Primary</option><option value="secondary">Secondary</option></select></label>
+      </div>
+      <button className="workspace-primary onboarding-submit" type="submit" disabled={schoolSetupBusy}>{schoolSetupBusy ? "Registering school and assigning number…" : "Register school and continue"}</button>
+    </form>
+    <button className="workspace-secondary onboarding-signout" onClick={onSignOut} disabled={signingOut}>Sign out</button>
+  </section></main>;
 
   const pageTitle = page === "Overview" ? "School overview" : page;
   return (
@@ -218,7 +295,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
       <aside className="workspace-sidebar">
         <div className="workspace-brand"><span className="brand-mark"><GraduationCap size={22} /></span><strong>edu<span>manager</span></strong></div>
         <button className="workspace-school-switch" type="button" onClick={() => schools.length > 1 && setSelectedSchoolId(schools.find((s) => s.id !== selectedSchoolId)?.id ?? selectedSchoolId)}>
-          <span className="school-mark"><School size={18} /></span><span className="school-switch-copy"><strong>{selectedSchool?.name ?? "Your school"}</strong><small>{selectedSchool?.role.replaceAll("_", " ") ?? "School workspace"}</small></span>{schools.length > 1 && <ChevronDown size={15} />}
+          <span className="school-mark"><School size={18} /></span><span className="school-switch-copy"><strong>{selectedSchool?.name ?? "Your school"}</strong><small>{selectedSchool ? `School No. ${selectedSchool.schoolNumber} · ${selectedSchool.role.replaceAll("_", " ")}` : "School workspace"}</small></span>{schools.length > 1 && <ChevronDown size={15} />}
         </button>
         {setupComplete && ["WORKSPACE", "ACADEMICS"].map((group) => <div className="workspace-nav-group" key={group}><span>{group}</span>{nav.filter((item) => item.group === group).map(({ label, icon: Icon }) => <button key={label} className={page === label ? "active" : ""} onClick={() => { setPage(label); setQuery(""); setSelectedStudentId(null); }}><Icon size={18} /><span>{label}</span></button>)}</div>)}
         <div className="workspace-sidebar-bottom"><div className="workspace-secure"><ShieldCheck size={16} /><span>Secure school data</span></div><div className="workspace-user"><span className="user-avatar">{(session.user.email?.[0] ?? "U").toUpperCase()}</span><span><strong>{session.user.email}</strong><small>{selectedSchool?.role.replaceAll("_", " ")}</small></span><button onClick={onSignOut} disabled={signingOut} aria-label="Sign out"><LogOut size={17} /></button></div></div>
@@ -227,7 +304,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
       <main className="workspace-main">
         <header className="workspace-topbar"><div><span className="workspace-breadcrumb">{selectedSchool?.name ?? "School"}</span><span className="breadcrumb-divider">/</span><strong>{pageTitle}</strong></div><div className="workspace-top-actions"><span className="workspace-live"><i /> Live school data</span><button onClick={onSignOut} disabled={signingOut}><LogOut size={16} /> Sign out</button></div></header>
         <div className="workspace-content">
-          <section className="workspace-page-heading"><div><span className="workspace-eyebrow">SCHOOL WORKSPACE</span><h1>{page === "Overview" ? `Welcome to ${selectedSchool?.name ?? "your school"}` : page}</h1><p>{page === "Overview" ? "A clear view of your school's academic records and activity." : page === "Students" ? "Manage student profiles and admission records." : page === "Academics" ? "Set up academic years and terms for your school." : page === "Transfers" ? "Verify student identities and manage school-to-school transfer requests." : "Organise classes, streams and capacity."}</p></div>{canManage && setupComplete && page !== "Transfers" && <button className="workspace-primary" onClick={() => setModal(page === "Students" ? "student" : page === "Academics" ? "year" : "class")}><Plus size={17} />{page === "Students" ? "Register student" : page === "Academics" ? "Add academic year" : "Add class"}</button>}</section>
+          <section className="workspace-page-heading"><div><span className="workspace-eyebrow">SCHOOL WORKSPACE</span><h1>{page === "Overview" ? `Welcome to ${selectedSchool?.name ?? "your school"}` : page}</h1><p>{page === "Overview" ? "A clear view of your school's academic records and activity." : page === "Students" ? "Manage student profiles and admission records." : page === "Academics" ? "Set up academic years and terms for your school." : page === "Transfers" ? "Verify student identities and manage school-to-school transfer requests." : page === "Schedules" ? "Create and manage uniquely numbered school timetables and schedule entries." : "Organise classes, streams and capacity."}</p></div>{canManage && setupComplete && page !== "Transfers" && page !== "Schedules" && <button className="workspace-primary" onClick={() => setModal(page === "Students" ? "student" : page === "Academics" ? "year" : "class")}><Plus size={17} />{page === "Students" ? "Register student" : page === "Academics" ? "Add academic year" : "Add class"}</button>}</section>
 
           {notice && <div className="workspace-notice" role="status">{notice}<button onClick={() => setNotice("")}><X size={15} /></button></div>}
           {state.status === "loading" && <div className="workspace-loading"><span className="loading-spinner" />Loading your school's records…</div>}
@@ -236,6 +313,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
           {data && !setupComplete && <section className="workspace-onboarding-panel"><span className="workspace-eyebrow">REQUIRED SCHOOL SETUP</span><h2>Finish setting up your school</h2><p>EduManager stays locked until you create an active academic year and at least one active class under that year. This ensures every student can be enrolled correctly.</p><div className="onboarding-checklist"><div className={activeYear ? "complete" : ""}><span>{activeYear ? "✓" : "1"}</span><div><strong>Academic year</strong><small>{activeYear ? activeYear.name : "Create the active academic year."}</small></div></div><div className={activeYear && data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id) ? "complete" : ""}><span>{activeYear && data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id) ? "✓" : "2"}</span><div><strong>First class</strong><small>{activeYear ? "Create an active class under this year." : "Available after the academic year is created."}</small></div></div></div><div className="onboarding-actions">{!activeYear && canManage && <button className="workspace-primary" onClick={() => setModal("year")}><Plus size={16} /> Create academic year</button>}{activeYear && !data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id) && canManage && <button className="workspace-primary" onClick={() => setModal("class")}><Plus size={16} /> Create first class</button>}</div>{!canManage && <p className="workspace-setup-help">Ask your school owner or administrator to complete this setup. Workspace modules remain unavailable until then.</p>}</section>}
 
           {data && setupComplete && page === "Transfers" && <StudentTransfers schoolId={selectedSchoolId} canManage={canManage} />}
+          {data && setupComplete && page === "Schedules" && <SchoolSchedules schoolId={selectedSchoolId} years={data.years} classes={data.classes} canManage={canManage} />}
 
           {data && setupComplete && page === "Overview" && <>
             <div className="workspace-stat-grid">
