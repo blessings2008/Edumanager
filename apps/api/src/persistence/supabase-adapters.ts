@@ -134,7 +134,7 @@ export function createSupabaseTenantContextResolver(config: SupabaseAdapterConfi
       userId: authenticatedUserId,
       schoolId: requestedSchoolId,
       membershipId: membership.id,
-      role: membership.role,
+      role: membership.role === "staff" ? "school_staff" : membership.role,
     };
   };
 }
@@ -239,7 +239,7 @@ export function createSupabaseUserSchoolsReader(config: SupabaseAdapterConfig): 
         name: school.name,
         slug: school.slug,
         schoolNumber: school.school_number,
-        role: row.role,
+        role: row.role === "staff" ? "school_staff" : row.role,
         countryCode: school.country_code,
         timezone: school.timezone,
         status: school.status,
