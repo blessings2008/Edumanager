@@ -197,7 +197,8 @@ export default function AuthApp() {
 
   if (credentialMode === "confirmation") {
     const confirmedByCallback = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("type") === "signup"
-      || new URLSearchParams(window.location.search).get("auth") === "signup";
+      || new URLSearchParams(window.location.search).get("type") === "signup"
+      || Boolean(session?.user.email_confirmed_at);
     return (
       <main className="auth-page">
         <section className="auth-card account-card">
