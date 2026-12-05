@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowLeftRight, CheckCircle2, Copy, ShieldCheck } from "lucide-react";
 import { supabase } from "./supabase";
@@ -11,6 +11,7 @@ type TransferSummary = {
 };
 
 export default function StudentTransfers({ canManage }: { schoolId: string; canManage: boolean }) {
+  const [schoolNumber, setSchoolNumber] = useState("");
   const [studentId, setStudentId] = useState("");
   const [destinationSchool, setDestinationSchool] = useState("");
   const [transferCode, setTransferCode] = useState("");
@@ -19,6 +20,17 @@ export default function StudentTransfers({ canManage }: { schoolId: string; canM
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+
+  useEffect(() => {
+    let active = true;
+    async function loadSchoolNumber() {
+      if (!supabase) return;
+      const { data } = await supabase.from("schools").select("school_number").eq("id", schoolId).maybeSingle();
+      if (active && data?.school_number) setSchoolNumber(String(data.school_number));
+    }
+    void loadSchoolNumber();
+    return () => { active = false; };
+  }, [schoolId]);
 
   async function initiate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -64,6 +76,7 @@ export default function StudentTransfers({ canManage }: { schoolId: string; canM
     {!canManage && <div className="workspace-form-error">Only school owners and administrators can manage student transfers.</div>}
     {message && <div className="workspace-notice" role="status">{message}</div>}
     {error && <div className="workspace-form-error" role="alert">{error}</div>}
+    <div className="workspace-notice">Your school number: <strong>{schoolNumber || "Loading…"}</strong>. Share this number with other EduManager schools when they need to identify your school.</div>
     <div className="workspace-form-section"><strong>Send a transfer request</strong><span>Use the student's permanent ID and the receiving school's EduManager school number.</span></div>
     <form onSubmit={initiate} className="workspace-transfer-form">
       <label>Permanent student ID<input value={studentId} onChange={(event) => setStudentId(event.target.value)} placeholder="e.g. P/001/001" required disabled={!canManage || busy} /></label>
