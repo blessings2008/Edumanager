@@ -164,6 +164,9 @@ begin
   end if;
 
   if p_accept then
+    if not exists(select 1 from public.schools where id=invitation.school_id and status='active') then
+      raise exception 'This school is not currently accepting new members';
+    end if;
     insert into public.school_memberships(school_id,user_id,role,status)
     values(invitation.school_id,app_user_id,invitation.role,'active')
     on conflict (school_id,user_id) do update set role=excluded.role,status='active',updated_at=now();
