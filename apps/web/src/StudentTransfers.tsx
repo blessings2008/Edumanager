@@ -10,7 +10,7 @@ type TransferSummary = {
   transfer_status: string;
 };
 
-export default function StudentTransfers({ canManage }: { schoolId: string; canManage: boolean }) {
+export default function StudentTransfers({ schoolId, canManage }: { schoolId: string; canManage: boolean }) {
   const [schoolNumber, setSchoolNumber] = useState("");
   const [studentId, setStudentId] = useState("");
   const [destinationSchool, setDestinationSchool] = useState("");
