@@ -18,7 +18,10 @@ export function getAuthCallbackMode(location: AuthCallbackLocation): AuthCallbac
 
   const callbackType = (query.get("type") || hash.get("type") || "").toLowerCase();
 
-  if (callbackType === "invite" || callbackType === "signup") return "invite";
+  if (callbackType === "invite") return "invite";
+  // Public self-registration already collected a password; after email confirmation
+  // continue into the normal authenticated account flow instead of asking again.
+  if (callbackType === "signup") return null;
   if (callbackType === "recovery") return "recovery";
 
   // Supabase Dashboard invitations may fall back to the configured Site URL
