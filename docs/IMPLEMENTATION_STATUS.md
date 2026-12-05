@@ -173,3 +173,10 @@ The first pilot school and first administrator remain Founder-controlled decisio
 - The loader stops only when a short page is returned. At the 10,000-record safety ceiling it performs a one-row probe, allowing exactly 10,000 records while failing explicitly if more exist rather than presenting truncated counts as complete.
 - Requests remain authenticated, uncached and school-scoped; every page is independently checked by the API and Supabase policies. This is a frontend completeness improvement only; it adds no write paths or production data.
 - Automated frontend component tests are not yet configured. The branch's GitHub Actions type-check and production build are required to validate this change; no local execution result is claimed.
+
+
+### Frontend Supabase invitation and recovery callback UX — implementation added, live verification pending
+- The web client now recognises explicit `/auth/accept-invite` and `/auth/reset-password` callback routes, plus Supabase callback type markers in query/hash parameters.
+- Invitation callbacks with an established Supabase session display a password-creation form; recovery callbacks display the password-reset form. The identity/membership lookup is paused while a credential setup flow is active, then resumes after a successful password update.
+- Password-reset emails now target the dedicated reset route. The invitation redirect target must be configured to the dedicated invite route in Supabase; see [AUTH_CALLBACK_SETUP.md](./AUTH_CALLBACK_SETUP.md).
+- This is frontend callback handling only. It does not change Supabase Dashboard URL/template settings, create Auth users, provision a school or membership, configure a production identity adapter, or prove live invitation delivery. Production callback verification remains pending.
