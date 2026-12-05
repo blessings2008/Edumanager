@@ -56,3 +56,66 @@
     grid-template-columns: 1fr;
   }
 }
+
+
+/* First-time school registration */
+.school-onboarding-card form>label{display:grid;gap:6px;color:#50656c;font-size:11px;font-weight:700}
+.school-onboarding-card input,.school-onboarding-card select{box-sizing:border-box;width:100%;min-height:42px;padding:9px 11px;border:1px solid #dfe7e8;border-radius:8px;background:#fff;color:#304950;font:12px "DM Sans",Arial,sans-serif}
+.school-level-options{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:13px;border:1px solid #e5ece9;border-radius:9px;background:#fbfcfb}
+.school-level-options label{display:flex;align-items:center;gap:9px;color:#50656c;font-size:11px;font-weight:600}
+.school-level-options input{width:16px;min-height:16px;accent-color:#216f66}
+.school-number-display{display:grid;gap:8px;margin:24px 0;padding:22px;border:1px solid #dcebe6;border-radius:12px;background:#f7fbf9;text-align:center}
+.school-number-display span{color:#6b8b80;font-size:9px;font-weight:800;letter-spacing:1.2px}
+.school-number-display strong{color:#1d645a;font:800 40px Manrope,Arial,sans-serif;letter-spacing:2px}
+.school-number-display small{color:#71827d;font-size:11px;line-height:1.5}
+
+/* School schedule registry */
+.school-schedules{display:grid;gap:18px}
+.schedule-summary{display:flex;align-items:flex-end;justify-content:space-between;gap:18px}
+.schedule-summary h2{margin:0;color:#1e3943;font:800 23px Manrope,Arial,sans-serif}
+.schedule-summary p{margin:7px 0 0;color:#7c8b91;font-size:12px}
+.schedule-create-card{padding:20px}
+.schedule-create-card h3,.schedule-card-heading h3{margin:0;color:#31534c;font-size:15px}
+.schedule-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px;margin-top:16px}
+.schedule-form-grid label,.schedule-entry-form label{display:grid;gap:6px;color:#50656c;font-size:10px;font-weight:700}
+.schedule-form-grid input,.schedule-form-grid select,.schedule-entry-form input,.schedule-entry-form select{box-sizing:border-box;width:100%;min-height:40px;padding:9px 10px;border:1px solid #dfe7e8;border-radius:7px;background:#fff;color:#304950;font:11px "DM Sans",Arial,sans-serif}
+.schedule-form-grid button{align-self:end;min-height:40px}
+.schedule-layout{display:grid;grid-template-columns:minmax(240px,.75fr) minmax(0,1.7fr);gap:16px;align-items:start}
+.schedule-list-card,.schedule-detail-card{padding:18px}
+.schedule-card-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}
+.workspace-icon-button{display:grid;place-items:center;width:32px;height:32px;border:1px solid #e1e9e6;border-radius:7px;background:#fff;color:#648078;cursor:pointer}
+.schedule-list-item{display:flex;align-items:flex-start;justify-content:space-between;gap:9px;width:100%;padding:13px 10px;border:0;border-top:1px solid #edf1ef;background:#fff;color:#415a53;text-align:left;cursor:pointer}
+.schedule-list-item.selected{background:#f0f7f4;border-radius:8px}
+.schedule-list-item>span:first-child{display:grid;gap:5px;min-width:0}
+.schedule-list-item strong{font-size:11px;line-height:1.4}
+.schedule-list-item small{color:#80918a;font-size:9px;overflow-wrap:anywhere}
+.schedule-status{padding:4px 7px;border-radius:20px;background:#f0f2f2;color:#72817c;font-size:8px;text-transform:capitalize}
+.schedule-status.published{background:#e6f5ed;color:#247348}
+.schedule-status.archived{background:#f2f0ed;color:#8a7967}
+.schedule-detail-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:15px;padding-bottom:16px;border-bottom:1px solid #eaf0ed}
+.schedule-detail-heading h3{margin:4px 0;color:#23443b;font:800 19px Manrope,Arial,sans-serif}
+.schedule-detail-heading p{margin:6px 0 0;color:#7b8b85;font-size:10px}
+.schedule-number{padding:8px 10px;border:1px solid #dcebe5;border-radius:8px;background:#f7fbf9;color:#216f66;font-size:11px;font-weight:800;white-space:nowrap}
+.schedule-meta{display:flex;flex-wrap:wrap;gap:14px;padding:13px 0;color:#81908a;font-size:9px}
+.schedule-meta strong{color:#425c53}
+.schedule-entries-heading{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:15px 0 10px;border-top:1px solid #eaf0ed}
+.schedule-entries-heading h4{margin:0;color:#31534c;font-size:13px}
+.schedule-entries-heading p{margin:4px 0 0;color:#8b9993;font-size:9px}
+.schedule-entry-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:11px;margin:12px 0 16px;padding:14px;border:1px solid #e5ece9;border-radius:9px;background:#fbfcfb}
+.schedule-entry-actions{display:flex;align-items:end;justify-content:flex-end;gap:8px;grid-column:1/-1}
+.schedule-entry-actions button{min-height:38px}
+.schedule-entry-list{display:grid}
+.schedule-entry-row{display:flex;align-items:center;gap:14px;padding:12px 5px;border-top:1px solid #edf1ef}
+.schedule-entry-time{width:52px;flex:none;display:grid;gap:4px}
+.schedule-entry-time strong{color:#405b51;font-size:11px}
+.schedule-entry-time small{color:#8a9992;font-size:9px}
+.schedule-entry-main{min-width:0;flex:1;display:grid;gap:4px}
+.schedule-entry-main>strong{color:#38554b;font-size:11px}
+.schedule-entry-main>small{color:#87958e;font-size:9px;line-height:1.5}
+.schedule-entry-main code{color:#668078;font-size:8px}
+.schedule-empty-entries{display:flex;align-items:center;gap:9px;padding:22px 10px;color:#84938c;font-size:10px}
+.schedule-publish-row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding-top:14px;border-top:1px solid #eaf0ed}
+.schedule-publish-row small{color:#82918a;font-size:9px}
+.school-created-card{max-width:620px}
+@media(max-width:900px){.schedule-layout{grid-template-columns:1fr}.schedule-list-card{max-height:280px;overflow:auto}}
+@media(max-width:600px){.school-level-options,.schedule-form-grid,.schedule-entry-form{grid-template-columns:1fr}.schedule-entry-actions{grid-column:auto}.schedule-summary{align-items:flex-start;flex-direction:column}.schedule-detail-heading{flex-direction:column}.school-number-display strong{font-size:34px}}
