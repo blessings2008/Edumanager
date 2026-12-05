@@ -197,7 +197,7 @@ test("Supabase school-record reader uses a fixed table allowlist, tenant filter 
   assert.equal(requestUrl.searchParams.get("school_id"), "eq.d0000000-0000-4000-8000-000000000004");
   assert.equal(requestUrl.searchParams.get("limit"), "25");
   assert.equal(requestUrl.searchParams.get("offset"), "50");
-  assert.equal(requestUrl.searchParams.get("select"), "id,school_id,admission_number,first_name,last_name,other_names,date_of_birth,admission_date,status,created_at,updated_at");
+  assert.equal(requestUrl.searchParams.get("select"), "id,school_id,student_id_number,admission_number,first_name,last_name,other_names,date_of_birth,admission_date,status,created_at,updated_at");
 });
 
 test("Supabase school-record reader rejects missing session tokens", async () => {
