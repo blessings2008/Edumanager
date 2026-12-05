@@ -89,7 +89,21 @@ async function loadResource<T>(
     if (page.length < SCHOOL_RECORD_PAGE_SIZE) return records;
   }
 
-  throw new Error("This school has more than 10,000 records in one section. The workspace stopped rather than showing incomplete totals.");
+  const probe = await fetch(
+    `${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/records/${resource}?limit=1&offset=${SCHOOL_RECORD_MAX_ROWS}`,
+    {
+      headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+      cache: "no-store",
+    },
+  );
+  if (probe.status === 401) throw new Error("Your session has expired. Sign out and sign in again.");
+  if (probe.status === 403) throw new Error("Your school membership does not currently allow access to academic records.");
+  if (probe.status === 503) throw new Error("School data is temporarily unavailable. Please try again shortly.");
+  if (!probe.ok) throw new Error("EduManager could not load this school's academic records.");
+  if (parseRows(await probe.json() as unknown, parseRow).length > 0) {
+    throw new Error("This school has more than 10,000 records in one section. The workspace stopped rather than showing incomplete totals.");
+  }
+  return records;
 }
 
 function formatDate(value: string | null): string {
