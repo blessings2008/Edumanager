@@ -9,7 +9,7 @@ import { getAuthCallbackMode } from "./authCallback";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
-type SchoolMembership = { id: string; name: string; slug: string; role: string; countryCode: string; timezone: string; status: string };
+type SchoolMembership = { id: string; name: string; slug: string; schoolNumber: string; role: string; countryCode: string; timezone: string; status: string };
 type IdentityState =
   | { status: "checking" }
   | { status: "ready"; userId: string; schools: SchoolMembership[] }
@@ -60,10 +60,22 @@ export default function AuthApp() {
     }
     let active = true;
     setIdentity({ status: "checking" });
-    fetch(`${API_URL}/api/v1/me`, {
-      headers: { Authorization: `Bearer ${session.access_token}` },
-      cache: "no-store",
-    }).then(async (response) => {
+
+    void (async () => {
+      if (!supabase) throw new Error("Secure account setup is unavailable.");
+      const { error: profileError } = await supabase.rpc("ensure_current_user_profile");
+      if (profileError) {
+        if (/invitation-only|invite your email/i.test(profileError.message)) {
+          if (active) setIdentity({ status: "unprovisioned" });
+          return;
+        }
+        throw new Error(profileError.message);
+      }
+
+      const response = await fetch(`${API_URL}/api/v1/me`, {
+        headers: { Authorization: `Bearer ${session.access_token}` },
+        cache: "no-store",
+      });
       if (response.status === 401 || response.status === 403) {
         if (active) setIdentity({ status: "unprovisioned" });
         return;
@@ -71,6 +83,7 @@ export default function AuthApp() {
       if (!response.ok) throw new Error("EduManager could not verify your account right now.");
       const body = await response.json() as { userId?: string };
       if (!body.userId) throw new Error("The account verification response was incomplete.");
+
       const schoolsResponse = await fetch(`${API_URL}/api/v1/me/schools`, {
         headers: { Authorization: `Bearer ${session.access_token}` },
         cache: "no-store",
@@ -79,12 +92,12 @@ export default function AuthApp() {
       const schoolsBody = await schoolsResponse.json() as { data?: SchoolMembership[] };
       if (!Array.isArray(schoolsBody.data)) throw new Error("The school membership response was incomplete.");
       if (active) setIdentity({ status: "ready", userId: body.userId, schools: schoolsBody.data });
-    }).catch((error: unknown) => {
+    })().catch((error: unknown) => {
       if (active) setIdentity({ status: "error", message: error instanceof Error ? error.message : "Unable to reach EduManager." });
     });
+
     return () => { active = false; };
   }, [session?.access_token, credentialMode]);
-
   function showError(value: string) {
     setMessage(value);
     setMessageType("error");
