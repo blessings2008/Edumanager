@@ -83,7 +83,7 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
     return matchesQuery && (filter === "all" || (filter === "members" && item.record_type === "member") || (filter === "invitations" && item.record_type === "invitation") || item.status === filter);
   }), [items, query, filter]);
 
-  async function perform(action: () => Promise<{ error: { message: string } | null }>, success: string) {
+  async function perform(action: () => PromiseLike<{ error: { message: string } | null }>, success: string) {
     setBusy(true); setError(""); setMessage("");
     const result = await action();
     setBusy(false);
