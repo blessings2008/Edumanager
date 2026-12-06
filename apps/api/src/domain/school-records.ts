@@ -28,7 +28,8 @@ const SCHOOL_RECORD_READ_ROLES: readonly TenantSchoolRole[] = [
   "school_owner", "school_admin", "school_staff",
 ];
 
-export function canReadSchoolRecords(role: TenantSchoolRole): boolean {
+export function canReadSchoolRecords(role: TenantSchoolRole, permissions?: readonly string[]): boolean {
+  if (permissions) return permissions.includes("students:read") || permissions.includes("academics:read");
   return SCHOOL_RECORD_READ_ROLES.includes(role);
 }
 
