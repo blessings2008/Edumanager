@@ -10,6 +10,7 @@ as $$
     when 'school_owner' then array['school:read','school:manage','users:manage','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','finance:read','finance:write','reports:read']::text[]
     when 'school_admin' then array['school:read','school:manage','users:manage','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','finance:read','finance:write','reports:read']::text[]
     when 'school_staff' then array['school:read','students:read','students:write','attendance:read','attendance:write','academics:read','finance:read','reports:read']::text[]
+    when 'staff' then array['school:read','students:read','students:write','attendance:read','attendance:write','academics:read','finance:read','reports:read']::text[]
     when 'teacher' then array['school:read','students:read','attendance:read','attendance:write','academics:read','academics:write']::text[]
     when 'student' then array['portal:self:read']::text[]
     when 'guardian' then array['portal:self:read']::text[]
@@ -73,7 +74,7 @@ declare
   target_role text;
 begin
   if auth.uid() is null then raise exception 'Authentication is required'; end if;
-  if p_role not in ('school_admin','teacher','staff','student','guardian') then
+  if p_role not in ('school_admin','teacher','school_staff','student','guardian') then
     raise exception 'Select a valid school role';
   end if;
   select id into actor_user_id from public.users where auth_user_id=auth.uid() and status='active';
