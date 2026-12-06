@@ -40,7 +40,7 @@ const PERMISSION_LABELS: Record<string, string> = {
   "reports:read": "View reports",
   "portal:self:read": "View own portal information",
 };
-const roleName = (role: string) => ROLE_OPTIONS.find(item => item.value === role)?.label ?? (role === "school_owner" ? "School owner" : role.replaceAll("_", " "));
+const roleName = (role: string) => ROLE_OPTIONS.find(item => item.value === (role === "staff" ? "school_staff" : role))?.label ?? (role === "school_owner" ? "School owner" : role.replaceAll("_", " "));
 const invitationRole = (role: string) => role === "school_staff" ? "staff" : role;
 const statusTone = (status: string) => status === "active" || status === "accepted" ? "active" : status === "pending" || status === "invited" ? "planned" : "inactive";
 
