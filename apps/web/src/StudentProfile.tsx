@@ -7,7 +7,7 @@ type ProfileYear = { id:string; name:string; status?:string };
 type Props = { studentId:string; schoolId:string; classes:ProfileClass[]; years:ProfileYear[]; canEdit?:boolean; onBack:()=>void; onUpdated?:()=>void };
 type Row = Record<string,unknown>;
 const editableFields = ["first_name","last_name","other_names","date_of_birth","admission_date","sex","nationality","district","traditional_authority","village","residential_address","student_phone","student_email","previous_school","status"] as const;
-const statuses = ["active","transferred","withdrawn","graduated","archived"];
+const statuses = ["applicant","active","transferred","withdrawn","graduated","archived"];
 export default function StudentProfile({studentId,schoolId,classes,years,canEdit=false,onBack,onUpdated}:Props) {
  const [student,setStudent]=useState<Row|null>(null),[guardians,setGuardians]=useState<Row[]>([]),[enrolments,setEnrolments]=useState<Row[]>([]);
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[editing,setEditing]=useState(false),[saving,setSaving]=useState(false),[notice,setNotice]=useState("");
