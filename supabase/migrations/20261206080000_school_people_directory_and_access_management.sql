@@ -167,6 +167,49 @@ grant execute on function private.update_school_member_role(uuid,uuid,text) to a
 grant execute on function private.update_school_member_status(uuid,uuid,text) to authenticated;
 grant execute on function private.revoke_school_invitation(uuid,uuid) to authenticated;
 
+
+-- The invitation table uses the external label 'staff'; memberships use 'school_staff'.
+create or replace function private.respond_to_school_invitation(p_invitation_id uuid,p_accept boolean)
+returns jsonb language plpgsql security definer
+set search_path=public,auth,pg_temp
+as $
+declare
+  actor_id uuid:=auth.uid();
+  actor_email text;
+  app_user_id uuid;
+  invitation public.school_invitations%rowtype;
+  membership_role text;
+begin
+  if actor_id is null then raise exception 'Authentication is required'; end if;
+  select lower(email) into actor_email from auth.users where id=actor_id and email_confirmed_at is not null;
+  if actor_email is null then raise exception 'Verify your email address before responding to an invitation'; end if;
+  select id into app_user_id from public.users where auth_user_id=actor_id and status='active';
+  if app_user_id is null then raise exception 'Complete your EduManager account setup first'; end if;
+  select * into invitation from public.school_invitations
+    where id=p_invitation_id and email=actor_email for update;
+  if invitation.id is null then raise exception 'This invitation was not found for your email address'; end if;
+  if invitation.status<>'pending' or invitation.expires_at<=now() then raise exception 'This invitation is no longer active'; end if;
+
+  if p_accept then
+    if not exists(select 1 from public.schools where id=invitation.school_id and status='active') then
+      raise exception 'This school is not currently accepting new members';
+    end if;
+    membership_role:=case when invitation.role='staff' then 'school_staff' else invitation.role end;
+    insert into public.school_memberships(school_id,user_id,role,status)
+      values(invitation.school_id,app_user_id,membership_role,'active')
+      on conflict(school_id,user_id) do update set role=excluded.role,status='active',updated_at=now();
+    update public.school_invitations set status='accepted',accepted_user_id=app_user_id,updated_at=now()
+      where id=invitation.id;
+    insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
+      values(invitation.school_id,app_user_id,'school.member.invitation_accepted','school_invitation',invitation.id,
+        jsonb_build_object('role',membership_role));
+    return jsonb_build_object('accepted',true,'school_id',invitation.school_id);
+  end if;
+  update public.school_invitations set status='declined',updated_at=now() where id=invitation.id;
+  return jsonb_build_object('accepted',false,'school_id',invitation.school_id);
+end;
+$;
+
 create or replace function public.list_school_people(p_school_id uuid)
 returns table(record_type text,id uuid,user_id uuid,email text,full_name text,role text,status text,created_at timestamptz,expires_at timestamptz,permissions text[])
 language sql stable security invoker set search_path=public,private,pg_temp
