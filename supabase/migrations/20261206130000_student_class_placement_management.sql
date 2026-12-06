@@ -59,3 +59,32 @@ $function$;
 
 revoke all on function public.change_student_class_enrolment(uuid,uuid,uuid,uuid,date) from public, anon;
 grant execute on function public.change_student_class_enrolment(uuid,uuid,uuid,uuid,date) to authenticated;
+
+create or replace function private.close_student_enrolment_on_status_change()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'public','pg_temp'
+as $function$
+begin
+  if old.status='active' and new.status<>'active' then
+    update public.class_enrolments
+    set end_date=greatest(current_date,start_date),
+        status=case
+          when new.status='transferred' then 'transferred'
+          when new.status='graduated' then 'completed'
+          else 'cancelled'
+        end
+    where school_id=new.school_id and student_id=new.id and status='active';
+  end if;
+  return new;
+end;
+$function$;
+
+revoke all on function private.close_student_enrolment_on_status_change() from public, anon, authenticated;
+drop trigger if exists students_close_active_enrolment_on_status_change on public.students;
+create trigger students_close_active_enrolment_on_status_change
+after update of status on public.students
+for each row
+when (old.status is distinct from new.status and new.status <> 'active')
+execute function private.close_student_enrolment_on_status_change();
