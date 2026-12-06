@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { Mail, ShieldCheck, Users, Check, X, RefreshCw, UserRound, Clock3, Ban, ChevronDown } from "lucide-react";
+import { Mail, ShieldCheck, Users, Check, X, RefreshCw, UserRound, Clock3, Ban, ChevronDown, Plus, Pencil, Save } from "lucide-react";
 import { supabase } from "./supabase";
 
 type IncomingInvitation = { id: string; school_id: string; school_name: string; school_number: string; email: string; role: string; status: string; expires_at: string; created_at: string };
@@ -16,7 +16,10 @@ type Person = {
   created_at: string;
   expires_at: string | null;
   permissions: string[];
+  access_profile_id?: string | null;
+  access_profile_name?: string | null;
 };
+type AccessProfile = { id: string; name: string; description: string; permissions: string[]; is_system: boolean; is_active: boolean };
 
 const ROLE_OPTIONS = [
   { value: "teacher", label: "Teacher" },
@@ -55,13 +58,28 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
   const [query, setQuery] = useState("");
   const [expanded, setExpanded] = useState<string | null>(null);
   const [filter, setFilter] = useState("all");
+  const [profiles, setProfiles] = useState<AccessProfile[]>([]);
+  const [isOwner, setIsOwner] = useState(false);
+  const [editingProfile, setEditingProfile] = useState<AccessProfile | null>(null);
+  const [profileName, setProfileName] = useState("");
+  const [profileDescription, setProfileDescription] = useState("");
+  const [profilePermissions, setProfilePermissions] = useState<string[]>([]);
+  const [profileEditorOpen, setProfileEditorOpen] = useState(false);
+  const permissionChoices = Object.entries(PERMISSION_LABELS).filter(([key]) => key !== "school:manage");
 
   const load = useCallback(async () => {
     if (!supabase || !schoolId || !canManage) return;
     setError("");
     const { data, error: loadError } = await supabase.rpc("list_school_people", { p_school_id: schoolId });
     if (loadError) { setError("School members could not be loaded. Refresh and try again."); return; }
-    setItems(Array.isArray(data) ? data as Person[] : []);
+    const people = Array.isArray(data) ? data as Person[] : [];
+    setItems(people);
+    const owner = people.some(person => person.record_type === "member" && person.role === "school_owner" && person.user_id === session.user.id);
+    setIsOwner(owner);
+    if (owner) {
+      const { data: profileData } = await supabase.rpc("manage_school_access_profiles", { p_school_id: schoolId, p_action: "list" });
+      setProfiles(Array.isArray(profileData) ? profileData as AccessProfile[] : []);
+    }
   }, [schoolId, canManage]);
 
   useEffect(() => {
@@ -101,6 +119,31 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
     if (accept) window.location.reload();
     else if (!schoolId && supabase) { const { data } = await supabase.rpc("list_my_school_invitations"); setIncoming(Array.isArray(data) ? data as IncomingInvitation[] : []); }
     else await load();
+  }
+
+  function openNewProfile() {
+    setEditingProfile(null); setProfileName(""); setProfileDescription(""); setProfilePermissions([]);
+    setProfileEditorOpen(true);
+  }
+
+  function openEditProfile(profile: AccessProfile) {
+    setEditingProfile(profile); setProfileName(profile.name); setProfileDescription(profile.description);
+    setProfilePermissions(profile.permissions ?? []); setProfileEditorOpen(true);
+  }
+
+  async function saveProfile(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !schoolId || !isOwner) return;
+    setBusy(true); setError(""); setMessage("");
+    const { error: saveError } = await supabase.rpc("manage_school_access_profiles", {
+      p_school_id: schoolId, p_action: editingProfile ? "update" : "create",
+      p_profile_id: editingProfile?.id ?? null, p_name: profileName.trim(),
+      p_description: profileDescription.trim(), p_permissions: profilePermissions,
+    });
+    setBusy(false);
+    if (saveError) { setError(saveError.message); return; }
+    setMessage(editingProfile ? "Access profile updated. All assigned members receive the updated profile." : "Access profile created.");
+    setProfileEditorOpen(false); await load();
   }
 
   async function invite(event: FormEvent<HTMLFormElement>) {
@@ -152,6 +195,27 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
       <p className="invitation-footnote"><ShieldCheck size={14} /> Access activates only after the invited person verifies their email and accepts. Owners cannot be reassigned here.</p>
     </section>
 
+    {isOwner && <section className="school-invitations-panel access-profiles-panel">
+      <div className="school-people-heading">
+        <div className="school-invitations-heading"><span className="school-invitations-icon"><ShieldCheck size={18}/></span><div><strong>Access profiles</strong><small>Reusable permission sets for this school. Changes apply to everyone assigned that profile.</small></div></div>
+        <button className="workspace-primary" type="button" onClick={openNewProfile}><Plus size={15}/> Create profile</button>
+      </div>
+      <div className="access-profile-grid">{profiles.map(profile => <article className="access-profile-card" key={profile.id}>
+        <div><strong>{profile.name}</strong>{profile.is_system && <span className="access-profile-tag">Built-in</span>}</div>
+        <p>{profile.description}</p>
+        <small>{(profile.permissions ?? []).length} permissions · {items.filter(person => person.record_type === "member" && person.access_profile_id === profile.id).length} assigned</small>
+        {!profile.is_system && <button type="button" className="people-refresh" onClick={() => openEditProfile(profile)}><Pencil size={14}/> Edit profile</button>}
+      </article>)}</div>
+      {profileEditorOpen && <form className="access-profile-editor" onSubmit={saveProfile}>
+        <div><strong>{editingProfile ? "Edit access profile" : "Create access profile"}</strong><small>Choose exactly what members assigned this profile can access.</small></div>
+        <label>Profile name<input required minLength={2} maxLength={60} value={profileName} onChange={event => setProfileName(event.target.value)} placeholder="e.g. Exams Officer"/></label>
+        <label>Description<input maxLength={180} value={profileDescription} onChange={event => setProfileDescription(event.target.value)} placeholder="What this profile is used for"/></label>
+        <div className="access-profile-permissions"><strong>Permissions</strong>{permissionChoices.map(([key,label]) => <label key={key}><input type="checkbox" checked={profilePermissions.includes(key)} onChange={event => setProfilePermissions(current => event.target.checked ? [...current,key] : current.filter(item => item !== key))}/><span>{label}</span></label>)}</div>
+        <p className="invitation-footnote">Profiles can only reduce a member's role permissions. School ownership and school settings authority cannot be granted through a profile.</p>
+        <div className="access-profile-actions"><button className="workspace-primary" type="submit" disabled={busy}><Save size={15}/> {busy ? "Saving…" : "Save profile"}</button><button type="button" className="people-refresh" onClick={() => setProfileEditorOpen(false)}>Cancel</button></div>
+      </form>}
+    </section>}
+
     <section className="school-invitations-panel">
       <div className="school-people-heading">
         <div><div className="school-invitations-heading"><span className="school-invitations-icon"><UserRound size={18} /></span><div><strong>People & access</strong><small>Current members, pending invitations and their role privileges.</small></div></div></div>
@@ -179,8 +243,10 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
           <button className="school-person-expand" type="button" onClick={() => setExpanded(expanded === person.id ? null : person.id)} aria-expanded={expanded === person.id}><span>Privileges & actions</span><ChevronDown size={16}/></button>
           {expanded === person.id && <div className="school-person-details">
             <div><strong>Assigned role</strong><span>{roleName(person.role)}</span></div>
+            <div><strong>Access profile</strong><span>{person.access_profile_name || "Role default permissions"}</span></div>
             <div><strong>Access status</strong><span>{person.status}</span></div>
             <div className="school-permissions"><strong>Role privileges</strong><ul>{(person.permissions ?? []).map(permission => <li key={permission}><Check size={13}/>{PERMISSION_LABELS[permission] ?? permission}</li>)}</ul></div>
+            {person.record_type === "member" && person.role !== "school_owner" && isOwner && <label className="access-profile-assignment">Access profile<select value={person.access_profile_id ?? ""} disabled={busy} onChange={event => void perform(() => supabase!.rpc("manage_school_access_profiles", {p_school_id:schoolId,p_action:"assign",p_profile_id:event.target.value || null,p_membership_id:person.id}), "Access profile assigned.")}><option value="">Use role default permissions</option>{profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</select></label>}
             {person.record_type === "member" && person.role !== "school_owner" && <div className="school-person-actions">
               <label>Change role<select value={person.role} disabled={busy} onChange={event => void perform(() => supabase!.rpc("update_school_member_role", {p_school_id:schoolId,p_membership_id:person.id,p_role:event.target.value}), "Member role updated.")}>{ROLE_OPTIONS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
               <label>Membership status<select value={person.status} disabled={busy} onChange={event => void perform(() => supabase!.rpc("update_school_member_status", {p_school_id:schoolId,p_membership_id:person.id,p_status:event.target.value}), "Membership status updated.")}><option value="active">Active</option><option value="suspended">Suspended</option><option value="revoked">Revoked</option></select></label>
@@ -190,7 +256,7 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
           </div>}
         </article>)}</div>
       }
-      <p className="invitation-footnote"><ShieldCheck size={14}/> Privileges shown are the default permissions attached to each role. Database and API authorization remain enforced server-side; school administrators cannot change another administrator's access.</p>
+      <p className="invitation-footnote"><ShieldCheck size={14}/> Privileges shown are the member's effective permissions after applying their access profile and role limits. School owners retain protected ownership permissions; profile management is owner-only.</p>
     </section>
   </div>;
 }
