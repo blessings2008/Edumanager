@@ -119,3 +119,28 @@
 .finance-filter-row .select-control{min-width:130px}
 @media(max-width:760px){.finance-overview-grid{grid-template-columns:1fr}.finance-period-row{align-items:flex-start;flex-direction:column}.finance-filter-row .search-box{flex-basis:100%;max-width:none}.finance-filter-row .select-control{flex:1;min-width:0}}
 @media(max-width:560px){.fee-structure-grid{grid-template-columns:1fr;padding:12px}.finance-list-toolbar{align-items:flex-start;flex-direction:column}.finance-filter-row .secondary-button{flex:1;justify-content:center}}
+
+
+/* School access profiles */
+.access-profiles-panel{display:flex;flex-direction:column;gap:14px}
+.access-profile-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+.access-profile-card{min-width:0;padding:14px;border:1px solid #e9edf4;border-radius:10px;background:#fbfcfe}
+.access-profile-card>div{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.access-profile-card>div strong{color:#3e4b62;font-size:11px}
+.access-profile-card p{min-height:30px;margin:8px 0;color:#7f8b9d;font-size:9px;line-height:1.5}
+.access-profile-card>small{display:block;color:#929dad;font-size:8px}
+.access-profile-tag{padding:3px 6px;border-radius:5px;background:#edf1ff;color:#596bd0;font-size:8px;font-weight:800}
+.access-profile-card .people-refresh{margin-top:10px}
+.access-profile-editor{display:grid;gap:12px;padding:16px;border:1px solid #e2e7f0;border-radius:10px;background:#fff}
+.access-profile-editor>div:first-child strong,.access-profile-editor>div:first-child small{display:block}
+.access-profile-editor>div:first-child strong{color:#3e4b62;font-size:12px}
+.access-profile-editor>div:first-child small{margin-top:4px;color:#929dad;font-size:9px}
+.access-profile-editor>label,.access-profile-assignment{display:grid;gap:6px;color:#68758a;font-size:9px;font-weight:700}
+.access-profile-editor>label input,.access-profile-assignment select{width:100%;min-height:36px;padding:0 10px;border:1px solid #e3e8f0;border-radius:7px;background:#fff;color:#43516a;font:inherit}
+.access-profile-permissions{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;padding:12px;border:1px solid #edf0f5;border-radius:8px}
+.access-profile-permissions>strong{grid-column:1/-1;color:#46536a;font-size:10px}
+.access-profile-permissions label{display:flex;align-items:center;gap:7px;color:#69768a;font-size:9px;font-weight:500}
+.access-profile-permissions input{accent-color:#5b70d6}
+.access-profile-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.access-profile-assignment{margin:4px 0 10px}
+@media(max-width:600px){.access-profile-grid,.access-profile-permissions{grid-template-columns:1fr}.access-profile-card p{min-height:0}}
