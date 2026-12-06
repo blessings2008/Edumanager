@@ -279,4 +279,134 @@ revoke all on function private.list_school_people(uuid) from public, anon, authe
 revoke all on function public.list_school_people(uuid) from public, anon;
 grant execute on function public.list_school_people(uuid) to authenticated;
 
+
+-- Resolve effective permissions from the authenticated identity for RLS policies.
+create or replace function private.has_school_permission(p_school_id uuid, p_permission text)
+returns boolean
+language plpgsql
+stable
+security definer
+set search_path to 'pg_catalog'
+as $function$
+declare internal_user_id uuid;
+begin
+  if auth.uid() is null or p_school_id is null or p_permission is null then return false; end if;
+  select u.id into internal_user_id from public.users u
+  where u.auth_user_id=auth.uid() and u.status='active';
+  if internal_user_id is null then return false; end if;
+  return p_permission = any(private.school_member_effective_permissions(p_school_id, internal_user_id));
+end;
+$function$;
+revoke all on function private.has_school_permission(uuid,text) from public, anon;
+grant execute on function private.has_school_permission(uuid,text) to authenticated;
+
+-- Student records: profiles control read and write independently.
+drop policy if exists students_authenticated_admin_read on public.students;
+create policy students_authenticated_admin_read on public.students
+for select to authenticated
+using (private.has_school_permission(school_id,'students:read'));
+drop policy if exists students_authenticated_admin_insert on public.students;
+create policy students_authenticated_admin_insert on public.students
+for insert to authenticated
+with check (private.has_school_permission(school_id,'students:write'));
+drop policy if exists students_authenticated_admin_update on public.students;
+create policy students_authenticated_admin_update on public.students
+for update to authenticated
+using (private.has_school_permission(school_id,'students:write'))
+with check (private.has_school_permission(school_id,'students:write'));
+
+-- Academic years and terms.
+drop policy if exists academic_years_authenticated_admin_read on public.academic_years;
+create policy academic_years_authenticated_admin_read on public.academic_years
+for select to authenticated
+using (private.has_school_permission(school_id,'academics:read'));
+drop policy if exists academic_years_authenticated_admin_insert on public.academic_years;
+create policy academic_years_authenticated_admin_insert on public.academic_years
+for insert to authenticated
+with check (private.has_school_permission(school_id,'academics:write'));
+drop policy if exists academic_years_authenticated_admin_update on public.academic_years;
+create policy academic_years_authenticated_admin_update on public.academic_years
+for update to authenticated
+using (private.has_school_permission(school_id,'academics:write'))
+with check (private.has_school_permission(school_id,'academics:write'));
+
+drop policy if exists academic_terms_authenticated_admin_read on public.academic_terms;
+create policy academic_terms_authenticated_admin_read on public.academic_terms
+for select to authenticated
+using (private.has_school_permission(school_id,'academics:read'));
+drop policy if exists academic_terms_authenticated_admin_insert on public.academic_terms;
+create policy academic_terms_authenticated_admin_insert on public.academic_terms
+for insert to authenticated
+with check (private.has_school_permission(school_id,'academics:write'));
+drop policy if exists academic_terms_authenticated_admin_update on public.academic_terms;
+create policy academic_terms_authenticated_admin_update on public.academic_terms
+for update to authenticated
+using (private.has_school_permission(school_id,'academics:write'))
+with check (private.has_school_permission(school_id,'academics:write'));
+
+-- Class rosters and linked student/guardian records.
+drop policy if exists school_classes_authenticated_admin_read on public.school_classes;
+create policy school_classes_authenticated_admin_read on public.school_classes
+for select to authenticated
+using (private.has_school_permission(school_id,'academics:read'));
+drop policy if exists school_classes_authenticated_admin_insert on public.school_classes;
+create policy school_classes_authenticated_admin_insert on public.school_classes
+for insert to authenticated
+with check (private.has_school_permission(school_id,'academics:write'));
+drop policy if exists school_classes_authenticated_admin_update on public.school_classes;
+create policy school_classes_authenticated_admin_update on public.school_classes
+for update to authenticated
+using (private.has_school_permission(school_id,'academics:write'))
+with check (private.has_school_permission(school_id,'academics:write'));
+
+drop policy if exists class_enrolments_authenticated_admin_read on public.class_enrolments;
+create policy class_enrolments_authenticated_admin_read on public.class_enrolments
+for select to authenticated
+using (private.has_school_permission(school_id,'students:read'));
+drop policy if exists guardians_authenticated_admin_read on public.guardians;
+create policy guardians_authenticated_admin_read on public.guardians
+for select to authenticated
+using (private.has_school_permission(school_id,'students:read'));
+drop policy if exists student_guardians_authenticated_admin_read on public.student_guardians;
+create policy student_guardians_authenticated_admin_read on public.student_guardians
+for select to authenticated
+using (private.has_school_permission(school_id,'students:read'));
+
+-- Timetables use the existing academics permission family.
+drop policy if exists schedule_entries_active_member_read on public.schedule_entries;
+create policy schedule_entries_active_member_read on public.schedule_entries
+for select to authenticated
+using (private.has_school_permission(school_id,'academics:read'));
+drop policy if exists schedule_entries_admin_insert on public.schedule_entries;
+create policy schedule_entries_admin_insert on public.schedule_entries
+for insert to authenticated
+with check (private.has_school_permission(school_id,'academics:write'));
+drop policy if exists schedule_entries_admin_update on public.schedule_entries;
+create policy schedule_entries_admin_update on public.schedule_entries
+for update to authenticated
+using (private.has_school_permission(school_id,'academics:write'))
+with check (private.has_school_permission(school_id,'academics:write'));
+drop policy if exists schedule_entries_admin_delete on public.schedule_entries;
+create policy schedule_entries_admin_delete on public.schedule_entries
+for delete to authenticated
+using (private.has_school_permission(school_id,'academics:write'));
+
+drop policy if exists school_schedules_active_member_read on public.school_schedules;
+create policy school_schedules_active_member_read on public.school_schedules
+for select to authenticated
+using (private.has_school_permission(school_id,'academics:read'));
+drop policy if exists school_schedules_admin_insert on public.school_schedules;
+create policy school_schedules_admin_insert on public.school_schedules
+for insert to authenticated
+with check (private.has_school_permission(school_id,'academics:write'));
+drop policy if exists school_schedules_admin_update on public.school_schedules;
+create policy school_schedules_admin_update on public.school_schedules
+for update to authenticated
+using (private.has_school_permission(school_id,'academics:write'))
+with check (private.has_school_permission(school_id,'academics:write'));
+drop policy if exists school_schedules_admin_delete on public.school_schedules;
+create policy school_schedules_admin_delete on public.school_schedules
+for delete to authenticated
+using (private.has_school_permission(school_id,'academics:write'));
+
 comment on table public.school_access_profiles is 'School-scoped access profiles; effective permissions are capped by the member role.';
