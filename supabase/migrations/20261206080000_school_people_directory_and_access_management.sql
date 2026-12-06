@@ -169,10 +169,11 @@ grant execute on function private.revoke_school_invitation(uuid,uuid) to authent
 
 
 -- The invitation table uses the external label 'staff'; memberships use 'school_staff'.
+-- The invitation table uses the external label 'staff'; memberships use 'school_staff'.
 create or replace function private.respond_to_school_invitation(p_invitation_id uuid,p_accept boolean)
 returns jsonb language plpgsql security definer
 set search_path=public,auth,pg_temp
-as $
+as $respond$
 declare
   actor_id uuid:=auth.uid();
   actor_email text;
@@ -208,7 +209,7 @@ begin
   update public.school_invitations set status='declined',updated_at=now() where id=invitation.id;
   return jsonb_build_object('accepted',false,'school_id',invitation.school_id);
 end;
-$;
+$respond$;
 
 create or replace function public.list_school_people(p_school_id uuid)
 returns table(record_type text,id uuid,user_id uuid,email text,full_name text,role text,status text,created_at timestamptz,expires_at timestamptz,permissions text[])
