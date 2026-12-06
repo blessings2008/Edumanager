@@ -89,6 +89,8 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const [page, setPage] = useState<Page>("Overview");
   const [selectedSchoolId, setSelectedSchoolId] = useState(schools[0]?.id ?? "");
   const [state, setState] = useState<LoadState>({ status: "loading" });
+  const [permissions, setPermissions] = useState<string[]>([]);
+  const [permissionsLoaded, setPermissionsLoaded] = useState(false);
   const [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState("");
   const [studentAcademicYearId, setStudentAcademicYearId] = useState("");
@@ -102,35 +104,63 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const [error, setError] = useState("");
   const selectedSchool = useMemo(() => schools.find((school) => school.id === selectedSchoolId) ?? null, [schools, selectedSchoolId]);
   const canManage = selectedSchool?.role === "school_owner" || selectedSchool?.role === "school_admin";
-  const canReadWorkspaceData = ["school_owner", "school_admin", "school_staff"].includes(selectedSchool?.role ?? "");
+  const canReadStudents = permissions.includes("students:read");
+  const canWriteStudents = permissions.includes("students:write");
+  const canReadAcademics = permissions.includes("academics:read");
+  const canWriteAcademics = permissions.includes("academics:write");
+  const canReadWorkspaceData = canReadStudents || canReadAcademics;
   const visibleNav = nav.filter(({ label }) => label === "Overview" || label === "Invitations"
     || (label === "People & access" && canManage)
-    || (label === "Transfers" && canManage)
-    || (["Students", "Schedules", "Academics", "Classes"].includes(label) && canReadWorkspaceData));
+    || (label === "Transfers" && canManage && canReadStudents)
+    || (label === "Students" && canReadStudents)
+    || (["Schedules", "Academics", "Classes"].includes(label) && canReadAcademics));
   const activeYear = state.status === "ready" ? state.data.years.find((year) => year.status === "active") : undefined;
-  const setupComplete = Boolean(state.status === "ready" && activeYear && state.data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id));
+  const setupComplete = !canReadAcademics || Boolean(state.status === "ready" && activeYear && state.data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id));
 
   const reload = useCallback(() => setRefresh((value) => value + 1), []);
+
+  useEffect(() => {
+    if (!selectedSchoolId || !session.access_token || !supabase) {
+      setPermissions([]); setPermissionsLoaded(true); return;
+    }
+    let active = true;
+    setPermissionsLoaded(false);
+    void supabase.rpc("get_my_school_permissions", { p_school_id: selectedSchoolId }).then(({ data, error: permissionError }) => {
+      if (!active) return;
+      setPermissions(!permissionError && Array.isArray(data) ? data.filter((item): item is string => typeof item === "string") : []);
+      setPermissionsLoaded(true);
+    });
+    return () => { active = false; };
+  }, [selectedSchoolId, session.access_token, refresh]);
+
   useEffect(() => {
     if (!selectedSchoolId || !session.access_token) return;
     let active = true;
+    if (!permissionsLoaded) {
+      setState({ status: "loading" });
+      return () => { active = false; };
+    }
     if (!canReadWorkspaceData) {
       setState({ status: "ready", data: { years: [], terms: [], classes: [], students: [] } });
       return () => { active = false; };
     }
     setState({ status: "loading" });
     Promise.all([
-      loadResource(selectedSchoolId, "academic-years", session.access_token, parseYear),
-      loadResource(selectedSchoolId, "academic-terms", session.access_token, parseTerm),
-      loadResource(selectedSchoolId, "classes", session.access_token, parseClass),
-      loadResource(selectedSchoolId, "students", session.access_token, parseStudent),
+      canReadAcademics ? loadResource(selectedSchoolId, "academic-years", session.access_token, parseYear) : Promise.resolve([]),
+      canReadAcademics ? loadResource(selectedSchoolId, "academic-terms", session.access_token, parseTerm) : Promise.resolve([]),
+      canReadAcademics ? loadResource(selectedSchoolId, "classes", session.access_token, parseClass) : Promise.resolve([]),
+      canReadStudents ? loadResource(selectedSchoolId, "students", session.access_token, parseStudent) : Promise.resolve([]),
     ]).then(([years, terms, classes, students]) => {
       if (active) setState({ status: "ready", data: { years, terms, classes, students } });
     }).catch((reason: unknown) => {
       if (active) setState({ status: "error", message: reason instanceof Error ? reason.message : "Unable to load your school workspace." });
     });
     return () => { active = false; };
-  }, [selectedSchoolId, selectedSchool?.role, canReadWorkspaceData, session.access_token, refresh]);
+  }, [selectedSchoolId, permissionsLoaded, canReadWorkspaceData, canReadAcademics, canReadStudents, session.access_token, refresh]);
+
+  useEffect(() => {
+    if (!visibleNav.some(item => item.label === page)) setPage("Overview");
+  }, [visibleNav, page]);
 
   const data = state.status === "ready" ? state.data : null;
   const filteredStudents = useMemo(() => (data?.students ?? []).filter((student) =>
@@ -177,8 +207,8 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   }
   async function saveRecord(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!supabase || !selectedSchool || !canManage) {
-      setError("Only school owners and administrators can add records.");
+    if (!supabase || !selectedSchool || (modal === "student" ? (!canWriteStudents || !canReadAcademics) : !canWriteAcademics)) {
+      setError("Your assigned access profile does not permit this action.");
       return;
     }
     setSaving(true); setError(""); setNotice("");
@@ -324,7 +354,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
       <main className="workspace-main">
         <header className="workspace-topbar"><div><span className="workspace-breadcrumb">{selectedSchool?.name ?? "School"}</span><span className="breadcrumb-divider">/</span><strong>{pageTitle}</strong></div><div className="workspace-top-actions"><span className="workspace-live"><i /> Live school data</span><button onClick={onSignOut} disabled={signingOut}><LogOut size={16} /> Sign out</button></div></header>
         <div className="workspace-content">
-          <section className="workspace-page-heading"><div><span className="workspace-eyebrow">SCHOOL WORKSPACE</span><h1>{page === "Overview" ? `Welcome to ${selectedSchool?.name ?? "your school"}` : page}</h1><p>{page === "Overview" ? "A clear view of your school's academic records and activity." : page === "Students" ? "Manage student profiles and admission records." : page === "Academics" ? "Set up academic years and terms for your school." : page === "Transfers" ? "Verify student identities and manage school-to-school transfer requests." : page === "Schedules" ? "Create and manage uniquely numbered school timetables and schedule entries." : page === "People & access" ? "Manage school members, invitations, roles and access privileges." : "Organise classes, streams and capacity."}</p></div>{canManage && setupComplete && ["Students", "Academics", "Classes"].includes(page) && <button className="workspace-primary" onClick={() => setModal(page === "Students" ? "student" : page === "Academics" ? "year" : "class")}><Plus size={17} />{page === "Students" ? "Register student" : page === "Academics" ? "Add academic year" : "Add class"}</button>}</section>
+          <section className="workspace-page-heading"><div><span className="workspace-eyebrow">SCHOOL WORKSPACE</span><h1>{page === "Overview" ? `Welcome to ${selectedSchool?.name ?? "your school"}` : page}</h1><p>{page === "Overview" ? "A clear view of your school's academic records and activity." : page === "Students" ? "Manage student profiles and admission records." : page === "Academics" ? "Set up academic years and terms for your school." : page === "Transfers" ? "Verify student identities and manage school-to-school transfer requests." : page === "Schedules" ? "Create and manage uniquely numbered school timetables and schedule entries." : page === "People & access" ? "Manage school members, invitations, roles and access privileges." : "Organise classes, streams and capacity."}</p></div>{setupComplete && ((page === "Students" && canWriteStudents && canReadAcademics) || (["Academics", "Classes"].includes(page) && canWriteAcademics)) && <button className="workspace-primary" onClick={() => setModal(page === "Students" ? "student" : page === "Academics" ? "year" : "class")}><Plus size={17} />{page === "Students" ? "Register student" : page === "Academics" ? "Add academic year" : "Add class"}</button>}</section>
           {page === "Invitations" && <SchoolInvitations session={session} />}
           {page === "People & access" && canManage && <SchoolInvitations session={session} schoolId={selectedSchoolId} canManage={canManage} />}
 
@@ -334,10 +364,10 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
 
           {!canReadWorkspaceData && page === "Overview" && <section className="workspace-onboarding-panel"><span className="workspace-eyebrow">YOUR SCHOOL ACCESS</span><h2>{selectedSchool?.role === "teacher" ? "Your teaching workspace" : selectedSchool?.role === "student" ? "Your student portal" : "Your family portal"}</h2><p>You are connected to {selectedSchool?.name}, but this role does not include access to the school administration records shown in the other modules. EduManager will show your assigned classes, learning information or linked student records here when those role-specific tools are enabled.</p><div className="onboarding-checklist"><div className="complete"><span><ShieldCheck size={15} /></span><div><strong>School membership active</strong><small>Your access is limited to the permissions assigned by this school.</small></div></div><div><span>2</span><div><strong>Role-specific tools</strong><small>Only information authorised for your role will be displayed.</small></div></div></div></section>}
 
-          {data && canReadWorkspaceData && !setupComplete && <section className="workspace-onboarding-panel"><span className="workspace-eyebrow">REQUIRED SCHOOL SETUP</span><h2>Finish setting up your school</h2><p>EduManager stays locked until you create an active academic year and at least one active class under that year. This ensures every student can be enrolled correctly.</p><div className="onboarding-checklist"><div className={activeYear ? "complete" : ""}><span>{activeYear ? "✓" : "1"}</span><div><strong>Academic year</strong><small>{activeYear ? activeYear.name : "Create the active academic year."}</small></div></div><div className={activeYear && data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id) ? "complete" : ""}><span>{activeYear && data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id) ? "✓" : "2"}</span><div><strong>First class</strong><small>{activeYear ? "Create an active class under this year." : "Available after the academic year is created."}</small></div></div></div><div className="onboarding-actions">{!activeYear && canManage && <button className="workspace-primary" onClick={() => setModal("year")}><Plus size={16} /> Create academic year</button>}{activeYear && !data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id) && canManage && <button className="workspace-primary" onClick={() => setModal("class")}><Plus size={16} /> Create first class</button>}</div>{!canManage && <p className="workspace-setup-help">Ask your school owner or administrator to complete this setup. Workspace modules remain unavailable until then.</p>}</section>}
+          {data && canReadWorkspaceData && !setupComplete && <section className="workspace-onboarding-panel"><span className="workspace-eyebrow">REQUIRED SCHOOL SETUP</span><h2>Finish setting up your school</h2><p>EduManager stays locked until you create an active academic year and at least one active class under that year. This ensures every student can be enrolled correctly.</p><div className="onboarding-checklist"><div className={activeYear ? "complete" : ""}><span>{activeYear ? "✓" : "1"}</span><div><strong>Academic year</strong><small>{activeYear ? activeYear.name : "Create the active academic year."}</small></div></div><div className={activeYear && data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id) ? "complete" : ""}><span>{activeYear && data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id) ? "✓" : "2"}</span><div><strong>First class</strong><small>{activeYear ? "Create an active class under this year." : "Available after the academic year is created."}</small></div></div></div><div className="onboarding-actions">{!activeYear && canWriteAcademics && <button className="workspace-primary" onClick={() => setModal("year")}><Plus size={16} /> Create academic year</button>}{activeYear && !data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id) && canWriteAcademics && <button className="workspace-primary" onClick={() => setModal("class")}><Plus size={16} /> Create first class</button>}</div>{!canManage && <p className="workspace-setup-help">Ask your school owner or administrator to complete this setup. Workspace modules remain unavailable until then.</p>}</section>}
 
-          {data && canManage && setupComplete && page === "Transfers" && <StudentTransfers schoolId={selectedSchoolId} canManage={canManage} />}
-          {data && setupComplete && page === "Schedules" && <SchoolSchedules schoolId={selectedSchoolId} years={data.years} classes={data.classes} canManage={canManage} />}
+          {data && canManage && canReadStudents && setupComplete && page === "Transfers" && <StudentTransfers schoolId={selectedSchoolId} canManage={canManage} />}
+          {data && setupComplete && page === "Schedules" && <SchoolSchedules schoolId={selectedSchoolId} years={data.years} classes={data.classes} canManage={canWriteAcademics} />}
 
           {data && setupComplete && page === "Overview" && <>
             <div className="workspace-stat-grid">
@@ -348,22 +378,22 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
             </div>
             <div className="workspace-dashboard-grid">
               <section className="workspace-card"><div className="workspace-card-heading"><div><h2>Recent students</h2><p>Latest student registrations</p></div><button onClick={() => setPage("Students")}>View all</button></div>
-                {data.students.length ? <div className="workspace-table-wrap"><table><thead><tr><th>STUDENT</th><th>STUDENT ID</th><th>ADMISSION NO.</th><th>STATUS</th></tr></thead><tbody>{data.students.slice(0,5).map((student) => <tr key={student.id}><td><button className="workspace-student-link" onClick={() => { setPage("Students"); setSelectedStudentId(student.id); }}>{displayName(student)}</button></td><td>{student.student_id_number}</td><td>{student.admission_number}</td><td><span className={`record-status status-${student.status}`}>{student.status}</span></td></tr>)}</tbody></table></div> : <EmptyState title="No students registered yet" detail="Register your first student to start building your school's records." action={canManage ? () => setModal("student") : undefined} actionLabel="Register student" />}</section>
+                {data.students.length ? <div className="workspace-table-wrap"><table><thead><tr><th>STUDENT</th><th>STUDENT ID</th><th>ADMISSION NO.</th><th>STATUS</th></tr></thead><tbody>{data.students.slice(0,5).map((student) => <tr key={student.id}><td><button className="workspace-student-link" onClick={() => { setPage("Students"); setSelectedStudentId(student.id); }}>{displayName(student)}</button></td><td>{student.student_id_number}</td><td>{student.admission_number}</td><td><span className={`record-status status-${student.status}`}>{student.status}</span></td></tr>)}</tbody></table></div> : <EmptyState title="No students registered yet" detail="Register your first student to start building your school's records." action={canWriteStudents && canReadAcademics ? () => setModal("student") : undefined} actionLabel="Register student" />}</section>
               <section className="workspace-card"><div className="workspace-card-heading"><div><h2>Academic setup</h2><p>Years, terms and classes</p></div><button onClick={() => setPage("Academics")}>Manage</button></div>
                 <div className="setup-list"><div><CalendarRange size={18} /><span><strong>{data.years.length} academic years</strong><small>{data.years.find((year) => year.status === "active")?.name ?? "No active academic year"}</small></span></div><div><BookOpen size={18} /><span><strong>{data.terms.length} academic terms</strong><small>Term structure configured for your school</small></span></div><div><Layers3 size={18} /><span><strong>{data.classes.length} classes</strong><small>Class and stream structure</small></span></div></div>
-                {!data.years.length && canManage && <button className="workspace-inline-action" onClick={() => setModal("year")}><Plus size={15} /> Set up academic year</button>}
+                {!data.years.length && canWriteAcademics && <button className="workspace-inline-action" onClick={() => setModal("year")}><Plus size={15} /> Set up academic year</button>}
               </section>
             </div>
             <div className="workspace-info-strip"><Activity size={17} /><span><strong>More school tools are being connected.</strong> Attendance, finance, staff and reporting will be introduced as their live data workflows are completed. No sample figures are displayed.</span></div>
           </>}
 
-          {data && setupComplete && page === "Students" && (selectedStudentId ? <StudentProfile studentId={selectedStudentId} schoolId={selectedSchoolId} classes={data.classes} years={data.years} onBack={() => setSelectedStudentId(null)} /> : <section className="workspace-card workspace-list-card"><div className="workspace-card-heading"><div><h2>Student register</h2><p>{data.students.length} student records in this school</p></div>{canManage && <button className="workspace-primary compact" onClick={() => setModal("student")}><Plus size={16} /> Register student</button>}</div><div className="workspace-search"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by student name or admission number" /></div>
+          {data && setupComplete && page === "Students" && (selectedStudentId ? <StudentProfile studentId={selectedStudentId} schoolId={selectedSchoolId} classes={data.classes} years={data.years} onBack={() => setSelectedStudentId(null)} /> : <section className="workspace-card workspace-list-card"><div className="workspace-card-heading"><div><h2>Student register</h2><p>{data.students.length} student records in this school</p></div>{canWriteStudents && canReadAcademics && <button className="workspace-primary compact" onClick={() => setModal("student")}><Plus size={16} /> Register student</button>}</div><div className="workspace-search"><Search size={17} /><input value={query} onChange={(event) => setQuery(event.target.value)} placeholder="Search by student name or admission number" /></div>
             {filteredStudents.length ? <div className="workspace-table-wrap"><table><thead><tr><th>STUDENT</th><th>STUDENT ID</th><th>ADMISSION NO.</th><th>DATE OF BIRTH</th><th>ADMISSION DATE</th><th>STATUS</th></tr></thead><tbody>{filteredStudents.map((student) => <tr key={student.id}><td><button className="workspace-student-link" onClick={() => setSelectedStudentId(student.id)}>{displayName(student)}</button></td><td>{student.student_id_number}</td><td>{student.admission_number}</td><td>{formatDate(student.date_of_birth)}</td><td>{formatDate(student.admission_date)}</td><td><span className={`record-status status-${student.status}`}>{student.status}</span></td></tr>)}</tbody></table></div> : <EmptyState title={query ? "No matching students" : "No students registered yet"} detail={query ? "Try a different name or admission number." : "Student records added here will belong to this school."} action={!query && canManage ? () => setModal("student") : undefined} actionLabel="Register student" />}</section>)}
 
-          {data && setupComplete && page === "Academics" && <div className="workspace-academic-grid"><section className="workspace-card"><div className="workspace-card-heading"><div><h2>Academic years</h2><p>Define the school's academic calendar</p></div>{canManage && <button className="workspace-primary compact" onClick={() => setModal("year")}><Plus size={15} /> Add year</button>}</div>{data.years.length ? <div className="workspace-record-list">{data.years.map((year) => <article key={year.id}><div><strong>{year.name}</strong><small>{formatDate(year.starts_on)} – {formatDate(year.ends_on)}</small></div><span className={`record-status status-${year.status}`}>{year.status}</span></article>)}</div> : <EmptyState title="No academic years yet" detail="Create an academic year before setting up terms and classes." action={canManage ? () => setModal("year") : undefined} actionLabel="Add academic year" />}</section>
-            <section className="workspace-card"><div className="workspace-card-heading"><div><h2>Academic terms</h2><p>Terms within each academic year</p></div>{canManage && <button className="workspace-primary compact" disabled={!data.years.length} onClick={() => setModal("term")}><Plus size={15} /> Add term</button>}</div>{data.terms.length ? <div className="workspace-record-list">{data.terms.map((term) => <article key={term.id}><div><strong>{term.name}</strong><small>{data.years.find((year) => year.id === term.academic_year_id)?.name ?? "Academic year"} · {formatDate(term.starts_on)} – {formatDate(term.ends_on)}</small></div><span className={`record-status status-${term.status}`}>{term.status}</span></article>)}</div> : <EmptyState title="No academic terms yet" detail="Add terms after creating an academic year." action={canManage && data.years.length ? () => setModal("term") : undefined} actionLabel="Add term" />}</section></div>}
+          {data && setupComplete && page === "Academics" && <div className="workspace-academic-grid"><section className="workspace-card"><div className="workspace-card-heading"><div><h2>Academic years</h2><p>Define the school's academic calendar</p></div>{canWriteAcademics && <button className="workspace-primary compact" onClick={() => setModal("year")}><Plus size={15} /> Add year</button>}</div>{data.years.length ? <div className="workspace-record-list">{data.years.map((year) => <article key={year.id}><div><strong>{year.name}</strong><small>{formatDate(year.starts_on)} – {formatDate(year.ends_on)}</small></div><span className={`record-status status-${year.status}`}>{year.status}</span></article>)}</div> : <EmptyState title="No academic years yet" detail="Create an academic year before setting up terms and classes." action={canWriteAcademics ? () => setModal("year") : undefined} actionLabel="Add academic year" />}</section>
+            <section className="workspace-card"><div className="workspace-card-heading"><div><h2>Academic terms</h2><p>Terms within each academic year</p></div>{canWriteAcademics && <button className="workspace-primary compact" disabled={!data.years.length} onClick={() => setModal("term")}><Plus size={15} /> Add term</button>}</div>{data.terms.length ? <div className="workspace-record-list">{data.terms.map((term) => <article key={term.id}><div><strong>{term.name}</strong><small>{data.years.find((year) => year.id === term.academic_year_id)?.name ?? "Academic year"} · {formatDate(term.starts_on)} – {formatDate(term.ends_on)}</small></div><span className={`record-status status-${term.status}`}>{term.status}</span></article>)}</div> : <EmptyState title="No academic terms yet" detail="Add terms after creating an academic year." action={canWriteAcademics && data.years.length ? () => setModal("term") : undefined} actionLabel="Add term" />}</section></div>}
 
-          {data && setupComplete && page === "Classes" && <section className="workspace-card"><div className="workspace-card-heading"><div><h2>Classes & streams</h2><p>{data.classes.length} classes configured</p></div>{canManage && <button className="workspace-primary compact" disabled={!data.years.length} onClick={() => setModal("class")}><Plus size={15} /> Add class</button>}</div>{data.classes.length ? <div className="workspace-class-grid">{data.classes.map((schoolClass) => <article key={schoolClass.id}><span className="class-icon"><School size={19} /></span><strong>{schoolClass.name}</strong><small>{[schoolClass.level_code, schoolClass.stream].filter(Boolean).join(" · ") || "No stream specified"}</small><div><span>{schoolClass.capacity === null ? "Capacity not set" : `Capacity: ${schoolClass.capacity}`}</span><span className={`record-status status-${schoolClass.status}`}>{schoolClass.status}</span></div></article>)}</div> : <EmptyState title="No classes configured" detail="Create an academic year first, then add the classes your school uses." action={canManage && data.years.length ? () => setModal("class") : undefined} actionLabel="Add class" />}</section>}
+          {data && setupComplete && page === "Classes" && <section className="workspace-card"><div className="workspace-card-heading"><div><h2>Classes & streams</h2><p>{data.classes.length} classes configured</p></div>{canWriteAcademics && <button className="workspace-primary compact" disabled={!data.years.length} onClick={() => setModal("class")}><Plus size={15} /> Add class</button>}</div>{data.classes.length ? <div className="workspace-class-grid">{data.classes.map((schoolClass) => <article key={schoolClass.id}><span className="class-icon"><School size={19} /></span><strong>{schoolClass.name}</strong><small>{[schoolClass.level_code, schoolClass.stream].filter(Boolean).join(" · ") || "No stream specified"}</small><div><span>{schoolClass.capacity === null ? "Capacity not set" : `Capacity: ${schoolClass.capacity}`}</span><span className={`record-status status-${schoolClass.status}`}>{schoolClass.status}</span></div></article>)}</div> : <EmptyState title="No classes configured" detail="Create an academic year first, then add the classes your school uses." action={canWriteAcademics && data.years.length ? () => setModal("class") : undefined} actionLabel="Add class" />}</section>}
 
           <footer className="workspace-footer"><span>© {new Date().getFullYear()} EduManager · A Tambala Technologies product</span><span><ShieldCheck size={14} /> School records are protected by membership checks and database policies.</span></footer>
         </div>
