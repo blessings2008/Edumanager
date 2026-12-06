@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CalendarDays, Check, CheckCheck, ClipboardCheck, LoaderCircle, RefreshCw, Save, Users } from "lucide-react";
+import { CalendarDays, CheckCheck, ClipboardCheck, LoaderCircle, RefreshCw, Save, Users } from "lucide-react";
 import { supabase } from "./supabase";
 import "./attendance.css";
 
