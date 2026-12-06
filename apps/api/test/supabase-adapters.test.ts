@@ -98,6 +98,7 @@ test("Supabase tenant resolver requires one active membership and an active scho
           status: "active",
         }]);
       }
+      if (String(input).includes("/rpc/get_my_school_permissions")) return jsonResponse(["school:read","students:read","academics:read"]);
       return jsonResponse([{ id: "d0000000-0000-4000-8000-000000000004", status: "active" }]);
     },
   });
@@ -113,8 +114,10 @@ test("Supabase tenant resolver requires one active membership and an active scho
     schoolId: "d0000000-0000-4000-8000-000000000004",
     membershipId: "c0000000-0000-4000-8000-000000000003",
     role: "school_admin",
+    permissions: ["school:read","students:read","academics:read"],
   });
-  assert.equal(requests.length, 2);
+  assert.equal(requests.length, 3);
+  assert.ok(requests[2].includes("/rpc/get_my_school_permissions"));
 });
 
 test("Supabase tenant resolver denies missing or inactive membership and school records", async () => {
