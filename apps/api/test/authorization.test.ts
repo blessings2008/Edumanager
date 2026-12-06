@@ -57,6 +57,7 @@ test("school owners and administrators receive administrative permissions", () =
   assert.equal(hasSchoolPermission("school_owner", "school:manage"), true);
   assert.equal(hasSchoolPermission("school_owner", "users:manage"), true);
   assert.equal(hasSchoolPermission("school_admin", "users:manage"), true);
+  assert.equal(hasSchoolPermission("school_admin", "school:manage"), false);
   assert.equal(hasSchoolPermission("school_admin", "finance:write"), true);
 });
 test("school staff can manage daily student work but not users or school finance", () => {
