@@ -33,14 +33,16 @@ function createDataApi(config: SupabaseAdapterConfig) {
   const base = config.url.replace(/\/$/, "");
   const fetcher = config.fetcher ?? fetch;
 
-  async function request<T>(path: string, accessToken: string): Promise<T> {
+  async function request<T>(path: string, accessToken: string, init: { method?: "GET" | "POST"; body?: string } = {}): Promise<T> {
     const response = await fetcher(new URL(path, base), {
-      method: "GET",
+      method: init.method ?? "GET",
       headers: {
         apikey: config.publishableKey,
         Authorization: `Bearer ${accessToken}`,
         Accept: "application/json",
+        ...(init.body ? { "Content-Type": "application/json" } : {}),
       },
+      ...(init.body ? { body: init.body } : {}),
       signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) {
@@ -130,11 +132,18 @@ export function createSupabaseTenantContextResolver(config: SupabaseAdapterConfi
     if (!Array.isArray(schools) || schools.length !== 1 || !isRecord(schools[0])) return null;
     if (schools[0].id !== requestedSchoolId || schools[0].status !== "active") return null;
 
+    const permissions = await api.request<unknown>("/rest/v1/rpc/get_my_school_permissions", accessToken, {
+      method: "POST",
+      body: JSON.stringify({ p_school_id: requestedSchoolId }),
+    });
+    if (!Array.isArray(permissions) || permissions.some(permission => typeof permission !== "string")) return null;
+
     return {
       userId: authenticatedUserId,
       schoolId: requestedSchoolId,
       membershipId: membership.id,
       role: membership.role === "staff" ? "school_staff" : membership.role,
+      permissions,
     };
   };
 }
