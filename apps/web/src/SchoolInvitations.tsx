@@ -201,8 +201,11 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
       <div className="access-profile-grid">{profiles.map(profile => <article className="access-profile-card" key={profile.id}>
         <div><strong>{profile.name}</strong>{profile.is_system && <span className="access-profile-tag">Built-in</span>}</div>
         <p>{profile.description}</p>
-        <small>{(profile.permissions ?? []).length} permissions · {items.filter(person => person.record_type === "member" && person.access_profile_id === profile.id).length} assigned</small>
-        {!profile.is_system && <button type="button" className="people-refresh" onClick={() => openEditProfile(profile)}><Pencil size={14}/> Edit profile</button>}
+        <small>{(profile.permissions ?? []).length} permissions · {items.filter(person => person.record_type === "member" && person.access_profile_id === profile.id && person.status === "active").length} active assignments</small>
+        {!profile.is_system && <div className="access-profile-actions">
+          <button type="button" className="people-refresh" onClick={() => openEditProfile(profile)}><Pencil size={14}/> Edit profile</button>
+          <button type="button" className="people-revoke-invite" disabled={busy || items.some(person => person.record_type === "member" && person.access_profile_id === profile.id && person.status === "active")} onClick={() => void perform(() => supabase!.rpc("manage_school_access_profiles", {p_school_id:schoolId,p_action:"deactivate",p_profile_id:profile.id}), "Access profile deactivated.")}>Deactivate</button>
+        </div>}
       </article>)}</div>
       {profileEditorOpen && <form className="access-profile-editor" onSubmit={saveProfile}>
         <div><strong>{editingProfile ? "Edit access profile" : "Create access profile"}</strong><small>Choose exactly what members assigned this profile can access.</small></div>
