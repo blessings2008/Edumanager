@@ -12,9 +12,6 @@ create table if not exists public.school_access_profiles (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   constraint school_access_profiles_name_nonblank check (length(btrim(name)) between 2 and 60),
-  constraint school_access_profiles_permissions_unique check (
-    cardinality(permissions) = cardinality(array(select distinct unnest(permissions)))
-  ),
   constraint school_access_profiles_school_name_unique unique (school_id, name),
   constraint school_access_profiles_id_school_unique unique (id, school_id)
 );
@@ -53,8 +50,31 @@ cross join (values
   ('Finance Officer', 'Work with finance records and reports.', array['school:read','finance:read','finance:write','reports:read']::text[]),
   ('Teacher', 'Manage classroom attendance and academic work.', array['school:read','students:read','attendance:read','attendance:write','academics:read','academics:write']::text[])
 ) as p(name, description, permissions)
-where s.status = 'active'
 on conflict (school_id, name) do nothing;
+
+
+create or replace function private.seed_school_access_profiles()
+returns trigger
+language plpgsql
+security definer
+set search_path to 'pg_catalog'
+as $function$
+begin
+  insert into public.school_access_profiles (school_id, name, description, permissions, is_system)
+  values
+    (new.id, 'Full Administrator', 'Broad operational access, excluding school ownership and protected settings.', array['school:read','users:manage','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','finance:read','finance:write','reports:read']::text[], true),
+    (new.id, 'Academic Manager', 'Manage student records, attendance and academic work.', array['school:read','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','reports:read']::text[], true),
+    (new.id, 'Finance Officer', 'Work with finance records and reports.', array['school:read','finance:read','finance:write','reports:read']::text[], true),
+    (new.id, 'Teacher', 'Manage classroom attendance and academic work.', array['school:read','students:read','attendance:read','attendance:write','academics:read','academics:write']::text[], true)
+  on conflict (school_id, name) do nothing;
+  return new;
+end;
+$function$;
+
+drop trigger if exists seed_school_access_profiles_after_insert on public.schools;
+create trigger seed_school_access_profiles_after_insert
+after insert on public.schools
+for each row execute function private.seed_school_access_profiles();
 
 create or replace function private.school_member_effective_permissions(p_school_id uuid, p_user_id uuid)
 returns text[]
