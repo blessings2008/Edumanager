@@ -87,6 +87,7 @@ declare
   member_role text;
   profile_permissions text[];
   role_permissions text[];
+  profile_is_active boolean;
 begin
   if p_school_id is null or p_user_id is null then return array[]::text[]; end if;
   select m.role, ap.permissions
@@ -104,6 +105,7 @@ begin
   if member_role = 'school_owner' or profile_permissions is null then
     return role_permissions;
   end if;
+  if profile_is_active is false then return array[]::text[]; end if;
   return coalesce(array(
     select permission
     from unnest(role_permissions) as permission
@@ -177,6 +179,8 @@ begin
     insert into public.school_access_profiles(school_id,name,description,permissions,created_by)
     values(p_school_id,btrim(p_name),coalesce(p_description,''),array(select distinct x from unnest(p_permissions) x order by x),actor_id)
     returning * into profile_row;
+    insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
+    values(p_school_id,actor_id,'school.access_profile.created','school_access_profile',profile_row.id,jsonb_build_object('name',profile_row.name,'permissions',profile_row.permissions));
     return jsonb_build_object('id',profile_row.id,'name',profile_row.name,'description',profile_row.description,'permissions',profile_row.permissions,'is_system',profile_row.is_system,'is_active',profile_row.is_active);
   elsif p_action = 'update' then
     if p_profile_id is null then raise exception 'Profile is required'; end if;
@@ -189,7 +193,21 @@ begin
     where ap.id=p_profile_id and ap.school_id=p_school_id and ap.is_system=false and ap.is_active=true
     returning * into profile_row;
     if profile_row.id is null then raise exception 'Custom profile not found or cannot be edited'; end if;
+    insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
+    values(p_school_id,actor_id,'school.access_profile.updated','school_access_profile',profile_row.id,jsonb_build_object('name',profile_row.name,'permissions',profile_row.permissions));
     return jsonb_build_object('id',profile_row.id,'name',profile_row.name,'description',profile_row.description,'permissions',profile_row.permissions,'is_system',profile_row.is_system,'is_active',profile_row.is_active);
+  elsif p_action = 'deactivate' then
+    if p_profile_id is null then raise exception 'Profile is required'; end if;
+    if exists (select 1 from public.school_memberships m where m.school_id=p_school_id and m.access_profile_id=p_profile_id and m.status='active') then
+      raise exception 'Reassign active members before deactivating this profile';
+    end if;
+    update public.school_access_profiles ap set is_active=false, updated_at=now()
+    where ap.id=p_profile_id and ap.school_id=p_school_id and ap.is_system=false and ap.is_active=true
+    returning * into profile_row;
+    if profile_row.id is null then raise exception 'Custom profile not found or cannot be deactivated'; end if;
+    insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
+    values(p_school_id,actor_id,'school.access_profile.deactivated','school_access_profile',profile_row.id,jsonb_build_object('name',profile_row.name));
+    return jsonb_build_object('id',profile_row.id,'is_active',profile_row.is_active);
   elsif p_action = 'assign' then
     if p_profile_id is not null and not exists (
       select 1 from public.school_access_profiles ap
@@ -199,6 +217,8 @@ begin
     where m.id=p_membership_id and m.school_id=p_school_id and m.status='active'
       and m.role not in ('school_owner');
     if not found then raise exception 'Membership not found or protected'; end if;
+    insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
+    values(p_school_id,actor_id,'school.access_profile.assigned','school_membership',p_membership_id,jsonb_build_object('access_profile_id',p_profile_id));
     return jsonb_build_object('membership_id',p_membership_id,'access_profile_id',p_profile_id);
   else
     raise exception 'Unsupported access profile action';
@@ -253,7 +273,8 @@ begin
     select 'member'::text,m.id,m.user_id,u.email,u.full_name,m.role,m.status,m.created_at,
       null::timestamptz,
       case when m.role='school_owner' then private.school_role_permissions(m.role)
-        when ap.permissions is null then private.school_role_permissions(m.role)
+        when ap.id is null then private.school_role_permissions(m.role)
+        when ap.is_active=false then array[]::text[]
         else coalesce(array(select x from unnest(private.school_role_permissions(m.role)) x where x=any(ap.permissions) order by x),array[]::text[]) end,
       ap.id,ap.name
     from public.school_memberships m join public.users u on u.id=m.user_id
