@@ -31,7 +31,7 @@ const ROLE_PERMISSIONS: Record<SchoolRole, readonly SchoolPermission[]> = {
     "academics:read", "academics:write", "finance:read", "finance:write", "reports:read",
   ],
   school_admin: [
-    "school:read", "school:manage", "users:manage",
+    "school:read", "users:manage",
     "students:read", "students:write", "attendance:read", "attendance:write",
     "academics:read", "academics:write", "finance:read", "finance:write", "reports:read",
   ],
