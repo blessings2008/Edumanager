@@ -98,7 +98,7 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
     setBusy(false);
     if (responseError) { setError(responseError.message); return; }
     setMessage(accept ? "Invitation accepted. Your school access is now active." : "Invitation declined.");
-    if (accept) window.location.reload(); else await load();
+    if (accept) window.location.reload();\n    else if (!schoolId && supabase) { const { data } = await supabase.rpc("list_my_school_invitations"); setIncoming(Array.isArray(data) ? data as IncomingInvitation[] : []); }\n    else await load();
   }
 
   async function invite(event: FormEvent<HTMLFormElement>) {
