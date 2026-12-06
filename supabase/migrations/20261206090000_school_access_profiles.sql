@@ -321,6 +321,83 @@ $function$;
 revoke all on function private.has_school_permission(uuid,text) from public, anon;
 grant execute on function private.has_school_permission(uuid,text) to authenticated;
 
+
+-- Ensure security-definer membership administration RPCs honour the profile's users:manage grant.
+alter function private.create_school_invitation(uuid,text,text) rename to create_school_invitation_role_legacy;
+alter function private.revoke_school_invitation(uuid,uuid) rename to revoke_school_invitation_role_legacy;
+alter function private.update_school_member_role(uuid,uuid,text) rename to update_school_member_role_role_legacy;
+alter function private.update_school_member_status(uuid,uuid,text) rename to update_school_member_status_role_legacy;
+
+create function private.create_school_invitation(p_school_id uuid,p_email text,p_role text)
+returns jsonb language plpgsql security definer set search_path to 'pg_catalog'
+as $function$
+begin
+  if not private.has_school_permission(p_school_id,'users:manage') then
+    raise exception 'You do not have permission to invite school members';
+  end if;
+  return private.create_school_invitation_role_legacy(p_school_id,p_email,p_role);
+end;
+$function$;
+
+create function private.revoke_school_invitation(p_school_id uuid,p_invitation_id uuid)
+returns void language plpgsql security definer set search_path to 'pg_catalog'
+as $function$
+begin
+  if not private.has_school_permission(p_school_id,'users:manage') then
+    raise exception 'You do not have permission to manage school invitations';
+  end if;
+  perform private.revoke_school_invitation_role_legacy(p_school_id,p_invitation_id);
+end;
+$function$;
+
+create function private.update_school_member_role(p_school_id uuid,p_membership_id uuid,p_role text)
+returns void language plpgsql security definer set search_path to 'pg_catalog'
+as $function$
+begin
+  if not private.has_school_permission(p_school_id,'users:manage') then
+    raise exception 'You do not have permission to manage school members';
+  end if;
+  perform private.update_school_member_role_role_legacy(p_school_id,p_membership_id,p_role);
+end;
+$function$;
+
+create function private.update_school_member_status(p_school_id uuid,p_membership_id uuid,p_status text)
+returns void language plpgsql security definer set search_path to 'pg_catalog'
+as $function$
+begin
+  if not private.has_school_permission(p_school_id,'users:manage') then
+    raise exception 'You do not have permission to manage school members';
+  end if;
+  perform private.update_school_member_status_role_legacy(p_school_id,p_membership_id,p_status);
+end;
+$function$;
+
+revoke all on function private.create_school_invitation_role_legacy(uuid,text,text) from public,anon,authenticated;
+revoke all on function private.revoke_school_invitation_role_legacy(uuid,uuid) from public,anon,authenticated;
+revoke all on function private.update_school_member_role_role_legacy(uuid,uuid,text) from public,anon,authenticated;
+revoke all on function private.update_school_member_status_role_legacy(uuid,uuid,text) from public,anon,authenticated;
+revoke all on function private.create_school_invitation(uuid,text,text) from public,anon;
+revoke all on function private.revoke_school_invitation(uuid,uuid) from public,anon;
+revoke all on function private.update_school_member_role(uuid,uuid,text) from public,anon;
+revoke all on function private.update_school_member_status(uuid,uuid,text) from public,anon;
+grant execute on function private.create_school_invitation(uuid,text,text) to authenticated;
+grant execute on function private.revoke_school_invitation(uuid,uuid) to authenticated;
+grant execute on function private.update_school_member_role(uuid,uuid,text) to authenticated;
+grant execute on function private.update_school_member_status(uuid,uuid,text) to authenticated;
+
+create or replace function public.create_school_invitation(p_school_id uuid,p_email text,p_role text)
+returns jsonb language sql set search_path to 'public','private','pg_temp'
+as $function$ select private.create_school_invitation(p_school_id,p_email,p_role); $function$;
+create or replace function public.revoke_school_invitation(p_school_id uuid,p_invitation_id uuid)
+returns void language sql set search_path to 'public','private','pg_temp'
+as $function$ select private.revoke_school_invitation(p_school_id,p_invitation_id); $function$;
+create or replace function public.update_school_member_role(p_school_id uuid,p_membership_id uuid,p_role text)
+returns void language sql set search_path to 'public','private','pg_temp'
+as $function$ select private.update_school_member_role(p_school_id,p_membership_id,p_role); $function$;
+create or replace function public.update_school_member_status(p_school_id uuid,p_membership_id uuid,p_status text)
+returns void language sql set search_path to 'public','private','pg_temp'
+as $function$ select private.update_school_member_status(p_school_id,p_membership_id,p_status); $function$;
+
 -- Student records: profiles control read and write independently.
 drop policy if exists students_authenticated_admin_read on public.students;
 create policy students_authenticated_admin_read on public.students
