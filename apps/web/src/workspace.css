@@ -202,3 +202,23 @@
 .people-revoke-invite:disabled{opacity:.5;cursor:not-allowed}
 .school-person-joined{display:flex;align-items:center;gap:5px;color:#8a999d;font-size:9px}
 @media(max-width:680px){.school-people-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.school-people-toolbar{grid-template-columns:1fr}.school-person-actions{grid-template-columns:1fr}.school-permissions ul{grid-template-columns:1fr}.school-people-heading{align-items:center}}
+
+
+.student-profile-actions{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+.student-edit-form{display:grid;gap:13px;margin-top:20px}
+.student-edit-form label,.student-placement-panel label{display:grid;gap:6px;color:#50656c;font-size:10px;font-weight:700}
+.student-edit-form input,.student-edit-form select,.student-placement-panel input,.student-placement-panel select{width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #dfe7e8;border-radius:7px;background:#fff;color:#304950;font:11px "DM Sans",Arial,sans-serif;outline-color:#4d9b8d}
+.student-placement-panel{display:grid;gap:13px;margin-top:18px;padding:18px;border:1px solid #e4ece8;border-radius:10px;background:#f9fbfa}
+.student-placement-panel h3{display:flex;align-items:center;gap:7px;margin:0;color:#315a50;font-size:13px}
+.student-placement-panel p{margin:5px 0 0;color:#82908b;font-size:10px;line-height:1.5}
+.student-register-filters{display:flex;align-items:center;gap:10px;margin:5px 0 18px;max-width:620px}
+.student-register-filters .workspace-search{flex:1;margin:0}
+.student-status-filter{min-width:145px;padding:10px 11px;border:1px solid #e4e9ea;border-radius:8px;background:#fff;color:#53666d;font:11px "DM Sans",Arial,sans-serif}
+.student-profile-grid h3{display:flex;align-items:center;gap:7px}
+@media(max-width:560px){.student-register-filters{align-items:stretch;flex-direction:column}.student-status-filter{width:100%}.student-profile-actions{align-items:flex-start;flex-direction:column}}
+
+
+.status-applicant{background:#edf2fa;color:#55749a}
+.status-transferred{background:#f0edf8;color:#75639a}
+.status-withdrawn{background:#fff1e8;color:#a46d43}
+.status-graduated{background:#e9f4f1;color:#3f8170}
