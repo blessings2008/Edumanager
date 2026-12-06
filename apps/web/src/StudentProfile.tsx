@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import { ArrowLeft, Pencil, Save, X, History, UserRound, GraduationCap } from "lucide-react";
 import { supabase } from "./supabase";
 type ProfileClass = { id:string; name:string; stream:string|null; academic_year_id?:string; status?:string };
@@ -29,7 +30,7 @@ export default function StudentProfile({studentId,schoolId,classes,years,canEdit
  const value=(key:string)=>typeof student?.[key]==="string"&&student[key]?String(student[key]):"Not provided";
  const activeEnrolment=useMemo(()=>enrolments.find(row=>row.status==="active"),[enrolments]);
  const availableClasses=classes.filter(item=>item.status!=="inactive"&&item.status!=="archived"&&item.academic_year_id===selectedYearId);
- async function saveDetails(event:React.FormEvent<HTMLFormElement>){
+ async function saveDetails(event:FormEvent<HTMLFormElement>){
   event.preventDefault();if(!supabase||!canEdit||!student)return;setSaving(true);setError("");setNotice("");
   const form=new FormData(event.currentTarget),updates:Row={};for(const key of editableFields){const raw=String(form.get(key)??"").trim();updates[key]=raw||null;}
   if(!updates.first_name||!updates.last_name){setSaving(false);setError("First name and last name are required.");return;}
