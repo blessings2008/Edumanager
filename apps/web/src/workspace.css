@@ -216,3 +216,9 @@
 .student-status-filter{min-width:145px;padding:10px 11px;border:1px solid #e4e9ea;border-radius:8px;background:#fff;color:#53666d;font:11px "DM Sans",Arial,sans-serif}
 .student-profile-grid h3{display:flex;align-items:center;gap:7px}
 @media(max-width:560px){.student-register-filters{align-items:stretch;flex-direction:column}.student-status-filter{width:100%}.student-profile-actions{align-items:flex-start;flex-direction:column}}
+
+
+.status-applicant{background:#edf2fa;color:#55749a}
+.status-transferred{background:#f0edf8;color:#75639a}
+.status-withdrawn{background:#fff1e8;color:#a46d43}
+.status-graduated{background:#e9f4f1;color:#3f8170}
