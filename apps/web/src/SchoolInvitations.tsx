@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { Mail, ShieldCheck, Users, Check, X, RefreshCw, UserRound, Clock3, Ban, ChevronDown, Plus, Pencil, Save } from "lucide-react";
+import { Mail, ShieldCheck, Users, Check, X, RefreshCw, UserRound, Clock3, Ban, ChevronDown, Save } from "lucide-react";
 import { supabase } from "./supabase";
 
 type IncomingInvitation = { id: string; school_id: string; school_name: string; school_number: string; email: string; role: string; status: string; expires_at: string; created_at: string };
@@ -58,6 +58,7 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
   const [filter, setFilter] = useState("all");
   const [myPermissions, setMyPermissions] = useState<string[]>([]);
   const canManageMembers = myPermissions.includes("users:manage");
+  const isOwner = myPermissions.includes("school:manage");
   const [permissionDrafts, setPermissionDrafts] = useState<Record<string, string[]>>({});
   const permissionChoices = Object.entries(PERMISSION_LABELS).filter(([key]) => key !== "school:manage");
 
