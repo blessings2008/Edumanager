@@ -127,7 +127,7 @@ begin
   where u.auth_user_id=auth.uid() and u.status='active';
   if actor_id is null then raise exception 'An active school user is required'; end if;
   if p_attendance_date is null then raise exception 'An attendance date is required'; end if;
-  if jsonb_typeof(p_records) <> 'array' or jsonb_array_length(p_records)=0 then
+  if p_records is null or jsonb_typeof(p_records) is distinct from 'array' or jsonb_array_length(p_records)=0 then
     raise exception 'At least one attendance record is required';
   end if;
 
@@ -141,7 +141,7 @@ begin
   if exists (
     select 1 from jsonb_to_recordset(p_records) as x(student_id uuid,status text,remarks text)
     where x.student_id is null
-      or x.status not in ('present','absent','late','excused')
+      or x.status is null or x.status not in ('present','absent','late','excused')
       or (x.remarks is not null and length(x.remarks)>500)
   ) then raise exception 'One or more attendance records are invalid'; end if;
 
@@ -164,14 +164,14 @@ begin
     )
   ) then raise exception 'Every student must be actively enrolled in the selected class on this date'; end if;
 
-  insert into public.attendance_sessions(school_id,class_id,academic_year_id,attendance_date,status,marked_by,submitted_at)
+  insert into public.attendance_sessions as existing(school_id,class_id,academic_year_id,attendance_date,status,marked_by,submitted_at)
   values(p_school_id,p_class_id,year_id,p_attendance_date,
     case when p_submit then 'submitted' else 'draft' end,actor_id,
     case when p_submit then now() else null end)
   on conflict (school_id,class_id,attendance_date) do update
     set status=excluded.status,
         marked_by=excluded.marked_by,
-        submitted_at=case when excluded.status='submitted' then coalesce(public.attendance_sessions.submitted_at,now()) else null end,
+        submitted_at=case when excluded.status='submitted' then coalesce(existing.submitted_at,now()) else null end,
         updated_at=now()
   returning * into session_row;
 
