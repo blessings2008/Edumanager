@@ -321,6 +321,40 @@ $function$;
 revoke all on function private.has_school_permission(uuid,text) from public, anon;
 grant execute on function private.has_school_permission(uuid,text) to authenticated;
 
+-- Student registration is security-definer, so explicitly check the effective profile grant.
+alter function public.register_student(uuid,text,text,text,date,date,text,text,text,text,text,text,text,text,text,text,text,text,text,text,text,text,text,uuid,uuid)
+  rename to register_student_role_legacy;
+create function public.register_student(
+  p_school_id uuid,p_first_name text,p_last_name text,p_other_names text,p_date_of_birth date,p_admission_date date,
+  p_sex text,p_nationality text,p_district text,p_traditional_authority text,p_village text,p_residential_address text,
+  p_student_phone text,p_student_email text,p_previous_school text,p_guardian_1_name text,p_guardian_1_relationship text,
+  p_guardian_1_phone text,p_guardian_1_email text,p_guardian_2_name text,p_guardian_2_relationship text,
+  p_guardian_2_phone text,p_guardian_2_email text,p_class_id uuid,p_academic_year_id uuid
+)
+returns public.students
+language plpgsql
+security definer
+set search_path to 'public','private','pg_temp'
+as $function$
+begin
+  if not private.has_school_permission(p_school_id,'students:write') then
+    raise exception 'You do not have permission to register students';
+  end if;
+  return public.register_student_role_legacy(
+    p_school_id,p_first_name,p_last_name,p_other_names,p_date_of_birth,p_admission_date,
+    p_sex,p_nationality,p_district,p_traditional_authority,p_village,p_residential_address,
+    p_student_phone,p_student_email,p_previous_school,p_guardian_1_name,p_guardian_1_relationship,
+    p_guardian_1_phone,p_guardian_1_email,p_guardian_2_name,p_guardian_2_relationship,
+    p_guardian_2_phone,p_guardian_2_email,p_class_id,p_academic_year_id
+  );
+end;
+$function$;
+revoke all on function public.register_student_role_legacy(uuid,text,text,text,date,date,text,text,text,text,text,text,text,text,text,text,text,text,text,text,text,text,text,uuid,uuid) from public,anon,authenticated;
+revoke all on function public.register_student(uuid,text,text,text,date,date,text,text,text,text,text,text,text,text,text,text,text,text,text,text,text,text,text,uuid,uuid) from public,anon;
+grant execute on function public.register_student(uuid,text,text,text,date,date,text,text,text,text,text,text,text,text,text,text,text,text,text,text,text,text,text,uuid,uuid) to authenticated;
+
+
+
 
 -- Ensure security-definer membership administration RPCs honour the profile's users:manage grant.
 alter function private.create_school_invitation(uuid,text,text) rename to create_school_invitation_role_legacy;
