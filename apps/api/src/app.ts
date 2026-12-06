@@ -102,7 +102,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       reply.code(401).send({ error: "Unauthorized", message: "Authentication is required." });
       return;
     }
-    if (!canReadSchoolRecords(context.role)) {
+    if (!canReadSchoolRecords(context.role, context.permissions)) {
       reply.code(403).send({ error: "Forbidden", message: "You do not have permission to read school records." });
     }
   };

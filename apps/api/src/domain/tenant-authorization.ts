@@ -10,6 +10,7 @@ export interface TenantRequestContext {
   schoolId: string;
   membershipId: string;
   role: TenantSchoolRole;
+  permissions?: string[];
 }
 
 export type TenantContextResolver = (input: {
@@ -40,11 +41,13 @@ export function parseTenantRequestContext(
     const schoolId = candidate.schoolId;
     const membershipId = candidate.membershipId;
     const role = candidate.role;
+    const permissions = candidate.permissions;
     if (!isNonBlankCanonicalString(userId) || !isNonBlankCanonicalString(schoolId)
       || !isNonBlankCanonicalString(membershipId) || userId !== expectedUserId
       || schoolId !== requestedSchoolId || typeof role !== "string"
-      || !TENANT_SCHOOL_ROLES.includes(role as TenantSchoolRole)) return null;
-    return { userId, schoolId, membershipId, role: role as TenantSchoolRole };
+      || !TENANT_SCHOOL_ROLES.includes(role as TenantSchoolRole)
+      || (permissions !== undefined && (!Array.isArray(permissions) || permissions.some(item => typeof item !== "string")))) return null;
+    return { userId, schoolId, membershipId, role: role as TenantSchoolRole, ...(Array.isArray(permissions) ? { permissions: [...permissions] as string[] } : {}) };
   } catch {
     return null;
   }

@@ -12,7 +12,7 @@ const config = {
 const schoolId = "a0000000-0000-4000-8000-000000000001";
 const accessToken = "valid.access.token.value";
 
-function dependencies(role = "school_admin", reader?: SchoolRecordsReader) {
+function dependencies(role = "school_admin", reader?: SchoolRecordsReader, permissions?: string[]) {
   return {
     authenticateRequest: async () => ({
       userId: "b0000000-0000-4000-8000-000000000002",
@@ -24,6 +24,7 @@ function dependencies(role = "school_admin", reader?: SchoolRecordsReader) {
       schoolId: input.requestedSchoolId,
       membershipId: "c0000000-0000-4000-8000-000000000003",
       role,
+      ...(permissions ? { permissions } : {}),
     }),
     ...(reader ? { readSchoolRecords: reader } : {}),
   };
@@ -80,6 +81,22 @@ test("school-record route denies teacher, student and guardian roles before pers
       await app.close();
     }
   }
+});
+
+test("school-record route honours the effective profile permissions", async () => {
+  let readerCalls = 0;
+  const restricted = buildApp(config, false, dependencies("school_admin", async () => { readerCalls += 1; return []; }, ["school:read"]));
+  try {
+    const response = await restricted.inject({ method: "GET", url: `/api/v1/schools/${schoolId}/records/students` });
+    assert.equal(response.statusCode, 403);
+    assert.equal(readerCalls, 0);
+  } finally { await restricted.close(); }
+
+  const teacher = buildApp(config, false, dependencies("teacher", async () => [], ["school:read","academics:read"]));
+  try {
+    const response = await teacher.inject({ method: "GET", url: `/api/v1/schools/${schoolId}/records/students` });
+    assert.equal(response.statusCode, 200);
+  } finally { await teacher.close(); }
 });
 
 test("school-record route rejects unsupported resources and invalid pagination", async () => {
