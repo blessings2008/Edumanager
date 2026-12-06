@@ -34,10 +34,6 @@ function localDate() {
 function studentName(row: AttendanceRow) {
   return [row.first_name, row.other_names, row.last_name].filter(Boolean).join(" ");
 }
-function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "Attendance could not be saved. Please try again.";
-}
-
 export default function Attendance({ schoolId, classes, years, canWrite }: {
   schoolId: string; classes: SchoolClass[]; years: AcademicYear[]; canWrite: boolean;
 }) {
@@ -59,7 +55,7 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
 
   const load = useCallback(async () => {
     if (!supabase || !schoolId || !classId || !attendanceDate) { setRows([]); return; }
-    setLoading(true); setError(""); setNotice("");
+    setLoading(true); setError("");
     const { data, error: rpcError } = await supabase.rpc("get_student_attendance_register", {
       p_school_id: schoolId, p_class_id: classId, p_attendance_date: attendanceDate,
     });
@@ -96,7 +92,7 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
       return;
     }
     setSaving(true); setError(""); setNotice("");
-    const { data, error: rpcError } = await supabase.rpc("save_student_attendance_register", {
+    const { error: rpcError } = await supabase.rpc("save_student_attendance_register", {
       p_school_id: schoolId,
       p_class_id: classId,
       p_attendance_date: attendanceDate,
