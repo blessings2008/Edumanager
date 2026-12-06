@@ -74,13 +74,11 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
     if (loadError) { setError("School members could not be loaded. Refresh and try again."); return; }
     const people = Array.isArray(data) ? data as Person[] : [];
     setItems(people);
-    const owner = people.some(person => person.record_type === "member" && person.role === "school_owner" && person.user_id === session.user.id);
+    const { data: profileData, error: profileError } = await supabase.rpc("manage_school_access_profiles", { p_school_id: schoolId, p_action: "list" });
+    const owner = !profileError;
     setIsOwner(owner);
-    if (owner) {
-      const { data: profileData } = await supabase.rpc("manage_school_access_profiles", { p_school_id: schoolId, p_action: "list" });
-      setProfiles(Array.isArray(profileData) ? profileData as AccessProfile[] : []);
-    }
-  }, [schoolId, canManage]);
+    setProfiles(owner && Array.isArray(profileData) ? profileData as AccessProfile[] : []);
+  }, [schoolId, canManage, session.user.id]);
 
   useEffect(() => {
     if (schoolId) { void load(); return; }
@@ -245,7 +243,7 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
             <div><strong>Assigned role</strong><span>{roleName(person.role)}</span></div>
             <div><strong>Access profile</strong><span>{person.access_profile_name || "Role default permissions"}</span></div>
             <div><strong>Access status</strong><span>{person.status}</span></div>
-            <div className="school-permissions"><strong>Role privileges</strong><ul>{(person.permissions ?? []).map(permission => <li key={permission}><Check size={13}/>{PERMISSION_LABELS[permission] ?? permission}</li>)}</ul></div>
+            <div className="school-permissions"><strong>Effective privileges</strong><ul>{(person.permissions ?? []).map(permission => <li key={permission}><Check size={13}/>{PERMISSION_LABELS[permission] ?? permission}</li>)}</ul></div>
             {person.record_type === "member" && person.role !== "school_owner" && isOwner && <label className="access-profile-assignment">Access profile<select value={person.access_profile_id ?? ""} disabled={busy} onChange={event => void perform(() => supabase!.rpc("manage_school_access_profiles", {p_school_id:schoolId,p_action:"assign",p_profile_id:event.target.value || null,p_membership_id:person.id}), "Access profile assigned.")}><option value="">Use role default permissions</option>{profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</select></label>}
             {person.record_type === "member" && person.role !== "school_owner" && <div className="school-person-actions">
               <label>Change role<select value={person.role} disabled={busy} onChange={event => void perform(() => supabase!.rpc("update_school_member_role", {p_school_id:schoolId,p_membership_id:person.id,p_role:event.target.value}), "Member role updated.")}>{ROLE_OPTIONS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
