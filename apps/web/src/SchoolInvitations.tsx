@@ -205,7 +205,7 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
             <div><strong>Assigned role</strong><span>{roleName(person.role)}</span></div>
             <div><strong>Access status</strong><span>{person.status}</span></div>
             <div className="school-permissions"><strong>Effective privileges</strong><ul>{(person.permissions ?? []).map(permission => <li key={permission}><Check size={13}/>{PERMISSION_LABELS[permission] ?? permission}</li>)}</ul></div>
-            {person.record_type === "member" && person.role !== "school_owner" && isOwner && <div className="access-profile-editor member-permissions-editor">
+            {person.record_type === "member" && person.role !== "school_owner" && isOwner && <div className="member-permissions-editor">
               <div><strong>Manage this member's privileges</strong><small>Choose permissions for this person. Permissions cannot exceed the assigned school role.</small></div>
               <div className="access-profile-permissions">{permissionChoices.filter(([key]) => (person.role_permissions ?? []).includes(key)).map(([key,label]) => <label key={key}><input type="checkbox" checked={(permissionDrafts[person.id] ?? person.permissions ?? []).includes(key)} disabled={busy} onChange={event => setPermissionDrafts(current => ({ ...current, [person.id]: event.target.checked ? [...(current[person.id] ?? person.permissions ?? []), key] : (current[person.id] ?? person.permissions ?? []).filter(item => item !== key) }))}/><span>{label}</span></label>)}</div>
               <div className="access-profile-actions">
