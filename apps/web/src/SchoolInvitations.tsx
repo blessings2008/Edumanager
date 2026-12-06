@@ -98,7 +98,9 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
     setBusy(false);
     if (responseError) { setError(responseError.message); return; }
     setMessage(accept ? "Invitation accepted. Your school access is now active." : "Invitation declined.");
-    if (accept) window.location.reload();\n    else if (!schoolId && supabase) { const { data } = await supabase.rpc("list_my_school_invitations"); setIncoming(Array.isArray(data) ? data as IncomingInvitation[] : []); }\n    else await load();
+    if (accept) window.location.reload();
+    else if (!schoolId && supabase) { const { data } = await supabase.rpc("list_my_school_invitations"); setIncoming(Array.isArray(data) ? data as IncomingInvitation[] : []); }
+    else await load();
   }
 
   async function invite(event: FormEvent<HTMLFormElement>) {
@@ -126,9 +128,9 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
       <div className="school-invitations-heading"><span className="school-invitations-icon"><Mail size={18} /></span><div><strong>Your school invitations</strong><small>Invitations sent to {session.user.email}</small></div></div>
       {error && <div className="invitation-error">{error}</div>}
       {message && <div className="invitation-message">{message}</div>}
-      {!items.length && !error && <p className="school-invitations-empty">No school invitations were found for this account. You can still register your own school below.</p>}
-      {items.filter(item => item.record_type === "invitation" && item.status === "pending").map(item => <div className="school-invitation-row" key={item.id}>
-        <div><strong>{item.full_name ?? item.email}</strong><small>{item.role} · Expires {item.expires_at ? new Date(item.expires_at).toLocaleDateString() : "—"}</small></div>
+      {!incoming.some(item => item.status === "pending") && !error && <p className="school-invitations-empty">No pending school invitations were found for this account. You can still register your own school below.</p>}
+      {incoming.filter(item => item.status === "pending").map(item => <div className="school-invitation-row" key={item.id}>
+        <div><strong>{item.school_name}</strong><small>School No. {item.school_number} · {roleName(item.role)} · Expires {new Date(item.expires_at).toLocaleDateString()}</small></div>
         <button type="button" disabled={busy} onClick={() => respond(item.id, true)}><Check size={15} /> Accept</button>
         <button type="button" className="invitation-decline" disabled={busy} onClick={() => respond(item.id, false)}><X size={15} /> Decline</button>
       </div>)}
