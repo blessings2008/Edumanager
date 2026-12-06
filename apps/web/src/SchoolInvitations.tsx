@@ -1,26 +1,95 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { Mail, ShieldCheck, Users, Check, X } from "lucide-react";
+import { Mail, ShieldCheck, Users, Check, X, RefreshCw, UserRound, Clock3, Ban, ChevronDown } from "lucide-react";
 import { supabase } from "./supabase";
 
-type Invitation = { id: string; school_id: string; school_name: string; school_number: string; email: string; role: string; status: string; expires_at: string; created_at: string };
+type IncomingInvitation = { id: string; school_id: string; school_name: string; school_number: string; email: string; role: string; status: string; expires_at: string; created_at: string };
+type Person = {
+  record_type: "member" | "invitation";
+  id: string;
+  user_id: string | null;
+  email: string;
+  full_name: string | null;
+  role: string;
+  status: string;
+  created_at: string;
+  expires_at: string | null;
+  permissions: string[];
+};
+
+const ROLE_OPTIONS = [
+  { value: "teacher", label: "Teacher" },
+  { value: "school_staff", label: "Staff member" },
+  { value: "school_admin", label: "School administrator" },
+  { value: "student", label: "Student" },
+  { value: "guardian", label: "Parent / guardian" },
+];
+const PERMISSION_LABELS: Record<string, string> = {
+  "school:read": "View school",
+  "school:manage": "Manage school settings",
+  "users:manage": "Manage members",
+  "students:read": "View student records",
+  "students:write": "Manage student records",
+  "attendance:read": "View attendance",
+  "attendance:write": "Record attendance",
+  "academics:read": "View academics",
+  "academics:write": "Manage academics and marks",
+  "finance:read": "View finance",
+  "finance:write": "Manage finance",
+  "reports:read": "View reports",
+  "portal:self:read": "View own portal information",
+};
+const roleName = (role: string) => ROLE_OPTIONS.find(item => item.value === (role === "staff" ? "school_staff" : role))?.label ?? (role === "school_owner" ? "School owner" : role.replaceAll("_", " "));
+const invitationRole = (role: string) => role === "school_staff" ? "staff" : role;
+const statusTone = (status: string) => status === "active" || status === "accepted" ? "active" : status === "pending" || status === "invited" ? "planned" : "inactive";
 
 export default function SchoolInvitations({ session, schoolId, canManage = false }: { session: Session; schoolId?: string; canManage?: boolean }) {
-  const [items, setItems] = useState<Invitation[]>([]);
+  const [items, setItems] = useState<Person[]>([]);
+  const [incoming, setIncoming] = useState<IncomingInvitation[]>([]);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("teacher");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [filter, setFilter] = useState("all");
 
-  async function load() {
-    if (!supabase || schoolId) return;
-    const { data, error: loadError } = await supabase.rpc("list_my_school_invitations");
-    if (loadError) { setError("Invitations could not be loaded. Please refresh."); return; }
-    setItems(Array.isArray(data) ? data as Invitation[] : []);
+  const load = useCallback(async () => {
+    if (!supabase || !schoolId || !canManage) return;
+    setError("");
+    const { data, error: loadError } = await supabase.rpc("list_school_people", { p_school_id: schoolId });
+    if (loadError) { setError("School members could not be loaded. Refresh and try again."); return; }
+    setItems(Array.isArray(data) ? data as Person[] : []);
+  }, [schoolId, canManage]);
+
+  useEffect(() => {
+    if (schoolId) { void load(); return; }
+    if (!supabase) return;
+    let active = true;
+    void supabase.rpc("list_my_school_invitations").then(({ data, error: loadError }) => {
+      if (!active) return;
+      if (loadError) { setError("Invitations could not be loaded. Please refresh."); return; }
+      setIncoming(Array.isArray(data) ? data as IncomingInvitation[] : []);
+    });
+    return () => { active = false; };
+  }, [load, schoolId, session.user.id]);
+
+  const members = useMemo(() => items.filter(item => item.record_type === "member"), [items]);
+  const invitations = useMemo(() => items.filter(item => item.record_type === "invitation"), [items]);
+  const visibleItems = useMemo(() => items.filter(item => {
+    const matchesQuery = [item.full_name, item.email, item.role, item.status].filter(Boolean).join(" ").toLowerCase().includes(query.toLowerCase());
+    return matchesQuery && (filter === "all" || (filter === "members" && item.record_type === "member") || (filter === "invitations" && item.record_type === "invitation") || item.status === filter);
+  }), [items, query, filter]);
+
+  async function perform(action: () => PromiseLike<{ error: { message: string } | null }>, success: string) {
+    setBusy(true); setError(""); setMessage("");
+    const result = await action();
+    setBusy(false);
+    if (result.error) { setError(result.error.message); return; }
+    setMessage(success); await load();
   }
-  useEffect(() => { void load(); }, [session.user.id, schoolId]);
 
   async function respond(id: string, accept: boolean) {
     if (!supabase) return;
@@ -29,52 +98,99 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
     setBusy(false);
     if (responseError) { setError(responseError.message); return; }
     setMessage(accept ? "Invitation accepted. Your school access is now active." : "Invitation declined.");
-    await load();
     if (accept) window.location.reload();
+    else if (!schoolId && supabase) { const { data } = await supabase.rpc("list_my_school_invitations"); setIncoming(Array.isArray(data) ? data as IncomingInvitation[] : []); }
+    else await load();
   }
 
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !schoolId || !canManage) return;
     setBusy(true); setError(""); setMessage("");
-    const { error: inviteError } = await supabase.rpc("create_school_invitation", { p_school_id: schoolId, p_email: email.trim().toLowerCase(), p_role: role });
+    const normalizedEmail = email.trim().toLowerCase();
+    const { error: inviteError } = await supabase.rpc("create_school_invitation", { p_school_id: schoolId, p_email: normalizedEmail, p_role: invitationRole(role) });
     if (inviteError) { setBusy(false); setError(inviteError.message); return; }
     const { error: emailError } = await supabase.auth.signInWithOtp({
-      email: email.trim().toLowerCase(),
+      email: normalizedEmail,
       options: { shouldCreateUser: true, emailRedirectTo: window.location.origin },
     });
     setBusy(false);
     if (emailError) {
-      setError("The invitation was saved, but the sign-in email could not be sent. Ask the person to create an account with this exact email; the invitation will appear after verification.");
-      return;
+      setError("The invitation is saved, but the sign-in email could not be sent. The person can create an account with this exact email and find the invitation after verification.");
+      await load(); return;
     }
-    setMessage("Invitation created and an EduManager sign-in link has been sent to " + email.trim().toLowerCase() + ".");
-    setEmail("");
+    setMessage("Invitation sent to " + normalizedEmail + ".");
+    setEmail(""); await load();
   }
 
-  if (schoolId && canManage) return <section className="school-invitations-panel">
-    <div className="school-invitations-heading"><span className="school-invitations-icon"><Users size={18} /></span><div><strong>Invite school members</strong><small>Give teachers and staff access to this school.</small></div></div>
-    {message && <div className="invitation-message">{message}</div>}
-    {error && <div className="invitation-error">{error}</div>}
-    <form className="school-invite-form" onSubmit={invite}>
-      <label>Email address<input type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="teacher@example.com" /></label>
-      <label>School role<select value={role} onChange={e => setRole(e.target.value)}><option value="teacher">Teacher</option><option value="staff">Staff member</option><option value="school_admin">School administrator</option><option value="student">Student</option><option value="guardian">Parent / guardian</option></select></label>
-      <button className="workspace-primary" type="submit" disabled={busy}>{busy ? "Sending invitation…" : "Send invitation"} <Mail size={16} /></button>
-    </form>
-    <p className="invitation-footnote"><ShieldCheck size={14} /> Access is activated only after the invited person verifies their email and accepts.</p>
-  </section>;
+  if (!schoolId) {
+    return <section className="school-invitations-panel">
+      <div className="school-invitations-heading"><span className="school-invitations-icon"><Mail size={18} /></span><div><strong>Your school invitations</strong><small>Invitations sent to {session.user.email}</small></div></div>
+      {error && <div className="invitation-error">{error}</div>}
+      {message && <div className="invitation-message">{message}</div>}
+      {!incoming.some(item => item.status === "pending") && !error && <p className="school-invitations-empty">No pending school invitations were found for this account. You can still register your own school below.</p>}
+      {incoming.filter(item => item.status === "pending").map(item => <div className="school-invitation-row" key={item.id}>
+        <div><strong>{item.school_name}</strong><small>School No. {item.school_number} · {roleName(item.role)} · Expires {new Date(item.expires_at).toLocaleDateString()}</small></div>
+        <button type="button" disabled={busy} onClick={() => respond(item.id, true)}><Check size={15} /> Accept</button>
+        <button type="button" className="invitation-decline" disabled={busy} onClick={() => respond(item.id, false)}><X size={15} /> Decline</button>
+      </div>)}
+    </section>;
+  }
 
-  if (schoolId) return null;
-  return <section className="school-invitations-panel">
-    <div className="school-invitations-heading"><span className="school-invitations-icon"><Mail size={18} /></span><div><strong>Your school invitations</strong><small>Invitations sent to {session.user.email}</small></div></div>
-    {error && <div className="invitation-error">{error}</div>}
-    {message && <div className="invitation-message">{message}</div>}
-    {!items.length && !error && <p className="school-invitations-empty">No pending school invitations were found for this email. You can still register your own school below.</p>}
-    {items.filter(item => item.status === "pending").map(item => <div className="school-invitation-row" key={item.id}>
-      <div><strong>{item.school_name}</strong><small>School No. {item.school_number} · {item.role.replaceAll("_", " ")} · Expires {new Date(item.expires_at).toLocaleDateString()}</small></div>
-      <button type="button" disabled={busy} onClick={() => respond(item.id, true)}><Check size={15} /> Accept</button>
-      <button type="button" className="invitation-decline" disabled={busy} onClick={() => respond(item.id, false)}><X size={15} /> Decline</button>
-    </div>)}
-    {items.some(item => item.status === "accepted") && <p className="invitation-footnote">You have accepted a school invitation. Refreshing your account access…</p>}
-  </section>;
+  if (!canManage) return null;
+
+  return <div className="school-people-page">
+    <section className="school-invitations-panel">
+      <div className="school-invitations-heading"><span className="school-invitations-icon"><Users size={18} /></span><div><strong>Invite school members</strong><small>Invite people and assign their initial school role.</small></div></div>
+      {message && <div className="invitation-message">{message}</div>}
+      {error && <div className="invitation-error">{error}</div>}
+      <form className="school-invite-form" onSubmit={invite}>
+        <label>Email address<input type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="teacher@example.com" /></label>
+        <label>School role<select value={role} onChange={e => setRole(e.target.value)}>{ROLE_OPTIONS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+        <button className="workspace-primary" type="submit" disabled={busy}>{busy ? "Sending invitation…" : "Send invitation"} <Mail size={16} /></button>
+      </form>
+      <p className="invitation-footnote"><ShieldCheck size={14} /> Access activates only after the invited person verifies their email and accepts. Owners cannot be reassigned here.</p>
+    </section>
+
+    <section className="school-invitations-panel">
+      <div className="school-people-heading">
+        <div><div className="school-invitations-heading"><span className="school-invitations-icon"><UserRound size={18} /></span><div><strong>People & access</strong><small>Current members, pending invitations and their role privileges.</small></div></div></div>
+        <button className="people-refresh" type="button" onClick={() => void load()} disabled={busy}><RefreshCw size={15} /> Refresh</button>
+      </div>
+      <div className="school-people-stats">
+        <div><strong>{members.length}</strong><span>Memberships</span></div>
+        <div><strong>{members.filter(item => item.status === "active").length}</strong><span>Active</span></div>
+        <div><strong>{invitations.filter(item => item.status === "pending").length}</strong><span>Pending invites</span></div>
+        <div><strong>{members.filter(item => item.status === "suspended").length}</strong><span>Suspended</span></div>
+      </div>
+      <div className="school-people-toolbar">
+        <input aria-label="Search people" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search by name, email or role…" />
+        <select aria-label="Filter people" value={filter} onChange={event => setFilter(event.target.value)}>
+          <option value="all">Everyone</option><option value="members">Members</option><option value="invitations">Invitations</option><option value="active">Active</option><option value="pending">Pending</option><option value="suspended">Suspended</option><option value="revoked">Revoked</option><option value="expired">Expired</option>
+        </select>
+      </div>
+      {error && <div className="invitation-error">{error}</div>}
+      {visibleItems.length === 0 ? <p className="school-invitations-empty">{items.length ? "No people match this search or filter." : "No members or invitations have been added to this school yet."}</p> :
+        <div className="school-people-list">{visibleItems.map(person => <article className="school-person" key={person.record_type + person.id}>
+          <div className="school-person-main">
+            <span className="school-person-avatar">{(person.full_name?.[0] ?? person.email[0] ?? "U").toUpperCase()}</span>
+            <div className="school-person-identity"><strong>{person.full_name || person.email}</strong><small>{person.email}</small><div className="school-person-meta"><span>{roleName(person.role)}</span><span className={"record-status status-" + statusTone(person.status)}>{person.status}</span>{person.record_type === "invitation" && person.expires_at && <span>Expires {new Date(person.expires_at).toLocaleDateString()}</span>}</div></div>
+          </div>
+          <button className="school-person-expand" type="button" onClick={() => setExpanded(expanded === person.id ? null : person.id)} aria-expanded={expanded === person.id}><span>Privileges & actions</span><ChevronDown size={16}/></button>
+          {expanded === person.id && <div className="school-person-details">
+            <div><strong>Assigned role</strong><span>{roleName(person.role)}</span></div>
+            <div><strong>Access status</strong><span>{person.status}</span></div>
+            <div className="school-permissions"><strong>Role privileges</strong><ul>{(person.permissions ?? []).map(permission => <li key={permission}><Check size={13}/>{PERMISSION_LABELS[permission] ?? permission}</li>)}</ul></div>
+            {person.record_type === "member" && person.role !== "school_owner" && <div className="school-person-actions">
+              <label>Change role<select value={person.role} disabled={busy} onChange={event => void perform(() => supabase!.rpc("update_school_member_role", {p_school_id:schoolId,p_membership_id:person.id,p_role:event.target.value}), "Member role updated.")}>{ROLE_OPTIONS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+              <label>Membership status<select value={person.status} disabled={busy} onChange={event => void perform(() => supabase!.rpc("update_school_member_status", {p_school_id:schoolId,p_membership_id:person.id,p_status:event.target.value}), "Membership status updated.")}><option value="active">Active</option><option value="suspended">Suspended</option><option value="revoked">Revoked</option></select></label>
+            </div>}
+            {person.record_type === "invitation" && person.status === "pending" && <button className="people-revoke-invite" type="button" disabled={busy} onClick={() => void perform(() => supabase!.rpc("revoke_school_invitation", {p_school_id:schoolId,p_invitation_id:person.id}), "Invitation revoked.")}><Ban size={14}/> Revoke invitation</button>}
+            {person.record_type === "member" && <small className="school-person-joined"><Clock3 size={13}/> Joined {new Date(person.created_at).toLocaleDateString()}</small>}
+          </div>}
+        </article>)}</div>
+      }
+      <p className="invitation-footnote"><ShieldCheck size={14}/> Privileges shown are the default permissions attached to each role. Database and API authorization remain enforced server-side; school administrators cannot change another administrator's access.</p>
+    </section>
+  </div>;
 }
