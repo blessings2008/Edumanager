@@ -1,0 +1,262 @@
+-- School-specific access profiles. Profiles can narrow a membership's role permissions,
+-- never expand them. School owners retain their protected owner permission set.
+create table if not exists public.school_access_profiles (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools(id) on delete cascade,
+  name text not null,
+  description text not null default '',
+  permissions text[] not null default '{}'::text[],
+  is_system boolean not null default false,
+  is_active boolean not null default true,
+  created_by uuid references public.users(id),
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint school_access_profiles_name_nonblank check (length(btrim(name)) between 2 and 60),
+  constraint school_access_profiles_permissions_unique check (
+    cardinality(permissions) = cardinality(array(select distinct unnest(permissions)))
+  ),
+  constraint school_access_profiles_school_name_unique unique (school_id, name),
+  constraint school_access_profiles_id_school_unique unique (id, school_id)
+);
+
+alter table public.school_memberships
+  add column if not exists access_profile_id uuid;
+
+do $$
+begin
+  if not exists (select 1 from pg_constraint where conname = 'school_memberships_access_profile_school_fk') then
+    alter table public.school_memberships
+      add constraint school_memberships_access_profile_school_fk
+      foreign key (access_profile_id, school_id)
+      references public.school_access_profiles(id, school_id)
+      on delete set null (access_profile_id);
+  end if;
+end $$;
+
+create index if not exists school_access_profiles_school_active_idx
+  on public.school_access_profiles(school_id, is_active, is_system);
+create index if not exists school_memberships_access_profile_idx
+  on public.school_memberships(access_profile_id) where access_profile_id is not null;
+
+alter table public.school_access_profiles enable row level security;
+revoke all on public.school_access_profiles from anon, authenticated;
+grant select on public.school_access_profiles to authenticated;
+
+-- Seed school-scoped templates. Their permissions are intersected with each member's
+-- existing role ceiling when effective permissions are calculated.
+insert into public.school_access_profiles (school_id, name, description, permissions, is_system)
+select s.id, p.name, p.description, p.permissions, true
+from public.schools s
+cross join (values
+  ('Full Administrator', 'Broad operational access, excluding school ownership and protected settings.', array['school:read','users:manage','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','finance:read','finance:write','reports:read']::text[]),
+  ('Academic Manager', 'Manage student records, attendance and academic work.', array['school:read','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','reports:read']::text[]),
+  ('Finance Officer', 'Work with finance records and reports.', array['school:read','finance:read','finance:write','reports:read']::text[]),
+  ('Teacher', 'Manage classroom attendance and academic work.', array['school:read','students:read','attendance:read','attendance:write','academics:read','academics:write']::text[])
+) as p(name, description, permissions)
+where s.status = 'active'
+on conflict (school_id, name) do nothing;
+
+create or replace function private.school_member_effective_permissions(p_school_id uuid, p_user_id uuid)
+returns text[]
+language plpgsql
+stable
+security definer
+set search_path to 'pg_catalog'
+as $function$
+declare
+  member_role text;
+  profile_permissions text[];
+  role_permissions text[];
+begin
+  if p_school_id is null or p_user_id is null then return array[]::text[]; end if;
+  select m.role, ap.permissions
+    into member_role, profile_permissions
+  from public.school_memberships m
+  left join public.school_access_profiles ap
+    on ap.id = m.access_profile_id
+   and ap.school_id = m.school_id
+   and ap.is_active = true
+  join public.schools s on s.id = m.school_id and s.status = 'active'
+  join public.users u on u.id = m.user_id and u.status = 'active'
+  where m.school_id = p_school_id and m.user_id = p_user_id and m.status = 'active';
+  if member_role is null then return array[]::text[]; end if;
+  role_permissions := private.school_role_permissions(member_role);
+  if member_role = 'school_owner' or profile_permissions is null then
+    return role_permissions;
+  end if;
+  return coalesce(array(
+    select permission
+    from unnest(role_permissions) as permission
+    where permission = any(profile_permissions)
+    order by permission
+  ), array[]::text[]);
+end;
+$function$;
+
+create or replace function public.get_my_school_permissions(p_school_id uuid)
+returns text[]
+language plpgsql
+stable
+security definer
+set search_path to 'pg_catalog'
+as $function$
+declare
+  internal_user_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication is required'; end if;
+  select u.id into internal_user_id from public.users u
+  where u.auth_user_id = auth.uid() and u.status = 'active';
+  if internal_user_id is null then raise exception 'Active account required'; end if;
+  return private.school_member_effective_permissions(p_school_id, internal_user_id);
+end;
+$function$;
+
+create or replace function private.manage_school_access_profiles(
+  p_school_id uuid,
+  p_action text,
+  p_profile_id uuid default null,
+  p_name text default null,
+  p_description text default '',
+  p_permissions text[] default '{}'::text[],
+  p_membership_id uuid default null
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path to 'pg_catalog'
+as $function$
+declare
+  actor_id uuid;
+  profile_row public.school_access_profiles%rowtype;
+  allowed_permissions constant text[] := array[
+    'school:read','users:manage','students:read','students:write',
+    'attendance:read','attendance:write','academics:read','academics:write',
+    'finance:read','finance:write','reports:read','portal:self:read'
+  ]::text[];
+begin
+  if auth.uid() is null then raise exception 'Authentication is required'; end if;
+  select u.id into actor_id from public.users u
+  where u.auth_user_id = auth.uid() and u.status = 'active';
+  if actor_id is null or not exists (
+    select 1 from public.school_memberships m join public.schools s on s.id=m.school_id
+    where m.school_id=p_school_id and m.user_id=actor_id and m.role='school_owner'
+      and m.status='active' and s.status='active'
+  ) then raise exception 'Only the school owner can manage access profiles'; end if;
+
+  if p_action = 'list' then
+    return coalesce((select jsonb_agg(jsonb_build_object(
+      'id', ap.id, 'name', ap.name, 'description', ap.description,
+      'permissions', ap.permissions, 'is_system', ap.is_system, 'is_active', ap.is_active
+    ) order by ap.is_system desc, ap.name)
+    from public.school_access_profiles ap where ap.school_id=p_school_id and ap.is_active), '[]'::jsonb);
+  elsif p_action = 'create' then
+    if p_name is null or length(btrim(p_name)) not between 2 and 60 then raise exception 'Profile name must be 2 to 60 characters'; end if;
+    if p_permissions is null or exists (select 1 from unnest(p_permissions) x where not (x = any(allowed_permissions))) then
+      raise exception 'One or more permissions are not supported';
+    end if;
+    insert into public.school_access_profiles(school_id,name,description,permissions,created_by)
+    values(p_school_id,btrim(p_name),coalesce(p_description,''),array(select distinct x from unnest(p_permissions) x order by x),actor_id)
+    returning * into profile_row;
+    return jsonb_build_object('id',profile_row.id,'name',profile_row.name,'description',profile_row.description,'permissions',profile_row.permissions,'is_system',profile_row.is_system,'is_active',profile_row.is_active);
+  elsif p_action = 'update' then
+    if p_profile_id is null then raise exception 'Profile is required'; end if;
+    if p_name is null or length(btrim(p_name)) not between 2 and 60 then raise exception 'Profile name must be 2 to 60 characters'; end if;
+    if p_permissions is null or exists (select 1 from unnest(p_permissions) x where not (x = any(allowed_permissions))) then
+      raise exception 'One or more permissions are not supported';
+    end if;
+    update public.school_access_profiles ap set name=btrim(p_name), description=coalesce(p_description,''),
+      permissions=array(select distinct x from unnest(p_permissions) x order by x), updated_at=now()
+    where ap.id=p_profile_id and ap.school_id=p_school_id and ap.is_system=false and ap.is_active=true
+    returning * into profile_row;
+    if profile_row.id is null then raise exception 'Custom profile not found or cannot be edited'; end if;
+    return jsonb_build_object('id',profile_row.id,'name',profile_row.name,'description',profile_row.description,'permissions',profile_row.permissions,'is_system',profile_row.is_system,'is_active',profile_row.is_active);
+  elsif p_action = 'assign' then
+    if p_profile_id is not null and not exists (
+      select 1 from public.school_access_profiles ap
+      where ap.id=p_profile_id and ap.school_id=p_school_id and ap.is_active
+    ) then raise exception 'Active profile not found in this school'; end if;
+    update public.school_memberships m set access_profile_id=p_profile_id, updated_at=now()
+    where m.id=p_membership_id and m.school_id=p_school_id and m.status='active'
+      and m.role not in ('school_owner');
+    if not found then raise exception 'Membership not found or protected'; end if;
+    return jsonb_build_object('membership_id',p_membership_id,'access_profile_id',p_profile_id);
+  else
+    raise exception 'Unsupported access profile action';
+  end if;
+end;
+$function$;
+
+create or replace function public.manage_school_access_profiles(
+  p_school_id uuid,
+  p_action text,
+  p_profile_id uuid default null,
+  p_name text default null,
+  p_description text default '',
+  p_permissions text[] default '{}'::text[],
+  p_membership_id uuid default null
+)
+returns jsonb
+language sql
+security definer
+set search_path to 'public','private','pg_temp'
+as $function$
+  select private.manage_school_access_profiles(p_school_id,p_action,p_profile_id,p_name,p_description,p_permissions,p_membership_id);
+$function$;
+
+revoke all on function private.school_member_effective_permissions(uuid,uuid) from public, anon, authenticated;
+revoke all on function private.manage_school_access_profiles(uuid,text,uuid,text,text,text[],uuid) from public, anon, authenticated;
+revoke all on function public.get_my_school_permissions(uuid) from public, anon;
+revoke all on function public.manage_school_access_profiles(uuid,text,uuid,text,text,text[],uuid) from public, anon;
+grant execute on function public.get_my_school_permissions(uuid) to authenticated;
+grant execute on function public.manage_school_access_profiles(uuid,text,uuid,text,text,text[],uuid) to authenticated;
+
+-- Extend the existing directory payload with each member's assigned profile.
+drop function if exists public.list_school_people(uuid);
+drop function if exists private.list_school_people(uuid);
+create function private.list_school_people(p_school_id uuid)
+returns table(record_type text, id uuid, user_id uuid, email text, full_name text, role text, status text, created_at timestamptz, expires_at timestamptz, permissions text[], access_profile_id uuid, access_profile_name text)
+language plpgsql
+stable
+security definer
+set search_path to 'pg_catalog'
+as $function$
+declare actor_user_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication is required'; end if;
+  select u.id into actor_user_id from public.users u where u.auth_user_id=auth.uid() and u.status='active';
+  if actor_user_id is null or not exists (
+    select 1 from public.school_memberships m join public.schools s on s.id=m.school_id
+    where m.school_id=p_school_id and m.user_id=actor_user_id and m.status='active'
+      and m.role in ('school_owner','school_admin') and s.status='active'
+  ) then raise exception 'You do not have permission to view this school directory'; end if;
+  return query
+    select 'member'::text,m.id,m.user_id,u.email,u.full_name,m.role,m.status,m.created_at,
+      null::timestamptz,
+      case when m.role='school_owner' then private.school_role_permissions(m.role)
+        when ap.permissions is null then private.school_role_permissions(m.role)
+        else coalesce(array(select x from unnest(private.school_role_permissions(m.role)) x where x=any(ap.permissions) order by x),array[]::text[]) end,
+      ap.id,ap.name
+    from public.school_memberships m join public.users u on u.id=m.user_id
+    left join public.school_access_profiles ap on ap.id=m.access_profile_id and ap.school_id=m.school_id
+    where m.school_id=p_school_id
+    union all
+    select 'invitation'::text,i.id,i.accepted_user_id,i.email,null::text,i.role,
+      case when i.status='pending' and i.expires_at<=now() then 'expired' else i.status end,
+      i.created_at,i.expires_at,private.school_role_permissions(i.role),null::uuid,null::text
+    from public.school_invitations i where i.school_id=p_school_id and i.status<>'accepted'
+    order by 8 desc;
+end;
+$function$;
+
+create function public.list_school_people(p_school_id uuid)
+returns table(record_type text, id uuid, user_id uuid, email text, full_name text, role text, status text, created_at timestamptz, expires_at timestamptz, permissions text[], access_profile_id uuid, access_profile_name text)
+language sql
+stable
+set search_path to 'public','private','pg_temp'
+as $function$ select * from private.list_school_people(p_school_id); $function$;
+
+revoke all on function private.list_school_people(uuid) from public, anon, authenticated;
+revoke all on function public.list_school_people(uuid) from public, anon;
+grant execute on function public.list_school_people(uuid) to authenticated;
+
+comment on table public.school_access_profiles is 'School-scoped access profiles; effective permissions are capped by the member role.';
