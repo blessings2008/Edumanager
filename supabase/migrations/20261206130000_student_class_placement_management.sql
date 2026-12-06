@@ -31,7 +31,8 @@ begin
   from public.school_classes c
   join public.academic_years y on y.id=c.academic_year_id and y.school_id=c.school_id
   where c.id=p_class_id and c.school_id=p_school_id
-    and c.academic_year_id=p_academic_year_id and c.status='active' and y.status='active';
+    and c.academic_year_id=p_academic_year_id and c.status='active' and y.status='active'
+  for update of c;
   if not found then raise exception 'Select an active class in an active academic year'; end if;
 
   select * into current_enrolment
