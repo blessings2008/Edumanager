@@ -143,7 +143,7 @@ export function createSupabaseTenantContextResolver(config: SupabaseAdapterConfi
       schoolId: requestedSchoolId,
       membershipId: membership.id,
       role: membership.role === "staff" ? "school_staff" : membership.role,
-      permissions,
+      permissions: permissions as string[],
     };
   };
 }
