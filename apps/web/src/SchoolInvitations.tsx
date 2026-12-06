@@ -4,7 +4,8 @@ import type { Session } from "@supabase/supabase-js";
 import { Mail, ShieldCheck, Users, Check, X, RefreshCw, UserRound, Clock3, Ban, ChevronDown } from "lucide-react";
 import { supabase } from "./supabase";
 
-type IncomingInvitation = { id: string; school_id: string; school_name: string; school_number: string; email: string; role: string; status: string; expires_at: string; created_at: string };\ntype Person = {
+type IncomingInvitation = { id: string; school_id: string; school_name: string; school_number: string; email: string; role: string; status: string; expires_at: string; created_at: string };
+type Person = {
   record_type: "member" | "invitation";
   id: string;
   user_id: string | null;
@@ -40,10 +41,12 @@ const PERMISSION_LABELS: Record<string, string> = {
   "portal:self:read": "View own portal information",
 };
 const roleName = (role: string) => ROLE_OPTIONS.find(item => item.value === role)?.label ?? (role === "school_owner" ? "School owner" : role.replaceAll("_", " "));
-const invitationRole = (role: string) => role === "school_staff" ? "staff" : role;\nconst statusTone = (status: string) => status === "active" || status === "accepted" ? "active" : status === "pending" || status === "invited" ? "planned" : "inactive";
+const invitationRole = (role: string) => role === "school_staff" ? "staff" : role;
+const statusTone = (status: string) => status === "active" || status === "accepted" ? "active" : status === "pending" || status === "invited" ? "planned" : "inactive";
 
 export default function SchoolInvitations({ session, schoolId, canManage = false }: { session: Session; schoolId?: string; canManage?: boolean }) {
-  const [items, setItems] = useState<Person[]>([]);\n  const [incoming, setIncoming] = useState<IncomingInvitation[]>([]);
+  const [items, setItems] = useState<Person[]>([]);
+  const [incoming, setIncoming] = useState<IncomingInvitation[]>([]);
   const [email, setEmail] = useState("");
   const [role, setRole] = useState("teacher");
   const [busy, setBusy] = useState(false);
@@ -61,7 +64,17 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
     setItems(Array.isArray(data) ? data as Person[] : []);
   }, [schoolId, canManage]);
 
-  useEffect(() => {\n    if (schoolId) { void load(); return; }\n    if (!supabase) return;\n    let active = true;\n    void supabase.rpc("list_my_school_invitations").then(({ data, error: loadError }) => {\n      if (!active) return;\n      if (loadError) { setError("Invitations could not be loaded. Please refresh."); return; }\n      setIncoming(Array.isArray(data) ? data as IncomingInvitation[] : []);\n    });\n    return () => { active = false; };\n  }, [load, schoolId, session.user.id]);
+  useEffect(() => {
+    if (schoolId) { void load(); return; }
+    if (!supabase) return;
+    let active = true;
+    void supabase.rpc("list_my_school_invitations").then(({ data, error: loadError }) => {
+      if (!active) return;
+      if (loadError) { setError("Invitations could not be loaded. Please refresh."); return; }
+      setIncoming(Array.isArray(data) ? data as IncomingInvitation[] : []);
+    });
+    return () => { active = false; };
+  }, [load, schoolId, session.user.id]);
 
   const members = useMemo(() => items.filter(item => item.record_type === "member"), [items]);
   const invitations = useMemo(() => items.filter(item => item.record_type === "invitation"), [items]);
