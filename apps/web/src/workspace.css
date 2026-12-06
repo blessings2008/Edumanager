@@ -170,3 +170,35 @@
 .school-onboarding-card .school-level-options input{accent-color:#287c70}
 @media(max-width:680px){.school-onboarding-card form{grid-template-columns:1fr}.school-onboarding-card form>.workspace-form-section,.school-onboarding-card form>.workspace-form-row,.school-onboarding-card form>.school-level-options,.school-onboarding-card form>.onboarding-submit,.school-onboarding-card form>label:first-of-type{grid-column:1}.school-onboarding-card .school-level-options{grid-template-columns:1fr 1fr}}
 @media(max-width:420px){.school-onboarding-card .school-level-options{grid-template-columns:1fr}}
+
+.school-people-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:12px}
+.school-people-heading .school-invitations-heading{margin-bottom:12px}
+.people-refresh{display:inline-flex;align-items:center;gap:6px;border:1px solid #e2e9e9;background:#fff;color:#527078;border-radius:7px;padding:8px 10px;font-size:10px;font-weight:700;cursor:pointer}
+.people-refresh:disabled{opacity:.5;cursor:not-allowed}
+.school-people-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px;margin:4px 0 16px}
+.school-people-stats>div{display:grid;gap:4px;padding:13px;background:#f7faf9;border:1px solid #edf1f1;border-radius:9px}
+.school-people-stats strong{font-size:20px;color:#304b52}
+.school-people-stats span{font-size:9px;color:#849399}
+.school-people-toolbar{display:grid;grid-template-columns:minmax(0,1fr) 180px;gap:9px;margin-bottom:12px}
+.school-people-toolbar input,.school-people-toolbar select,.school-person-actions select{width:100%;box-sizing:border-box;padding:10px 11px;border:1px solid #dfe7e8;border-radius:7px;background:#fff;color:#304950;font:11px "DM Sans",Arial,sans-serif}
+.school-people-list{display:grid;gap:8px}
+.school-person{border:1px solid #e9eeee;border-radius:9px;padding:12px 13px}
+.school-person-main{display:flex;align-items:center;gap:10px;min-width:0}
+.school-person-avatar{width:35px;height:35px;display:grid;place-items:center;flex-shrink:0;border-radius:50%;background:#edf5f3;color:#347b70;font-size:12px;font-weight:800}
+.school-person-identity{display:grid;gap:4px;min-width:0}
+.school-person-identity>strong{font-size:11px;color:#344c54}
+.school-person-identity>small{font-size:10px;color:#879499;overflow-wrap:anywhere}
+.school-person-meta{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:9px;color:#73858a;text-transform:capitalize}
+.school-person-expand{display:flex;align-items:center;justify-content:space-between;width:100%;margin-top:10px;padding:9px 0 0;border:0;border-top:1px solid #eff2f2;background:transparent;color:#287c71;font-size:10px;font-weight:700;cursor:pointer}
+.school-person-details{display:grid;gap:10px;padding-top:12px}
+.school-person-details>div:not(.school-permissions):not(.school-person-actions){display:flex;justify-content:space-between;gap:12px;font-size:10px;color:#62777d}
+.school-person-details>div>strong{color:#435b62}
+.school-permissions ul{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;margin:9px 0 0;padding:0;list-style:none}
+.school-permissions li{display:flex;align-items:flex-start;gap:6px;color:#5d7479;font-size:9px;line-height:1.4}
+.school-permissions li svg{flex-shrink:0;color:#31846e}
+.school-person-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;padding-top:10px;border-top:1px solid #eff2f2}
+.school-person-actions label{display:grid;gap:6px;color:#60757b;font-size:9px;font-weight:700}
+.people-revoke-invite{justify-self:start;display:inline-flex;align-items:center;gap:6px;padding:8px 10px;border:0;border-radius:7px;background:#fff1ee;color:#a44d3d;font-size:10px;font-weight:700;cursor:pointer}
+.people-revoke-invite:disabled{opacity:.5;cursor:not-allowed}
+.school-person-joined{display:flex;align-items:center;gap:5px;color:#8a999d;font-size:9px}
+@media(max-width:680px){.school-people-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.school-people-toolbar{grid-template-columns:1fr}.school-person-actions{grid-template-columns:1fr}.school-permissions ul{grid-template-columns:1fr}.school-people-heading{align-items:center}}
