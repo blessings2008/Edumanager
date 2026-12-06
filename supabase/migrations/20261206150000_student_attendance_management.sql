@@ -150,6 +150,16 @@ begin
     raise exception 'A student may only appear once in an attendance submission';
   end if;
 
+  if (select count(*) from public.class_enrolments ce
+      join public.students st on st.id=ce.student_id and st.school_id=ce.school_id
+      where ce.school_id=p_school_id and ce.class_id=p_class_id
+        and ce.academic_year_id=year_id and ce.status='active' and st.status='active'
+        and ce.start_date <= p_attendance_date
+        and (ce.end_date is null or ce.end_date >= p_attendance_date))
+     <> jsonb_array_length(p_records) then
+    raise exception 'The register must include every active student enrolled in this class on the selected date';
+  end if;
+
   if exists (
     select 1
     from jsonb_to_recordset(p_records) as x(student_id uuid,status text,remarks text)
