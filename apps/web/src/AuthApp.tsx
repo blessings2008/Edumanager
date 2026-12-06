@@ -19,7 +19,7 @@ type IdentityState =
 export default function AuthApp() {
   const [session, setSession] = useState<Session | null>(null);
   const [sessionReady, setSessionReady] = useState(false);
-  const [credentialMode, setCredentialMode] = useState<"invite" | "recovery" | "error" | null>(() => getAuthCallbackMode(window.location));
+  const [credentialMode, setCredentialMode] = useState<"invite" | "recovery" | "confirmation" | "error" | null>(() => getAuthCallbackMode(window.location));
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [email, setEmail] = useState("");
@@ -194,6 +194,28 @@ export default function AuthApp() {
   }
 
   if (!sessionReady) return <div className="auth-loading">Preparing your secure workspace…</div>;
+
+  if (credentialMode === "confirmation") {
+    const confirmedByCallback = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("type") === "signup"
+      || new URLSearchParams(window.location.search).get("type") === "signup"
+      || Boolean(session?.user.email_confirmed_at);
+    return (
+      <main className="auth-page">
+        <section className="auth-card account-card">
+          <Brand />
+          <div className="pending-icon"><ShieldCheck size={24} /></div>
+          <span className="auth-eyebrow">EMAIL CONFIRMATION</span>
+          <h1>{confirmedByCallback ? "Your email is confirmed." : "Check your email to confirm your account."}</h1>
+          <p className="auth-description">{confirmedByCallback
+            ? "Your EduManager email address has been verified. Continue to your account to accept school invitations or register a school."
+            : "Open the confirmation link sent to your email address. Once verified, return here to sign in and connect your account to a school."}</p>
+          {session
+            ? <button className="auth-button" onClick={() => { setCredentialMode(null); window.history.replaceState({}, document.title, window.location.origin); }}>Continue to EduManager <ArrowRight size={17} /></button>
+            : <button className="auth-button" onClick={() => { setCredentialMode(null); setAuthMode("signin"); window.history.replaceState({}, document.title, window.location.origin); }}>Continue to sign in <ArrowRight size={17} /></button>}
+        </section>
+      </main>
+    );
+  }
 
   if (credentialMode === "error") {
     const callbackError = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("error_description")

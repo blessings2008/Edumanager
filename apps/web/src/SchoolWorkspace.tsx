@@ -2,8 +2,8 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import {
-  Activity, BookOpen, CalendarDays, ChevronDown, GraduationCap, LayoutDashboard,
-  LogOut, Plus, School, Search, ShieldCheck, Users, X, Layers3, CalendarRange, ArrowLeftRight,
+  Activity, BookOpen, CalendarDays, GraduationCap, LayoutDashboard,
+  LogOut, Plus, School, Search, ShieldCheck, Users, X, Layers3, CalendarRange, ArrowLeftRight, Mail,
 } from "lucide-react";
 import { supabase } from "./supabase";
 import "./workspace.css";
@@ -22,7 +22,7 @@ type AcademicTerm = { id: string; name: string; academic_year_id: string; starts
 type SchoolClass = { id: string; name: string; level_code: string | null; stream: string | null; capacity: number | null; status: string; academic_year_id?: string };
 type Student = { id: string; student_id_number: string; admission_number: string; first_name: string; last_name: string; other_names: string | null; date_of_birth: string | null; admission_date: string; status: string };
 type WorkspaceData = { years: AcademicYear[]; terms: AcademicTerm[]; classes: SchoolClass[]; students: Student[] };
-type Page = "Overview" | "Students" | "Academics" | "Classes" | "Transfers" | "Schedules";
+type Page = "Overview" | "Students" | "Academics" | "Classes" | "Transfers" | "Schedules" | "Invitations" | "People & access";
 type LoadState = { status: "loading" } | { status: "ready"; data: WorkspaceData } | { status: "error"; message: string };
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
@@ -34,6 +34,8 @@ const nav = [
   { label: "Schedules" as Page, icon: CalendarRange, group: "ACADEMICS" },
   { label: "Academics" as Page, icon: BookOpen, group: "ACADEMICS" },
   { label: "Classes" as Page, icon: Layers3, group: "ACADEMICS" },
+  { label: "Invitations" as Page, icon: Mail, group: "ACCOUNT" },
+  { label: "People & access" as Page, icon: Users, group: "ADMINISTRATION" },
 ];
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -100,6 +102,11 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const [error, setError] = useState("");
   const selectedSchool = useMemo(() => schools.find((school) => school.id === selectedSchoolId) ?? null, [schools, selectedSchoolId]);
   const canManage = selectedSchool?.role === "school_owner" || selectedSchool?.role === "school_admin";
+  const canReadWorkspaceData = ["school_owner", "school_admin", "school_staff"].includes(selectedSchool?.role ?? "");
+  const visibleNav = nav.filter(({ label }) => label === "Overview" || label === "Invitations"
+    || (label === "People & access" && canManage)
+    || (label === "Transfers" && canManage)
+    || (["Students", "Schedules", "Academics", "Classes"].includes(label) && canReadWorkspaceData));
   const activeYear = state.status === "ready" ? state.data.years.find((year) => year.status === "active") : undefined;
   const setupComplete = Boolean(state.status === "ready" && activeYear && state.data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id));
 
@@ -107,6 +114,10 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   useEffect(() => {
     if (!selectedSchoolId || !session.access_token) return;
     let active = true;
+    if (!canReadWorkspaceData) {
+      setState({ status: "ready", data: { years: [], terms: [], classes: [], students: [] } });
+      return () => { active = false; };
+    }
     setState({ status: "loading" });
     Promise.all([
       loadResource(selectedSchoolId, "academic-years", session.access_token, parseYear),
@@ -119,7 +130,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
       if (active) setState({ status: "error", message: reason instanceof Error ? reason.message : "Unable to load your school workspace." });
     });
     return () => { active = false; };
-  }, [selectedSchoolId, session.access_token, refresh]);
+  }, [selectedSchoolId, selectedSchool?.role, canReadWorkspaceData, session.access_token, refresh]);
 
   const data = state.status === "ready" ? state.data : null;
   const filteredStudents = useMemo(() => (data?.students ?? []).filter((student) =>
@@ -297,10 +308,16 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
     <div className="workspace-shell">
       <aside className="workspace-sidebar">
         <div className="workspace-brand"><span className="brand-mark"><GraduationCap size={22} /></span><strong>edu<span>manager</span></strong></div>
-        <button className="workspace-school-switch" type="button" onClick={() => schools.length > 1 && setSelectedSchoolId(schools.find((s) => s.id !== selectedSchoolId)?.id ?? selectedSchoolId)}>
-          <span className="school-mark"><School size={18} /></span><span className="school-switch-copy"><strong>{selectedSchool?.name ?? "Your school"}</strong><small>{selectedSchool ? `School No. ${selectedSchool.schoolNumber} · ${selectedSchool.role.replaceAll("_", " ")}` : "School workspace"}</small></span>{schools.length > 1 && <ChevronDown size={15} />}
-        </button>
-        {setupComplete && ["WORKSPACE", "ACADEMICS"].map((group) => <div className="workspace-nav-group" key={group}><span>{group}</span>{nav.filter((item) => item.group === group).map(({ label, icon: Icon }) => <button key={label} className={page === label ? "active" : ""} onClick={() => { setPage(label); setQuery(""); setSelectedStudentId(null); }}><Icon size={18} /><span>{label}</span></button>)}</div>)}
+        <label className="workspace-school-switch workspace-school-select">
+          <span className="school-mark"><School size={18} /></span><span className="school-switch-copy"><strong>Current school</strong><small>{selectedSchool ? `No. ${selectedSchool.schoolNumber} · ${selectedSchool.role.replaceAll("_", " ")}` : "Choose a school"}</small></span>
+          <select aria-label="Switch school" value={selectedSchoolId} onChange={(event) => { setSelectedSchoolId(event.target.value); setPage("Overview"); setSelectedStudentId(null); setQuery(""); setNotice(""); setError(""); }}>
+            {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
+          </select>
+        </label>
+        {["WORKSPACE", "ACADEMICS", "ADMINISTRATION", "ACCOUNT"].map((group) => {
+          const items = visibleNav.filter((item) => item.group === group && (group === "ACCOUNT" || group === "ADMINISTRATION" || setupComplete || item.label === "Overview"));
+          return items.length ? <div className="workspace-nav-group" key={group}><span>{group}</span>{items.map(({ label, icon: Icon }) => <button key={label} className={page === label ? "active" : ""} onClick={() => { setPage(label); setQuery(""); setSelectedStudentId(null); }}><Icon size={18} /><span>{label}</span></button>)}</div> : null;
+        })}
         <div className="workspace-sidebar-bottom"><div className="workspace-secure"><ShieldCheck size={16} /><span>Secure school data</span></div><div className="workspace-user"><span className="user-avatar">{(session.user.email?.[0] ?? "U").toUpperCase()}</span><span><strong>{session.user.email}</strong><small>{selectedSchool?.role.replaceAll("_", " ")}</small></span><button onClick={onSignOut} disabled={signingOut} aria-label="Sign out"><LogOut size={17} /></button></div></div>
       </aside>
 
@@ -308,16 +325,18 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
         <header className="workspace-topbar"><div><span className="workspace-breadcrumb">{selectedSchool?.name ?? "School"}</span><span className="breadcrumb-divider">/</span><strong>{pageTitle}</strong></div><div className="workspace-top-actions"><span className="workspace-live"><i /> Live school data</span><button onClick={onSignOut} disabled={signingOut}><LogOut size={16} /> Sign out</button></div></header>
         <div className="workspace-content">
           <section className="workspace-page-heading"><div><span className="workspace-eyebrow">SCHOOL WORKSPACE</span><h1>{page === "Overview" ? `Welcome to ${selectedSchool?.name ?? "your school"}` : page}</h1><p>{page === "Overview" ? "A clear view of your school's academic records and activity." : page === "Students" ? "Manage student profiles and admission records." : page === "Academics" ? "Set up academic years and terms for your school." : page === "Transfers" ? "Verify student identities and manage school-to-school transfer requests." : page === "Schedules" ? "Create and manage uniquely numbered school timetables and schedule entries." : "Organise classes, streams and capacity."}</p></div>{canManage && setupComplete && page !== "Transfers" && page !== "Schedules" && <button className="workspace-primary" onClick={() => setModal(page === "Students" ? "student" : page === "Academics" ? "year" : "class")}><Plus size={17} />{page === "Students" ? "Register student" : page === "Academics" ? "Add academic year" : "Add class"}</button>}</section>
-          {canManage && <SchoolInvitations session={session} schoolId={selectedSchoolId} canManage={canManage} />}
-
+          {page === "Invitations" && <SchoolInvitations session={session} />}
+          {page === "People & access" && canManage && <SchoolInvitations session={session} schoolId={selectedSchoolId} canManage={canManage} />}
 
           {notice && <div className="workspace-notice" role="status">{notice}<button onClick={() => setNotice("")}><X size={15} /></button></div>}
           {state.status === "loading" && <div className="workspace-loading"><span className="loading-spinner" />Loading your school's records…</div>}
           {state.status === "error" && <div className="workspace-error"><strong>We couldn't load your workspace</strong><p>{state.message}</p><button onClick={reload}>Try again</button></div>}
 
-          {data && !setupComplete && <section className="workspace-onboarding-panel"><span className="workspace-eyebrow">REQUIRED SCHOOL SETUP</span><h2>Finish setting up your school</h2><p>EduManager stays locked until you create an active academic year and at least one active class under that year. This ensures every student can be enrolled correctly.</p><div className="onboarding-checklist"><div className={activeYear ? "complete" : ""}><span>{activeYear ? "✓" : "1"}</span><div><strong>Academic year</strong><small>{activeYear ? activeYear.name : "Create the active academic year."}</small></div></div><div className={activeYear && data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id) ? "complete" : ""}><span>{activeYear && data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id) ? "✓" : "2"}</span><div><strong>First class</strong><small>{activeYear ? "Create an active class under this year." : "Available after the academic year is created."}</small></div></div></div><div className="onboarding-actions">{!activeYear && canManage && <button className="workspace-primary" onClick={() => setModal("year")}><Plus size={16} /> Create academic year</button>}{activeYear && !data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id) && canManage && <button className="workspace-primary" onClick={() => setModal("class")}><Plus size={16} /> Create first class</button>}</div>{!canManage && <p className="workspace-setup-help">Ask your school owner or administrator to complete this setup. Workspace modules remain unavailable until then.</p>}</section>}
+          {!canReadWorkspaceData && page === "Overview" && <section className="workspace-onboarding-panel"><span className="workspace-eyebrow">YOUR SCHOOL ACCESS</span><h2>{selectedSchool?.role === "teacher" ? "Your teaching workspace" : selectedSchool?.role === "student" ? "Your student portal" : "Your family portal"}</h2><p>You are connected to {selectedSchool?.name}, but this role does not include access to the school administration records shown in the other modules. EduManager will show your assigned classes, learning information or linked student records here when those role-specific tools are enabled.</p><div className="onboarding-checklist"><div className="complete"><span><ShieldCheck size={15} /></span><div><strong>School membership active</strong><small>Your access is limited to the permissions assigned by this school.</small></div></div><div><span>2</span><div><strong>Role-specific tools</strong><small>Only information authorised for your role will be displayed.</small></div></div></div></section>}
 
-          {data && setupComplete && page === "Transfers" && <StudentTransfers schoolId={selectedSchoolId} canManage={canManage} />}
+          {data && canReadWorkspaceData && !setupComplete && <section className="workspace-onboarding-panel"><span className="workspace-eyebrow">REQUIRED SCHOOL SETUP</span><h2>Finish setting up your school</h2><p>EduManager stays locked until you create an active academic year and at least one active class under that year. This ensures every student can be enrolled correctly.</p><div className="onboarding-checklist"><div className={activeYear ? "complete" : ""}><span>{activeYear ? "✓" : "1"}</span><div><strong>Academic year</strong><small>{activeYear ? activeYear.name : "Create the active academic year."}</small></div></div><div className={activeYear && data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id) ? "complete" : ""}><span>{activeYear && data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id) ? "✓" : "2"}</span><div><strong>First class</strong><small>{activeYear ? "Create an active class under this year." : "Available after the academic year is created."}</small></div></div></div><div className="onboarding-actions">{!activeYear && canManage && <button className="workspace-primary" onClick={() => setModal("year")}><Plus size={16} /> Create academic year</button>}{activeYear && !data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id) && canManage && <button className="workspace-primary" onClick={() => setModal("class")}><Plus size={16} /> Create first class</button>}</div>{!canManage && <p className="workspace-setup-help">Ask your school owner or administrator to complete this setup. Workspace modules remain unavailable until then.</p>}</section>}
+
+          {data && canManage && setupComplete && page === "Transfers" && <StudentTransfers schoolId={selectedSchoolId} canManage={canManage} />}
           {data && setupComplete && page === "Schedules" && <SchoolSchedules schoolId={selectedSchoolId} years={data.years} classes={data.classes} canManage={canManage} />}
 
           {data && setupComplete && page === "Overview" && <>
