@@ -14,6 +14,8 @@ declare
   current_enrolment public.class_enrolments%rowtype;
   new_enrolment_id uuid;
   student_status text;
+  class_capacity integer;
+  enrolled_count integer;
 begin
   if auth.uid() is null or not private.has_school_permission(p_school_id,'students:write') then
     raise exception 'You do not have permission to change student class placement';
@@ -25,12 +27,12 @@ begin
   if student_status is null then raise exception 'Student record was not found in this school'; end if;
   if student_status <> 'active' then raise exception 'Only active students can be assigned to a class'; end if;
   if p_start_date is null then raise exception 'An effective date is required'; end if;
-  if not exists (
-    select 1 from public.school_classes c
-    join public.academic_years y on y.id=c.academic_year_id and y.school_id=c.school_id
-    where c.id=p_class_id and c.school_id=p_school_id
-      and c.academic_year_id=p_academic_year_id and c.status='active' and y.status='active'
-  ) then raise exception 'Select an active class in an active academic year'; end if;
+  select c.capacity into class_capacity
+  from public.school_classes c
+  join public.academic_years y on y.id=c.academic_year_id and y.school_id=c.school_id
+  where c.id=p_class_id and c.school_id=p_school_id
+    and c.academic_year_id=p_academic_year_id and c.status='active' and y.status='active';
+  if not found then raise exception 'Select an active class in an active academic year'; end if;
 
   select * into current_enrolment
   from public.class_enrolments e
@@ -48,6 +50,13 @@ begin
     set end_date=case when p_start_date=current_enrolment.start_date then current_enrolment.start_date else p_start_date-1 end,
         status=case when p_start_date=current_enrolment.start_date then 'cancelled' else 'completed' end
     where id=current_enrolment.id;
+  end if;
+
+  if class_capacity is not null then
+    select count(*) into enrolled_count from public.class_enrolments e
+    where e.school_id=p_school_id and e.class_id=p_class_id and e.status='active'
+      and e.student_id<>p_student_id;
+    if enrolled_count >= class_capacity then raise exception 'This class has reached its enrolment capacity'; end if;
   end if;
 
   insert into public.class_enrolments(school_id,student_id,class_id,academic_year_id,start_date,status)
