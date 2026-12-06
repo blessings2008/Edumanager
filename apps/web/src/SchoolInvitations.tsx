@@ -59,6 +59,8 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
   const [expanded, setExpanded] = useState<string | null>(null);
   const [filter, setFilter] = useState("all");
   const [profiles, setProfiles] = useState<AccessProfile[]>([]);
+  const [myPermissions, setMyPermissions] = useState<string[]>([]);
+  const canManageMembers = myPermissions.includes("users:manage");
   const [isOwner, setIsOwner] = useState(false);
   const [editingProfile, setEditingProfile] = useState<AccessProfile | null>(null);
   const [profileName, setProfileName] = useState("");
@@ -74,6 +76,8 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
     if (loadError) { setError("School members could not be loaded. Refresh and try again."); return; }
     const people = Array.isArray(data) ? data as Person[] : [];
     setItems(people);
+    const { data: permissionData, error: permissionError } = await supabase.rpc("get_my_school_permissions", { p_school_id: schoolId });
+    setMyPermissions(!permissionError && Array.isArray(permissionData) ? permissionData.filter((item): item is string => typeof item === "string") : []);
     const { data: profileData, error: profileError } = await supabase.rpc("manage_school_access_profiles", { p_school_id: schoolId, p_action: "list" });
     const owner = !profileError;
     setIsOwner(owner);
@@ -181,7 +185,7 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
   if (!canManage) return null;
 
   return <div className="school-people-page">
-    <section className="school-invitations-panel">
+    {canManageMembers && <section className="school-invitations-panel">
       <div className="school-invitations-heading"><span className="school-invitations-icon"><Users size={18} /></span><div><strong>Invite school members</strong><small>Invite people and assign their initial school role.</small></div></div>
       {message && <div className="invitation-message">{message}</div>}
       {error && <div className="invitation-error">{error}</div>}
@@ -191,7 +195,7 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
         <button className="workspace-primary" type="submit" disabled={busy}>{busy ? "Sending invitation…" : "Send invitation"} <Mail size={16} /></button>
       </form>
       <p className="invitation-footnote"><ShieldCheck size={14} /> Access activates only after the invited person verifies their email and accepts. Owners cannot be reassigned here.</p>
-    </section>
+    </section>}
 
     {isOwner && <section className="school-invitations-panel access-profiles-panel">
       <div className="school-people-heading">
@@ -248,11 +252,11 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
             <div><strong>Access status</strong><span>{person.status}</span></div>
             <div className="school-permissions"><strong>Effective privileges</strong><ul>{(person.permissions ?? []).map(permission => <li key={permission}><Check size={13}/>{PERMISSION_LABELS[permission] ?? permission}</li>)}</ul></div>
             {person.record_type === "member" && person.role !== "school_owner" && isOwner && <label className="access-profile-assignment">Access profile<select value={person.access_profile_id ?? ""} disabled={busy} onChange={event => void perform(() => supabase!.rpc("manage_school_access_profiles", {p_school_id:schoolId,p_action:"assign",p_profile_id:event.target.value || null,p_membership_id:person.id}), "Access profile assigned.")}><option value="">Use role default permissions</option>{profiles.map(profile => <option key={profile.id} value={profile.id}>{profile.name}</option>)}</select></label>}
-            {person.record_type === "member" && person.role !== "school_owner" && <div className="school-person-actions">
+            {person.record_type === "member" && person.role !== "school_owner" && canManageMembers && <div className="school-person-actions">
               <label>Change role<select value={person.role} disabled={busy} onChange={event => void perform(() => supabase!.rpc("update_school_member_role", {p_school_id:schoolId,p_membership_id:person.id,p_role:event.target.value}), "Member role updated.")}>{ROLE_OPTIONS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
               <label>Membership status<select value={person.status} disabled={busy} onChange={event => void perform(() => supabase!.rpc("update_school_member_status", {p_school_id:schoolId,p_membership_id:person.id,p_status:event.target.value}), "Membership status updated.")}><option value="active">Active</option><option value="suspended">Suspended</option><option value="revoked">Revoked</option></select></label>
             </div>}
-            {person.record_type === "invitation" && person.status === "pending" && <button className="people-revoke-invite" type="button" disabled={busy} onClick={() => void perform(() => supabase!.rpc("revoke_school_invitation", {p_school_id:schoolId,p_invitation_id:person.id}), "Invitation revoked.")}><Ban size={14}/> Revoke invitation</button>}
+            {person.record_type === "invitation" && person.status === "pending" && canManageMembers && <button className="people-revoke-invite" type="button" disabled={busy} onClick={() => void perform(() => supabase!.rpc("revoke_school_invitation", {p_school_id:schoolId,p_invitation_id:person.id}), "Invitation revoked.")}><Ban size={14}/> Revoke invitation</button>}
             {person.record_type === "member" && <small className="school-person-joined"><Clock3 size={13}/> Joined {new Date(person.created_at).toLocaleDateString()}</small>}
           </div>}
         </article>)}</div>
