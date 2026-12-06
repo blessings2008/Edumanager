@@ -24,7 +24,7 @@ export default function StudentProfile({studentId,schoolId,classes,years,canEdit
   const ids=(g.data??[]).map(x=>x.guardian_id as string);
   const gr=ids.length?await supabase.from("guardians").select("id,full_name,phone,email").eq("school_id",schoolId).in("id",ids):{data:[],error:null};
   setStudent(s.data as Row);setGuardians((g.data??[]).map(link=>({...link,...(gr.data??[]).find(person=>person.id===link.guardian_id)})) as Row[]);setEnrolments((e.data??[]) as Row[]);
-  const active=(e.data??[]).find(row=>row.status==="active");const activeYear=years.find(y=>y.status==="active");const yearId=active?.academic_year_id&&years.some(y=>y.id===active.academic_year_id&&y.status==="active")?String(active.academic_year_id):String(activeYear?.id??"");setSelectedYearId(yearId);setSelectedClassId(active?.academic_year_id===yearId?String(active?.class_id??""):"");setLoading(false);
+  const active=(e.data??[]).find(row=>row.status==="active");const activeYear=years.find(y=>y.status==="active");const yearId=active?.academic_year_id&&years.some(y=>y.id===active.academic_year_id&&y.status==="active")?String(active.academic_year_id):String(activeYear?.id??"");setSelectedYearId(yearId);setSelectedClassId(active?.academic_year_id===yearId?String(active?.class_id??""):"");const today=new Date().toISOString().slice(0,10);setClassStartDate(active?.start_date&&String(active.start_date)>today?String(active.start_date):today);setLoading(false);
  }
  useEffect(()=>{let active=true;void load().catch(()=>{if(active){setError("We couldn’t load this student’s profile.");setLoading(false);}});return()=>{active=false;};},[studentId,schoolId]);
  const value=(key:string)=>typeof student?.[key]==="string"&&student[key]?String(student[key]):"Not provided";
