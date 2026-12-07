@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, CheckCheck, ClipboardCheck, LoaderCircle, RefreshCw, Save, Users } from "lucide-react";
 import { supabase } from "./supabase";
 import "./attendance.css";
@@ -47,6 +47,7 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
+  const requestSequence = useRef(0);
 
   useEffect(() => {
     if (!activeClasses.length) { setClassId(""); return; }
@@ -55,10 +56,12 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
 
   const load = useCallback(async () => {
     if (!supabase || !schoolId || !classId || !attendanceDate) { setRows([]); return; }
+    const requestId = ++requestSequence.current;
     setLoading(true); setError("");
     const { data, error: rpcError } = await supabase.rpc("get_student_attendance_register", {
       p_school_id: schoolId, p_class_id: classId, p_attendance_date: attendanceDate,
     });
+    if (requestId !== requestSequence.current) return;
     if (rpcError) {
       setRows([]);
       setError(rpcError.message || "Could not load this class register.");
