@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, CheckCheck, ClipboardCheck, LoaderCircle, RefreshCw, Save, Users } from "lucide-react";
+import { CalendarDays, CheckCheck, ClipboardCheck, FileBarChart, LoaderCircle, RefreshCw, Save, Users } from "lucide-react";
 import { supabase } from "./supabase";
 import "./attendance.css";
 
@@ -21,6 +21,16 @@ type AttendanceRow = {
   remarks: string | null;
   updated_at: string | null;
 };
+type AttendanceReportRow = {
+  attendance_date: string;
+  session_status: "draft" | "submitted";
+  total_students: number;
+  present_count: number;
+  absent_count: number;
+  late_count: number;
+  excused_count: number;
+  last_updated: string | null;
+};
 const statuses: { value: AttendanceStatus; label: string }[] = [
   { value: "present", label: "Present" },
   { value: "absent", label: "Absent" },
@@ -31,23 +41,37 @@ function localDate() {
   const now = new Date();
   return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
 }
+function monthStart() {
+  const now = new Date();
+  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), "01"].join("-");
+}
 function studentName(row: AttendanceRow) {
   return [row.first_name, row.other_names, row.last_name].filter(Boolean).join(" ");
+}
+function displayDate(value: string) {
+  return new Date(`${value}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 export default function Attendance({ schoolId, classes, years, canWrite }: {
   schoolId: string; classes: SchoolClass[]; years: AcademicYear[]; canWrite: boolean;
 }) {
   const activeYear = years.find(year => year.status === "active");
   const activeClasses = useMemo(() => classes.filter(item => item.status === "active" && item.academic_year_id === activeYear?.id), [classes, activeYear?.id]);
+  const [tab, setTab] = useState<"register" | "reports">("register");
   const [classId, setClassId] = useState("");
   const [attendanceDate, setAttendanceDate] = useState(localDate);
+  const [fromDate, setFromDate] = useState(monthStart);
+  const [toDate, setToDate] = useState(localDate);
   const [rows, setRows] = useState<AttendanceRow[]>([]);
+  const [reportRows, setReportRows] = useState<AttendanceReportRow[]>([]);
   const [loading, setLoading] = useState(false);
+  const [reportLoading, setReportLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [reportError, setReportError] = useState("");
   const [notice, setNotice] = useState("");
   const [revision, setRevision] = useState(0);
   const requestSequence = useRef(0);
+  const reportRequestSequence = useRef(0);
 
   useEffect(() => {
     if (!activeClasses.length) { setClassId(""); return; }
@@ -55,8 +79,8 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
   }, [activeClasses, classId]);
 
   const load = useCallback(async () => {
-    if (!supabase || !schoolId || !classId || !attendanceDate) { setRows([]); return; }
     const requestId = ++requestSequence.current;
+    if (!supabase || !schoolId || !classId || !attendanceDate) { setRows([]); setLoading(false); return; }
     setLoading(true); setError("");
     const { data, error: rpcError } = await supabase.rpc("get_student_attendance_register", {
       p_school_id: schoolId, p_class_id: classId, p_attendance_date: attendanceDate,
@@ -71,7 +95,26 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
     setLoading(false);
   }, [schoolId, classId, attendanceDate, revision]);
 
-  useEffect(() => { void load(); }, [load]);
+  const loadReport = useCallback(async () => {
+    const requestId = ++reportRequestSequence.current;
+    if (!supabase || !schoolId || !classId || !fromDate || !toDate) { setReportRows([]); setReportLoading(false); return; }
+    if (fromDate > toDate) { setReportRows([]); setReportError("The start date must be before the end date."); setReportLoading(false); return; }
+    setReportLoading(true); setReportError("");
+    const { data, error: rpcError } = await supabase.rpc("get_student_attendance_report", {
+      p_school_id: schoolId, p_class_id: classId, p_from_date: fromDate, p_to_date: toDate,
+    });
+    if (requestId !== reportRequestSequence.current) return;
+    if (rpcError) {
+      setReportRows([]);
+      setReportError(rpcError.message || "Could not load the attendance report.");
+    } else {
+      setReportRows(Array.isArray(data) ? data as AttendanceReportRow[] : []);
+    }
+    setReportLoading(false);
+  }, [schoolId, classId, fromDate, toDate, revision]);
+
+  useEffect(() => { if (tab === "register") void load(); }, [load, tab]);
+  useEffect(() => { if (tab === "reports") void loadReport(); }, [loadReport, tab]);
 
   const counts = useMemo(() => ({
     present: rows.filter(row => row.attendance_status === "present").length,
@@ -80,6 +123,14 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
     excused: rows.filter(row => row.attendance_status === "excused").length,
     unmarked: rows.filter(row => !row.attendance_status).length,
   }), [rows]);
+  const reportTotals = useMemo(() => reportRows.reduce((total, row) => ({
+    sessions: total.sessions + 1,
+    students: total.students + Number(row.total_students),
+    present: total.present + Number(row.present_count),
+    absent: total.absent + Number(row.absent_count),
+    late: total.late + Number(row.late_count),
+    excused: total.excused + Number(row.excused_count),
+  }), { sessions: 0, students: 0, present: 0, absent: 0, late: 0, excused: 0 }), [reportRows]);
   const sessionStatus = rows.find(row => row.session_status)?.session_status ?? null;
 
   const updateRow = (studentId: string, patch: Partial<AttendanceRow>) => {
@@ -116,21 +167,30 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
   };
 
   return <section className="attendance-module">
+    <div className="attendance-tabs" role="tablist" aria-label="Attendance sections">
+      <button type="button" role="tab" aria-selected={tab === "register"} className={tab === "register" ? "active" : ""} onClick={() => setTab("register")}><ClipboardCheck size={15} /> Daily register</button>
+      <button type="button" role="tab" aria-selected={tab === "reports"} className={tab === "reports" ? "active" : ""} onClick={() => setTab("reports")}><FileBarChart size={15} /> Reports</button>
+    </div>
+
     <div className="attendance-toolbar">
       <div className="attendance-filters">
         <label>Academic year<span>{activeYear?.name ?? "No active academic year"}</span></label>
         <label>Class<select value={classId} onChange={event => setClassId(event.target.value)} disabled={!activeClasses.length}>
           {activeClasses.map(item => <option key={item.id} value={item.id}>{item.name}{item.stream ? ` · ${item.stream}` : ""}</option>)}
         </select></label>
-        <label>Date<span className="attendance-date-input"><CalendarDays size={15} /><input type="date" value={attendanceDate} onChange={event => setAttendanceDate(event.target.value)} /></span></label>
+        {tab === "register" ? <label>Date<span className="attendance-date-input"><CalendarDays size={15} /><input type="date" value={attendanceDate} onChange={event => setAttendanceDate(event.target.value)} /></span></label> : <>
+          <label>From<span className="attendance-date-input"><CalendarDays size={15} /><input type="date" value={fromDate} max={toDate} onChange={event => setFromDate(event.target.value)} /></span></label>
+          <label>To<span className="attendance-date-input"><CalendarDays size={15} /><input type="date" value={toDate} min={fromDate} onChange={event => setToDate(event.target.value)} /></span></label>
+        </>}
       </div>
-      <button className="attendance-refresh" onClick={() => void load()} disabled={loading}><RefreshCw size={15} /> Refresh</button>
+      <button className="attendance-refresh" onClick={() => void (tab === "register" ? load() : loadReport())} disabled={loading || reportLoading}><RefreshCw size={15} /> Refresh</button>
     </div>
 
     {notice && <div className="attendance-message success" role="status">{notice}</div>}
-    {error && <div className="attendance-message error" role="alert">{error}</div>}
+    {tab === "register" && error && <div className="attendance-message error" role="alert">{error}</div>}
+    {tab === "reports" && reportError && <div className="attendance-message error" role="alert">{reportError}</div>}
 
-    {!activeYear || !activeClasses.length ? <div className="attendance-empty"><ClipboardCheck size={28} /><strong>No active class available</strong><span>Create an active academic year and class before taking attendance.</span></div> : loading ? <div className="attendance-loading"><LoaderCircle size={19} /> Loading class register…</div> : !rows.length ? <div className="attendance-empty"><Users size={28} /><strong>No students enrolled in this class</strong><span>Only active students with an enrolment covering the selected date appear here.</span></div> : <>
+    {!activeYear || !activeClasses.length ? <div className="attendance-empty"><ClipboardCheck size={28} /><strong>No active class available</strong><span>Create an active academic year and class before taking attendance.</span></div> : tab === "register" ? loading ? <div className="attendance-loading"><LoaderCircle size={19} /> Loading class register…</div> : !rows.length ? <div className="attendance-empty"><Users size={28} /><strong>No students enrolled in this class</strong><span>Only active students with an enrolment covering the selected date appear here.</span></div> : <>
       <div className="attendance-stats">
         <article><strong>{rows.length}</strong><span>Students</span></article>
         <article className="present"><strong>{counts.present}</strong><span>Present</span></article>
@@ -155,6 +215,24 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
         <span>{counts.unmarked ? `${counts.unmarked} student(s) still need a status` : "All students have been marked"}</span>
         <div><button className="attendance-save-draft" disabled={saving || counts.unmarked > 0} onClick={() => void save(false)}><Save size={15} /> Save draft</button><button className="attendance-submit" disabled={saving || counts.unmarked > 0} onClick={() => void save(true)}><CheckCheck size={15} /> {saving ? "Saving…" : "Submit attendance"}</button></div>
       </div>}
+    </> : reportLoading ? <div className="attendance-loading"><LoaderCircle size={19} /> Loading attendance report…</div> : !reportRows.length ? <div className="attendance-empty"><FileBarChart size={28} /><strong>No attendance records in this period</strong><span>Submitted and draft class registers will appear here once attendance has been recorded.</span></div> : <>
+      <div className="attendance-stats attendance-report-stats">
+        <article><strong>{reportTotals.sessions}</strong><span>Sessions</span></article>
+        <article><strong>{reportTotals.students}</strong><span>Student records</span></article>
+        <article className="present"><strong>{reportTotals.present}</strong><span>Present</span></article>
+        <article className="absent"><strong>{reportTotals.absent}</strong><span>Absent</span></article>
+        <article className="late"><strong>{reportTotals.late}</strong><span>Late</span></article>
+        <article><strong>{reportTotals.excused}</strong><span>Excused</span></article>
+      </div>
+      <div className="attendance-register-heading"><div><h2>Attendance history</h2><p>{displayDate(fromDate)} – {displayDate(toDate)} · {reportRows.length} recorded sessions</p></div></div>
+      <div className="attendance-table-wrap"><table className="attendance-table attendance-report-table">
+        <thead><tr><th>DATE</th><th>STATUS</th><th>STUDENTS</th><th>PRESENT</th><th>ABSENT</th><th>LATE</th><th>EXCUSED</th></tr></thead>
+        <tbody>{reportRows.map(row => <tr key={row.attendance_date}>
+          <td><strong>{displayDate(row.attendance_date)}</strong></td>
+          <td><span className={`attendance-session-pill ${row.session_status}`}>{row.session_status === "submitted" ? "Submitted" : "Draft"}</span></td>
+          <td>{row.total_students}</td><td>{row.present_count}</td><td>{row.absent_count}</td><td>{row.late_count}</td><td>{row.excused_count}</td>
+        </tr>)}</tbody>
+      </table></div>
     </>}
   </section>;
 }
