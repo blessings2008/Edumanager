@@ -180,3 +180,43 @@ The first pilot school and first administrator remain Founder-controlled decisio
 - Invitation callbacks with an established Supabase session display a password-creation form; recovery callbacks display the password-reset form. The identity/membership lookup is paused while a credential setup flow is active, then resumes after a successful password update.
 - Password-reset emails now target the dedicated reset route. The invitation redirect target must be configured to the dedicated invite route in Supabase; see [AUTH_CALLBACK_SETUP.md](./AUTH_CALLBACK_SETUP.md).
 - This is frontend callback handling only. It does not change Supabase Dashboard URL/template settings, create Auth users, provision a school or membership, configure a production identity adapter, or prove live invitation delivery. Production callback verification remains pending.
+
+
+## Live product verification refresh — 2026-12-07
+
+This dated snapshot supersedes earlier statements above wherever they conflict with the current main branch or live services. Historical notes are retained as history, not current-state claims.
+
+### Repository and delivery
+- Default branch: `main`; latest inspected commit: `4bc88db84b5bda5151342ba34977424bee3eaf69` (PR #99, class attendance reports).
+- Merged product increments inspected: PRs #85–#99, including student identity/transfer work, onboarding/invitations, member-level permissions, student profiles/class placement, attendance registers and class attendance reports.
+- Open draft PRs at this inspection: #64 (feature-scope audit) and #77 (API test type-check repair). No open implementation PR for the latest deployed release was identified.
+- GitHub Actions push run `47769083972` for the inspected main commit completed successfully.
+
+### Frontend and API product state
+- The deployed entry point renders `AuthApp`, which restores the Supabase session and routes authenticated users into `SchoolWorkspace`; the old `App.tsx` sample-data preview is not the application entry point.
+- The authenticated workspace now includes school switching, membership-aware navigation, student records/profiles, class placement, transfers, schedules, invitations, people/access management, academic records, attendance registers and class attendance reports. The workspace consumes authenticated API endpoints and Supabase-backed operations; do not treat the legacy sample preview modules as production workflows.
+- Attendance reporting is a school-scoped read path. The report function checks `attendance:read`, validates date range and confirms the class belongs to the supplied school before aggregating sessions and records.
+- This is not a claim that every product module is complete. Finance, timetable authoring, staff records, communications, advanced assessments/results and reporting beyond attendance still require persistent, permission-checked end-to-end workflows.
+
+### Live Render verification
+- Both Render services now track `main` with automatic deploy-on-commit enabled.
+- Web service `edumanager-web-mvtd`: latest deploy for `4bc88db` is `live` (2026-12-07 07:06 UTC). Build logs show successful Vite build and publication. Vite emitted a chunk-size warning: the main JS bundle is approximately 544 kB before gzip; consider route/component code splitting.
+- API service `edumanager-api-live`: latest deploy for `4bc88db` is `live` (2026-12-07 07:07 UTC). Startup logs show the server listening; root health requests returned HTTP 200.
+- These checks establish deployment and process health, not authenticated browser-level acceptance testing.
+
+### Live Supabase verification
+- Project `rtcpeatxwuisefdymocp` is `ACTIVE_HEALTHY`, PostgreSQL 17.11.
+- The database records 34 migrations and 22 public tables. Current counts include 1 school, 1 student, 1 guardian, 2 memberships, 1 academic year, 1 class, 1 school invitation and 5 audit events. These are observations only; no production records were created, edited or deleted during this review.
+- **Founder guardrail reconciliation required:** production now contains school-specific data, whereas the earlier project instructions said no pilot school had been selected and no school-specific production records should exist. Do not provision, alter or delete anything until the Founder confirms the intended status and authorises the next operation. This note does not infer that the existing school is the selected pilot.
+- Security advisor reports two tables with RLS disabled: `public.student_number_counters` and `public.student_stage_counters`. Supabase classifies this as critical because browser roles may access rows through exposed APIs. Do not apply the advisor's simple enable-RLS SQL blindly: enabling RLS without a reviewed policy may break identifier allocation. First inspect grants, function owners, execution paths and intended access, then prepare a reviewed migration and test it outside production.
+- Security advisor also reports 11 `SECURITY DEFINER` functions executable by `authenticated`. The advisor is a review signal, not proof that each function is exploitable: inspect each function's authorization checks, search path, ownership and grants. The current attendance report function explicitly checks `attendance:read` and validates class/school scope.
+- Leaked-password protection is disabled in Supabase Auth; enable it through the Auth security configuration after checking the intended policy.
+- Performance advisor reports 15 foreign-key constraints without covering indexes. Review workload and existing composite indexes before adding indexes.
+- Eight RLS-enabled tables have no policies, including attendance tables, audit events, school domains, invitations, counters and student transfer requests. These may intentionally be server/function-only. Verify grants and function paths; do not add broad browser policies merely to clear the linter.
+
+### Verification still required
+- Controlled browser E2E for invitation acceptance, email confirmation, password recovery, multi-school switching, member permission changes, student registration/class placement, attendance submission and report filtering.
+- Cross-school denial tests against the live policy/function design using a dedicated non-production test tenant; do not manufacture production tenants for testing.
+- Review the two RLS-disabled counter tables and all authenticated-executable privileged functions.
+- Backup/restore drill, monitoring/alerting, data export/offboarding and accessibility/performance review.
+- No first-school or first-administrator provisioning was performed or authorised by this verification run.
