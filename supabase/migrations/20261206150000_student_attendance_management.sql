@@ -179,9 +179,10 @@ begin
     case when p_submit then 'submitted' else 'draft' end,actor_id,
     case when p_submit then now() else null end)
   on conflict (school_id,class_id,attendance_date) do update
-    set status=excluded.status,
+    set status=case when existing.status='submitted' then 'submitted' else excluded.status end,
         marked_by=excluded.marked_by,
-        submitted_at=case when excluded.status='submitted' then coalesce(existing.submitted_at,now()) else null end,
+        submitted_at=case when existing.status='submitted' then existing.submitted_at
+          when excluded.status='submitted' then now() else null end,
         updated_at=now()
   returning * into session_row;
 
