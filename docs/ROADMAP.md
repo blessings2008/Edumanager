@@ -176,3 +176,39 @@ Admissions, online exams/CBT, timetables, assignments, library, payroll, transpo
 - [x] Verify the 10,000-record safety ceiling with a one-row probe, accepting exactly 10,000 records and rejecting overflow rather than reporting incomplete totals as complete.
 - [ ] Add a dedicated frontend component-test setup and cover multi-page responses, malformed pages, membership switching and session expiry.
 - [ ] Complete controlled authenticated end-to-end verification; this remains blocked on an authorised test tenant/account and is not a reason to provision production school data.
+
+
+## Verified delivery refresh — 2026-12-07
+
+The following items are now present in the merged `main` release and live Render deployments. This update records implementation, not full launch readiness.
+
+### School administration and student records
+- [x] Supabase Auth-backed account and session experience with membership discovery and school switching.
+- [x] School invitations and first-login onboarding flow.
+- [x] School people directory and member-level permission management.
+- [x] Student registration/profile management and school-scoped class placement history.
+- [x] Student transfer request/verification workflows with permission checks.
+- [x] Permanent student identifiers and school-aware allocation/verification.
+
+### Attendance
+- [x] School-scoped attendance session and record schema/RPCs.
+- [x] Authenticated attendance register UI with class/date selection, record validation and draft/submission states.
+- [x] Class attendance reports with date-range filters and permission-checked aggregation.
+- [ ] Controlled end-to-end verification of attendance save, submit, correction and reporting with a dedicated test tenant.
+- [ ] Review counter-table RLS/grants/functions before further student-ID allocation changes.
+
+### Current production gates
+- [ ] Resolve the production-data governance discrepancy: live Supabase currently contains school-specific records although the project guardrail says the pilot school has not been selected. Founder must confirm whether this existing data is an authorised pilot or an unintended setup before any changes.
+- [ ] Review two RLS-disabled student counter tables; do not blindly enable RLS without a tested function-only policy/grant plan.
+- [ ] Review 11 authenticated-executable `SECURITY DEFINER` functions individually for role checks, scope validation, safe search paths and least-privilege grants.
+- [ ] Enable Supabase leaked-password protection.
+- [ ] Evaluate 15 unindexed foreign keys against query patterns and add only justified indexes.
+- [ ] Complete browser E2E, two-school denial, backup/restore, monitoring, accessibility and mobile acceptance checks.
+- [ ] Replace remaining sample-only finance, staff, timetable, notices and non-attendance reporting surfaces with persistent, authorised workflows before describing those modules as operational.
+
+### Deployment snapshot
+- [x] Render web and API services are configured to deploy from `main`.
+- [x] Latest inspected deployment for main commit `4bc88db` is live on both services.
+- [ ] Reduce the frontend main bundle (latest build emitted a ~544 kB pre-gzip chunk warning) through route/component splitting and measure the resulting build.
+
+The first pilot-school selection and any first-administrator provisioning remain Founder-controlled. No production school data should be created, changed or removed without explicit authorisation.
