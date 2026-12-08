@@ -378,7 +378,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
           {data && canManage && canReadStudents && canWriteStudents && setupComplete && page === "Transfers" && <StudentTransfers schoolId={selectedSchoolId} canManage={canManage && canWriteStudents} />}
           {data && setupComplete && page === "Schedules" && <SchoolSchedules schoolId={selectedSchoolId} years={data.years} classes={data.classes} canManage={canWriteAcademics} />}
           {data && setupComplete && page === "Attendance" && <Attendance schoolId={selectedSchoolId} years={data.years} classes={data.classes} canWrite={permissions.includes("attendance:write")} />}
-          {data && page === "Finance" && <Finance schoolId={selectedSchoolId} accessToken={session.access_token} canRead={permissions.includes("finance:read")} canWrite={permissions.includes("finance:write")} students={data.students} years={data.years} />}
+          {data && page === "Finance" && <Finance schoolId={selectedSchoolId} accessToken={session.access_token} canRead={permissions.includes("finance:read")} canWrite={permissions.includes("finance:write")} students={data.students} years={data.years} classes={data.classes} />}
 
           {data && setupComplete && page === "Overview" && <>
             <div className="workspace-stat-grid">
