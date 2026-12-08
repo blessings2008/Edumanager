@@ -291,6 +291,7 @@ begin
   into session_row
   from public.parent_portal_sessions ps
   join public.parent_access_codes pac on pac.id = ps.access_code_id and pac.status = 'active'
+    and pac.school_id = ps.school_id and pac.student_id = ps.student_id and pac.guardian_id = ps.guardian_id
   join public.students st on st.id = ps.student_id and st.school_id = ps.school_id and st.status = 'active'
   join public.student_guardians sg on sg.student_id = st.id and sg.guardian_id = ps.guardian_id and sg.school_id = ps.school_id
   join public.schools sc on sc.id = ps.school_id and sc.status = 'active'
