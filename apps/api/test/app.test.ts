@@ -1286,3 +1286,103 @@ test("POST finance payments rejects invalid amounts and never calls persistence"
     await app.close();
   }
 });
+
+
+test("GET finance catalog reads categories and structures only for the resolved school", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:read"], {
+    readFinanceCatalog: async (input: unknown) => {
+      calls.push(input);
+      return {
+        categories: [{ id: "category-a", code: "TUITION", name: "Tuition" }],
+        structures: [{ id: "structure-a", name: "Annual tuition", amount: 50000, currency_code: "MWK" }],
+      };
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${financeSchoolId}/finance/catalog`,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.equal(response.json().data.categories[0].code, "TUITION");
+    assert.equal(response.json().data.structures[0].currency_code, "MWK");
+    assert.deepEqual(calls, [{
+      schoolId: financeSchoolId, accessToken: "valid.finance.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("POST finance categories validates input and uses the resolved school", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:write"], {
+    createFinanceCategory: async (input: unknown) => {
+      calls.push(input);
+      return { category_id: "a7100000-0000-4000-8000-000000000007", code: "TUITION", name: "Tuition" };
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${financeSchoolId}/finance/categories`,
+      payload: { code: "tuition", name: "Tuition", description: "School fees" },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().data.code, "TUITION");
+    assert.deepEqual(calls, [{
+      schoolId: financeSchoolId, code: "tuition", name: "Tuition",
+      description: "School fees", accessToken: "valid.finance.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("POST finance structures validates amount and passes class and year scope", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:write"], {
+    createFinanceStructure: async (input: unknown) => {
+      calls.push(input);
+      return { structure_id: "a7200000-0000-4000-8000-000000000007", name: "Tuition", amount: 50000, currency_code: "MWK" };
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${financeSchoolId}/finance/structures`,
+      payload: {
+        academicYearId: financeYearId, classId: "a8000000-0000-4000-8000-000000000008",
+        categoryId: "a7100000-0000-4000-8000-000000000007",
+        name: "Standard 1 tuition", amount: 50000, dueDate: "2026-12-31", isMandatory: true,
+      },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().data.currency_code, "MWK");
+    assert.deepEqual(calls, [{
+      schoolId: financeSchoolId, academicYearId: financeYearId,
+      classId: "a8000000-0000-4000-8000-000000000008",
+      categoryId: "a7100000-0000-4000-8000-000000000007",
+      name: "Standard 1 tuition", amount: 50000, dueDate: "2026-12-31",
+      isMandatory: true, accessToken: "valid.finance.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("POST finance structures rejects invalid amounts before persistence", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, financeDependencies(["finance:write"], {
+    createFinanceStructure: async () => { calls += 1; return {}; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${financeSchoolId}/finance/structures`,
+      payload: { academicYearId: financeYearId, categoryId: "a7100000-0000-4000-8000-000000000007", name: "Tuition", amount: -1 },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(calls, 0);
+  } finally {
+    await app.close();
+  }
+});
