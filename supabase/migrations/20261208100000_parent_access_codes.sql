@@ -19,10 +19,6 @@ create table public.parent_access_codes (
   )
 );
 
-create index parent_access_codes_active_lookup_idx
-  on public.parent_access_codes (school_id, student_id, guardian_id)
-  where status = 'active';
-
 create unique index parent_access_codes_one_active_per_guardian_student_idx
   on public.parent_access_codes (school_id, student_id, guardian_id)
   where status = 'active';
