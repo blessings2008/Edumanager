@@ -683,7 +683,7 @@ begin
   select s.currency_code into configured_currency
   from public.schools s where s.id=new.school_id;
   if configured_currency is null then
-    raise exception 'The school's configured currency could not be found';
+    raise exception 'The configured school currency could not be found';
   end if;
   if new.currency_code is null then new.currency_code := configured_currency; end if;
   if new.currency_code is distinct from configured_currency then
