@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildApp } from "../src/app.js";
+import { buildApp, type ApiDependencies } from "../src/app.js";
 import { readConfig } from "../src/config.js";
 import { createTenantContextResolver, hasSchoolPermission } from "../../../packages/contracts/src/authorization.js";
 import { SCHOOL_ROLES, SCHOOL_STATUSES } from "../../../packages/contracts/src/identity.js";
@@ -51,6 +51,268 @@ test("unknown routes return a consistent 404 response", async () => {
     const response = await app.inject({ method: "GET", url: "/does-not-exist" });
     assert.equal(response.statusCode, 404);
     assert.equal(response.json().error, "Not Found");
+  } finally {
+    await app.close();
+  }
+});
+
+test("parent access verification validates inputs and does not cache responses", async () => {
+  const app = buildApp(config, false);
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/parent/access/verify",
+      payload: { studentIdNumber: "STU-001", accessCode: "short" },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.equal(response.headers.pragma, "no-cache");
+  } finally {
+    await app.close();
+  }
+});
+
+test("parent access verification fails closed when no trusted verifier is configured", async () => {
+  const app = buildApp(config, false);
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/parent/access/verify",
+      payload: { studentIdNumber: "STU-001", accessCode: "a-long-parent-access-code" },
+    });
+    assert.equal(response.statusCode, 503);
+    assert.deepEqual(response.json(), {
+      error: "Service Unavailable",
+      message: "Parent access is not configured.",
+    });
+  } finally {
+    await app.close();
+  }
+});
+
+test("parent access verifier receives hashed credentials and issues a short-lived HttpOnly session", async () => {
+  const calls: Array<{ studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }> = [];
+  const app = buildApp(config, false, {
+    verifyParentAccess: async (input) => {
+      calls.push(input);
+      return {
+        verified: true,
+        student: { name: "Example Student", studentIdNumber: "STU-001", schoolName: "Example School" },
+        fees: { currency: "MWK", outstanding: null, totalPaid: null, payments: [], available: false },
+        results: [],
+      };
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/parent/access/verify",
+      payload: { studentIdNumber: " STU-001 ", accessCode: " a-long-parent-access-code " },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.match(String(response.headers["set-cookie"] || ""), /^edumanager_parent_session=[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Lax; Path=\/api\/v1\/parent; Max-Age=28800$/);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].studentIdNumber, "STU-001");
+    assert.match(calls[0].codeHash, /^[0-9a-f]{64}$/);
+    assert.notEqual(calls[0].codeHash, "a-long-parent-access-code");
+    assert.match(calls[0].attemptKey, /^[0-9a-f]{64}$/);
+    assert.match(calls[0].sessionHash, /^[0-9a-f]{64}$/);
+    assert.equal(response.json().data.student.name, "Example Student");
+  } finally {
+    await app.close();
+  }
+});
+
+test("parent access verification returns a generic denial for unknown credentials", async () => {
+  const app = buildApp(config, false, { verifyParentAccess: async () => null });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/parent/access/verify",
+      payload: { studentIdNumber: "STU-001", accessCode: "a-long-parent-access-code" },
+    });
+    assert.equal(response.statusCode, 401);
+    assert.equal(response.json().message, "The student ID number or Parent Access Code is incorrect.");
+  } finally {
+    await app.close();
+  }
+});
+
+
+ 
+test("parent verification returns a generic denial without exposing student details", async () => {
+  const app = buildApp(config, false, {
+    verifyParentAccess: async () => ({
+      verified: false,
+      limited: false,
+      student: { name: "Private Student Name" },
+    }),
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/parent/access/verify",
+      payload: { studentIdNumber: "STU-001", accessCode: "a-long-parent-access-code" },
+    });
+    assert.equal(response.statusCode, 401);
+    assert.equal(response.json().message, "The student ID number or Parent Access Code is incorrect.");
+    assert.equal(JSON.stringify(response.json()).includes("Private Student Name"), false);
+  } finally {
+    await app.close();
+  }
+});
+
+
+test("parent access verification applies the database rate-limit response", async () => {
+  const app = buildApp(config, false, {
+    verifyParentAccess: async () => ({ verified: false, limited: true }),
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/parent/access/verify",
+      payload: { studentIdNumber: "STU-001", accessCode: "a-long-parent-access-code" },
+    });
+    assert.equal(response.statusCode, 429);
+    assert.equal(response.headers["retry-after"], "900");
+    assert.equal(response.headers["cache-control"], "no-store");
+  } finally {
+    await app.close();
+  }
+});
+
+test("parent session lookup hashes the HttpOnly cookie token before reading", async () => {
+  let receivedHash = "";
+  const token = "a".repeat(43);
+  const app = buildApp(config, false, {
+    readParentPortalSession: async (sessionHash) => {
+      receivedHash = sessionHash;
+      return { student: { name: "Example Student" }, fees: { currency: "MWK", outstanding: null, totalPaid: null, payments: [], available: false }, results: [] };
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/parent/session",
+      headers: { cookie: `edumanager_parent_session=${token}` },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.match(receivedHash, /^[0-9a-f]{64}$/);
+    assert.notEqual(receivedHash, token);
+  } finally {
+    await app.close();
+  }
+});
+
+test("parent sign-out revokes the hashed session and clears the cookie", async () => {
+  let receivedHash = "";
+  const token = "b".repeat(43);
+  const app = buildApp(config, false, {
+    revokeParentPortalSession: async (sessionHash) => { receivedHash = sessionHash; return true; },
+  });
+  try {
+    const response = await app.inject({
+      method: "DELETE",
+      url: "/api/v1/parent/session",
+      headers: { cookie: `edumanager_parent_session=${token}` },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.match(receivedHash, /^[0-9a-f]{64}$/);
+    assert.notEqual(receivedHash, token);
+    assert.match(String(response.headers["set-cookie"] || ""), /Max-Age=0/);
+  } finally {
+    await app.close();
+  }
+});
+
+
+test("parent access-code issuance requires staff authentication and returns the code only once", async () => {
+  const schoolId = "d0000000-0000-4000-8000-000000000004";
+  const studentId = "e0000000-0000-4000-8000-000000000005";
+  const guardianId = "f0000000-0000-4000-8000-000000000006";
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  const calls: Array<{ schoolId: string; studentId: string; guardianId: string; codeHash: string; accessToken: string }> = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    resolveTenantContext: async () => ({
+      userId, schoolId, membershipId: "c0000000-0000-4000-8000-000000000003",
+      role: "school_admin", permissions: ["students:read", "students:write"],
+    }),
+    issueParentAccessCode: async (input) => {
+      calls.push(input);
+      return "a0000000-0000-4000-8000-000000000001";
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${schoolId}/students/${studentId}/guardians/${guardianId}/parent-access-code`,
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.headers["cache-control"], "no-store");
+    const body = response.json().data;
+    assert.equal(body.id, "a0000000-0000-4000-8000-000000000001");
+    assert.match(body.code, /^[A-Za-z0-9_-]{43}$/);
+    assert.equal(calls.length, 1);
+    assert.deepEqual({
+      schoolId: calls[0].schoolId, studentId: calls[0].studentId,
+      guardianId: calls[0].guardianId, accessToken: calls[0].accessToken,
+    }, { schoolId, studentId, guardianId, accessToken: "valid.access.token.value" });
+    assert.match(calls[0].codeHash, /^[0-9a-f]{64}$/);
+    assert.notEqual(calls[0].codeHash, body.code);
+  } finally {
+    await app.close();
+  }
+});
+
+test("parent access-code issuance is denied without students:write permission", async () => {
+  const schoolId = "d0000000-0000-4000-8000-000000000004";
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId: "b0000000-0000-4000-8000-000000000002", userStatus: "active", accessToken: "valid.access.token.value" }),
+    resolveTenantContext: async () => ({
+      userId: "b0000000-0000-4000-8000-000000000002", schoolId,
+      membershipId: "c0000000-0000-4000-8000-000000000003",
+      role: "teacher", permissions: ["students:read"],
+    }),
+    issueParentAccessCode: async () => { throw new Error("must not be called"); },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${schoolId}/students/e0000000-0000-4000-8000-000000000005/guardians/f0000000-0000-4000-8000-000000000006/parent-access-code`,
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 403);
+  } finally {
+    await app.close();
+  }
+});
+
+test("parent access-code revocation is school-scoped and permission-checked", async () => {
+  const schoolId = "d0000000-0000-4000-8000-000000000004";
+  const codeId = "a0000000-0000-4000-8000-000000000001";
+  const calls: Array<{ schoolId: string; codeId: string; accessToken: string }> = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId: "b0000000-0000-4000-8000-000000000002", userStatus: "active", accessToken: "valid.access.token.value" }),
+    resolveTenantContext: async () => ({
+      userId: "b0000000-0000-4000-8000-000000000002", schoolId,
+      membershipId: "c0000000-0000-4000-8000-000000000003",
+      role: "school_admin", permissions: ["students:write"],
+    }),
+    revokeParentAccessCode: async (input) => { calls.push(input); return true; },
+  });
+  try {
+    const response = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/schools/${schoolId}/parent-access-codes/${codeId}`,
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().data, { revoked: true });
+    assert.deepEqual(calls, [{ schoolId, codeId, accessToken: "valid.access.token.value" }]);
   } finally {
     await app.close();
   }
@@ -826,6 +1088,300 @@ test("GET /api/v1/me/schools denies unauthenticated requests", async () => {
   try {
     const response = await app.inject({ method: "GET", url: "/api/v1/me/schools" });
     assert.equal(response.statusCode, 401);
+  } finally {
+    await app.close();
+  }
+});
+
+
+const financeUserId = "a1000000-0000-4000-8000-000000000001";
+const financeSchoolId = "a2000000-0000-4000-8000-000000000002";
+const financeStudentId = "a3000000-0000-4000-8000-000000000003";
+const financeYearId = "a4000000-0000-4000-8000-000000000004";
+const financeInvoiceId = "a5000000-0000-4000-8000-000000000005";
+
+function financeDependencies(permissions: string[], overrides: Partial<ApiDependencies> = {}): ApiDependencies {
+  return {
+    authenticateRequest: async () => ({
+      userId: financeUserId, userStatus: "active", accessToken: "valid.finance.access.token",
+    }),
+    resolveTenantContext: async (input: { authenticatedUserId: string; requestedSchoolId: string }) => ({
+      userId: input.authenticatedUserId,
+      schoolId: input.requestedSchoolId,
+      membershipId: "a6000000-0000-4000-8000-000000000006",
+      role: "school_admin",
+      permissions,
+    }),
+    ...overrides,
+  };
+}
+
+test("GET finance invoices reads only the requested tenant and requires finance:read", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:read"], {
+    readFinanceBalances: async (input: unknown) => {
+      calls.push(input);
+      return [{ invoice_id: financeInvoiceId, outstanding_balance: 125000, currency_code: "MWK" }];
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/schools/${financeSchoolId}/finance/invoices?limit=25&offset=10`,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(response.json().data, [
+      { invoice_id: financeInvoiceId, outstanding_balance: 125000, currency_code: "MWK" },
+    ]);
+    assert.deepEqual(calls, [{
+      schoolId: financeSchoolId, limit: 25, offset: 10, accessToken: "valid.finance.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("GET finance invoices denies users without finance:read before persistence", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, financeDependencies(["students:read"], {
+    readFinanceBalances: async () => { calls += 1; return []; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${financeSchoolId}/finance/invoices`,
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(calls, 0);
+  } finally {
+    await app.close();
+  }
+});
+
+test("POST finance invoices validates and creates a school-scoped draft", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:write"], {
+    createFinanceInvoiceDraft: async (input: unknown) => {
+      calls.push(input);
+      return { invoice_id: financeInvoiceId, invoice_number: "INV-2026-00000001", status: "draft" };
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/finance/invoices`,
+      payload: {
+        studentId: financeStudentId,
+        academicYearId: financeYearId,
+        dueDate: "2026-12-31",
+        notes: "Term 1 fees",
+        lines: [{ description: "Tuition", quantity: 1, unitAmount: 125000 }],
+      },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.deepEqual(response.json().data, {
+      invoice_id: financeInvoiceId, invoice_number: "INV-2026-00000001", status: "draft",
+    });
+    assert.deepEqual(calls, [{
+      schoolId: financeSchoolId,
+      studentId: financeStudentId,
+      academicYearId: financeYearId,
+      dueDate: "2026-12-31",
+      notes: "Term 1 fees",
+      lines: [{ description: "Tuition", quantity: 1, unitAmount: 125000 }],
+      accessToken: "valid.finance.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("POST finance invoices rejects malformed lines and denies missing finance:write", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, financeDependencies(["finance:write"], {
+    createFinanceInvoiceDraft: async () => { calls += 1; return {}; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/finance/invoices`,
+      payload: {
+        studentId: financeStudentId, academicYearId: financeYearId,
+        lines: [{ description: "Tuition", quantity: 1, unitAmount: -1 }],
+      },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(calls, 0);
+  } finally {
+    await app.close();
+  }
+});
+
+test("POST finance invoice issue requires finance:write and returns the issued state", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:write"], {
+    issueFinanceInvoice: async (input: unknown) => { calls.push(input); return true; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/finance/invoices/${financeInvoiceId}/issue`,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().data, { invoiceId: financeInvoiceId, status: "issued" });
+    assert.deepEqual(calls, [{
+      schoolId: financeSchoolId, invoiceId: financeInvoiceId, accessToken: "valid.finance.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("POST finance payments validates and records a permission-scoped payment", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:write"], {
+    recordFinancePayment: async (input: unknown) => {
+      calls.push(input);
+      return { payment_id: "a7000000-0000-4000-8000-000000000007", receipt_number: "EDU-2026-00000001" };
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/finance/payments`,
+      payload: { invoiceId: financeInvoiceId, amount: 25000, paymentMethod: "cash", payerName: "Parent" },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().data.receipt_number, "EDU-2026-00000001");
+    assert.deepEqual(calls, [{
+      schoolId: financeSchoolId,
+      invoiceId: financeInvoiceId,
+      amount: 25000,
+      paymentMethod: "cash",
+      reference: "",
+      payerName: "Parent",
+      paidAt: null,
+      notes: "",
+      accessToken: "valid.finance.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("POST finance payments rejects invalid amounts and never calls persistence", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, financeDependencies(["finance:write"], {
+    recordFinancePayment: async () => { calls += 1; return {}; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/finance/payments`,
+      payload: { invoiceId: financeInvoiceId, amount: 100.123, paymentMethod: "cash" },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(calls, 0);
+  } finally {
+    await app.close();
+  }
+});
+
+
+test("GET finance catalog reads categories and structures only for the resolved school", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:read"], {
+    readFinanceCatalog: async (input: unknown) => {
+      calls.push(input);
+      return {
+        categories: [{ id: "category-a", code: "TUITION", name: "Tuition" }],
+        structures: [{ id: "structure-a", name: "Annual tuition", amount: 50000, currency_code: "MWK" }],
+      };
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${financeSchoolId}/finance/catalog`,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.equal(response.json().data.categories[0].code, "TUITION");
+    assert.equal(response.json().data.structures[0].currency_code, "MWK");
+    assert.deepEqual(calls, [{
+      schoolId: financeSchoolId, accessToken: "valid.finance.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("POST finance categories validates input and uses the resolved school", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:write"], {
+    createFinanceCategory: async (input: unknown) => {
+      calls.push(input);
+      return { category_id: "a7100000-0000-4000-8000-000000000007", code: "TUITION", name: "Tuition" };
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${financeSchoolId}/finance/categories`,
+      payload: { code: "tuition", name: "Tuition", description: "School fees" },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().data.code, "TUITION");
+    assert.deepEqual(calls, [{
+      schoolId: financeSchoolId, code: "tuition", name: "Tuition",
+      description: "School fees", accessToken: "valid.finance.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("POST finance structures validates amount and passes class and year scope", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:write"], {
+    createFinanceStructure: async (input: unknown) => {
+      calls.push(input);
+      return { structure_id: "a7200000-0000-4000-8000-000000000007", name: "Tuition", amount: 50000, currency_code: "MWK" };
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${financeSchoolId}/finance/structures`,
+      payload: {
+        academicYearId: financeYearId, classId: "a8000000-0000-4000-8000-000000000008",
+        categoryId: "a7100000-0000-4000-8000-000000000007",
+        name: "Standard 1 tuition", amount: 50000, dueDate: "2026-12-31", isMandatory: true,
+      },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().data.currency_code, "MWK");
+    assert.deepEqual(calls, [{
+      schoolId: financeSchoolId, academicYearId: financeYearId,
+      classId: "a8000000-0000-4000-8000-000000000008",
+      categoryId: "a7100000-0000-4000-8000-000000000007",
+      name: "Standard 1 tuition", amount: 50000, dueDate: "2026-12-31",
+      isMandatory: true, accessToken: "valid.finance.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("POST finance structures rejects invalid amounts before persistence", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, financeDependencies(["finance:write"], {
+    createFinanceStructure: async () => { calls += 1; return {}; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${financeSchoolId}/finance/structures`,
+      payload: { academicYearId: financeYearId, categoryId: "a7100000-0000-4000-8000-000000000007", name: "Tuition", amount: -1 },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(calls, 0);
   } finally {
     await app.close();
   }

@@ -27,6 +27,18 @@ const authReadPoliciesMigration = await readFile(
 const runtimeRolePoliciesMigration = await readFile(
   new URL("../../../supabase/migrations/20261203110000_scope_transaction_rls_to_runtime_role.sql", import.meta.url), "utf8",
 );
+const financeMigration = await readFile(
+  new URL("../../../supabase/migrations/20261208130000_finance_fee_ledger_foundation.sql", import.meta.url), "utf8",
+);
+const financeInvoiceDraftMigration = await readFile(
+  new URL("../../../supabase/migrations/20261208210000_finance_invoice_draft_rpc.sql", import.meta.url), "utf8",
+);
+const financeWriteRpcOnlyMigration = await readFile(
+  new URL("../../../supabase/migrations/20261208230000_finance_write_rpc_only.sql", import.meta.url), "utf8",
+);
+const financeFeeSetupMigration = await readFile(
+  new URL("../../../supabase/migrations/20261209090000_finance_fee_setup_rpcs.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -51,9 +63,12 @@ END
 $roles$;
 DROP SCHEMA IF EXISTS public CASCADE;
 DROP SCHEMA IF EXISTS auth CASCADE;
+DROP SCHEMA IF EXISTS private CASCADE;
 CREATE SCHEMA public AUTHORIZATION CURRENT_USER;
 GRANT ALL ON SCHEMA public TO PUBLIC;
 CREATE SCHEMA auth;
+CREATE SCHEMA private;
+GRANT USAGE ON SCHEMA private TO authenticated;
 CREATE FUNCTION auth.uid() RETURNS uuid
 LANGUAGE sql STABLE
 AS $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
@@ -73,9 +88,11 @@ test("school-record migration enforces tenant isolation and same-school relation
   const userA = "10000000-0000-4000-8000-000000000001";
   const userB = "10000000-0000-4000-8000-000000000002";
   const teacherUser = "10000000-0000-4000-8000-000000000003";
+  const financeReaderUser = "10000000-0000-4000-8000-000000000004";
   const authA = "11000000-0000-4000-8000-000000000001";
   const authB = "11000000-0000-4000-8000-000000000002";
   const authTeacher = "11000000-0000-4000-8000-000000000003";
+  const authFinanceReader = "11000000-0000-4000-8000-000000000004";
   const schoolA = "20000000-0000-4000-8000-000000000001";
   const schoolB = "20000000-0000-4000-8000-000000000002";
   const studentA = "30000000-0000-4000-8000-000000000001";
@@ -83,6 +100,9 @@ test("school-record migration enforces tenant isolation and same-school relation
   const guardianA = "40000000-0000-4000-8000-000000000001";
   const yearA = "50000000-0000-4000-8000-000000000001";
   const classA = "60000000-0000-4000-8000-000000000001";
+  const categoryA = "71000000-0000-4000-8000-000000000001";
+  const invoiceA = "72000000-0000-4000-8000-000000000001";
+  const adjustmentA = "73000000-0000-4000-8000-000000000001";
 
   resetSchema();
   runPsql(initialMigration);
@@ -91,6 +111,35 @@ test("school-record migration enforces tenant isolation and same-school relation
   runPsql(authMappingMigration);
   runPsql(authReadPoliciesMigration);
   runPsql(runtimeRolePoliciesMigration);
+  runPsql(`
+CREATE OR REPLACE FUNCTION private.school_role_permissions(p_role text)
+RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
+  SELECT CASE p_role
+    WHEN 'school_owner' THEN ARRAY['school:read','school:manage','users:manage','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','finance:read','finance:write','reports:read']::text[]
+    WHEN 'school_admin' THEN ARRAY['school:read','users:manage','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','finance:read','finance:write','reports:read']::text[]
+    WHEN 'school_staff' THEN ARRAY['school:read','students:read','students:write','attendance:read','attendance:write','academics:read','finance:read','reports:read']::text[]
+    WHEN 'teacher' THEN ARRAY['school:read','students:read','attendance:read','attendance:write','academics:read','academics:write']::text[]
+    ELSE ARRAY[]::text[]
+  END
+$$;
+CREATE OR REPLACE FUNCTION private.has_school_permission(p_school_id uuid, p_permission text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.school_memberships m
+    JOIN public.schools s ON s.id=m.school_id AND s.status='active'
+    JOIN public.users u ON u.id=m.user_id AND u.status='active'
+    WHERE m.school_id=p_school_id AND m.status='active'
+      AND u.auth_user_id=auth.uid()
+      AND p_permission = ANY(private.school_role_permissions(m.role))
+  )
+$$;
+GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authenticated;
+`);
+  runPsql(financeMigration);
+  runPsql(financeInvoiceDraftMigration);
+  runPsql(financeWriteRpcOnlyMigration);
+  runPsql(financeFeeSetupMigration);
   runPsql(`
 CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOBYPASSRLS;
 GRANT edumanager_runtime TO ${role};
@@ -104,14 +153,16 @@ TO ${role};
 INSERT INTO public.users (id, email, full_name, auth_user_id) VALUES
   ('${userA}', 'a@example.test', 'User A', '${authA}'),
   ('${userB}', 'b@example.test', 'User B', '${authB}'),
-  ('${teacherUser}', 'teacher@example.test', 'Teacher', '${authTeacher}');
+  ('${teacherUser}', 'teacher@example.test', 'Teacher', '${authTeacher}'),
+  ('${financeReaderUser}', 'finance@example.test', 'Finance Reader', '${authFinanceReader}');
 INSERT INTO public.schools (id, name, slug, status) VALUES
   ('${schoolA}', 'School A', 'school-a', 'active'),
   ('${schoolB}', 'School B', 'school-b', 'active');
 INSERT INTO public.school_memberships (school_id, user_id, role, status) VALUES
   ('${schoolA}', '${userA}', 'school_admin', 'active'),
   ('${schoolB}', '${userB}', 'school_admin', 'active'),
-  ('${schoolA}', '${teacherUser}', 'teacher', 'active');
+  ('${schoolA}', '${teacherUser}', 'teacher', 'active'),
+  ('${schoolA}', '${financeReaderUser}', 'school_staff', 'active');
 INSERT INTO public.students (id, school_id, admission_number, first_name, last_name) VALUES
   ('${studentA}', '${schoolA}', 'A-001', 'Student', 'A'),
   ('${studentB}', '${schoolB}', 'B-001', 'Student', 'B');
@@ -122,6 +173,39 @@ INSERT INTO public.school_classes (id, school_id, academic_year_id, name) VALUES
 INSERT INTO public.guardians (id, school_id, full_name) VALUES
   ('${guardianA}', '${schoolA}', 'Guardian A');
 `);
+
+  const draftInvoiceId = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+SELECT public.create_fee_invoice_draft('${schoolA}', '${studentA}', '${yearA}', '2026-12-31', 'Draft invoice test',
+  '[{"description":"Tuition fees","quantity":1,"unitAmount":125000}]'::jsonb)->>'invoice_id';
+COMMIT;
+`).split("\n").at(-1);
+  assert.ok(draftInvoiceId, "Draft invoice RPC should return an invoice identifier");
+  assert.match(draftInvoiceId, /^[0-9a-f-]{36}$/i, "Draft invoice RPC should return a valid invoice identifier");
+
+  const draftInvoiceState = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+SELECT i.status || ':' || count(l.id)::text || ':' || sum(l.line_total)::text
+FROM public.student_invoices i JOIN public.student_invoice_lines l
+  ON l.school_id=i.school_id AND l.invoice_id=i.id
+WHERE i.id='${draftInvoiceId}' AND i.school_id='${schoolA}' GROUP BY i.status;
+COMMIT;
+`);
+  assert.equal(draftInvoiceState.split("\n").at(-1), "draft:1:125000.00",
+    "Draft invoice and all line items must be created atomically in the requested school");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+SELECT public.create_fee_invoice_draft('${schoolA}', '${studentB}', '${yearA}', null, '',
+  '[{"description":"Cross-school attempt","quantity":1,"unitAmount":100}]'::jsonb);
+COMMIT;
+`, true);
 
   const visibleToA = runPsql(`
 BEGIN;
@@ -219,6 +303,165 @@ SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '${authA}', true);
 INSERT INTO public.students (school_id, admission_number, first_name, last_name)
 VALUES ('${schoolA}', 'A-003', 'Blocked', 'Write');
+COMMIT;
+`, true);
+
+  // Finance records are seeded by the disposable test owner; staff mutations use checked RPCs.
+  runPsql(`
+INSERT INTO public.fee_categories (id, school_id, code, name, created_by)
+VALUES ('${categoryA}', '${schoolA}', 'TUITION', 'Tuition', '${userA}');
+INSERT INTO public.fee_structures (
+  school_id, academic_year_id, class_id, category_id, name, amount, created_by
+) VALUES (
+  '${schoolA}', '${yearA}', '${classA}', '${categoryA}', 'Annual tuition', 50000, '${userA}'
+);
+INSERT INTO public.student_invoices (
+  id, school_id, student_id, academic_year_id, invoice_number, due_date, created_by
+) VALUES (
+  '${invoiceA}', '${schoolA}', '${studentA}', '${yearA}', 'INV-2026-001', '2026-06-30', '${userA}'
+);
+INSERT INTO public.student_invoice_lines (
+  school_id, invoice_id, category_id, description, quantity, unit_amount
+) VALUES (
+  '${schoolA}', '${invoiceA}', '${categoryA}', 'Annual tuition', 1, 50000
+);
+INSERT INTO public.student_fee_adjustments (
+  id, school_id, invoice_id, adjustment_type, amount, reason, created_by
+) VALUES (
+  '${adjustmentA}', '${schoolA}', '${invoiceA}', 'scholarship', 5000, 'Approved merit scholarship', '${userA}'
+);
+`);
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+SELECT public.review_fee_adjustment('${schoolA}', '${adjustmentA}', 'approved', 'Verified by finance');
+SELECT public.issue_fee_invoice('${schoolA}', '${invoiceA}');
+SELECT public.record_fee_payment(
+  '${schoolA}', '${invoiceA}', 20000, 'cash', 'CASH-001', 'Parent A', '2026-05-01T10:00:00Z', 'First instalment'
+);
+COMMIT;
+`);
+
+  const financeWriteGrants = runPsql(`
+SELECT has_table_privilege('authenticated','public.fee_categories','INSERT')::text || ':'
+  || has_table_privilege('authenticated','public.fee_structures','INSERT')::text || ':'
+  || has_table_privilege('authenticated','public.student_invoices','INSERT')::text || ':'
+  || has_table_privilege('authenticated','public.student_invoice_lines','INSERT')::text || ':'
+  || has_table_privilege('authenticated','public.student_fee_adjustments','INSERT')::text;
+`);
+  assert.equal(financeWriteGrants.split("\n").at(-1), "false:false:false:false:false",
+    "Browser roles must use finance RPCs rather than direct finance-table writes");
+
+  runPsql(`
+INSERT INTO public.fee_structures (
+  school_id, academic_year_id, category_id, name, amount, currency_code, created_by
+) VALUES (
+  '${schoolA}', '${yearA}', '${categoryA}', 'Wrong currency', 100, 'USD', '${userA}'
+);
+`, true);
+
+  runPsql(`
+UPDATE public.schools SET currency_code='USD' WHERE id='${schoolA}';
+`, true);
+
+  const partialBalance = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authFinanceReader}', true);
+SELECT invoice_total || ':' || paid_total || ':' || outstanding_balance
+FROM public.student_invoice_balances WHERE invoice_id = '${invoiceA}';
+COMMIT;
+`);
+  assert.equal(partialBalance.split("\n").at(-1), "45000.00:20000.00:25000.00",
+    "The invoice balance must reflect approved scholarships and confirmed partial payments");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+SELECT public.record_fee_payment(
+  '${schoolA}', '${invoiceA}', 25000, 'bank_transfer', 'BANK-002', 'Parent A', '2026-05-02T10:00:00Z', ''
+);
+COMMIT;
+`);
+
+  const settledBalance = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authFinanceReader}', true);
+SELECT invoice_total || ':' || paid_total || ':' || outstanding_balance
+FROM public.student_invoice_balances WHERE invoice_id = '${invoiceA}';
+COMMIT;
+`);
+  assert.equal(settledBalance.split("\n").at(-1), "45000.00:45000.00:0.00",
+    "The balance must reach zero after the remaining instalment is recorded");
+
+  const parentFeeSnapshot = runPsql(`
+SELECT
+  (private.parent_finance_snapshot('${schoolA}','${studentA}')->>'outstanding')
+  || ':' || (private.parent_finance_snapshot('${schoolA}','${studentA}')->>'totalPaid')
+  || ':' || jsonb_array_length(private.parent_finance_snapshot('${schoolA}','${studentA}')->'payments')::text;
+`);
+  assert.equal(parentFeeSnapshot.split("\n").at(-1), "0.00:45000.00:2",
+    "The parent read model must expose only issued fee balances and confirmed receipt allocations");
+  const helperExposure = runPsql(`
+SELECT has_function_privilege('authenticated', 'private.parent_finance_snapshot(uuid,uuid)', 'EXECUTE');
+`);
+  assert.equal(helperExposure.split("\n").at(-1), "f",
+    "The internal parent fee snapshot must not be directly callable by browser roles");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+SELECT public.record_fee_payment('${schoolA}', '${invoiceA}', 1, 'cash', '', '', now(), '');
+COMMIT;
+`, true);
+
+  runPsql(`
+INSERT INTO public.student_invoice_lines (
+  school_id, invoice_id, description, quantity, unit_amount
+) VALUES ('${schoolA}', '${invoiceA}', 'Late change', 1, 100);
+`, true);
+
+  const schoolBInvoices = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authB}', true);
+SELECT count(*) FROM public.student_invoices;
+COMMIT;
+`);
+  assert.equal(schoolBInvoices.split("\n").at(-1), "0",
+    "School B must not see School A invoices");
+
+  const teacherInvoices = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authTeacher}', true);
+SELECT count(*) FROM public.student_invoices;
+COMMIT;
+`);
+  assert.equal(teacherInvoices.split("\n").at(-1), "0",
+    "Teachers without finance permission must not see invoices");
+
+  const financeReaderInvoices = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authFinanceReader}', true);
+SELECT count(*) FROM public.student_invoices;
+COMMIT;
+`);
+  assert.equal(financeReaderInvoices.split("\n").at(-1), "2",
+    "Finance-read staff can view their school's invoice records");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authFinanceReader}', true);
+INSERT INTO public.fee_categories (school_id, code, name, created_by)
+VALUES ('${schoolA}', 'DENIED', 'Denied category', '${financeReaderUser}');
 COMMIT;
 `, true);
 

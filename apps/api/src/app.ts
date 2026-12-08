@@ -6,6 +6,15 @@ import { parseTenantRequestContext, type TenantContextResolver } from "./domain/
 import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } from "./domain/school-profile.js";
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
+import { createHash } from "node:crypto";
+import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator } from "./persistence/supabase-adapters.js";
+import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken } from "./domain/parent-access.js";
+
+export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
+export type ParentPortalSessionReader = (sessionHash: string) => Promise<unknown | null>;
+export type ParentPortalSessionRevoker = (sessionHash: string) => Promise<boolean>;
+export type ParentAccessCodeIssuer = (input: { schoolId: string; studentId: string; guardianId: string; codeHash: string; accessToken: string }) => Promise<string | null>;
+export type ParentAccessCodeRevoker = (input: { schoolId: string; codeId: string; accessToken: string }) => Promise<boolean>;
 
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
@@ -13,6 +22,22 @@ export interface ApiDependencies {
   readSchoolProfile?: SchoolProfileReader;
   readSchoolRecords?: SchoolRecordsReader;
   listUserSchools?: UserSchoolsReader;
+  verifyParentAccess?: ParentPortalReader;
+  readParentPortalSession?: ParentPortalSessionReader;
+  revokeParentPortalSession?: ParentPortalSessionRevoker;
+  issueParentAccessCode?: ParentAccessCodeIssuer;
+  revokeParentAccessCode?: ParentAccessCodeRevoker;
+  readFinanceBalances?: FinanceBalanceReader;
+  createFinanceInvoiceDraft?: FinanceInvoiceDraftCreator;
+  issueFinanceInvoice?: FinanceInvoiceIssuer;
+  recordFinancePayment?: FinancePaymentRecorder;
+  readFinanceCatalog?: FinanceCatalogReader;
+  createFinanceCategory?: FinanceCategoryCreator;
+  createFinanceStructure?: FinanceStructureCreator;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function buildApp(config: ApiConfig, logger: boolean | object = true, dependencies: ApiDependencies = {}): FastifyInstance {
@@ -121,6 +146,155 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   }));
 
   app.get("/api/v1", async () => ({ name: "EduManager API", version: "0.1.0", status: "foundation" }));
+  const readParentSessionToken = (request: FastifyRequest): string | null => {
+    const cookie = request.headers.cookie;
+    if (typeof cookie !== "string") return null;
+    const match = /(?:^|;\s*)edumanager_parent_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(cookie);
+    return match?.[1] ?? null;
+  };
+
+  app.get("/api/v1/parent/session", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    reply.header("Pragma", "no-cache");
+    const token = readParentSessionToken(request);
+    const reader = dependencies.readParentPortalSession;
+    if (!token || !reader) return reply.code(401).send({ error: "Unauthorized", message: "Parent session is not valid." });
+    try {
+      const result = await reader(hashParentSessionToken(token));
+      if (result === null || result === undefined) return reply.code(401).send({ error: "Unauthorized", message: "Parent session is not valid." });
+      return { data: result };
+    } catch (error) {
+      request.log.error({ err: error }, "Parent portal session lookup failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Parent access is temporarily unavailable." });
+    }
+  });
+
+  app.delete("/api/v1/parent/session", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const token = readParentSessionToken(request);
+    const revoker = dependencies.revokeParentPortalSession;
+    if (token && revoker) {
+      try { await revoker(hashParentSessionToken(token)); }
+      catch (error) { request.log.error({ err: error }, "Parent session revocation failed"); }
+    }
+    reply.header("Set-Cookie", "edumanager_parent_session=; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/parent; Max-Age=0");
+    return reply.code(200).send({ data: { signedOut: true } });
+  });
+
+  app.post("/api/v1/parent/access/verify", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    reply.header("Pragma", "no-cache");
+    const body: unknown = request.body;
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Enter a student ID number and Parent Access Code." });
+    }
+    const input = body as Record<string, unknown>;
+    if (typeof input.studentIdNumber !== "string" || typeof input.accessCode !== "string") {
+      return reply.code(400).send({ error: "Bad Request", message: "Enter a student ID number and Parent Access Code." });
+    }
+    const studentIdNumber = input.studentIdNumber.trim();
+    const accessCode = input.accessCode.trim();
+    if (!studentIdNumber || studentIdNumber.length > 80 || accessCode.length < 12 || accessCode.length > 160) {
+      return reply.code(400).send({ error: "Bad Request", message: "Enter a valid student ID number and Parent Access Code." });
+    }
+    const verifier = dependencies.verifyParentAccess;
+    if (!verifier) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "Parent access is not configured." });
+    }
+    const sessionToken = generateParentSessionToken();
+    const sessionHash = hashParentSessionToken(sessionToken);
+    const attemptKey = createParentAttemptKey(studentIdNumber, request.ip);
+    const codeHash = createHash("sha256").update(accessCode, "utf8").digest("hex");
+    let result: unknown | null;
+    try {
+      result = await verifier({ studentIdNumber, codeHash, attemptKey, sessionHash });
+    } catch (error) {
+      request.log.error({ err: error }, "Parent access verifier failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Parent access is temporarily unavailable." });
+    }
+    if (typeof result !== "object" || result === null || Array.isArray(result)) {
+      return reply.code(401).send({ error: "Unauthorized", message: "The student ID number or Parent Access Code is incorrect." });
+    }
+    const verified = result as Record<string, unknown>;
+    if (verified.verified !== true) {
+      if (verified.limited === true) {
+        reply.header("Retry-After", "900");
+        return reply.code(429).send({ error: "Too Many Requests", message: "Too many attempts. Please wait before trying again." });
+      }
+      return reply.code(401).send({ error: "Unauthorized", message: "The student ID number or Parent Access Code is incorrect." });
+    }
+    reply.header("Set-Cookie", `edumanager_parent_session=${sessionToken}; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/parent; Max-Age=28800`);
+    return { data: { student: verified.student, fees: verified.fees, results: verified.results } };
+  });
+
+
+
+  app.post("/api/v1/schools/:schoolId/students/:studentId/guardians/:guardianId/parent-access-code", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("students:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to issue parent access codes." });
+    }
+    const params = request.params as Record<string, unknown>;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (typeof params.studentId !== "string" || !uuid.test(params.studentId)
+      || typeof params.guardianId !== "string" || !uuid.test(params.guardianId)) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid student and guardian are required." });
+    }
+    const issuer = dependencies.issueParentAccessCode;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!issuer || !accessToken) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "Parent access-code management is not configured." });
+    }
+    const generated = generateParentAccessCode();
+    let codeId: string | null;
+    try {
+      codeId = await issuer({
+        schoolId: context.schoolId,
+        studentId: params.studentId,
+        guardianId: params.guardianId,
+        codeHash: generated.codeHash,
+        accessToken,
+      });
+    } catch (error) {
+      request.log.error({ err: error }, "Parent access-code issuance failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "The parent access code could not be issued." });
+    }
+    if (!codeId) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "The parent access code could not be issued." });
+    }
+    return reply.code(201).send({ data: { id: codeId, code: generated.code, createdAt: new Date().toISOString() } });
+  });
+
+  app.delete("/api/v1/schools/:schoolId/parent-access-codes/:codeId", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("students:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to revoke parent access codes." });
+    }
+    const params = request.params as Record<string, unknown>;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (typeof params.codeId !== "string" || !uuid.test(params.codeId)) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid parent access-code ID is required." });
+    }
+    const revoker = dependencies.revokeParentAccessCode;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!revoker || !accessToken) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "Parent access-code management is not configured." });
+    }
+    try {
+      const revoked = await revoker({ schoolId: context.schoolId, codeId: params.codeId, accessToken });
+      if (!revoked) return reply.code(404).send({ error: "Not Found", message: "The active parent access code was not found." });
+      return reply.code(200).send({ data: { revoked: true } });
+    } catch (error) {
+      request.log.error({ err: error }, "Parent access-code revocation failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "The parent access code could not be revoked." });
+    }
+  });
 
   app.get("/api/v1/me", { preHandler: requireAuthentication }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
@@ -212,6 +386,254 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return reply.code(503).send({ error: "Service Unavailable", message: "School-record access is temporarily unavailable." });
     }
     return { data: records, pagination: page };
+  });
+
+
+  const financeUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const financeDate = (value: unknown): value is string =>
+    typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
+    && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
+    && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+
+  app.get("/api/v1/schools/:schoolId/finance/invoices", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:read")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to view school finances." });
+    }
+    const page = parseSchoolRecordPage(request.query);
+    if (!page) return reply.code(400).send({ error: "Bad Request", message: "Pagination must use limit 1–100 and offset 0–1000000." });
+    const reader = dependencies.readFinanceBalances;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "Finance access is not configured." });
+    }
+    try {
+      const records = await reader({ schoolId: context.schoolId, ...page, accessToken });
+      if (!Array.isArray(records)) throw new Error("Invalid finance response");
+      return { data: records, pagination: page };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance balance reader failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Finance records are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/invoices", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to create fee invoices." });
+    }
+    const body = request.body;
+    if (!isRecord(body) || !financeUuid.test(String(body.studentId ?? ""))
+      || !financeUuid.test(String(body.academicYearId ?? ""))
+      || (body.dueDate !== undefined && body.dueDate !== null && !financeDate(body.dueDate))
+      || (body.notes !== undefined && (typeof body.notes !== "string" || body.notes.length > 1000))
+      || !Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 50) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a student, academic year and 1–50 valid invoice lines." });
+    }
+    const lines = body.lines.map((line: unknown) => {
+      if (!isRecord(line)) return null;
+      const quantity = line.quantity === undefined ? 1 : line.quantity;
+      const amount = line.unitAmount;
+      if (typeof line.description !== "string" || line.description.trim().length < 2 || line.description.length > 200
+        || typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0 || Math.round(quantity * 1000) !== quantity * 1000
+        || typeof amount !== "number" || !Number.isFinite(amount) || amount < 0 || Math.round(amount * 100) !== amount * 100
+        || (line.categoryId !== undefined && line.categoryId !== null && !financeUuid.test(String(line.categoryId)))
+        || (line.feeStructureId !== undefined && line.feeStructureId !== null && !financeUuid.test(String(line.feeStructureId)))) return null;
+      return {
+        description: line.description.trim(), quantity, unitAmount: amount,
+        ...(typeof line.categoryId === "string" ? { categoryId: line.categoryId } : {}),
+        ...(typeof line.feeStructureId === "string" ? { feeStructureId: line.feeStructureId } : {}),
+      };
+    });
+    if (lines.some(line => line === null)) {
+      return reply.code(400).send({ error: "Bad Request", message: "One or more invoice lines contain invalid values." });
+    }
+    const creator = dependencies.createFinanceInvoiceDraft;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "Invoice creation is not configured." });
+    }
+    try {
+      const result = await creator({
+        schoolId: context.schoolId,
+        studentId: body.studentId as string,
+        academicYearId: body.academicYearId as string,
+        dueDate: typeof body.dueDate === "string" ? body.dueDate : null,
+        notes: typeof body.notes === "string" ? body.notes.trim() : "",
+        lines: lines as NonNullable<typeof lines[number]>[],
+        accessToken,
+      });
+      if (!isRecord(result)) throw new Error("Invalid invoice creation response");
+      return reply.code(201).send({ data: result });
+    } catch (error) {
+      request.log.error({ err: error }, "Finance draft invoice creation failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "The draft invoice could not be created. Check the student, academic year and invoice details." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/invoices/:invoiceId/issue", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to issue fee invoices." });
+    }
+    const invoiceId = (request.params as Record<string, unknown>).invoiceId;
+    if (typeof invoiceId !== "string" || !financeUuid.test(invoiceId)) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid invoice identifier is required." });
+    }
+    const issuer = dependencies.issueFinanceInvoice;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!issuer || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Invoice issuing is not configured." });
+    try {
+      const issued = await issuer({ schoolId: context.schoolId, invoiceId, accessToken });
+      if (!issued) return reply.code(409).send({ error: "Conflict", message: "The invoice could not be issued. It may no longer be a draft." });
+      return { data: { invoiceId, status: "issued" } };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance invoice issue failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "The invoice could not be issued." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/payments", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to record fee payments." });
+    }
+    const body = request.body;
+    const methods = ["cash", "bank_transfer", "mobile_money", "cheque", "other"];
+    if (!isRecord(body) || !financeUuid.test(String(body.invoiceId ?? ""))
+      || typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount <= 0
+      || Math.round(body.amount * 100) !== body.amount * 100
+      || typeof body.paymentMethod !== "string" || !methods.includes(body.paymentMethod)
+      || (body.reference !== undefined && (typeof body.reference !== "string" || body.reference.length > 160))
+      || (body.payerName !== undefined && (typeof body.payerName !== "string" || body.payerName.length > 160))
+      || (body.notes !== undefined && (typeof body.notes !== "string" || body.notes.length > 1000))
+      || (body.paidAt !== undefined && body.paidAt !== null
+        && (typeof body.paidAt !== "string" || Number.isNaN(Date.parse(body.paidAt))))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid invoice, amount, payment method and optional payment details." });
+    }
+    const recorder = dependencies.recordFinancePayment;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!recorder || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Payment recording is not configured." });
+    try {
+      const result = await recorder({
+        schoolId: context.schoolId,
+        invoiceId: body.invoiceId as string,
+        amount: body.amount,
+        paymentMethod: body.paymentMethod,
+        reference: typeof body.reference === "string" ? body.reference.trim() : "",
+        payerName: typeof body.payerName === "string" ? body.payerName.trim() : "",
+        paidAt: typeof body.paidAt === "string" ? body.paidAt : null,
+        notes: typeof body.notes === "string" ? body.notes.trim() : "",
+        accessToken,
+      });
+      if (!isRecord(result)) throw new Error("Invalid payment response");
+      return reply.code(201).send({ data: result });
+    } catch (error) {
+      request.log.error({ err: error }, "Finance payment recording failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "The payment could not be recorded. Check the invoice balance and payment details." });
+    }
+  });
+
+
+  app.get("/api/v1/schools/:schoolId/finance/catalog", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:read")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to view fee setup." });
+    }
+    const reader = dependencies.readFinanceCatalog;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee setup is not configured." });
+    try {
+      const data = await reader({ schoolId: context.schoolId, accessToken });
+      if (!data || !Array.isArray(data.categories) || !Array.isArray(data.structures)) throw new Error("Invalid finance catalog");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance catalog reader failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Fee setup could not be loaded." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/categories", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to create fee categories." });
+    }
+    const body = request.body;
+    if (!isRecord(body) || typeof body.code !== "string" || !/^[A-Za-z0-9_-]{2,32}$/.test(body.code.trim())
+      || typeof body.name !== "string" || body.name.trim().length < 2 || body.name.trim().length > 100
+      || (body.description !== undefined && (typeof body.description !== "string" || body.description.length > 500))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid category code, name and optional description." });
+    }
+    const creator = dependencies.createFinanceCategory;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee category creation is not configured." });
+    try {
+      const data = await creator({
+        schoolId: context.schoolId, code: body.code.trim(), name: body.name.trim(),
+        description: typeof body.description === "string" ? body.description.trim() : "", accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid category creation response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Fee category creation failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "The fee category could not be created. Check that its code is unique." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/structures", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to create fee structures." });
+    }
+    const body = request.body;
+    if (!isRecord(body) || !financeUuid.test(String(body.academicYearId ?? ""))
+      || !financeUuid.test(String(body.categoryId ?? ""))
+      || (body.classId !== undefined && body.classId !== null && !financeUuid.test(String(body.classId)))
+      || typeof body.name !== "string" || body.name.trim().length < 2 || body.name.trim().length > 120
+      || typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount <= 0
+      || Math.round(body.amount * 100) !== body.amount * 100
+      || (body.dueDate !== undefined && body.dueDate !== null && !financeDate(body.dueDate))
+      || (body.isMandatory !== undefined && typeof body.isMandatory !== "boolean")) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid academic year, category, name, amount and optional class or due date." });
+    }
+    const creator = dependencies.createFinanceStructure;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee structure creation is not configured." });
+    try {
+      const data = await creator({
+        schoolId: context.schoolId, academicYearId: body.academicYearId as string,
+        classId: typeof body.classId === "string" ? body.classId : null,
+        categoryId: body.categoryId as string, name: body.name.trim(), amount: body.amount,
+        dueDate: typeof body.dueDate === "string" ? body.dueDate : null,
+        isMandatory: typeof body.isMandatory === "boolean" ? body.isMandatory : true, accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid fee structure creation response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Fee structure creation failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "The fee structure could not be created. Check the school year, class and category." });
+    }
   });
 
   app.setNotFoundHandler(async (_request, reply) => reply.code(404).send({

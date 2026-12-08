@@ -6,6 +6,18 @@ import {
   createSupabaseSchoolRecordsReader,
   createSupabaseUserSchoolsReader,
   createSupabaseTenantContextResolver,
+  createSupabaseParentAccessCodeIssuer,
+  createSupabaseParentAccessCodeRevoker,
+  createSupabaseParentAccessVerifier,
+  createSupabaseParentPortalSessionReader,
+  createSupabaseParentPortalSessionRevoker,
+  createSupabaseFinanceBalanceReader,
+  createSupabaseFinanceInvoiceDraftCreator,
+  createSupabaseFinanceInvoiceIssuer,
+  createSupabaseFinancePaymentRecorder,
+  createSupabaseFinanceCatalogReader,
+  createSupabaseFinanceCategoryCreator,
+  createSupabaseFinanceStructureCreator,
 } from "./persistence/supabase-adapters.js";
 
 const config = readConfig();
@@ -13,6 +25,7 @@ const supabase = config.supabaseUrl && config.supabasePublishableKey
   ? {
       url: config.supabaseUrl,
       publishableKey: config.supabasePublishableKey,
+      ...(config.supabaseSecretKey ? { secretKey: config.supabaseSecretKey } : {}),
     }
   : null;
 
@@ -22,6 +35,20 @@ const app = buildApp(config, true, supabase ? {
   readSchoolProfile: createSupabaseSchoolProfileReader(supabase),
   readSchoolRecords: createSupabaseSchoolRecordsReader(supabase),
   listUserSchools: createSupabaseUserSchoolsReader(supabase),
+  issueParentAccessCode: createSupabaseParentAccessCodeIssuer(supabase),
+  revokeParentAccessCode: createSupabaseParentAccessCodeRevoker(supabase),
+  readFinanceBalances: createSupabaseFinanceBalanceReader(supabase),
+  createFinanceInvoiceDraft: createSupabaseFinanceInvoiceDraftCreator(supabase),
+  issueFinanceInvoice: createSupabaseFinanceInvoiceIssuer(supabase),
+  recordFinancePayment: createSupabaseFinancePaymentRecorder(supabase),
+  readFinanceCatalog: createSupabaseFinanceCatalogReader(supabase),
+  createFinanceCategory: createSupabaseFinanceCategoryCreator(supabase),
+  createFinanceStructure: createSupabaseFinanceStructureCreator(supabase),
+  ...(supabase.secretKey ? {
+    verifyParentAccess: createSupabaseParentAccessVerifier(supabase),
+    readParentPortalSession: createSupabaseParentPortalSessionReader(supabase),
+    revokeParentPortalSession: createSupabaseParentPortalSessionRevoker(supabase),
+  } : {}),
 } : {});
 
 try {

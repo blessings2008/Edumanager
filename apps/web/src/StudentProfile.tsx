@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
-import { ArrowLeft, Pencil, Save, X, History, UserRound, GraduationCap } from "lucide-react";
+import { ArrowLeft, Pencil, Save, X, History, UserRound, GraduationCap, KeyRound, Copy } from "lucide-react";
 import { supabase } from "./supabase";
 type ProfileClass = { id:string; name:string; stream:string|null; academic_year_id?:string; status?:string };
 type ProfileYear = { id:string; name:string; status?:string };
@@ -12,6 +12,7 @@ export default function StudentProfile({studentId,schoolId,classes,years,canEdit
  const [student,setStudent]=useState<Row|null>(null),[guardians,setGuardians]=useState<Row[]>([]),[enrolments,setEnrolments]=useState<Row[]>([]);
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[editing,setEditing]=useState(false),[saving,setSaving]=useState(false),[notice,setNotice]=useState("");
  const [selectedClassId,setSelectedClassId]=useState(""),[selectedYearId,setSelectedYearId]=useState(""),[classStartDate,setClassStartDate]=useState(new Date().toISOString().slice(0,10)),[classSaving,setClassSaving]=useState(false),[classError,setClassError]=useState("");
+ const [issuingGuardianId,setIssuingGuardianId]=useState(""),[parentCode,setParentCode]=useState(""),[parentCodeError,setParentCodeError]=useState(""),[codeCopied,setCodeCopied]=useState(false);
  async function load(){
   if(!supabase){setError("Student records are unavailable.");setLoading(false);return;}
   setLoading(true);setError("");
@@ -37,6 +38,26 @@ export default function StudentProfile({studentId,schoolId,classes,years,canEdit
   const {error:saveError}=await supabase.from("students").update(updates).eq("id",studentId).eq("school_id",schoolId);setSaving(false);
   if(saveError){setError(saveError.code==="42501"?"You do not have permission to edit this student.":"We couldn’t save the student record. Check the details and try again.");return;}
   setEditing(false);setNotice("Student details updated successfully.");await load();onUpdated?.();
+ }
+ async function issueParentCode(guardianId:string){
+  if(!supabase||!canEdit||!window.confirm("Generate a new permanent access code for this guardian? Any previous code for this student and guardian will stop working immediately."))return;
+  setIssuingGuardianId(guardianId);setParentCode("");setParentCodeError("");setCodeCopied(false);
+  try{
+   const {data:{session},error:sessionError}=await supabase.auth.getSession();
+   if(sessionError||!session?.access_token)throw new Error("Your staff session has expired. Sign in again and retry.");
+   const apiUrl=(import.meta.env.VITE_EDUMANAGER_API_URL||"https://edumanager-api-live.onrender.com").replace(/\/$/,"");
+   const response=await fetch(`${apiUrl}/api/v1/schools/${schoolId}/students/${studentId}/guardians/${guardianId}/parent-access-code`,{
+    method:"POST",headers:{Authorization:`Bearer ${session.access_token}`,Accept:"application/json"},cache:"no-store"
+   });
+   const body=await response.json().catch(()=>null) as {data?:{code?:string}}|null;
+   if(!response.ok||typeof body?.data?.code!=="string")throw new Error(response.status===403?"You do not have permission to issue parent access codes.":"The access code could not be generated. Please try again.");
+   setParentCode(body.data.code);
+  }catch(error){setParentCodeError(error instanceof Error?error.message:"The access code could not be generated.");}
+  finally{setIssuingGuardianId("");}
+ }
+ async function copyParentCode(){
+  if(!parentCode)return;
+  try{await navigator.clipboard.writeText(parentCode);setCodeCopied(true);}catch{setParentCodeError("Copy was blocked by this browser. Select and copy the code manually.");}
  }
  async function changeClass(){
   if(!supabase||!canEdit||!selectedClassId||!selectedYearId)return;setClassSaving(true);setClassError("");setNotice("");
@@ -68,7 +89,7 @@ export default function StudentProfile({studentId,schoolId,classes,years,canEdit
    </form>:<div className="student-profile-grid">
     <article><h3>Personal information</h3><dl><dt>Date of birth</dt><dd>{value("date_of_birth")}</dd><dt>Sex</dt><dd>{value("sex")}</dd><dt>Nationality</dt><dd>{value("nationality")}</dd><dt>Admission date</dt><dd>{value("admission_date")}</dd><dt>Previous school</dt><dd>{value("previous_school")}</dd></dl></article>
     <article><h3>Home and contact</h3><dl><dt>District</dt><dd>{value("district")}</dd><dt>Traditional authority</dt><dd>{value("traditional_authority")}</dd><dt>Village / area</dt><dd>{value("village")}</dd><dt>Residential address</dt><dd>{value("residential_address")}</dd><dt>Phone</dt><dd>{value("student_phone")}</dd><dt>Email</dt><dd>{value("student_email")}</dd></dl></article>
-    <article><h3><UserRound size={15}/> Parents and guardians</h3>{guardians.length?guardians.map(g=><div className="student-guardian-card" key={String(g.guardian_id)}><strong>{String(g.full_name??"Guardian")}</strong><small>{String(g.relationship??"Parent / Guardian")}{g.is_primary?" · Primary":" · Alternative contact"}</small><span>{String(g.phone??"No phone provided")}</span><span>{String(g.email??"No email provided")}</span></div>):<p>No guardian details have been recorded.</p>}</article>
+    <article><h3><UserRound size={15}/> Parents and guardians</h3>{guardians.length?guardians.map(g=><div className="student-guardian-card" key={String(g.guardian_id)}><strong>{String(g.full_name??"Guardian")}</strong><small>{String(g.relationship??"Parent / Guardian")}{g.is_primary?" · Primary":" · Alternative contact"}</small><span>{String(g.phone??"No phone provided")}</span><span>{String(g.email??"No email provided")}</span>{canEdit&&<button type="button" className="workspace-secondary parent-code-button" disabled={issuingGuardianId===String(g.guardian_id)} onClick={()=>void issueParentCode(String(g.guardian_id))}><KeyRound size={14}/>{issuingGuardianId===String(g.guardian_id)?"Generating…":"Generate / replace access code"}</button>}</div>):<p>No guardian details have been recorded.</p>}{parentCode&&<div className="parent-code-reveal"><strong>New Parent Access Code</strong><code>{parentCode}</code><p>Show or send this code to the guardian now. It will not be shown again. The previous code for this guardian and student has been revoked.</p><button type="button" className="workspace-secondary" onClick={()=>void copyParentCode()}><Copy size={14}/>{codeCopied?"Copied":"Copy code"}</button><button type="button" className="workspace-secondary" onClick={()=>setParentCode("")}>Hide code</button></div>}{parentCodeError&&<div className="workspace-form-error" role="alert">{parentCodeError}</div>}</article>
     <article><h3><History size={15}/> Class history</h3>{enrolments.length?enrolments.map((e,i)=>{const c=classes.find(x=>x.id===e.class_id);const y=years.find(x=>x.id===e.academic_year_id);return <div className="student-guardian-card" key={i}><strong>{c?.name??"Class"}{c?.stream?" · "+c.stream:""}</strong><small>{y?.name??"Academic year"}</small><span>{String(e.start_date)}{e.end_date?" – "+String(e.end_date):" – Present"}</span><span>{String(e.status)}</span></div>;}):<p>No class enrolment history is available.</p>}</article>
    </div>}
    {canEdit&&!editing&&student.status==="active"&&<section className="student-placement-panel"><div><h3><GraduationCap size={16}/> Update class placement</h3><p>Move the student to another class while keeping the previous enrolment in the history.</p></div><div className="workspace-form-row"><label>Academic year<select value={selectedYearId} onChange={e=>{setSelectedYearId(e.target.value);setSelectedClassId("");}}><option value="">Select year</option>{years.filter(y=>y.status==="active").map(y=><option key={y.id} value={y.id}>{y.name}</option>)}</select></label><label>Class<select value={selectedClassId} onChange={e=>setSelectedClassId(e.target.value)}><option value="">Select class</option>{availableClasses.map(c=><option key={c.id} value={c.id}>{c.name}{c.stream?" · "+c.stream:""}</option>)}</select></label></div><label>Effective date<input type="date" value={classStartDate} onChange={e=>setClassStartDate(e.target.value)}/></label>{classError&&<div className="workspace-form-error">{classError}</div>}<button className="workspace-primary compact" onClick={changeClass} disabled={classSaving||!selectedClassId||!selectedYearId||selectedClassId===String(activeEnrolment?.class_id??"")}>{classSaving?"Updating placement…":"Save class placement"}</button></section>}

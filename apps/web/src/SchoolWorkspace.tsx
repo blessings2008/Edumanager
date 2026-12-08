@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import {
-  Activity, BookOpen, CalendarDays, ClipboardCheck, GraduationCap, LayoutDashboard,
+  Activity, BookOpen, CalendarDays, ClipboardCheck, GraduationCap, LayoutDashboard, Wallet,
   LogOut, Plus, School, Search, ShieldCheck, Users, X, Layers3, CalendarRange, ArrowLeftRight, Mail,
 } from "lucide-react";
 import { supabase } from "./supabase";
@@ -12,6 +12,7 @@ import StudentTransfers from "./StudentTransfers";
 import SchoolSchedules from "./SchoolSchedules";
 import SchoolInvitations from "./SchoolInvitations";
 import Attendance from "./Attendance";
+import Finance from "./Finance";
 
 export type SchoolMembership = {
   id: string; name: string; slug: string; schoolNumber: string; role: string;
@@ -23,13 +24,14 @@ type AcademicTerm = { id: string; name: string; academic_year_id: string; starts
 type SchoolClass = { id: string; name: string; level_code: string | null; stream: string | null; capacity: number | null; status: string; academic_year_id?: string };
 type Student = { id: string; student_id_number: string; admission_number: string; first_name: string; last_name: string; other_names: string | null; date_of_birth: string | null; admission_date: string; status: string };
 type WorkspaceData = { years: AcademicYear[]; terms: AcademicTerm[]; classes: SchoolClass[]; students: Student[] };
-type Page = "Overview" | "Students" | "Attendance" | "Academics" | "Classes" | "Transfers" | "Schedules" | "Invitations" | "People & access";
+type Page = "Overview" | "Students" | "Attendance" | "Academics" | "Classes" | "Transfers" | "Schedules" | "Invitations" | "People & access" | "Finance";
 type LoadState = { status: "loading" } | { status: "ready"; data: WorkspaceData } | { status: "error"; message: string };
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 const PAGE_SIZE = 100;
 const nav = [
   { label: "Overview" as Page, icon: LayoutDashboard, group: "WORKSPACE" },
+  { label: "Finance" as Page, icon: Wallet, group: "FINANCE" },
   { label: "Students" as Page, icon: Users, group: "WORKSPACE" },
   { label: "Attendance" as Page, icon: ClipboardCheck, group: "WORKSPACE" },
   { label: "Transfers" as Page, icon: ArrowLeftRight, group: "WORKSPACE" },
@@ -115,6 +117,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const canReadWorkspaceData = canReadStudents || canReadAcademics;
   const visibleNav = nav.filter(({ label }) => label === "Overview" || label === "Invitations"
     || (label === "People & access" && canManageMembers)
+    || (label === "Finance" && (permissions.includes("finance:read") || permissions.includes("finance:write")) )
     || (label === "Transfers" && canManage && canReadStudents && canWriteStudents)
     || (label === "Students" && canReadStudents)
     || (label === "Attendance" && permissions.includes("attendance:read") && canReadAcademics)
@@ -350,8 +353,8 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
             {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
           </select>
         </label>
-        {["WORKSPACE", "ACADEMICS", "ADMINISTRATION", "ACCOUNT"].map((group) => {
-          const items = visibleNav.filter((item) => item.group === group && (group === "ACCOUNT" || group === "ADMINISTRATION" || setupComplete || item.label === "Overview"));
+        {["WORKSPACE", "ACADEMICS", "FINANCE", "ADMINISTRATION", "ACCOUNT"].map((group) => {
+          const items = visibleNav.filter((item) => item.group === group && (group === "ACCOUNT" || group === "ADMINISTRATION" || setupComplete || item.label === "Overview" || item.label === "Finance"));
           return items.length ? <div className="workspace-nav-group" key={group}><span>{group}</span>{items.map(({ label, icon: Icon }) => <button key={label} className={page === label ? "active" : ""} onClick={() => { setPage(label); setQuery(""); setSelectedStudentId(null); }}><Icon size={18} /><span>{label}</span></button>)}</div> : null;
         })}
         <div className="workspace-sidebar-bottom"><div className="workspace-secure"><ShieldCheck size={16} /><span>Secure school data</span></div><div className="workspace-user"><span className="user-avatar">{(session.user.email?.[0] ?? "U").toUpperCase()}</span><span><strong>{session.user.email}</strong><small>{selectedSchool?.role.replaceAll("_", " ")}</small></span><button onClick={onSignOut} disabled={signingOut} aria-label="Sign out"><LogOut size={17} /></button></div></div>
@@ -360,7 +363,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
       <main className="workspace-main">
         <header className="workspace-topbar"><div><span className="workspace-breadcrumb">{selectedSchool?.name ?? "School"}</span><span className="breadcrumb-divider">/</span><strong>{pageTitle}</strong></div><div className="workspace-top-actions"><span className="workspace-live"><i /> Live school data</span><button onClick={onSignOut} disabled={signingOut}><LogOut size={16} /> Sign out</button></div></header>
         <div className="workspace-content">
-          <section className="workspace-page-heading"><div><span className="workspace-eyebrow">SCHOOL WORKSPACE</span><h1>{page === "Overview" ? `Welcome to ${selectedSchool?.name ?? "your school"}` : page}</h1><p>{page === "Overview" ? "A clear view of your school's academic records and activity."  : page === "Students" ? "Manage student profiles and admission records." : page === "Attendance" ? "Take and review daily student attendance by class." : page === "Academics" ? "Set up academic years and terms for your school." : page === "Transfers" ? "Verify student identities and manage school-to-school transfer requests." : page === "Schedules" ? "Create and manage uniquely numbered school timetables and schedule entries." : page === "People & access" ? "Manage school members, invitations, roles and access privileges." : "Organise classes, streams and capacity."}</p></div>{setupComplete && ((page === "Students" && canWriteStudents && canReadAcademics) || (["Academics", "Classes"].includes(page) && canWriteAcademics)) && <button className="workspace-primary" onClick={() => setModal(page === "Students" ? "student" : page === "Academics" ? "year" : "class")}><Plus size={17} />{page === "Students" ? "Register student" : page === "Academics" ? "Add academic year" : "Add class"}</button>}</section>
+          <section className="workspace-page-heading"><div><span className="workspace-eyebrow">SCHOOL WORKSPACE</span><h1>{page === "Overview" ? `Welcome to ${selectedSchool?.name ?? "your school"}` : page}</h1><p>{page === "Overview" ? "A clear view of your school's academic records and activity."  : page === "Students" ? "Manage student profiles and admission records." : page === "Attendance" ? "Take and review daily student attendance by class." : page === "Finance" ? "Create fee invoices, record payments and monitor outstanding balances." : page === "Academics" ? "Set up academic years and terms for your school." : page === "Transfers" ? "Verify student identities and manage school-to-school transfer requests." : page === "Schedules" ? "Create and manage uniquely numbered school timetables and schedule entries." : page === "People & access" ? "Manage school members, invitations, roles and access privileges." : "Organise classes, streams and capacity."}</p></div>{setupComplete && ((page === "Students" && canWriteStudents && canReadAcademics) || (["Academics", "Classes"].includes(page) && canWriteAcademics)) && <button className="workspace-primary" onClick={() => setModal(page === "Students" ? "student" : page === "Academics" ? "year" : "class")}><Plus size={17} />{page === "Students" ? "Register student" : page === "Academics" ? "Add academic year" : "Add class"}</button>}</section>
           {page === "Invitations" && <SchoolInvitations session={session} />}
           {page === "People & access" && canManageMembers && <SchoolInvitations session={session} schoolId={selectedSchoolId} canManage={canManageMembers} />}
 
@@ -375,6 +378,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
           {data && canManage && canReadStudents && canWriteStudents && setupComplete && page === "Transfers" && <StudentTransfers schoolId={selectedSchoolId} canManage={canManage && canWriteStudents} />}
           {data && setupComplete && page === "Schedules" && <SchoolSchedules schoolId={selectedSchoolId} years={data.years} classes={data.classes} canManage={canWriteAcademics} />}
           {data && setupComplete && page === "Attendance" && <Attendance schoolId={selectedSchoolId} years={data.years} classes={data.classes} canWrite={permissions.includes("attendance:write")} />}
+          {data && page === "Finance" && <Finance schoolId={selectedSchoolId} accessToken={session.access_token} canRead={permissions.includes("finance:read")} canWrite={permissions.includes("finance:write")} students={data.students} years={data.years} classes={data.classes} />}
 
           {data && setupComplete && page === "Overview" && <>
             <div className="workspace-stat-grid">

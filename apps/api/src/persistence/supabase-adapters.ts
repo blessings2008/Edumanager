@@ -10,6 +10,7 @@ type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 export interface SupabaseAdapterConfig {
   url: string;
   publishableKey: string;
+  secretKey?: string;
   fetcher?: FetchLike;
 }
 
@@ -33,12 +34,12 @@ function createDataApi(config: SupabaseAdapterConfig) {
   const base = config.url.replace(/\/$/, "");
   const fetcher = config.fetcher ?? fetch;
 
-  async function request<T>(path: string, accessToken: string, init: { method?: "GET" | "POST"; body?: string } = {}): Promise<T> {
+  async function request<T>(path: string, accessToken: string | null, init: { method?: "GET" | "POST"; body?: string; apiKey?: string } = {}): Promise<T> {
     const response = await fetcher(new URL(path, base), {
       method: init.method ?? "GET",
       headers: {
-        apikey: config.publishableKey,
-        Authorization: `Bearer ${accessToken}`,
+        apikey: init.apiKey ?? config.publishableKey,
+        ...((init.apiKey || accessToken) ? { Authorization: `Bearer ${init.apiKey ?? accessToken}` } : {}),
         Accept: "application/json",
         ...(init.body ? { "Content-Type": "application/json" } : {}),
       },
@@ -253,6 +254,287 @@ export function createSupabaseUserSchoolsReader(config: SupabaseAdapterConfig): 
         timezone: school.timezone,
         status: school.status,
       }];
+    });
+  };
+}
+
+
+export type ParentAccessCodeIssuer = (input: {
+  schoolId: string;
+  studentId: string;
+  guardianId: string;
+  codeHash: string;
+  accessToken: string;
+}) => Promise<string | null>;
+
+export type ParentAccessCodeRevoker = (input: {
+  schoolId: string;
+  codeId: string;
+  accessToken: string;
+}) => Promise<boolean>;
+
+/** Uses the staff member's verified Supabase JWT; database function rechecks school permission and guardian linkage. */
+export function createSupabaseParentAccessCodeIssuer(config: SupabaseAdapterConfig): ParentAccessCodeIssuer {
+  const api = createDataApi(config);
+  return async ({ schoolId, studentId, guardianId, codeHash, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(studentId) || !isUuid(guardianId)
+      || !/^[0-9a-f]{64}$/.test(codeHash) || accessToken.length < 20) return null;
+    const result = await api.request<unknown>("/rest/v1/rpc/issue_parent_access_code", accessToken, {
+      method: "POST",
+      body: JSON.stringify({
+        p_school_id: schoolId,
+        p_student_id: studentId,
+        p_guardian_id: guardianId,
+        p_code_hash: codeHash,
+      }),
+    });
+    return isUuid(result) ? result : null;
+  };
+}
+
+export function createSupabaseParentAccessCodeRevoker(config: SupabaseAdapterConfig): ParentAccessCodeRevoker {
+  const api = createDataApi(config);
+  return async ({ schoolId, codeId, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(codeId) || accessToken.length < 20) return false;
+    const result = await api.request<unknown>("/rest/v1/rpc/revoke_parent_access_code", accessToken, {
+      method: "POST",
+      body: JSON.stringify({ p_school_id: schoolId, p_code_id: codeId }),
+    });
+    return result === true;
+  };
+}
+
+
+export type ParentAccessVerifier = (input: {
+  studentIdNumber: string;
+  codeHash: string;
+  attemptKey: string;
+  sessionHash: string;
+}) => Promise<unknown | null>;
+
+export function createSupabaseParentAccessVerifier(config: SupabaseAdapterConfig): ParentAccessVerifier {
+  const api = createDataApi(config);
+  return async ({ studentIdNumber, codeHash, attemptKey, sessionHash }) => {
+    if (!config.secretKey || !studentIdNumber.trim() || studentIdNumber.length > 80
+      || !/^[0-9a-f]{64}$/.test(codeHash)
+      || !/^[0-9a-f]{64}$/.test(attemptKey)
+      || !/^[0-9a-f]{64}$/.test(sessionHash)) return null;
+    return await api.request<unknown>("/rest/v1/rpc/verify_parent_access", null, {
+      method: "POST",
+      apiKey: config.secretKey,
+      body: JSON.stringify({
+        p_student_id_number: studentIdNumber.trim(),
+        p_code_hash: codeHash,
+        p_attempt_key: attemptKey,
+        p_session_hash: sessionHash,
+      }),
+    });
+  };
+}
+
+export type ParentPortalSessionReader = (sessionHash: string) => Promise<unknown | null>;
+export function createSupabaseParentPortalSessionReader(config: SupabaseAdapterConfig): ParentPortalSessionReader {
+  const api = createDataApi(config);
+  return async (sessionHash) => {
+    if (!config.secretKey || !/^[0-9a-f]{64}$/.test(sessionHash)) return null;
+    return await api.request<unknown>("/rest/v1/rpc/get_parent_portal_session", null, {
+      method: "POST",
+      apiKey: config.secretKey,
+      body: JSON.stringify({ p_session_hash: sessionHash }),
+    });
+  };
+}
+
+export type ParentPortalSessionRevoker = (sessionHash: string) => Promise<boolean>;
+export function createSupabaseParentPortalSessionRevoker(config: SupabaseAdapterConfig): ParentPortalSessionRevoker {
+  const api = createDataApi(config);
+  return async (sessionHash) => {
+    if (!config.secretKey || !/^[0-9a-f]{64}$/.test(sessionHash)) return false;
+    const result = await api.request<unknown>("/rest/v1/rpc/revoke_parent_portal_session", null, {
+      method: "POST",
+      apiKey: config.secretKey,
+      body: JSON.stringify({ p_session_hash: sessionHash }),
+    });
+    return result === true;
+  };
+}
+
+
+export type FinanceInvoiceLineInput = {
+  description: string;
+  quantity: number;
+  unitAmount: number;
+  categoryId?: string;
+  feeStructureId?: string;
+};
+export type FinanceInvoiceDraftCreator = (input: {
+  schoolId: string;
+  studentId: string;
+  academicYearId: string;
+  dueDate: string | null;
+  notes: string;
+  lines: FinanceInvoiceLineInput[];
+  accessToken: string;
+}) => Promise<unknown | null>;
+export type FinanceInvoiceIssuer = (input: { schoolId: string; invoiceId: string; accessToken: string }) => Promise<boolean>;
+export type FinancePaymentRecorder = (input: {
+  schoolId: string;
+  invoiceId: string;
+  amount: number;
+  paymentMethod: string;
+  reference: string;
+  payerName: string;
+  paidAt: string | null;
+  notes: string;
+  accessToken: string;
+}) => Promise<unknown | null>;
+export type FinanceBalanceReader = (input: {
+  schoolId: string;
+  limit: number;
+  offset: number;
+  accessToken: string;
+}) => Promise<unknown | null>;
+
+/** Finance mutations use authenticated RPCs; the database rechecks permission and tenant relationships. */
+export function createSupabaseFinanceInvoiceDraftCreator(config: SupabaseAdapterConfig): FinanceInvoiceDraftCreator {
+  const api = createDataApi(config);
+  return async ({ schoolId, studentId, academicYearId, dueDate, notes, lines, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(studentId) || !isUuid(academicYearId)
+      || accessToken.length < 20 || !Array.isArray(lines) || lines.length < 1 || lines.length > 50) return null;
+    return await api.request<unknown>("/rest/v1/rpc/create_fee_invoice_draft", accessToken, {
+      method: "POST",
+      body: JSON.stringify({
+        p_school_id: schoolId,
+        p_student_id: studentId,
+        p_academic_year_id: academicYearId,
+        p_due_date: dueDate,
+        p_notes: notes,
+        p_lines: lines.map(line => ({
+          description: line.description,
+          quantity: line.quantity,
+          unitAmount: line.unitAmount,
+          categoryId: line.categoryId ?? null,
+          feeStructureId: line.feeStructureId ?? null,
+        })),
+      }),
+    });
+  };
+}
+
+export function createSupabaseFinanceInvoiceIssuer(config: SupabaseAdapterConfig): FinanceInvoiceIssuer {
+  const api = createDataApi(config);
+  return async ({ schoolId, invoiceId, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(invoiceId) || accessToken.length < 20) return false;
+    const result = await api.request<unknown>("/rest/v1/rpc/issue_fee_invoice", accessToken, {
+      method: "POST",
+      body: JSON.stringify({ p_school_id: schoolId, p_invoice_id: invoiceId }),
+    });
+    return result === true;
+  };
+}
+
+export function createSupabaseFinancePaymentRecorder(config: SupabaseAdapterConfig): FinancePaymentRecorder {
+  const api = createDataApi(config);
+  return async ({ schoolId, invoiceId, amount, paymentMethod, reference, payerName, paidAt, notes, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(invoiceId) || accessToken.length < 20
+      || !Number.isFinite(amount) || amount <= 0) return null;
+    return await api.request<unknown>("/rest/v1/rpc/record_fee_payment", accessToken, {
+      method: "POST",
+      body: JSON.stringify({
+        p_school_id: schoolId,
+        p_invoice_id: invoiceId,
+        p_amount: amount,
+        p_payment_method: paymentMethod,
+        p_reference: reference,
+        p_payer_name: payerName,
+        p_paid_at: paidAt,
+        p_notes: notes,
+      }),
+    });
+  };
+}
+
+export function createSupabaseFinanceBalanceReader(config: SupabaseAdapterConfig): FinanceBalanceReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, limit, offset, accessToken }) => {
+    if (!isUuid(schoolId) || accessToken.length < 20) return null;
+    const params = new URLSearchParams({
+      select: "school_id,invoice_id,invoice_number,student_id,academic_year_id,issue_date,due_date,status,currency_code,subtotal,adjustment_total,invoice_total,paid_total,outstanding_balance",
+      school_id: `eq.${schoolId}`,
+      status: "eq.issued",
+      order: "issue_date.desc,invoice_number.desc",
+      limit: String(limit),
+      offset: String(offset),
+    });
+    const rows = await api.request<unknown>(`/rest/v1/student_invoice_balances?${params.toString()}`, accessToken);
+    return Array.isArray(rows) ? rows : null;
+  };
+}
+
+
+export type FinanceCatalogReader = (input: { schoolId: string; accessToken: string }) => Promise<{
+  categories: unknown[];
+  structures: unknown[];
+} | null>;
+export type FinanceCategoryCreator = (input: {
+  schoolId: string; code: string; name: string; description: string; accessToken: string;
+}) => Promise<unknown | null>;
+export type FinanceStructureCreator = (input: {
+  schoolId: string; academicYearId: string; classId: string | null; categoryId: string;
+  name: string; amount: number; dueDate: string | null; isMandatory: boolean; accessToken: string;
+}) => Promise<unknown | null>;
+
+export function createSupabaseFinanceCatalogReader(config: SupabaseAdapterConfig): FinanceCatalogReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, accessToken }) => {
+    if (!isUuid(schoolId) || accessToken.length < 20) return null;
+    const categoriesQuery = new URLSearchParams({
+      select: "id,code,name,description,is_active",
+      school_id: `eq.${schoolId}`,
+      order: "name.asc",
+    });
+    const structuresQuery = new URLSearchParams({
+      select: "id,academic_year_id,class_id,category_id,name,amount,currency_code,due_date,is_mandatory,status",
+      school_id: `eq.${schoolId}`,
+      order: "name.asc",
+    });
+    const [categories, structures] = await Promise.all([
+      api.request<unknown>(`/rest/v1/fee_categories?${categoriesQuery.toString()}`, accessToken),
+      api.request<unknown>(`/rest/v1/fee_structures?${structuresQuery.toString()}`, accessToken),
+    ]);
+    return Array.isArray(categories) && Array.isArray(structures) ? { categories, structures } : null;
+  };
+}
+
+export function createSupabaseFinanceCategoryCreator(config: SupabaseAdapterConfig): FinanceCategoryCreator {
+  const api = createDataApi(config);
+  return async ({ schoolId, code, name, description, accessToken }) => {
+    if (!isUuid(schoolId) || accessToken.length < 20) return null;
+    return await api.request<unknown>("/rest/v1/rpc/create_fee_category", accessToken, {
+      method: "POST",
+      body: JSON.stringify({ p_school_id: schoolId, p_code: code, p_name: name, p_description: description }),
+    });
+  };
+}
+
+export function createSupabaseFinanceStructureCreator(config: SupabaseAdapterConfig): FinanceStructureCreator {
+  const api = createDataApi(config);
+  return async ({ schoolId, academicYearId, classId, categoryId, name, amount, dueDate, isMandatory, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(academicYearId) || !isUuid(categoryId)
+      || (classId !== null && !isUuid(classId)) || accessToken.length < 20
+      || !Number.isFinite(amount) || amount <= 0) return null;
+    return await api.request<unknown>("/rest/v1/rpc/create_fee_structure", accessToken, {
+      method: "POST",
+      body: JSON.stringify({
+        p_school_id: schoolId,
+        p_academic_year_id: academicYearId,
+        p_class_id: classId,
+        p_category_id: categoryId,
+        p_name: name,
+        p_amount: amount,
+        p_due_date: dueDate,
+        p_is_mandatory: isMandatory,
+      }),
     });
   };
 }

@@ -1,0 +1,367 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
+import { AlertCircle, CheckCircle2, CircleDollarSign, FilePlus2, RefreshCw, ReceiptText, Wallet } from "lucide-react";
+
+const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
+
+type StudentOption = { id: string; student_id_number: string; first_name: string; last_name: string; other_names?: string | null };
+type YearOption = { id: string; name: string; status: string };
+type ClassOption = { id: string; name: string; academic_year_id?: string };
+type FeeCategory = { id: string; code: string; name: string; description: string; is_active: boolean };
+type FeeStructure = { id: string; academic_year_id: string; class_id: string | null; category_id: string; name: string; amount: number; currency_code: string; due_date: string | null; is_mandatory: boolean; status: string };
+type Invoice = {
+  invoice_id: string; invoice_number: string; student_id: string; issue_date: string; due_date: string | null;
+  currency_code: string; invoice_total: number; paid_total: number; outstanding_balance: number;
+};
+type DraftInvoice = { invoice_id: string; invoice_number: string; status: string; currency_code: string; studentName: string; amount: number };
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function formatMoney(amount: number, currency: string) {
+  try { return new Intl.NumberFormat("en-MW", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount); }
+  catch { return `${currency} ${amount.toLocaleString("en-MW")}`; }
+}
+function studentName(student?: StudentOption) {
+  return student ? [student.first_name, student.other_names, student.last_name].filter(Boolean).join(" ") : "Student record";
+}
+function schoolToday() {
+  const parts = new Intl.DateTimeFormat("en", { timeZone: "Africa/Blantyre", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const part = (type: string) => parts.find(item => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
+
+export default function Finance({ schoolId, accessToken, canRead, canWrite, students, years, classes }: {
+  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean;
+  students: StudentOption[]; years: YearOption[]; classes: ClassOption[];
+}) {
+  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [invoiceSearch, setInvoiceSearch] = useState("");
+  const [invoiceFilter, setInvoiceFilter] = useState<"all" | "outstanding" | "paid" | "overdue">("all");
+  const [loading, setLoading] = useState(true);
+  const [categories, setCategories] = useState<FeeCategory[]>([]);
+  const [structures, setStructures] = useState<FeeStructure[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState("");
+  const [showFeeSetup, setShowFeeSetup] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [actionError, setActionError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [showCreate, setShowCreate] = useState(false);
+  const [draft, setDraft] = useState<DraftInvoice | null>(null);
+  const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null);
+  const [selectedStudent, setSelectedStudent] = useState("");
+  const [selectedYear, setSelectedYear] = useState("");
+  const [selectedStructureId, setSelectedStructureId] = useState("");
+  const [categoryCode, setCategoryCode] = useState("");
+  const [categoryName, setCategoryName] = useState("");
+  const [categoryDescription, setCategoryDescription] = useState("");
+  const [structureYear, setStructureYear] = useState("");
+  const [structureClass, setStructureClass] = useState("");
+  const [structureCategory, setStructureCategory] = useState("");
+  const [structureName, setStructureName] = useState("");
+  const [structureAmount, setStructureAmount] = useState("");
+  const [structureDueDate, setStructureDueDate] = useState("");
+  const [structureMandatory, setStructureMandatory] = useState(true);
+  const [description, setDescription] = useState("Tuition fees");
+  const [amount, setAmount] = useState("");
+  const [dueDate, setDueDate] = useState("");
+  const [notes, setNotes] = useState("");
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState("cash");
+  const [payerName, setPayerName] = useState("");
+  const [reference, setReference] = useState("");
+
+  const activeYear = useMemo(() => years.find(year => year.status === "active") ?? years[0], [years]);
+
+  const filteredInvoices = useMemo(() => {
+    const query = invoiceSearch.trim().toLocaleLowerCase();
+    const today = schoolToday();
+    return invoices.filter(invoice => {
+      const student = students.find(item => item.id === invoice.student_id);
+      const matchesSearch = !query || [
+        invoice.invoice_number, invoice.student_id,
+        student?.student_id_number ?? "", studentName(student),
+      ].some(value => value.toLocaleLowerCase().includes(query));
+      if (!matchesSearch) return false;
+      if (invoiceFilter === "outstanding" && invoice.outstanding_balance <= 0) return false;
+      if (invoiceFilter === "paid" && invoice.outstanding_balance > 0) return false;
+      if (invoiceFilter === "overdue" && (invoice.outstanding_balance <= 0 || !invoice.due_date || invoice.due_date >= today)) return false;
+      return true;
+    });
+  }, [invoices, students, invoiceSearch, invoiceFilter]);
+
+
+  const loadInvoices = useCallback(async () => {
+    if (!canRead) { setInvoices([]); setLoading(false); return; }
+    setLoading(true); setLoadError("");
+    try {
+      const allInvoices: Invoice[] = [];
+      let complete = false;
+      for (let offset = 0; offset < 10000; offset += 100) {
+        const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/invoices?limit=100&offset=${offset}`, {
+          headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+        });
+        if (!response.ok) throw new Error(response.status === 403 ? "Your account does not have permission to view finance records." : "Finance records could not be loaded. Please try again.");
+        const body: unknown = await response.json();
+        if (!isRecord(body) || !Array.isArray(body.data)) throw new Error("The finance response was incomplete.");
+        const parsed = body.data.filter((row): row is Invoice => isRecord(row)
+          && typeof row.invoice_id === "string" && typeof row.invoice_number === "string"
+          && typeof row.student_id === "string" && typeof row.currency_code === "string"
+          && typeof row.invoice_total === "number" && typeof row.paid_total === "number"
+          && typeof row.outstanding_balance === "number" && typeof row.issue_date === "string"
+        ).map(row => ({
+          invoice_id: row.invoice_id, invoice_number: row.invoice_number, student_id: row.student_id,
+          issue_date: row.issue_date, due_date: typeof row.due_date === "string" ? row.due_date : null,
+          currency_code: row.currency_code, invoice_total: row.invoice_total,
+          paid_total: row.paid_total, outstanding_balance: row.outstanding_balance,
+        }));
+        if (parsed.length !== body.data.length) throw new Error("EduManager received an invalid finance record.");
+        allInvoices.push(...parsed);
+        if (body.data.length < 100) { complete = true; break; }
+      }
+      if (!complete) throw new Error("This school has more than 10,000 issued invoices. Please narrow the finance report before continuing.");
+      setInvoices(allInvoices);
+    } catch (error) {
+      setLoadError(error instanceof Error ? error.message : "Finance records could not be loaded.");
+    } finally { setLoading(false); }
+  }, [schoolId, accessToken, canRead]);
+
+  useEffect(() => { void loadInvoices(); }, [loadInvoices]);
+
+  const loadCatalog = useCallback(async () => {
+    if (!canRead) { setCategories([]); setStructures([]); return; }
+    setCatalogLoading(true); setCatalogError("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/catalog`, {
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+      });
+      if (!response.ok) throw new Error("Fee categories and structures could not be loaded.");
+      const body: unknown = await response.json();
+      if (!isRecord(body) || !isRecord(body.data) || !Array.isArray(body.data.categories) || !Array.isArray(body.data.structures)) {
+        throw new Error("The fee setup response was incomplete.");
+      }
+      const nextCategories = body.data.categories.filter((row): row is FeeCategory => isRecord(row)
+        && typeof row.id === "string" && typeof row.code === "string" && typeof row.name === "string"
+        && typeof row.description === "string" && typeof row.is_active === "boolean");
+      const nextStructures = body.data.structures.filter((row): row is FeeStructure => isRecord(row)
+        && typeof row.id === "string" && typeof row.academic_year_id === "string"
+        && (typeof row.class_id === "string" || row.class_id === null)
+        && typeof row.category_id === "string" && typeof row.name === "string"
+        && typeof row.amount === "number" && typeof row.currency_code === "string"
+        && typeof row.is_mandatory === "boolean" && typeof row.status === "string"
+        && (typeof row.due_date === "string" || row.due_date === null));
+      if (nextCategories.length !== body.data.categories.length || nextStructures.length !== body.data.structures.length) {
+        throw new Error("EduManager received invalid fee setup records.");
+      }
+      setCategories(nextCategories); setStructures(nextStructures);
+    } catch (error) {
+      setCatalogError(error instanceof Error ? error.message : "Fee setup could not be loaded.");
+    } finally { setCatalogLoading(false); }
+  }, [schoolId, accessToken, canRead]);
+
+  useEffect(() => { void loadCatalog(); }, [loadCatalog]);
+  useEffect(() => {
+    setSelectedStudent(""); setSelectedYear(activeYear?.id ?? ""); setSelectedStructureId(""); setStructureYear(activeYear?.id ?? ""); setStructureCategory(""); setDraft(null); setPaymentInvoice(null);
+  }, [schoolId, activeYear?.id]);
+
+  const outstandingTotal = invoices.reduce((total, invoice) => total + invoice.outstanding_balance, 0);
+  const paidTotal = invoices.reduce((total, invoice) => total + invoice.paid_total, 0);
+  const currency = invoices[0]?.currency_code ?? structures[0]?.currency_code ?? "MWK";
+
+
+  async function createCategory(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setActionError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/categories`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ code: categoryCode.trim(), name: categoryName.trim(), description: categoryDescription.trim() }),
+      });
+      const body: unknown = await response.json();
+      if (!response.ok || !isRecord(body) || !isRecord(body.data)) {
+        throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The fee category could not be created.");
+      }
+      setNotice(`Fee category ${categoryName.trim()} created.`);
+      setCategoryCode(""); setCategoryName(""); setCategoryDescription("");
+      await loadCatalog();
+    } catch (error) { setActionError(error instanceof Error ? error.message : "The fee category could not be created."); }
+    finally { setBusy(false); }
+  }
+
+  async function createStructure(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setActionError(""); setNotice("");
+    const parsedAmount = Number(structureAmount);
+    if (!structureYear || !structureCategory || !structureName.trim() || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setBusy(false); setActionError("Complete the academic year, category, name and amount."); return;
+    }
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/structures`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          academicYearId: structureYear, classId: structureClass || null, categoryId: structureCategory,
+          name: structureName.trim(), amount: parsedAmount, dueDate: structureDueDate || null, isMandatory: structureMandatory,
+        }),
+      });
+      const body: unknown = await response.json();
+      if (!response.ok || !isRecord(body) || !isRecord(body.data)) {
+        throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The fee structure could not be created.");
+      }
+      setNotice(`Fee structure ${structureName.trim()} created.`);
+      setStructureName(""); setStructureAmount(""); setStructureDueDate("");
+      await loadCatalog();
+    } catch (error) { setActionError(error instanceof Error ? error.message : "The fee structure could not be created."); }
+    finally { setBusy(false); }
+  }
+
+  async function createDraft(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setActionError(""); setNotice("");
+    const parsedAmount = Number(amount);
+    const selectedStructure = structures.find(structure => structure.id === selectedStructureId && structure.academic_year_id === selectedYear && structure.status === "active");
+    if (!selectedStudent || !selectedYear || !description.trim() || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setBusy(false); setActionError("Complete the student, academic year, description and amount."); return;
+    }
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/invoices`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          studentId: selectedStudent, academicYearId: selectedYear, dueDate: dueDate || null, notes,
+          lines: [{ description: description.trim(), quantity: 1, unitAmount: parsedAmount, ...(selectedStructure ? { categoryId: selectedStructure.category_id, feeStructureId: selectedStructure.id } : {}) }],
+        }),
+      });
+      const body: unknown = await response.json();
+      if (!response.ok || !isRecord(body) || !isRecord(body.data)
+        || typeof body.data.invoice_id !== "string" || typeof body.data.invoice_number !== "string") {
+        throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The draft invoice could not be created.");
+      }
+      setDraft({ invoice_id: body.data.invoice_id, invoice_number: body.data.invoice_number, status: "draft", currency_code: typeof body.data.currency_code === "string" ? body.data.currency_code : currency, studentName: studentName(students.find(student => student.id === selectedStudent)), amount: parsedAmount });
+      setNotice(`Draft ${body.data.invoice_number} created. Review it, then issue it when ready.`);
+      setShowCreate(false); setAmount(""); setNotes(""); setSelectedStructureId("");
+    } catch (error) { setActionError(error instanceof Error ? error.message : "The draft invoice could not be created."); }
+    finally { setBusy(false); }
+  }
+
+  async function issueDraft() {
+    if (!draft) return;
+    setBusy(true); setActionError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/invoices/${encodeURIComponent(draft.invoice_id)}/issue`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+      });
+      const body: unknown = await response.json();
+      if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The invoice could not be issued.");
+      setNotice(`Invoice ${draft.invoice_number} has been issued.`); setDraft(null); await loadInvoices();
+    } catch (error) { setActionError(error instanceof Error ? error.message : "The invoice could not be issued."); }
+    finally { setBusy(false); }
+  }
+
+  async function recordPayment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!paymentInvoice) return;
+    setBusy(true); setActionError(""); setNotice("");
+    const parsedAmount = Number(paymentAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || parsedAmount > paymentInvoice.outstanding_balance) {
+      setBusy(false); setActionError("Enter an amount greater than zero and no more than the outstanding balance."); return;
+    }
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/payments`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ invoiceId: paymentInvoice.invoice_id, amount: parsedAmount, paymentMethod, payerName, reference }),
+      });
+      const body: unknown = await response.json();
+      if (!response.ok || !isRecord(body) || !isRecord(body.data)) {
+        throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The payment could not be recorded.");
+      }
+      const receipt = typeof body.data.receipt_number === "string" ? body.data.receipt_number : "Receipt issued";
+      setNotice(`Payment recorded successfully. Receipt: ${receipt}.`);
+      setPaymentInvoice(null); setPaymentAmount(""); setPayerName(""); setReference("");
+      await loadInvoices();
+    } catch (error) { setActionError(error instanceof Error ? error.message : "The payment could not be recorded."); }
+    finally { setBusy(false); }
+  }
+
+  if (!canRead) return <section className="workspace-card"><div className="workspace-empty"><span><Wallet size={21} /></span><strong>Finance overview is restricted</strong><p>Your current school permissions do not include finance:read. Ask the school administrator to update your access.</p></div></section>;
+
+  return <div className="finance-workspace">
+    <div className="finance-summary-grid">
+      <article className="workspace-card"><span><CircleDollarSign size={18} /></span><div><small>Outstanding balance</small><strong>{formatMoney(outstandingTotal, currency)}</strong></div></article>
+      <article className="workspace-card"><span><Wallet size={18} /></span><div><small>Payments allocated</small><strong>{formatMoney(paidTotal, currency)}</strong></div></article>
+      <article className="workspace-card"><span><ReceiptText size={18} /></span><div><small>Issued invoices</small><strong>{invoices.length}</strong></div></article>
+    </div>
+
+    {notice && <div className="finance-message finance-success"><CheckCircle2 size={16} />{notice}</div>}
+    {actionError && <div className="finance-message finance-error"><AlertCircle size={16} />{actionError}</div>}
+    {draft && <section className="workspace-card finance-draft-card"><div><span className="workspace-eyebrow">DRAFT READY</span><h2>{draft.invoice_number}</h2><p>{draft.studentName} · {formatMoney(draft.amount, draft.currency_code)}. This invoice is still a draft. Issuing it will make it visible in the parent fee statement and lock its line items.</p></div><div className="finance-draft-actions"><button className="workspace-secondary" onClick={() => setDraft(null)} disabled={busy}>Keep as draft</button><button className="workspace-primary" onClick={() => void issueDraft()} disabled={busy}>{busy ? "Issuing…" : "Issue invoice"}</button></div></section>}
+
+
+    {showFeeSetup && <section className="workspace-card finance-form-card">
+      <div className="workspace-card-heading"><div><h2>Fee setup</h2><p>Create reusable categories and school or class-level fee structures</p></div><button className="workspace-secondary" onClick={() => setShowFeeSetup(false)}>Close</button></div>
+      {catalogError && <div className="finance-message finance-error"><AlertCircle size={16} />{catalogError}</div>}
+      {catalogLoading ? <div className="workspace-loading"><span className="loading-spinner" />Loading fee setup…</div> : <div className="finance-setup-grid">
+        <div className="finance-setup-column">
+          <h3>Fee categories</h3>
+          {categories.length ? <ul className="finance-category-list">{categories.map(category => <li key={category.id}><span><strong>{category.name}</strong><small>{category.code} · {category.description || "No description"}</small></span><em>{category.is_active ? "Active" : "Inactive"}</em></li>)}</ul> : <p className="finance-empty-note">No fee categories yet.</p>}
+          {canWrite && <form className="finance-form finance-single-column" onSubmit={createCategory}>
+            <label>Category code<input required minLength={2} maxLength={32} pattern="[A-Za-z0-9_-]+" value={categoryCode} onChange={event => setCategoryCode(event.target.value)} placeholder="e.g. TUITION" /></label>
+            <label>Category name<input required minLength={2} maxLength={100} value={categoryName} onChange={event => setCategoryName(event.target.value)} placeholder="e.g. Tuition fees" /></label>
+            <label>Description (optional)<input maxLength={500} value={categoryDescription} onChange={event => setCategoryDescription(event.target.value)} /></label>
+            <div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Create category"}</button></div>
+          </form>}
+        </div>
+        <div className="finance-setup-column">
+          <h3>Fee structures</h3>
+          {structures.length ? <ul className="finance-category-list">{structures.map(structure => <li key={structure.id}><span><strong>{structure.name}</strong><small>{years.find(year => year.id === structure.academic_year_id)?.name ?? "Academic year"} · {(structure.class_id ? classes.find(item => item.id === structure.class_id)?.name ?? "Class-specific" : "All classes")} · {categories.find(item => item.id === structure.category_id)?.name ?? "Category"}</small></span><em>{formatMoney(structure.amount, structure.currency_code)} · {structure.status}</em></li>)}</ul> : <p className="finance-empty-note">No fee structures yet.</p>}
+          {canWrite && <form className="finance-form finance-single-column" onSubmit={createStructure}>
+            <label>Academic year<select required value={structureYear} onChange={event => setStructureYear(event.target.value)}><option value="">Select year</option>{years.filter(year => ["active", "planned"].includes(year.status)).map(year => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label>
+            <label>Fee category<select required value={structureCategory} onChange={event => setStructureCategory(event.target.value)}><option value="">Select category</option>{categories.filter(category => category.is_active).map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
+            <label>Class (optional)<select value={structureClass} onChange={event => setStructureClass(event.target.value)}><option value="">All classes</option>{classes.filter(item => !item.academic_year_id || item.academic_year_id === structureYear).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+            <label>Structure name<input required minLength={2} maxLength={120} value={structureName} onChange={event => setStructureName(event.target.value)} placeholder="e.g. Standard 1 tuition" /></label>
+            <label>Amount (school currency)<input required type="number" min="0.01" step="0.01" value={structureAmount} onChange={event => setStructureAmount(event.target.value)} /></label>
+            <label>Due date (optional)<input type="date" value={structureDueDate} onChange={event => setStructureDueDate(event.target.value)} /></label>
+            <label className="finance-checkbox-label"><input type="checkbox" checked={structureMandatory} onChange={event => setStructureMandatory(event.target.checked)} /> Mandatory fee</label>
+            <div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy || !categories.some(category => category.is_active)}>{busy ? "Saving…" : "Create structure"}</button></div>
+          </form>}
+        </div>
+      </div>}
+    </section>}
+
+    <section className="workspace-card finance-invoice-card">
+      <div className="workspace-card-heading"><div><h2>Student invoices</h2><p>Issued invoices and their live outstanding balances</p></div><div className="finance-heading-actions"><button className="workspace-secondary" onClick={() => setShowFeeSetup(value => !value)}>Fee setup</button><button className="workspace-secondary" onClick={() => void loadInvoices()} disabled={loading}><RefreshCw size={14} /> Refresh</button>{canWrite && <button className="workspace-primary compact" onClick={() => { setActionError(""); setShowCreate(value => !value); setSelectedYear(activeYear?.id ?? ""); }}><FilePlus2 size={15} /> Create invoice</button>}</div></div>
+      {!canWrite && <p className="finance-read-only-note">You have read-only finance access.</p>}
+      {loading ? <div className="workspace-loading"><span className="loading-spinner" />Loading invoices…</div>
+        : loadError ? <div className="workspace-error"><strong>Finance records unavailable</strong><p>{loadError}</p><button onClick={() => void loadInvoices()}>Try again</button></div>
+        : invoices.length ? <><div className="finance-invoice-filters">
+        <label className="finance-search-field"><span>Search invoices</span><input type="search" value={invoiceSearch} onChange={event => setInvoiceSearch(event.target.value)} placeholder="Invoice number, student name or ID" /></label>
+        <label><span>Show</span><select value={invoiceFilter} onChange={event => setInvoiceFilter(event.target.value as typeof invoiceFilter)}><option value="all">All invoices</option><option value="outstanding">Outstanding</option><option value="paid">Fully paid</option><option value="overdue">Overdue</option></select></label>
+        <small>{filteredInvoices.length} of {invoices.length} invoices</small>
+      </div><div className="workspace-table-wrap"><table><thead><tr><th>INVOICE</th><th>STUDENT</th><th>ISSUED</th><th>TOTAL</th><th>PAID</th><th>OUTSTANDING</th><th>ACTION</th></tr></thead><tbody>{filteredInvoices.map(invoice => {
+          const student = students.find(item => item.id === invoice.student_id);
+          return <tr key={invoice.invoice_id}><td><strong>{invoice.invoice_number}</strong></td><td>{studentName(student)}<small className="finance-student-id">{student?.student_id_number ?? invoice.student_id}</small></td><td>{invoice.issue_date}</td><td>{formatMoney(invoice.invoice_total, invoice.currency_code)}</td><td>{formatMoney(invoice.paid_total, invoice.currency_code)}</td><td><strong>{formatMoney(invoice.outstanding_balance, invoice.currency_code)}</strong></td><td>{canWrite && invoice.outstanding_balance > 0 && <button className="finance-table-action" onClick={() => { setPaymentInvoice(invoice); setPaymentAmount(String(invoice.outstanding_balance)); setActionError(""); }}>Record payment</button>}</td></tr>;
+        })}{filteredInvoices.length === 0 && <tr><td colSpan={7} className="finance-no-results">No invoices match your search or selected filter.</td></tr>}</tbody></table></div></>
+        : <div className="workspace-empty"><span><ReceiptText size={21} /></span><strong>No issued invoices yet</strong><p>Once your school creates and issues fee invoices, balances and payments will appear here. EduManager does not display sample finance figures.</p>{canWrite && <button onClick={() => { setShowCreate(true); setSelectedYear(activeYear?.id ?? ""); }}><FilePlus2 size={15} /> Create first invoice</button>}</div>}
+    </section>
+
+    {showCreate && <section className="workspace-card finance-form-card"><div className="workspace-card-heading"><div><h2>Create a fee invoice</h2><p>Start with a draft. Review it before issuing it to the student account.</p></div><button className="workspace-secondary" onClick={() => setShowCreate(false)}>Close</button></div>
+      {(!students.length || !years.length) ? <p className="finance-read-only-note">An active student and academic year are required. Make sure your account has student-record access and the school has completed its academic setup.</p>
+        : <form className="finance-form" onSubmit={createDraft}>
+          <label>Student<select required value={selectedStudent} onChange={event => setSelectedStudent(event.target.value)}><option value="">Select student</option>{students.filter(student => student).map(student => <option key={student.id} value={student.id}>{studentName(student)} · {student.student_id_number}</option>)}</select></label>
+          <label>Academic year<select required value={selectedYear} onChange={event => { setSelectedYear(event.target.value); setSelectedStructureId(""); }}><option value="">Select year</option>{years.filter(year => ["active", "planned"].includes(year.status)).map(year => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label>
+          <label>Fee structure (optional)<select value={selectedStructureId} onChange={event => { const id = event.target.value; setSelectedStructureId(id); const selected = structures.find(item => item.id === id); if (selected) { setDescription(selected.name); setAmount(String(selected.amount)); } }}><option value="">Manual fee line</option>{structures.filter(item => item.status === "active" && item.academic_year_id === selectedYear).map(item => <option key={item.id} value={item.id}>{item.name} · {(item.class_id ? classes.find(entry => entry.id === item.class_id)?.name ?? "Class-specific" : "All classes")} · {formatMoney(item.amount, item.currency_code)}</option>)}</select></label>
+          <label>Fee description<input required maxLength={200} value={description} onChange={event => { setDescription(event.target.value); setSelectedStructureId(""); }} /></label>
+          <label>Amount ({currency})<input required type="number" min="0.01" step="0.01" value={amount} onChange={event => { setAmount(event.target.value); setSelectedStructureId(""); }} placeholder="e.g. 125000" /></label>
+          <label>Due date (optional)<input type="date" value={dueDate} onChange={event => setDueDate(event.target.value)} /></label>
+          <label>Notes (optional)<input maxLength={1000} value={notes} onChange={event => setNotes(event.target.value)} /></label>
+          <div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy}>{busy ? "Creating draft…" : "Create draft invoice"}</button></div>
+        </form>}
+    </section>}
+
+    {paymentInvoice && <section className="workspace-card finance-form-card"><div className="workspace-card-heading"><div><h2>Record a payment</h2><p>{paymentInvoice.invoice_number} · Outstanding {formatMoney(paymentInvoice.outstanding_balance, paymentInvoice.currency_code)}</p></div><button className="workspace-secondary" onClick={() => setPaymentInvoice(null)}>Close</button></div>
+      <form className="finance-form" onSubmit={recordPayment}>
+        <label>Amount received<input required type="number" min="0.01" max={paymentInvoice.outstanding_balance} step="0.01" value={paymentAmount} onChange={event => setPaymentAmount(event.target.value)} /></label>
+        <label>Payment method<select value={paymentMethod} onChange={event => setPaymentMethod(event.target.value)}><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option><option value="mobile_money">Mobile money</option><option value="cheque">Cheque</option><option value="other">Other</option></select></label>
+        <label>Payer name (optional)<input maxLength={160} value={payerName} onChange={event => setPayerName(event.target.value)} /></label>
+        <label>Reference (optional)<input maxLength={160} value={reference} onChange={event => setReference(event.target.value)} /></label>
+        <div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy}>{busy ? "Recording…" : "Record payment"}</button></div>
+      </form>
+    </section>}
+  </div>;
+}
