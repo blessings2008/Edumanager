@@ -13,7 +13,7 @@ import {
   createSupabaseParentAccessCodeRevoker,
   createSupabaseParentAccessVerifier,
   createSupabaseParentPortalSessionReader,
-  createSupabaseParentPortalSessionRevoker,
+  createSupabaseParentPortalSessionRevoker,\n  createSupabaseFinanceBalanceReader,\n  createSupabaseFinanceInvoiceDraftCreator,\n  createSupabaseFinanceInvoiceIssuer,\n  createSupabaseFinancePaymentRecorder,
 } from "../src/persistence/supabase-adapters.js";
 
 
@@ -454,4 +454,80 @@ test("parent verification adapters fail closed without a server-only Supabase se
   assert.equal(await reader("c".repeat(64)), null);
   assert.equal(await revoker("c".repeat(64)), false);
   assert.equal(calls, 0);
+});
+
+
+test("finance adapters use the authenticated staff token and school-scoped RPC arguments", async () => {
+  const calls: Array<{ url: string; method: string; authorization: string | null; body: unknown }> = [];
+  const fetcher = async (input: string | URL, init?: RequestInit) => {
+    calls.push({
+      url: String(input),
+      method: init?.method ?? "GET",
+      authorization: new Headers(init?.headers).get("Authorization"),
+      body: init?.body ? JSON.parse(String(init.body)) : null,
+    });
+    if (String(input).includes("create_fee_invoice_draft")) return jsonResponse({ invoice_id: "a5000000-0000-4000-8000-000000000005", invoice_number: "INV-2026-00000001" });
+    if (String(input).includes("issue_fee_invoice")) return jsonResponse(true);
+    if (String(input).includes("record_fee_payment")) return jsonResponse({ receipt_number: "EDU-2026-00000001" });
+    return jsonResponse([]);
+  };
+  const creator = createSupabaseFinanceInvoiceDraftCreator({ ...config, fetcher });
+  const issuer = createSupabaseFinanceInvoiceIssuer({ ...config, fetcher });
+  const recorder = createSupabaseFinancePaymentRecorder({ ...config, fetcher });
+  const schoolId = "a2000000-0000-4000-8000-000000000002";
+  const studentId = "a3000000-0000-4000-8000-000000000003";
+  const yearId = "a4000000-0000-4000-8000-000000000004";
+  const invoiceId = "a5000000-0000-4000-8000-000000000005";
+  const token = "verified.staff.access.token.value";
+
+  const draft = await creator({
+    schoolId, studentId, academicYearId: yearId, dueDate: "2026-12-31", notes: "Term fees",
+    lines: [{ description: "Tuition", quantity: 1, unitAmount: 125000 }], accessToken: token,
+  });
+  assert.deepEqual(draft, { invoice_id: invoiceId, invoice_number: "INV-2026-00000001" });
+  assert.equal(await issuer({ schoolId, invoiceId, accessToken: token }), true);
+  assert.deepEqual(await recorder({
+    schoolId, invoiceId, amount: 25000, paymentMethod: "cash", reference: "CASH-1",
+    payerName: "Parent", paidAt: null, notes: "", accessToken: token,
+  }), { receipt_number: "EDU-2026-00000001" });
+
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every(call => call.method === "POST"));
+  assert.ok(calls.every(call => call.authorization === `Bearer ${token}`));
+  assert.deepEqual(calls[0].body, {
+    p_school_id: schoolId, p_student_id: studentId, p_academic_year_id: yearId,
+    p_due_date: "2026-12-31", p_notes: "Term fees",
+    p_lines: [{ description: "Tuition", quantity: 1, unitAmount: 125000, categoryId: null, feeStructureId: null }],
+  });
+  assert.deepEqual(calls[1].body, { p_school_id: schoolId, p_invoice_id: invoiceId });
+  assert.deepEqual(calls[2].body, {
+    p_school_id: schoolId, p_invoice_id: invoiceId, p_amount: 25000,
+    p_payment_method: "cash", p_reference: "CASH-1", p_payer_name: "Parent",
+    p_paid_at: null, p_notes: "",
+  });
+});
+
+test("finance balance reader filters by the resolved school and pagination", async () => {
+  let requestedUrl = "";
+  let authorization = "";
+  const reader = createSupabaseFinanceBalanceReader({
+    ...config,
+    fetcher: async (input, init) => {
+      requestedUrl = String(input);
+      authorization = new Headers(init?.headers).get("Authorization") ?? "";
+      return jsonResponse([{ invoice_id: "invoice-a", outstanding_balance: 100 }]);
+    },
+  });
+  const result = await reader({
+    schoolId: "a2000000-0000-4000-8000-000000000002",
+    limit: 25, offset: 50, accessToken: "verified.staff.access.token.value",
+  });
+  const url = new URL(requestedUrl);
+  assert.equal(url.pathname, "/rest/v1/student_invoice_balances");
+  assert.equal(url.searchParams.get("school_id"), "eq.a2000000-0000-4000-8000-000000000002");
+  assert.equal(url.searchParams.get("status"), "eq.issued");
+  assert.equal(url.searchParams.get("limit"), "25");
+  assert.equal(url.searchParams.get("offset"), "50");
+  assert.equal(authorization, "Bearer verified.staff.access.token.value");
+  assert.deepEqual(result, [{ invoice_id: "invoice-a", outstanding_balance: 100 }]);
 });
