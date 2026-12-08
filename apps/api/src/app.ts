@@ -1,20 +1,22 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import type { ApiConfig } from "./config.js";
+import { createHash } from "node:crypto";
 import { parseAuthenticatedPrincipal, type AuthenticationAdapter } from "./domain/authentication.js";
 import { parseTenantRequestContext, type TenantContextResolver } from "./domain/tenant-authorization.js";
 import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } from "./domain/school-profile.js";
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
-import { createHash } from "node:crypto";
-import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator } from "./persistence/supabase-adapters.js";
-import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken } from "./domain/parent-access.js";
+
+import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer } from "./persistence/supabase-adapters.js";
+import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
 export type ParentPortalSessionReader = (sessionHash: string) => Promise<unknown | null>;
 export type ParentPortalSessionRevoker = (sessionHash: string) => Promise<boolean>;
 export type ParentAccessCodeIssuer = (input: { schoolId: string; studentId: string; guardianId: string; codeHash: string; accessToken: string }) => Promise<string | null>;
 export type ParentAccessCodeRevoker = (input: { schoolId: string; codeId: string; accessToken: string }) => Promise<boolean>;
+export type ParentPinSetter = (input: { studentIdNumber: string; activationHash: string; pinHash: string; attemptKey: string }) => Promise<boolean>;
 
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
@@ -27,6 +29,7 @@ export interface ApiDependencies {
   revokeParentPortalSession?: ParentPortalSessionRevoker;
   issueParentAccessCode?: ParentAccessCodeIssuer;
   revokeParentAccessCode?: ParentAccessCodeRevoker;
+  setParentPin?: ParentPinSetter;
   readFinanceBalances?: FinanceBalanceReader;
   createFinanceInvoiceDraft?: FinanceInvoiceDraftCreator;
   issueFinanceInvoice?: FinanceInvoiceIssuer;
@@ -34,6 +37,9 @@ export interface ApiDependencies {
   readFinanceCatalog?: FinanceCatalogReader;
   createFinanceCategory?: FinanceCategoryCreator;
   createFinanceStructure?: FinanceStructureCreator;
+  readFinanceAdjustments?: FinanceAdjustmentReader;
+  createFinanceAdjustment?: FinanceAdjustmentCreator;
+  reviewFinanceAdjustment?: FinanceAdjustmentReviewer;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -181,6 +187,41 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     return reply.code(200).send({ data: { signedOut: true } });
   });
 
+  app.post("/api/v1/parent/access/setup", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    reply.header("Pragma", "no-cache");
+    const body: unknown = request.body;
+    if (!isRecord(body) || typeof body.studentIdNumber !== "string"
+      || typeof body.activationCode !== "string" || typeof body.pin !== "string"
+      || typeof body.confirmPin !== "string") {
+      return reply.code(400).send({ error: "Bad Request", message: "Enter your student ID, school setup code and new PIN." });
+    }
+    const studentIdNumber = body.studentIdNumber.trim();
+    const activationCode = body.activationCode.trim();
+    const pin = body.pin.trim();
+    const confirmPin = body.confirmPin.trim();
+    if (!studentIdNumber || studentIdNumber.length > 80 || activationCode.length < 12 || activationCode.length > 160
+      || !/^\d{4,8}$/.test(pin) || pin !== confirmPin) {
+      return reply.code(400).send({ error: "Bad Request", message: "Use the setup code from your school and enter matching PINs containing 4 to 8 digits." });
+    }
+    if (!config.supabaseSecretKey) return reply.code(503).send({ error: "Service Unavailable", message: "Parent access is not configured." });
+    const setter = dependencies.setParentPin;
+    if (!setter) return reply.code(503).send({ error: "Service Unavailable", message: "Parent PIN setup is not configured." });
+    try {
+      const success = await setter({
+        studentIdNumber,
+        activationHash: createHash("sha256").update(activationCode, "utf8").digest("hex"),
+        pinHash: hashParentPin(pin, config.supabaseSecretKey),
+        attemptKey: createParentAttemptKey(studentIdNumber, "global"),
+      });
+      if (!success) return reply.code(400).send({ error: "Bad Request", message: "We couldn't set up access with those details. Check the student ID and setup code, then try again." });
+      return reply.code(200).send({ data: { pinSet: true } });
+    } catch (error) {
+      request.log.error({ err: error }, "Parent PIN setup failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Parent PIN setup is temporarily unavailable." });
+    }
+  });
+
   app.post("/api/v1/parent/access/verify", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     reply.header("Pragma", "no-cache");
@@ -194,7 +235,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
     const studentIdNumber = input.studentIdNumber.trim();
     const accessCode = input.accessCode.trim();
-    if (!studentIdNumber || studentIdNumber.length > 80 || accessCode.length < 12 || accessCode.length > 160) {
+    if (!studentIdNumber || studentIdNumber.length > 80 || !/^\d{4,8}$/.test(accessCode)) {
       return reply.code(400).send({ error: "Bad Request", message: "Enter a valid student ID number and Parent Access Code." });
     }
     const verifier = dependencies.verifyParentAccess;
@@ -203,8 +244,9 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
     const sessionToken = generateParentSessionToken();
     const sessionHash = hashParentSessionToken(sessionToken);
-    const attemptKey = createParentAttemptKey(studentIdNumber, request.ip);
-    const codeHash = createHash("sha256").update(accessCode, "utf8").digest("hex");
+    const attemptKey = createParentAttemptKey(studentIdNumber, "global");
+    if (!config.supabaseSecretKey) return reply.code(503).send({ error: "Service Unavailable", message: "Parent access is not configured." });
+    const codeHash = hashParentPin(accessCode, config.supabaseSecretKey);
     let result: unknown | null;
     try {
       result = await verifier({ studentIdNumber, codeHash, attemptKey, sessionHash });
@@ -546,6 +588,98 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
   });
 
+
+  app.get("/api/v1/schools/:schoolId/finance/adjustments", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:read")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to view fee adjustments." });
+    }
+    const page = parseSchoolRecordPage(request.query);
+    if (!page) return reply.code(400).send({ error: "Bad Request", message: "Pagination must use limit 1–100 and offset 0–1000000." });
+    const reader = dependencies.readFinanceAdjustments;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee adjustment access is not configured." });
+    try {
+      const rows = await reader({ schoolId: context.schoolId, ...page, accessToken });
+      if (!Array.isArray(rows)) throw new Error("Invalid adjustment response");
+      return { data: rows, pagination: page };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance adjustment reader failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Fee adjustments are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/invoices/:invoiceId/adjustments", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to create fee adjustments." });
+    }
+    const params = request.params as Record<string, unknown>;
+    const body = request.body;
+    const types = ["scholarship", "discount", "waiver", "credit", "debit"];
+    if (typeof params.invoiceId !== "string" || !financeUuid.test(params.invoiceId)
+      || !isRecord(body) || typeof body.adjustmentType !== "string" || !types.includes(body.adjustmentType)
+      || typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount <= 0
+      || body.amount > 100000000000 || Math.round(body.amount * 100) !== body.amount * 100
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
+      return reply.code(400).send({ error: "Bad Request", message: "Enter a valid adjustment type, amount and reason." });
+    }
+    const creator = dependencies.createFinanceAdjustment;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee adjustment creation is not configured." });
+    try {
+      const result = await creator({
+        schoolId: context.schoolId, invoiceId: params.invoiceId,
+        adjustmentType: body.adjustmentType, amount: body.amount, reason: body.reason.trim(), accessToken,
+      });
+      if (!isRecord(result) || typeof result.adjustment_id !== "string") {
+        return reply.code(503).send({ error: "Service Unavailable", message: "The fee adjustment could not be created." });
+      }
+      return reply.code(201).send({ data: result });
+    } catch (error) {
+      request.log.error({ err: error }, "Finance adjustment creation failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The fee adjustment could not be created." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/adjustments/:adjustmentId/review", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to review fee adjustments." });
+    }
+    const params = request.params as Record<string, unknown>;
+    const body = request.body;
+    if (typeof params.adjustmentId !== "string" || !financeUuid.test(params.adjustmentId)
+      || !isRecord(body) || !["approved", "rejected"].includes(String(body.decision))
+      || (body.reviewNote !== undefined && typeof body.reviewNote !== "string")
+      || (typeof body.reviewNote === "string" && body.reviewNote.length > 500)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Choose approve or reject and provide a valid review note." });
+    }
+    const reviewer = dependencies.reviewFinanceAdjustment;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reviewer || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee adjustment review is not configured." });
+    try {
+      const reviewed = await reviewer({
+        schoolId: context.schoolId, adjustmentId: params.adjustmentId,
+        decision: body.decision as "approved" | "rejected",
+        reviewNote: typeof body.reviewNote === "string" ? body.reviewNote.trim() : "", accessToken,
+      });
+      if (!reviewed) return reply.code(409).send({ error: "Conflict", message: "This adjustment is no longer pending or cannot be reviewed." });
+      return { data: { reviewed: true } };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance adjustment review failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The fee adjustment could not be reviewed." });
+    }
+  });
 
   app.get("/api/v1/schools/:schoolId/finance/catalog", {
     preHandler: [requireAuthentication, requireTenantContext],

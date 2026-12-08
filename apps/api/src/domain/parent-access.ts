@@ -1,4 +1,4 @@
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 
 export interface GeneratedParentAccessCode {
   code: string;
@@ -21,9 +21,14 @@ export function hashParentSessionToken(token: string): string {
   return createHash("sha256").update(token, "utf8").digest("hex");
 }
 
-/** The database stores only this digest, never the raw student ID or IP. */
+/** The database stores only this digest, never the raw student ID or caller scope. */
 export function createParentAttemptKey(studentIdNumber: string, clientIp: string): string {
   return createHash("sha256")
     .update(`${studentIdNumber.trim().toLowerCase()}\u0000${clientIp}`, "utf8")
     .digest("hex");
+}
+
+/** Keyed digest for short parent PINs. A database-only leak cannot be used to brute-force PINs without the server-side pepper. */
+export function hashParentPin(pin: string, pepper: string): string {
+  return createHmac("sha256", pepper).update(pin, "utf8").digest("hex");
 }

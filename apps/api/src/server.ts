@@ -8,6 +8,7 @@ import {
   createSupabaseTenantContextResolver,
   createSupabaseParentAccessCodeIssuer,
   createSupabaseParentAccessCodeRevoker,
+  createSupabaseParentPinSetter,
   createSupabaseParentAccessVerifier,
   createSupabaseParentPortalSessionReader,
   createSupabaseParentPortalSessionRevoker,
@@ -18,6 +19,9 @@ import {
   createSupabaseFinanceCatalogReader,
   createSupabaseFinanceCategoryCreator,
   createSupabaseFinanceStructureCreator,
+  createSupabaseFinanceAdjustmentReader,
+  createSupabaseFinanceAdjustmentCreator,
+  createSupabaseFinanceAdjustmentReviewer,
 } from "./persistence/supabase-adapters.js";
 
 const config = readConfig();
@@ -37,6 +41,7 @@ const app = buildApp(config, true, supabase ? {
   listUserSchools: createSupabaseUserSchoolsReader(supabase),
   issueParentAccessCode: createSupabaseParentAccessCodeIssuer(supabase),
   revokeParentAccessCode: createSupabaseParentAccessCodeRevoker(supabase),
+  setParentPin: createSupabaseParentPinSetter(supabase),
   readFinanceBalances: createSupabaseFinanceBalanceReader(supabase),
   createFinanceInvoiceDraft: createSupabaseFinanceInvoiceDraftCreator(supabase),
   issueFinanceInvoice: createSupabaseFinanceInvoiceIssuer(supabase),
@@ -44,6 +49,9 @@ const app = buildApp(config, true, supabase ? {
   readFinanceCatalog: createSupabaseFinanceCatalogReader(supabase),
   createFinanceCategory: createSupabaseFinanceCategoryCreator(supabase),
   createFinanceStructure: createSupabaseFinanceStructureCreator(supabase),
+  readFinanceAdjustments: createSupabaseFinanceAdjustmentReader(supabase),
+  createFinanceAdjustment: createSupabaseFinanceAdjustmentCreator(supabase),
+  reviewFinanceAdjustment: createSupabaseFinanceAdjustmentReviewer(supabase),
   ...(supabase.secretKey ? {
     verifyParentAccess: createSupabaseParentAccessVerifier(supabase),
     readParentPortalSession: createSupabaseParentPortalSessionReader(supabase),

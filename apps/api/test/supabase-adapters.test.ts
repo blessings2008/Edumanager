@@ -403,7 +403,7 @@ test("backend parent verifier sends hashes with the server-only secret key as it
       assert.equal(new URL(String(input)).pathname, "/rest/v1/rpc/verify_parent_access");
       const headers = new Headers(init?.headers);
       assert.equal(headers.get("apikey"), config.secretKey);
-      assert.equal(headers.get("authorization"), `Bearer ${config.secretKey}`);
+      assert.equal(headers.get("authorization"), null);
       sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
       return jsonResponse({ verified: false, limited: false });
     },
@@ -427,7 +427,7 @@ test("parent session reader and revoker send only the session digest", async () 
   const bodies: Record<string, unknown>[] = [];
   const fetcher = async (input: string | URL, init?: RequestInit) => {
     assert.equal(new Headers(init?.headers).get("apikey"), config.secretKey);
-    assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${config.secretKey}`);
+    assert.equal(new Headers(init?.headers).get("authorization"), null);
     bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
     return jsonResponse(new URL(String(input)).pathname.endsWith("get_parent_portal_session")
       ? { student: { name: "Example Student" } } : true);
