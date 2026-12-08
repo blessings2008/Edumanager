@@ -470,3 +470,71 @@ export function createSupabaseFinanceBalanceReader(config: SupabaseAdapterConfig
     return Array.isArray(rows) ? rows : null;
   };
 }
+
+
+export type FinanceCatalogReader = (input: { schoolId: string; accessToken: string }) => Promise<{
+  categories: unknown[];
+  structures: unknown[];
+} | null>;
+export type FinanceCategoryCreator = (input: {
+  schoolId: string; code: string; name: string; description: string; accessToken: string;
+}) => Promise<unknown | null>;
+export type FinanceStructureCreator = (input: {
+  schoolId: string; academicYearId: string; classId: string | null; categoryId: string;
+  name: string; amount: number; dueDate: string | null; isMandatory: boolean; accessToken: string;
+}) => Promise<unknown | null>;
+
+export function createSupabaseFinanceCatalogReader(config: SupabaseAdapterConfig): FinanceCatalogReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, accessToken }) => {
+    if (!isUuid(schoolId) || accessToken.length < 20) return null;
+    const categoriesQuery = new URLSearchParams({
+      select: "id,code,name,description,is_active",
+      school_id: `eq.${schoolId}`,
+      order: "name.asc",
+    });
+    const structuresQuery = new URLSearchParams({
+      select: "id,academic_year_id,class_id,category_id,name,amount,currency_code,due_date,is_mandatory,status",
+      school_id: `eq.${schoolId}`,
+      order: "name.asc",
+    });
+    const [categories, structures] = await Promise.all([
+      api.request<unknown>(`/rest/v1/fee_categories?${categoriesQuery.toString()}`, accessToken),
+      api.request<unknown>(`/rest/v1/fee_structures?${structuresQuery.toString()}`, accessToken),
+    ]);
+    return Array.isArray(categories) && Array.isArray(structures) ? { categories, structures } : null;
+  };
+}
+
+export function createSupabaseFinanceCategoryCreator(config: SupabaseAdapterConfig): FinanceCategoryCreator {
+  const api = createDataApi(config);
+  return async ({ schoolId, code, name, description, accessToken }) => {
+    if (!isUuid(schoolId) || accessToken.length < 20) return null;
+    return await api.request<unknown>("/rest/v1/rpc/create_fee_category", accessToken, {
+      method: "POST",
+      body: JSON.stringify({ p_school_id: schoolId, p_code: code, p_name: name, p_description: description }),
+    });
+  };
+}
+
+export function createSupabaseFinanceStructureCreator(config: SupabaseAdapterConfig): FinanceStructureCreator {
+  const api = createDataApi(config);
+  return async ({ schoolId, academicYearId, classId, categoryId, name, amount, dueDate, isMandatory, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(academicYearId) || !isUuid(categoryId)
+      || (classId !== null && !isUuid(classId)) || accessToken.length < 20
+      || !Number.isFinite(amount) || amount <= 0) return null;
+    return await api.request<unknown>("/rest/v1/rpc/create_fee_structure", accessToken, {
+      method: "POST",
+      body: JSON.stringify({
+        p_school_id: schoolId,
+        p_academic_year_id: academicYearId,
+        p_class_id: classId,
+        p_category_id: categoryId,
+        p_name: name,
+        p_amount: amount,
+        p_due_date: dueDate,
+        p_is_mandatory: isMandatory,
+      }),
+    });
+  };
+}
