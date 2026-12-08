@@ -61,3 +61,9 @@
 .attendance-session-pill.draft{background:#fff7e9;color:#9a6a20}
 @media(max-width:760px){.attendance-report-stats{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:420px){.attendance-report-stats{grid-template-columns:repeat(2,minmax(0,1fr))}.attendance-tabs{width:100%}.attendance-tabs button{flex:1;justify-content:center}}
+
+.attendance-connectivity{display:flex;align-items:center;flex-wrap:wrap;gap:9px;color:#72847e;font-size:10px}
+.attendance-connectivity>span{display:inline-flex;align-items:center;gap:5px}
+.attendance-connectivity .online,.attendance-connectivity .offline{padding:5px 8px;border-radius:20px;font-weight:700}
+.attendance-connectivity .online{background:#edf8f1;color:#28724c}
+.attendance-connectivity .offline{background:#fff4e8;color:#98651e}
