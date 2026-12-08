@@ -14,6 +14,7 @@ type Invoice = {
   currency_code: string; invoice_total: number; paid_total: number; outstanding_balance: number;
 };
 type DraftInvoice = { invoice_id: string; invoice_number: string; status: string; currency_code: string; studentName: string; amount: number };
+type FeeAdjustment = { id: string; invoice_id: string; adjustment_type: string; amount: number; reason: string; status: string; created_at: string; review_note: string };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -72,6 +73,11 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [payerName, setPayerName] = useState("");
   const [reference, setReference] = useState("");
+  const [adjustments, setAdjustments] = useState<FeeAdjustment[]>([]);
+  const [adjustmentsLoading, setAdjustmentsLoading] = useState(false);
+  const [adjustmentType, setAdjustmentType] = useState("discount");
+  const [adjustmentAmount, setAdjustmentAmount] = useState("");
+  const [adjustmentReason, setAdjustmentReason] = useState("");
 
   const activeYear = useMemo(() => years.find(year => year.status === "active") ?? years[0], [years]);
 
@@ -129,6 +135,30 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => { void loadInvoices(); }, [loadInvoices]);
+
+  const loadAdjustments = useCallback(async () => {
+    if (!canRead) { setAdjustments([]); return; }
+    setAdjustmentsLoading(true);
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/adjustments?limit=100&offset=0`, {
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+      });
+      if (!response.ok) throw new Error("Fee adjustments could not be loaded.");
+      const body: unknown = await response.json();
+      if (!isRecord(body) || !Array.isArray(body.data)) throw new Error("The fee adjustment response was incomplete.");
+      const rows = body.data.filter((row): row is FeeAdjustment => isRecord(row)
+        && typeof row.id === "string" && typeof row.invoice_id === "string"
+        && typeof row.adjustment_type === "string" && typeof row.amount === "number"
+        && typeof row.reason === "string" && typeof row.status === "string"
+        && typeof row.created_at === "string" && typeof row.review_note === "string");
+      if (rows.length !== body.data.length) throw new Error("EduManager received an invalid fee adjustment.");
+      setAdjustments(rows);
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Fee adjustments could not be loaded.");
+    } finally { setAdjustmentsLoading(false); }
+  }, [schoolId, accessToken, canRead]);
+
+  useEffect(() => { void loadAdjustments(); }, [loadAdjustments]);
 
   const loadCatalog = useCallback(async () => {
     if (!canRead) { setCategories([]); setStructures([]); return; }
@@ -255,6 +285,43 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     finally { setBusy(false); }
   }
 
+  async function createAdjustment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!draft) return;
+    setBusy(true); setActionError(""); setNotice("");
+    const parsedAmount = Number(adjustmentAmount);
+    if (!Number.isFinite(parsedAmount) || parsedAmount <= 0 || !adjustmentReason.trim()) {
+      setBusy(false); setActionError("Enter a valid adjustment amount and reason."); return;
+    }
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/invoices/${encodeURIComponent(draft.invoice_id)}/adjustments`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ adjustmentType, amount: parsedAmount, reason: adjustmentReason.trim() }),
+      });
+      const body: unknown = await response.json();
+      if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The adjustment could not be created.");
+      setNotice("Fee adjustment submitted for review. It will affect the invoice only after approval.");
+      setAdjustmentAmount(""); setAdjustmentReason("");
+      await loadAdjustments();
+    } catch (error) { setActionError(error instanceof Error ? error.message : "The adjustment could not be created."); }
+    finally { setBusy(false); }
+  }
+
+  async function reviewAdjustment(adjustment: FeeAdjustment, decision: "approved" | "rejected") {
+    setBusy(true); setActionError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/adjustments/${encodeURIComponent(adjustment.id)}/review`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ decision }),
+      });
+      const body: unknown = await response.json();
+      if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The adjustment could not be reviewed.");
+      setNotice(`Adjustment ${decision}.`);
+      await Promise.all([loadAdjustments(), loadInvoices()]);
+    } catch (error) { setActionError(error instanceof Error ? error.message : "The adjustment could not be reviewed."); }
+    finally { setBusy(false); }
+  }
+
   async function recordPayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!paymentInvoice) return;
     setBusy(true); setActionError(""); setNotice("");
@@ -290,8 +357,15 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
 
     {notice && <div className="finance-message finance-success"><CheckCircle2 size={16} />{notice}</div>}
     {actionError && <div className="finance-message finance-error"><AlertCircle size={16} />{actionError}</div>}
-    {draft && <section className="workspace-card finance-draft-card"><div><span className="workspace-eyebrow">DRAFT READY</span><h2>{draft.invoice_number}</h2><p>{draft.studentName} · {formatMoney(draft.amount, draft.currency_code)}. This invoice is still a draft. Issuing it will make it visible in the parent fee statement and lock its line items.</p></div><div className="finance-draft-actions"><button className="workspace-secondary" onClick={() => setDraft(null)} disabled={busy}>Keep as draft</button><button className="workspace-primary" onClick={() => void issueDraft()} disabled={busy}>{busy ? "Issuing…" : "Issue invoice"}</button></div></section>}
+    {draft && <section className="workspace-card finance-draft-card"><div><span className="workspace-eyebrow">DRAFT READY</span><h2>{draft.invoice_number}</h2><p>{draft.studentName} · {formatMoney(draft.amount, draft.currency_code)}. Add any required adjustments and review them before issuing this invoice.</p></div><form className="finance-form" onSubmit={createAdjustment}><label>Adjustment type<select value={adjustmentType} onChange={event=>setAdjustmentType(event.target.value)}><option value="scholarship">Scholarship</option><option value="discount">Discount</option><option value="waiver">Waiver</option><option value="credit">Credit</option><option value="debit">Debit</option></select></label><label>Adjustment amount<input required type="number" min="0.01" step="0.01" value={adjustmentAmount} onChange={event=>setAdjustmentAmount(event.target.value)}/></label><label>Reason<input required minLength={3} maxLength={500} value={adjustmentReason} onChange={event=>setAdjustmentReason(event.target.value)} placeholder="Explain why this adjustment is needed"/></label><div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy}>{busy?"Submitting…":"Submit adjustment for review"}</button></div></form><div className="finance-draft-actions"><button className="workspace-secondary" onClick={() => setDraft(null)} disabled={busy}>Keep as draft</button><button className="workspace-primary" onClick={() => void issueDraft()} disabled={busy || adjustments.some(a=>a.invoice_id===draft.invoice_id&&a.status==="pending")}>{busy ? "Issuing…" : "Issue invoice"}</button></div></section>}
 
+
+    <section className="workspace-card finance-invoice-card">
+      <div className="workspace-card-heading"><div><h2>Fee adjustments</h2><p>Scholarships, discounts, waivers, credits and debits require review before they affect an invoice.</p></div><button className="workspace-secondary" onClick={() => void loadAdjustments()} disabled={adjustmentsLoading}><RefreshCw size={14}/> Refresh</button></div>
+      {adjustmentsLoading ? <div className="workspace-loading"><span className="loading-spinner"/>Loading adjustments…</div>
+        : adjustments.length ? <div className="workspace-table-wrap"><table><thead><tr><th>INVOICE</th><th>TYPE</th><th>AMOUNT</th><th>REASON</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{adjustments.map(adjustment => <tr key={adjustment.id}><td>{adjustment.invoice_id.slice(0,8).toUpperCase()}</td><td>{adjustment.adjustment_type.replace("_"," ")}</td><td>{formatMoney(adjustment.amount,currency)}</td><td>{adjustment.reason}</td><td>{adjustment.status}</td><td>{canWrite && adjustment.status === "pending" && <div className="finance-heading-actions"><button className="finance-table-action" disabled={busy} onClick={() => void reviewAdjustment(adjustment,"approved")}>Approve</button><button className="finance-table-action" disabled={busy} onClick={() => void reviewAdjustment(adjustment,"rejected")}>Reject</button></div>}</td></tr>)}</tbody></table></div>
+        : <div className="finance-empty-note">No fee adjustments have been submitted.</div>}
+    </section>
 
     {showFeeSetup && <section className="workspace-card finance-form-card">
       <div className="workspace-card-heading"><div><h2>Fee setup</h2><p>Create reusable categories and school or class-level fee structures</p></div><button className="workspace-secondary" onClick={() => setShowFeeSetup(false)}>Close</button></div>
