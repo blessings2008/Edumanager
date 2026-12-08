@@ -30,7 +30,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean;
   students: StudentOption[]; years: YearOption[]; classes: ClassOption[];
 }) {
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [invoices, setInvoices] = useState<Invoice[]>([]);\n  const [invoiceSearch, setInvoiceSearch] = useState("");\n  const [invoiceFilter, setInvoiceFilter] = useState<"all" | "outstanding" | "paid" | "overdue">("all");
   const [loading, setLoading] = useState(true);
   const [categories, setCategories] = useState<FeeCategory[]>([]);
   const [structures, setStructures] = useState<FeeStructure[]>([]);
@@ -67,6 +67,25 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   const [reference, setReference] = useState("");
 
   const activeYear = useMemo(() => years.find(year => year.status === "active") ?? years[0], [years]);
+
+  const filteredInvoices = useMemo(() => {
+    const query = invoiceSearch.trim().toLocaleLowerCase();
+    const today = new Date().toISOString().slice(0, 10);
+    return invoices.filter(invoice => {
+      const student = students.find(item => item.id === invoice.student_id);
+      const matchesSearch = !query || [
+        invoice.invoice_number, invoice.student_id,
+        student?.student_id_number ?? "", studentName(student),
+      ].some(value => value.toLocaleLowerCase().includes(query));
+      if (!matchesSearch) return false;
+      if (invoiceFilter === "outstanding" && invoice.outstanding_balance <= 0) return false;
+      if (invoiceFilter === "paid" && invoice.outstanding_balance > 0) return false;
+      if (invoiceFilter === "overdue" && (invoice.outstanding_balance <= 0 || !invoice.due_date || invoice.due_date >= today)) return false;
+      return true;
+    });
+  }, [invoices, students, invoiceSearch, invoiceFilter]);
+
+
   const loadInvoices = useCallback(async () => {
     if (!canRead) { setInvoices([]); setLoading(false); return; }
     setLoading(true); setLoadError("");
@@ -303,7 +322,11 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
       {!canWrite && <p className="finance-read-only-note">You have read-only finance access.</p>}
       {loading ? <div className="workspace-loading"><span className="loading-spinner" />Loading invoices…</div>
         : loadError ? <div className="workspace-error"><strong>Finance records unavailable</strong><p>{loadError}</p><button onClick={() => void loadInvoices()}>Try again</button></div>
-        : invoices.length ? <div className="workspace-table-wrap"><table><thead><tr><th>INVOICE</th><th>STUDENT</th><th>ISSUED</th><th>TOTAL</th><th>PAID</th><th>OUTSTANDING</th><th>ACTION</th></tr></thead><tbody>{invoices.map(invoice => {
+        : invoices.length ? <><div className="finance-invoice-filters">
+        <label className="finance-search-field"><span>Search invoices</span><input type="search" value={invoiceSearch} onChange={event => setInvoiceSearch(event.target.value)} placeholder="Invoice number, student name or ID" /></label>
+        <label><span>Show</span><select value={invoiceFilter} onChange={event => setInvoiceFilter(event.target.value as typeof invoiceFilter)}><option value="all">All invoices</option><option value="outstanding">Outstanding</option><option value="paid">Fully paid</option><option value="overdue">Overdue</option></select></label>
+        <small>{filteredInvoices.length} of {invoices.length} invoices</small>
+      </div><div className="workspace-table-wrap"><table><thead><tr><th>INVOICE</th><th>STUDENT</th><th>ISSUED</th><th>TOTAL</th><th>PAID</th><th>OUTSTANDING</th><th>ACTION</th></tr></thead><tbody>{filteredInvoices.map(invoice => {
           const student = students.find(item => item.id === invoice.student_id);
           return <tr key={invoice.invoice_id}><td><strong>{invoice.invoice_number}</strong></td><td>{studentName(student)}<small className="finance-student-id">{student?.student_id_number ?? invoice.student_id}</small></td><td>{invoice.issue_date}</td><td>{formatMoney(invoice.invoice_total, invoice.currency_code)}</td><td>{formatMoney(invoice.paid_total, invoice.currency_code)}</td><td><strong>{formatMoney(invoice.outstanding_balance, invoice.currency_code)}</strong></td><td>{canWrite && invoice.outstanding_balance > 0 && <button className="finance-table-action" onClick={() => { setPaymentInvoice(invoice); setPaymentAmount(String(invoice.outstanding_balance)); setActionError(""); }}>Record payment</button>}</td></tr>;
         })}</tbody></table></div>
