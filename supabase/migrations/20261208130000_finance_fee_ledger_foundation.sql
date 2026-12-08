@@ -666,3 +666,54 @@ end;
 $function$;
 revoke all on function public.get_parent_portal_session(text) from public, anon, authenticated;
 grant execute on function public.get_parent_portal_session(text) to service_role;
+
+-- Parent statements aggregate one currency per school. Keep every fee schedule
+-- and invoice in that school's configured currency; lock the setting once used.
+create or replace function private.enforce_school_finance_currency()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  configured_currency char(3);
+begin
+  select s.currency_code into configured_currency
+  from public.schools s where s.id=new.school_id;
+  if configured_currency is null or new.currency_code is distinct from configured_currency then
+    raise exception 'Fee schedules and invoices must use the school's configured currency';
+  end if;
+  return new;
+end;
+$function$;
+
+create trigger fee_structures_school_currency
+  before insert or update of school_id, currency_code on public.fee_structures
+  for each row execute function private.enforce_school_finance_currency();
+create trigger student_invoices_school_currency
+  before insert or update of school_id, currency_code on public.student_invoices
+  for each row execute function private.enforce_school_finance_currency();
+
+create or replace function private.prevent_school_currency_change_after_finance()
+returns trigger
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+begin
+  if new.currency_code is distinct from old.currency_code and (
+    exists (select 1 from public.fee_structures f where f.school_id=old.id)
+    or exists (select 1 from public.student_invoices i where i.school_id=old.id)
+  ) then
+    raise exception 'A school's currency cannot change after fee schedules or invoices have been created';
+  end if;
+  return new;
+end;
+$function$;
+
+create trigger schools_currency_locked_after_finance
+  before update of currency_code on public.schools
+  for each row execute function private.prevent_school_currency_change_after_finance();
+
+revoke all on function private.enforce_school_finance_currency() from public, anon, authenticated, service_role;
+revoke all on function private.prevent_school_currency_change_after_finance() from public, anon, authenticated, service_role;
