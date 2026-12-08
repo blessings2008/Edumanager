@@ -172,7 +172,8 @@ INSERT INTO public.guardians (id, school_id, full_name) VALUES
     + "SELECT public.create_fee_invoice_draft('" + schoolA + "', '" + studentA + "', '" + yearA + "', '2026-12-31', 'Draft invoice test', "
     + "'[{\"description\":\"Tuition fees\",\"quantity\":1,\"unitAmount\":125000}]'::jsonb)->>'invoice_id';\nCOMMIT;"
   ).split("\n").at(-1);
-  assert.match(draftInvoiceId, /^[0-9a-f-]{36}$/i, "Draft invoice RPC should return the new invoice identifier");
+  assert.ok(draftInvoiceId, "Draft invoice RPC should return an invoice identifier");
+  assert.match(draftInvoiceId, /^[0-9a-f-]{36}$/i, "Draft invoice RPC should return a valid invoice identifier");
 
   const draftInvoiceState = runPsql(
     "BEGIN;\nSET LOCAL ROLE authenticated;\n"
