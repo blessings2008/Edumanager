@@ -8,6 +8,7 @@ const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-
 type PortalData = {
   student: { name: string; studentIdNumber: string; schoolName: string; className?: string | null };
   fees: { currency: string; outstanding: number | null; totalPaid: number | null; available: boolean; payments: Array<{ date: string; reference?: string | null; amount: number; description?: string | null }> };
+  resultsAvailable: boolean;
   results: Array<{ examination: string; academicYear?: string | null; publishedAt?: string | null; subjects: Array<{ subject: string; score?: number | null; grade?: string | null; remark?: string | null }> }>;
 };
 
@@ -38,6 +39,7 @@ function parsePortalData(value: unknown): PortalData | null {
   return {
     student: { name: student.name, studentIdNumber: student.studentIdNumber, schoolName: student.schoolName, className: typeof student.className === "string" ? student.className : null },
     fees: { currency: fees.currency, outstanding: fees.outstanding as number | null, totalPaid: fees.totalPaid as number | null, available: fees.available === true, payments: payments as PortalData["fees"]["payments"] },
+    resultsAvailable: value.resultsAvailable === true,
     results: results as PortalData["results"],
   };
 }
@@ -72,12 +74,15 @@ export default function ParentPortal() {
 
   async function handleSignOut() {
     try {
-      await fetch(`${API_URL}/api/v1/parent/session`, { method: "DELETE", credentials: "include", cache: "no-store" });
-    } finally {
+      const response = await fetch(`${API_URL}/api/v1/parent/session`, { method: "DELETE", credentials: "include", cache: "no-store" });
+      if (!response.ok) throw new Error("Sign-out could not be completed.");
       setData(null);
       setStudentId("");
       setAccessCode("");
       setSection("fees");
+      setMessage("");
+    } catch {
+      setMessage("We couldn't complete sign-out. Check your connection and try again.");
     }
   }
 
@@ -157,7 +162,7 @@ export default function ParentPortal() {
             ) : (
               <section className="parent-content">
                 <div className="parent-section-title"><h2>Published examination results</h2><span>{data.results.length} examinations</span></div>
-                {data.results.length ? data.results.map((result, index) => <article className="parent-result" key={`${result.examination}-${index}`}><div className="parent-result-heading"><div><h3>{result.examination}</h3><small>{result.academicYear || "Academic year not specified"}</small></div>{result.publishedAt && <small>Published {dateLabel(result.publishedAt)}</small>}</div><div className="parent-result-subjects">{result.subjects.map((subject) => <div key={subject.subject}><strong>{subject.subject}</strong><span>{subject.score === null ? "—" : `${subject.score}%`}</span><b>{subject.grade || "—"}</b>{subject.remark && <small>{subject.remark}</small>}</div>)}</div></article>) : <div className="parent-empty">There are no published examination results for this student yet.</div>}
+                {data.results.length ? data.results.map((result, index) => <article className="parent-result" key={`${result.examination}-${index}`}><div className="parent-result-heading"><div><h3>{result.examination}</h3><small>{result.academicYear || "Academic year not specified"}</small></div>{result.publishedAt && <small>Published {dateLabel(result.publishedAt)}</small>}</div><div className="parent-result-subjects">{result.subjects.map((subject) => <div key={subject.subject}><strong>{subject.subject}</strong><span>{subject.score === null ? "—" : `${subject.score}%`}</span><b>{subject.grade || "—"}</b>{subject.remark && <small>{subject.remark}</small>}</div>)}</div></article>) : <div className="parent-empty">{data.resultsAvailable ? "There are no published examination results for this student yet." : "Examination results are not available in this school workspace yet. Please contact the school office."}</div>}
               </section>
             )}
             <p className="parent-help">For corrections or questions about these records, please contact the school office.</p>
