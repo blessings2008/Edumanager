@@ -224,3 +224,11 @@ The first pilot school and first administrator remain Founder-controlled decisio
 - Finance tables remain readable under the existing `finance:read` RLS policies. Mutations are restricted to permission-checked, audited database RPCs; the draft-invoice, issue-invoice, adjustment-review and payment-recording functions run as their controlled database owner.
 - PostgreSQL integration coverage now checks that authenticated browser roles cannot write directly, while invoice creation, adjustment review, invoice issue and payment allocation still succeed through the approved RPC path. The issued-line immutability test is run as the disposable database owner so it specifically exercises the trigger rather than merely checking table grants.
 - This is a repository migration only; production remains unchanged.
+
+
+### Fee category and structure management — draft PR #102 update
+- Added audited `create_fee_category` and `create_fee_structure` RPCs. They derive the creator from the authenticated session, enforce `finance:write`, validate same-school academic year/class/category relationships and inherit the school's configured currency.
+- Added tenant-scoped Finance catalog read and create endpoints, plus Supabase adapters and route tests.
+- Extended the staff Finance workspace with read-only category/structure listings and forms for creating categories and class-level or school-wide fee structures.
+- Invoice creation can now select an active fee structure for the chosen academic year. The database verifies the structure's school, year, active category, exact amount and (for class-specific fees) the student's active class enrolment before attaching it to the invoice.
+- Fee categories and structures are still read-only after creation in this slice; editing, deactivation, recurring billing, bulk invoice generation and fee adjustment creation/review screens remain future work.
