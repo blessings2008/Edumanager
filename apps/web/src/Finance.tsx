@@ -78,7 +78,9 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => { void loadInvoices(); }, [loadInvoices]);
-  useEffect(() => {\n    setSelectedStudent(""); setSelectedYear(activeYear?.id ?? ""); setDraft(null); setPaymentInvoice(null);\n  }, [schoolId, activeYear?.id]);
+  useEffect(() => {
+    setSelectedStudent(""); setSelectedYear(activeYear?.id ?? ""); setDraft(null); setPaymentInvoice(null);
+  }, [schoolId, activeYear?.id]);
 
   const outstandingTotal = invoices.reduce((total, invoice) => total + invoice.outstanding_balance, 0);
   const paidTotal = invoices.reduce((total, invoice) => total + invoice.paid_total, 0);
