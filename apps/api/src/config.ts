@@ -7,6 +7,7 @@ export type ApiConfig = {
   trustedProxies: string[];
   supabaseUrl?: string;
   supabasePublishableKey?: string;
+  supabaseSecretKey?: string;
 };
 
 type Environment = Record<string, string | undefined>;
@@ -51,8 +52,12 @@ export function readConfig(env: Environment = process.env): ApiConfig {
 
   const supabaseUrl = env.SUPABASE_URL?.trim();
   const supabasePublishableKey = env.SUPABASE_PUBLISHABLE_KEY?.trim();
+  const supabaseSecretKey = env.SUPABASE_SECRET_KEY?.trim();
   if (Boolean(supabaseUrl) !== Boolean(supabasePublishableKey)) {
     throw new Error("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY must be configured together.");
+  }
+  if (supabaseSecretKey && !supabaseUrl) {
+    throw new Error("SUPABASE_SECRET_KEY requires the Supabase URL and publishable key.");
   }
   if (supabaseUrl) {
     try {
@@ -63,6 +68,9 @@ export function readConfig(env: Environment = process.env): ApiConfig {
         || parsed.search || parsed.hash || parsed.username || parsed.password) throw new Error();
     } catch {
       throw new Error("SUPABASE_URL must be a valid Supabase project origin.");
+    }
+    if (supabaseSecretKey && !/^sb_secret_[A-Za-z0-9_-]+$/.test(supabaseSecretKey)) {
+      throw new Error("SUPABASE_SECRET_KEY must be a server-side Supabase secret key.");
     }
     if (!supabasePublishableKey || !/^sb_publishable_[A-Za-z0-9_-]+$/.test(supabasePublishableKey)) {
       throw new Error("SUPABASE_PUBLISHABLE_KEY must be a Supabase publishable key, not a secret or service-role key.");
@@ -75,5 +83,6 @@ export function readConfig(env: Environment = process.env): ApiConfig {
     webOrigins,
     trustedProxies,
     ...(supabaseUrl && supabasePublishableKey ? { supabaseUrl, supabasePublishableKey } : {}),
+    ...(supabaseSecretKey ? { supabaseSecretKey } : {}),
   };
 }
