@@ -57,10 +57,10 @@ async function withStore<T>(storeName: string, mode: IDBTransactionMode, action:
     return await new Promise<T>((resolve, reject) => {
       const transaction = db.transaction(storeName, mode);
       const request = action(transaction.objectStore(storeName));
-      let result: T;
+      let result: T | undefined;
       request.onsuccess = () => { result = request.result; };
       request.onerror = () => reject(request.error ?? new Error("Offline storage request failed."));
-      transaction.oncomplete = () => resolve(result);
+      transaction.oncomplete = () => resolve(result as T);
       transaction.onerror = () => reject(transaction.error ?? new Error("Offline storage transaction failed."));
       transaction.onabort = () => reject(transaction.error ?? new Error("Offline storage transaction was cancelled."));
     });
