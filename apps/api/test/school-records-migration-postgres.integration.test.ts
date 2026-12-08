@@ -411,13 +411,9 @@ COMMIT;
 `, true);
 
   runPsql(`
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', '${authA}', true);
 INSERT INTO public.student_invoice_lines (
   school_id, invoice_id, description, quantity, unit_amount
 ) VALUES ('${schoolA}', '${invoiceA}', 'Late change', 1, 100);
-COMMIT;
 `, true);
 
   const schoolBInvoices = runPsql(`
