@@ -33,6 +33,9 @@ const financeMigration = await readFile(
 const financeInvoiceDraftMigration = await readFile(
   new URL("../../../supabase/migrations/20261208210000_finance_invoice_draft_rpc.sql", import.meta.url), "utf8",
 );
+const financeWriteRpcOnlyMigration = await readFile(
+  new URL("../../../supabase/migrations/20261208230000_finance_write_rpc_only.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -132,6 +135,7 @@ GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authentica
 `);
   runPsql(financeMigration);
   runPsql(financeInvoiceDraftMigration);
+  runPsql(financeWriteRpcOnlyMigration);
   runPsql(`
 CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOBYPASSRLS;
 GRANT edumanager_runtime TO ${role};
@@ -292,11 +296,8 @@ VALUES ('${schoolA}', 'A-003', 'Blocked', 'Write');
 COMMIT;
 `, true);
 
-  // Finance permissions, invoice immutability, adjustments, payment allocation and balances.
+  // Finance records are seeded by the disposable test owner; staff mutations use checked RPCs.
   runPsql(`
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', '${authA}', true);
 INSERT INTO public.fee_categories (id, school_id, code, name, created_by)
 VALUES ('${categoryA}', '${schoolA}', 'TUITION', 'Tuition', '${userA}');
 INSERT INTO public.fee_structures (
@@ -319,6 +320,12 @@ INSERT INTO public.student_fee_adjustments (
 ) VALUES (
   '${adjustmentA}', '${schoolA}', '${invoiceA}', 'scholarship', 5000, 'Approved merit scholarship', '${userA}'
 );
+`);
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
 SELECT public.review_fee_adjustment('${schoolA}', '${adjustmentA}', 'approved', 'Verified by finance');
 SELECT public.issue_fee_invoice('${schoolA}', '${invoiceA}');
 SELECT public.record_fee_payment(
@@ -327,16 +334,22 @@ SELECT public.record_fee_payment(
 COMMIT;
 `);
 
+  const financeWriteGrants = runPsql(`
+SELECT has_table_privilege('authenticated','public.fee_categories','INSERT')::text || ':'
+  || has_table_privilege('authenticated','public.fee_structures','INSERT')::text || ':'
+  || has_table_privilege('authenticated','public.student_invoices','INSERT')::text || ':'
+  || has_table_privilege('authenticated','public.student_invoice_lines','INSERT')::text || ':'
+  || has_table_privilege('authenticated','public.student_fee_adjustments','INSERT')::text;
+`);
+  assert.equal(financeWriteGrants.split("\n").at(-1), "false:false:false:false:false",
+    "Browser roles must use finance RPCs rather than direct finance-table writes");
+
   runPsql(`
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', '${authA}', true);
 INSERT INTO public.fee_structures (
   school_id, academic_year_id, category_id, name, amount, currency_code, created_by
 ) VALUES (
   '${schoolA}', '${yearA}', '${categoryA}', 'Wrong currency', 100, 'USD', '${userA}'
 );
-COMMIT;
 `, true);
 
   runPsql(`
