@@ -274,3 +274,10 @@
 .finance-checkbox-label{display:flex!important;align-items:center;gap:8px!important}
 .finance-checkbox-label input{width:15px;min-height:15px}
 @media(max-width:760px){.finance-setup-grid{grid-template-columns:1fr}}
+
+.finance-invoice-filters{display:flex;align-items:end;gap:12px;flex-wrap:wrap;padding:14px 0}
+.finance-invoice-filters label{display:grid;gap:5px;min-width:150px;flex:0 0 auto}
+.finance-invoice-filters label span{font-size:9px;color:#788a82;font-weight:700}
+.finance-invoice-filters input,.finance-invoice-filters select{min-height:36px;border:1px solid #e1e9e5;border-radius:7px;padding:7px 10px;background:#fff;color:#38564f;font-size:11px}
+.finance-invoice-filters .finance-search-field{flex:1 1 260px}
+.finance-invoice-filters>small{margin-left:auto;padding:0 0 9px;color:#87958f;font-size:10px}
