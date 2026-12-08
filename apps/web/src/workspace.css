@@ -222,3 +222,11 @@
 .status-transferred{background:#f0edf8;color:#75639a}
 .status-withdrawn{background:#fff1e8;color:#a46d43}
 .status-graduated{background:#e9f4f1;color:#3f8170}
+
+.parent-code-button{display:inline-flex;align-items:center;gap:6px;align-self:flex-start;margin-top:8px;font-size:10px}
+.parent-code-button:disabled{opacity:.55;cursor:wait}
+.parent-code-reveal{display:grid;gap:9px;margin-top:13px;padding:13px;border:1px solid #cfe5dc;border-radius:9px;background:#f3faf6}
+.parent-code-reveal>strong{font-size:11px;color:#286b5d}
+.parent-code-reveal code{display:block;padding:10px;border-radius:7px;background:#fff;border:1px dashed #a9cfc0;color:#174d45;font-size:13px;overflow-wrap:anywhere;user-select:all}
+.parent-code-reveal p{margin:0;color:#637b73;font-size:10px;line-height:1.5}
+.parent-code-reveal button{display:inline-flex;align-items:center;gap:6px;justify-self:start}
