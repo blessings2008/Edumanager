@@ -388,7 +388,7 @@ test("parent access-code revoker calls the school-scoped RPC and returns its boo
 
 
 
-test("anonymous parent verifier sends hashes with the publishable key and no bearer token", async () => {
+test("backend parent verifier sends hashes with the server-only secret key and no bearer token", async () => {
   let sentBody: Record<string, unknown> | null = null;
   const verifier = createSupabaseParentAccessVerifier({
     ...config,
