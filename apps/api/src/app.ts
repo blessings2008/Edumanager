@@ -7,12 +7,15 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
+export type ParentPortalReader = (input: { studentIdNumber: string; accessCode: string }) => Promise<unknown | null>;
+
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
   resolveTenantContext?: TenantContextResolver;
   readSchoolProfile?: SchoolProfileReader;
   readSchoolRecords?: SchoolRecordsReader;
   listUserSchools?: UserSchoolsReader;
+  verifyParentAccess?: ParentPortalReader;
 }
 
 export function buildApp(config: ApiConfig, logger: boolean | object = true, dependencies: ApiDependencies = {}): FastifyInstance {
@@ -121,6 +124,39 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   }));
 
   app.get("/api/v1", async () => ({ name: "EduManager API", version: "0.1.0", status: "foundation" }));
+  app.post("/api/v1/parent/access/verify", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    reply.header("Pragma", "no-cache");
+    const body: unknown = request.body;
+    if (typeof body !== "object" || body === null || Array.isArray(body)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Enter a student ID number and Parent Access Code." });
+    }
+    const input = body as Record<string, unknown>;
+    if (typeof input.studentIdNumber !== "string" || typeof input.accessCode !== "string") {
+      return reply.code(400).send({ error: "Bad Request", message: "Enter a student ID number and Parent Access Code." });
+    }
+    const studentIdNumber = input.studentIdNumber.trim();
+    const accessCode = input.accessCode.trim();
+    if (!studentIdNumber || studentIdNumber.length > 80 || accessCode.length < 12 || accessCode.length > 160) {
+      return reply.code(400).send({ error: "Bad Request", message: "Enter a valid student ID number and Parent Access Code." });
+    }
+    const verifier = dependencies.verifyParentAccess;
+    if (!verifier) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "Parent access is not configured." });
+    }
+    let result: unknown | null;
+    try {
+      result = await verifier({ studentIdNumber, accessCode });
+    } catch (error) {
+      request.log.error({ err: error }, "Parent access verifier failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Parent access is temporarily unavailable." });
+    }
+    if (result === null || result === undefined) {
+      return reply.code(401).send({ error: "Unauthorized", message: "The student ID number or Parent Access Code is incorrect." });
+    }
+    return { data: result };
+  });
+
 
   app.get("/api/v1/me", { preHandler: requireAuthentication }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
