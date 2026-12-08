@@ -171,7 +171,7 @@ INSERT INTO public.guardians (id, school_id, full_name) VALUES
     + "SELECT set_config('request.jwt.claim.sub', '${authA}', true);\n"
     + "SELECT public.create_fee_invoice_draft('${schoolA}', '${studentA}', '${yearA}', '2026-12-31', 'Draft invoice test', "
     + "'[{\"description\":\"Tuition fees\",\"quantity\":1,\"unitAmount\":125000}]'::jsonb)->>'invoice_id';\nCOMMIT;"
-  ).split("\\n").at(-1);
+  ).split("\n").at(-1);
   assert.match(draftInvoiceId, /^[0-9a-f-]{36}$/i, "Draft invoice RPC should return the new invoice identifier");
 
   const draftInvoiceState = runPsql(
@@ -182,7 +182,7 @@ INSERT INTO public.guardians (id, school_id, full_name) VALUES
     + "ON l.school_id=i.school_id AND l.invoice_id=i.id "
     + "WHERE i.id='${draftInvoiceId}' AND i.school_id='${schoolA}' GROUP BY i.status;\nCOMMIT;"
   );
-  assert.equal(draftInvoiceState.split("\\n").at(-1), "draft:1:125000.00",
+  assert.equal(draftInvoiceState.split("\n").at(-1), "draft:1:125000.00",
     "Draft invoice and all line items must be created atomically in the requested school");
 
   runPsql(
