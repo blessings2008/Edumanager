@@ -190,3 +190,11 @@ The first pilot school and first administrator remain Founder-controlled decisio
 - PostgreSQL 17 integration coverage exercises scholarship-adjusted totals, partial and final payments, overpayment rejection, issued-line immutability, finance read/write permissions, teacher denial and cross-school invoice isolation. GitHub Actions run #905 for head `0c26b2a7` passed tests, type-check and production build.
 - This work is in draft PR #102 on `feature/parent-access-portal`; it is not merged, deployed or applied to production. No school or student data was provisioned.
 - The parent portal still returns its explicit unavailable state for fee records. Connecting the verified parent session to issued invoice balances and payment history remains a follow-on task; assessment/results data is also not implemented.
+
+### Parent fee statement read model — draft PR #102 update, 2026-12-08
+- The validated parent-session read now obtains the student's issued-invoice balances and confirmed payment allocations from the fee ledger. Draft and void invoices, pending payments, reversed payments and other students' records are excluded.
+- The parent login flow now establishes the secure session, then loads the dashboard from the session endpoint. The portal can display the calculated outstanding balance, total paid and confirmed receipt history without creating a parent Auth account.
+- The internal finance snapshot function is not directly executable by browser roles. It is called only from the backend-restricted parent-session function after the active access code, session, school, student and guardian relationship have been revalidated.
+- The API uses the server-only Supabase secret as both the Data API key and bearer credential for these restricted RPC calls. It is never sent to the web client; parent access remains fail-closed until that secret is configured on the API service.
+- PostgreSQL 17 CI run #911 passed tests, type-check and build with the parent fee snapshot and dashboard-session flow. CI run #913 is validating the additional bearer-header assertion.
+- Published examination results remain unavailable until the assessment/gradebook module and publication workflow are implemented. This branch has not been merged, deployed or applied to production; no production data or secrets were changed.
