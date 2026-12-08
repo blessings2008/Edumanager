@@ -7,7 +7,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 import { createHash } from "node:crypto";
-import type { FinanceBalanceReader, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken } from "./domain/parent-access.js";
 
 export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
@@ -30,7 +30,7 @@ export interface ApiDependencies {
   readFinanceBalances?: FinanceBalanceReader;
   createFinanceInvoiceDraft?: FinanceInvoiceDraftCreator;
   issueFinanceInvoice?: FinanceInvoiceIssuer;
-  recordFinancePayment?: FinancePaymentRecorder;
+  recordFinancePayment?: FinancePaymentRecorder;\n  readFinanceCatalog?: FinanceCatalogReader;\n  createFinanceCategory?: FinanceCategoryCreator;\n  createFinanceStructure?: FinanceStructureCreator;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -540,6 +540,96 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Finance payment recording failed");
       return reply.code(503).send({ error: "Service Unavailable", message: "The payment could not be recorded. Check the invoice balance and payment details." });
+    }
+  });
+
+
+  app.get("/api/v1/schools/:schoolId/finance/catalog", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:read")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to view fee setup." });
+    }
+    const reader = dependencies.readFinanceCatalog;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee setup is not configured." });
+    try {
+      const data = await reader({ schoolId: context.schoolId, accessToken });
+      if (!data || !Array.isArray(data.categories) || !Array.isArray(data.structures)) throw new Error("Invalid finance catalog");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance catalog reader failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Fee setup could not be loaded." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/categories", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to create fee categories." });
+    }
+    const body = request.body;
+    if (!isRecord(body) || typeof body.code !== "string" || !/^[A-Za-z0-9_-]{2,32}$/.test(body.code.trim())
+      || typeof body.name !== "string" || body.name.trim().length < 2 || body.name.trim().length > 100
+      || (body.description !== undefined && (typeof body.description !== "string" || body.description.length > 500))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid category code, name and optional description." });
+    }
+    const creator = dependencies.createFinanceCategory;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee category creation is not configured." });
+    try {
+      const data = await creator({
+        schoolId: context.schoolId, code: body.code.trim(), name: body.name.trim(),
+        description: typeof body.description === "string" ? body.description.trim() : "", accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid category creation response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Fee category creation failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "The fee category could not be created. Check that its code is unique." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/structures", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to create fee structures." });
+    }
+    const body = request.body;
+    if (!isRecord(body) || !financeUuid.test(String(body.academicYearId ?? ""))
+      || !financeUuid.test(String(body.categoryId ?? ""))
+      || (body.classId !== undefined && body.classId !== null && !financeUuid.test(String(body.classId)))
+      || typeof body.name !== "string" || body.name.trim().length < 2 || body.name.trim().length > 120
+      || typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount <= 0
+      || Math.round(body.amount * 100) !== body.amount * 100
+      || (body.dueDate !== undefined && body.dueDate !== null && !financeDate(body.dueDate))
+      || (body.isMandatory !== undefined && typeof body.isMandatory !== "boolean")) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid academic year, category, name, amount and optional class or due date." });
+    }
+    const creator = dependencies.createFinanceStructure;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee structure creation is not configured." });
+    try {
+      const data = await creator({
+        schoolId: context.schoolId, academicYearId: body.academicYearId as string,
+        classId: typeof body.classId === "string" ? body.classId : null,
+        categoryId: body.categoryId as string, name: body.name.trim(), amount: body.amount,
+        dueDate: typeof body.dueDate === "string" ? body.dueDate : null,
+        isMandatory: typeof body.isMandatory === "boolean" ? body.isMandatory : true, accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid fee structure creation response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Fee structure creation failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "The fee structure could not be created. Check the school year, class and category." });
     }
   });
 
