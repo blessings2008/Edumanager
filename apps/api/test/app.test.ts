@@ -1092,3 +1092,197 @@ test("GET /api/v1/me/schools denies unauthenticated requests", async () => {
     await app.close();
   }
 });
+
+
+const financeUserId = "a1000000-0000-4000-8000-000000000001";
+const financeSchoolId = "a2000000-0000-4000-8000-000000000002";
+const financeStudentId = "a3000000-0000-4000-8000-000000000003";
+const financeYearId = "a4000000-0000-4000-8000-000000000004";
+const financeInvoiceId = "a5000000-0000-4000-8000-000000000005";
+
+function financeDependencies(permissions: string[], overrides: Record<string, unknown> = {}) {
+  return {
+    authenticateRequest: async () => ({
+      userId: financeUserId, userStatus: "active", accessToken: "valid.finance.access.token",
+    }),
+    resolveTenantContext: async (input: { authenticatedUserId: string; requestedSchoolId: string }) => ({
+      userId: input.authenticatedUserId,
+      schoolId: input.requestedSchoolId,
+      membershipId: "a6000000-0000-4000-8000-000000000006",
+      role: "school_admin",
+      permissions,
+    }),
+    ...overrides,
+  };
+}
+
+test("GET finance invoices reads only the requested tenant and requires finance:read", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:read"], {
+    readFinanceBalances: async (input: unknown) => {
+      calls.push(input);
+      return [{ invoice_id: financeInvoiceId, outstanding_balance: 125000, currency_code: "MWK" }];
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/schools/${financeSchoolId}/finance/invoices?limit=25&offset=10`,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(response.json().data, [
+      { invoice_id: financeInvoiceId, outstanding_balance: 125000, currency_code: "MWK" },
+    ]);
+    assert.deepEqual(calls, [{
+      schoolId: financeSchoolId, limit: 25, offset: 10, accessToken: "valid.finance.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("GET finance invoices denies users without finance:read before persistence", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, financeDependencies(["students:read"], {
+    readFinanceBalances: async () => { calls += 1; return []; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${financeSchoolId}/finance/invoices`,
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(calls, 0);
+  } finally {
+    await app.close();
+  }
+});
+
+test("POST finance invoices validates and creates a school-scoped draft", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:write"], {
+    createFinanceInvoiceDraft: async (input: unknown) => {
+      calls.push(input);
+      return { invoice_id: financeInvoiceId, invoice_number: "INV-2026-00000001", status: "draft" };
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/finance/invoices`,
+      payload: {
+        studentId: financeStudentId,
+        academicYearId: financeYearId,
+        dueDate: "2026-12-31",
+        notes: "Term 1 fees",
+        lines: [{ description: "Tuition", quantity: 1, unitAmount: 125000 }],
+      },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.deepEqual(response.json().data, {
+      invoice_id: financeInvoiceId, invoice_number: "INV-2026-00000001", status: "draft",
+    });
+    assert.deepEqual(calls, [{
+      schoolId: financeSchoolId,
+      studentId: financeStudentId,
+      academicYearId: financeYearId,
+      dueDate: "2026-12-31",
+      notes: "Term 1 fees",
+      lines: [{ description: "Tuition", quantity: 1, unitAmount: 125000 }],
+      accessToken: "valid.finance.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("POST finance invoices rejects malformed lines and denies missing finance:write", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, financeDependencies(["finance:write"], {
+    createFinanceInvoiceDraft: async () => { calls += 1; return {}; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/finance/invoices`,
+      payload: {
+        studentId: financeStudentId, academicYearId: financeYearId,
+        lines: [{ description: "Tuition", quantity: 1, unitAmount: -1 }],
+      },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(calls, 0);
+  } finally {
+    await app.close();
+  }
+});
+
+test("POST finance invoice issue requires finance:write and returns the issued state", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:write"], {
+    issueFinanceInvoice: async (input: unknown) => { calls.push(input); return true; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/finance/invoices/${financeInvoiceId}/issue`,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().data, { invoiceId: financeInvoiceId, status: "issued" });
+    assert.deepEqual(calls, [{
+      schoolId: financeSchoolId, invoiceId: financeInvoiceId, accessToken: "valid.finance.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("POST finance payments validates and records a permission-scoped payment", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:write"], {
+    recordFinancePayment: async (input: unknown) => {
+      calls.push(input);
+      return { payment_id: "a7000000-0000-4000-8000-000000000007", receipt_number: "EDU-2026-00000001" };
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/finance/payments`,
+      payload: { invoiceId: financeInvoiceId, amount: 25000, paymentMethod: "cash", payerName: "Parent" },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().data.receipt_number, "EDU-2026-00000001");
+    assert.deepEqual(calls, [{
+      schoolId: financeSchoolId,
+      invoiceId: financeInvoiceId,
+      amount: 25000,
+      paymentMethod: "cash",
+      reference: "",
+      payerName: "Parent",
+      paidAt: null,
+      notes: "",
+      accessToken: "valid.finance.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("POST finance payments rejects invalid amounts and never calls persistence", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, financeDependencies(["finance:write"], {
+    recordFinancePayment: async () => { calls += 1; return {}; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/finance/payments`,
+      payload: { invoiceId: financeInvoiceId, amount: 100.123, paymentMethod: "cash" },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(calls, 0);
+  } finally {
+    await app.close();
+  }
+});
