@@ -33,12 +33,12 @@ function createDataApi(config: SupabaseAdapterConfig) {
   const base = config.url.replace(/\/$/, "");
   const fetcher = config.fetcher ?? fetch;
 
-  async function request<T>(path: string, accessToken: string, init: { method?: "GET" | "POST"; body?: string } = {}): Promise<T> {
+  async function request<T>(path: string, accessToken: string | null, init: { method?: "GET" | "POST"; body?: string } = {}): Promise<T> {
     const response = await fetcher(new URL(path, base), {
       method: init.method ?? "GET",
       headers: {
         apikey: config.publishableKey,
-        Authorization: `Bearer ${accessToken}`,
+        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         Accept: "application/json",
         ...(init.body ? { "Content-Type": "application/json" } : {}),
       },
@@ -318,7 +318,7 @@ export function createSupabaseParentAccessVerifier(config: SupabaseAdapterConfig
       || !/^[0-9a-f]{64}$/.test(codeHash)
       || !/^[0-9a-f]{64}$/.test(attemptKey)
       || !/^[0-9a-f]{64}$/.test(sessionHash)) return null;
-    return await api.request<unknown>("/rest/v1/rpc/verify_parent_access", config.publishableKey, {
+    return await api.request<unknown>("/rest/v1/rpc/verify_parent_access", null, {
       method: "POST",
       body: JSON.stringify({
         p_student_id_number: studentIdNumber.trim(),
@@ -335,7 +335,7 @@ export function createSupabaseParentPortalSessionReader(config: SupabaseAdapterC
   const api = createDataApi(config);
   return async (sessionHash) => {
     if (!/^[0-9a-f]{64}$/.test(sessionHash)) return null;
-    return await api.request<unknown>("/rest/v1/rpc/get_parent_portal_session", config.publishableKey, {
+    return await api.request<unknown>("/rest/v1/rpc/get_parent_portal_session", null, {
       method: "POST",
       body: JSON.stringify({ p_session_hash: sessionHash }),
     });
@@ -347,7 +347,7 @@ export function createSupabaseParentPortalSessionRevoker(config: SupabaseAdapter
   const api = createDataApi(config);
   return async (sessionHash) => {
     if (!/^[0-9a-f]{64}$/.test(sessionHash)) return false;
-    const result = await api.request<unknown>("/rest/v1/rpc/revoke_parent_portal_session", config.publishableKey, {
+    const result = await api.request<unknown>("/rest/v1/rpc/revoke_parent_portal_session", null, {
       method: "POST",
       body: JSON.stringify({ p_session_hash: sessionHash }),
     });
