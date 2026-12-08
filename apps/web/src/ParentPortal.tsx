@@ -1,0 +1,145 @@
+import { useState } from "react";
+import type { FormEvent } from "react";
+import { ArrowLeft, BookOpen, GraduationCap, LockKeyhole, ReceiptText, ShieldCheck } from "lucide-react";
+import "./parent-portal.css";
+
+const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
+
+type PortalData = {
+  student: { name: string; studentIdNumber: string; schoolName: string; className?: string | null };
+  fees: { currency: string; outstanding: number; totalPaid: number; payments: Array<{ date: string; reference?: string | null; amount: number; description?: string | null }> };
+  results: Array<{ examination: string; academicYear?: string | null; publishedAt?: string | null; subjects: Array<{ subject: string; score?: number | null; grade?: string | null; remark?: string | null }> }>;
+};
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function parsePortalData(value: unknown): PortalData | null {
+  if (!isRecord(value) || !isRecord(value.student) || !isRecord(value.fees) || !Array.isArray(value.results)) return null;
+  const student = value.student;
+  const fees = value.fees;
+  if (typeof student.name !== "string" || typeof student.studentIdNumber !== "string" || typeof student.schoolName !== "string"
+    || typeof fees.currency !== "string" || typeof fees.outstanding !== "number" || typeof fees.totalPaid !== "number"
+    || !Array.isArray(fees.payments)) return null;
+  const payments = fees.payments.map((item) => {
+    if (!isRecord(item) || typeof item.date !== "string" || typeof item.amount !== "number") return null;
+    return { date: item.date, amount: item.amount, reference: typeof item.reference === "string" ? item.reference : null, description: typeof item.description === "string" ? item.description : null };
+  });
+  const results = value.results.map((item) => {
+    if (!isRecord(item) || typeof item.examination !== "string" || !Array.isArray(item.subjects)) return null;
+    const subjects = item.subjects.map((subject) => {
+      if (!isRecord(subject) || typeof subject.subject !== "string") return null;
+      return { subject: subject.subject, score: typeof subject.score === "number" ? subject.score : null, grade: typeof subject.grade === "string" ? subject.grade : null, remark: typeof subject.remark === "string" ? subject.remark : null };
+    });
+    if (subjects.some((subject) => subject === null)) return null;
+    return { examination: item.examination, academicYear: typeof item.academicYear === "string" ? item.academicYear : null, publishedAt: typeof item.publishedAt === "string" ? item.publishedAt : null, subjects: subjects as NonNullable<(typeof subjects)[number]>[] };
+  });
+  if (payments.some((payment) => payment === null) || results.some((result) => result === null)) return null;
+  return {
+    student: { name: student.name, studentIdNumber: student.studentIdNumber, schoolName: student.schoolName, className: typeof student.className === "string" ? student.className : null },
+    fees: { currency: fees.currency, outstanding: fees.outstanding, totalPaid: fees.totalPaid, payments: payments as PortalData["fees"]["payments"] },
+    results: results as PortalData["results"],
+  };
+}
+function money(amount: number, currency: string) {
+  return new Intl.NumberFormat("en-MW", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount);
+}
+function dateLabel(value: string) {
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("en-MW", { day: "numeric", month: "short", year: "numeric", timeZone: "Africa/Blantyre" }).format(date);
+}
+
+export default function ParentPortal() {
+  const [studentId, setStudentId] = useState("");
+  const [accessCode, setAccessCode] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const [data, setData] = useState<PortalData | null>(null);
+  const [section, setSection] = useState<"fees" | "results">("fees");
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setBusy(true);
+    setMessage("");
+    setData(null);
+    try {
+      const response = await fetch(`${API_URL}/api/v1/parent/access/verify`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ studentIdNumber: studentId.trim(), accessCode: accessCode.trim() }),
+        cache: "no-store",
+      });
+      if (response.status === 401 || response.status === 404) throw new Error("We couldn't verify those details. Check the student ID and access code, then try again.");
+      if (response.status === 429) throw new Error("Too many attempts. Please wait a little before trying again.");
+      if (response.status === 503) throw new Error("The Parent Portal is not available yet. Please contact the school office for assistance.");
+      if (!response.ok) throw new Error("We couldn't load the student account. Please try again later.");
+      const body: unknown = await response.json();
+      const parsed = parsePortalData(body);
+      if (!parsed) throw new Error("The school returned an incomplete account record. Please contact the school office.");
+      setData(parsed);
+      setAccessCode("");
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "Unable to connect. Please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <main className="parent-page">
+      <header className="parent-topbar">
+        <a className="parent-brand" href="/" aria-label="EduManager home"><span><GraduationCap size={21} /></span><strong>EduManager</strong></a>
+        <span className="parent-top-label">PARENT PORTAL</span>
+      </header>
+      <section className="parent-shell">
+        {!data ? (
+          <div className="parent-login-card">
+            <div className="parent-icon"><LockKeyhole size={23} /></div>
+            <span className="parent-eyebrow">SECURE STUDENT ACCESS</span>
+            <h1>Stay connected to your child’s progress.</h1>
+            <p className="parent-intro">View outstanding school fees, payment history and published examination results using the details provided by your school.</p>
+            {message && <div className="parent-alert" role="alert">{message}</div>}
+            <form onSubmit={handleSubmit} className="parent-form">
+              <label htmlFor="parent-student-id">Student ID number</label>
+              <input id="parent-student-id" value={studentId} onChange={(event) => setStudentId(event.target.value)} placeholder="Enter the student ID" autoComplete="username" required maxLength={80} />
+              <label htmlFor="parent-access-code">Permanent Parent Access Code</label>
+              <input id="parent-access-code" type="password" value={accessCode} onChange={(event) => setAccessCode(event.target.value)} placeholder="Enter your access code" autoComplete="current-password" required minLength={12} maxLength={160} />
+              <button type="submit" disabled={busy || !studentId.trim() || !accessCode.trim()}>{busy ? "Verifying details…" : "View student account"} <ArrowLeft className="parent-button-arrow" size={17} /></button>
+            </form>
+            <div className="parent-security-note"><ShieldCheck size={17} /><span>Your access is limited to the student linked to your code. Never share your access code publicly.</span></div>
+            <p className="parent-help">Need an access code or help signing in? Please contact your school office.</p>
+          </div>
+        ) : (
+          <div className="parent-dashboard">
+            <button className="parent-back" onClick={() => { setData(null); setStudentId(""); setSection("fees"); }}><ArrowLeft size={16} /> Sign out</button>
+            <div className="parent-student-heading">
+              <div className="parent-icon"><GraduationCap size={23} /></div>
+              <div><span className="parent-eyebrow">STUDENT ACCOUNT</span><h1>{data.student.name}</h1><p>{data.student.schoolName} · {data.student.studentIdNumber}{data.student.className ? ` · ${data.student.className}` : ""}</p></div>
+            </div>
+            <div className="parent-tabs" role="tablist" aria-label="Student account sections">
+              <button role="tab" aria-selected={section === "fees"} className={section === "fees" ? "active" : ""} onClick={() => setSection("fees")}><ReceiptText size={17} /> Fees</button>
+              <button role="tab" aria-selected={section === "results"} className={section === "results" ? "active" : ""} onClick={() => setSection("results")}><BookOpen size={17} /> Results</button>
+            </div>
+            {section === "fees" ? (
+              <section className="parent-content">
+                <div className="parent-balance-grid">
+                  <article><span>Outstanding balance</span><strong>{money(data.fees.outstanding, data.fees.currency)}</strong></article>
+                  <article><span>Total paid</span><strong>{money(data.fees.totalPaid, data.fees.currency)}</strong></article>
+                </div>
+                <div className="parent-section-title"><h2>Payment history</h2><span>{data.fees.payments.length} records</span></div>
+                {data.fees.payments.length ? <div className="parent-table">{data.fees.payments.map((payment, index) => <div className="parent-payment" key={payment.reference || `${payment.date}-${index}`}><div><strong>{payment.description || "School fee payment"}</strong><small>{dateLabel(payment.date)}{payment.reference ? ` · ${payment.reference}` : ""}</small></div><b>{money(payment.amount, data.fees.currency)}</b></div>)}</div> : <div className="parent-empty">No payment records have been published for this student yet.</div>}
+              </section>
+            ) : (
+              <section className="parent-content">
+                <div className="parent-section-title"><h2>Published examination results</h2><span>{data.results.length} examinations</span></div>
+                {data.results.length ? data.results.map((result, index) => <article className="parent-result" key={`${result.examination}-${index}`}><div className="parent-result-heading"><div><h3>{result.examination}</h3><small>{result.academicYear || "Academic year not specified"}</small></div>{result.publishedAt && <small>Published {dateLabel(result.publishedAt)}</small>}</div><div className="parent-result-subjects">{result.subjects.map((subject) => <div key={subject.subject}><strong>{subject.subject}</strong><span>{subject.score === null ? "—" : `${subject.score}%`}</span><b>{subject.grade || "—"}</b>{subject.remark && <small>{subject.remark}</small>}</div>)}</div></article>) : <div className="parent-empty">There are no published examination results for this student yet.</div>}
+              </section>
+            )}
+            <p className="parent-help">For corrections or questions about these records, please contact the school office.</p>
+          </div>
+        )}
+      </section>
+      <footer className="parent-footer">Powered by EduManager <span>·</span> Secure parent access</footer>
+    </main>
+  );
+}
