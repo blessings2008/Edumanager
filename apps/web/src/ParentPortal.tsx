@@ -19,7 +19,7 @@ function parsePortalData(value: unknown): PortalData | null {
   const student = value.student;
   const fees = value.fees;
   if (typeof student.name !== "string" || typeof student.studentIdNumber !== "string" || typeof student.schoolName !== "string"
-    || typeof fees.currency !== "string" || typeof fees.outstanding !== "number" || typeof fees.totalPaid !== "number"
+    || typeof fees.currency !== "string" || !(typeof fees.outstanding === "number" || fees.outstanding === null) || !(typeof fees.totalPaid === "number" || fees.totalPaid === null)
     || !Array.isArray(fees.payments)) return null;
   const payments = fees.payments.map((item) => {
     if (!isRecord(item) || typeof item.date !== "string" || typeof item.amount !== "number") return null;
@@ -92,6 +92,7 @@ export default function ParentPortal() {
         headers: { "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ studentIdNumber: studentId.trim(), accessCode: accessCode.trim() }),
         cache: "no-store",
+        credentials: "include",
       });
       if (response.status === 401 || response.status === 404) throw new Error("We couldn't verify those details. Check the student ID and access code, then try again.");
       if (response.status === 429) throw new Error("Too many attempts. Please wait a little before trying again.");
