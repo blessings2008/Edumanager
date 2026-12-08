@@ -31,7 +31,8 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   students: StudentOption[]; years: YearOption[]; classes: ClassOption[];
 }) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [invoiceSearch, setInvoiceSearch] = useState("");\n  const [invoiceFilter, setInvoiceFilter] = useState<"all" | "outstanding" | "paid" | "overdue">("all");
+  const [invoiceSearch, setInvoiceSearch] = useState("");
+  const [invoiceFilter, setInvoiceFilter] = useState<"all" | "outstanding" | "paid" | "overdue">("all");
   const [loading, setLoading] = useState(true);
   const [categories, setCategories] = useState<FeeCategory[]>([]);
   const [structures, setStructures] = useState<FeeStructure[]>([]);
