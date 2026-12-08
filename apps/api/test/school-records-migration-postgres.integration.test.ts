@@ -300,7 +300,7 @@ SELECT invoice_total || ':' || paid_total || ':' || outstanding_balance
 FROM public.student_invoice_balances WHERE invoice_id = '${invoiceA}';
 COMMIT;
 `);
-  assert.equal(partialBalance.split("\\n").at(-1), "45000.00:20000.00:25000.00",
+  assert.equal(partialBalance.split("\n").at(-1), "45000.00:20000.00:25000.00",
     "The invoice balance must reflect approved scholarships and confirmed partial payments");
 
   runPsql(`
@@ -321,7 +321,7 @@ SELECT invoice_total || ':' || paid_total || ':' || outstanding_balance
 FROM public.student_invoice_balances WHERE invoice_id = '${invoiceA}';
 COMMIT;
 `);
-  assert.equal(settledBalance.split("\\n").at(-1), "45000.00:45000.00:0.00",
+  assert.equal(settledBalance.split("\n").at(-1), "45000.00:45000.00:0.00",
     "The balance must reach zero after the remaining instalment is recorded");
 
   runPsql(`
@@ -349,7 +349,7 @@ SELECT set_config('request.jwt.claim.sub', '${authB}', true);
 SELECT count(*) FROM public.student_invoices;
 COMMIT;
 `);
-  assert.equal(schoolBInvoices.split("\\n").at(-1), "0",
+  assert.equal(schoolBInvoices.split("\n").at(-1), "0",
     "School B must not see School A invoices");
 
   const teacherInvoices = runPsql(`
@@ -359,7 +359,7 @@ SELECT set_config('request.jwt.claim.sub', '${authTeacher}', true);
 SELECT count(*) FROM public.student_invoices;
 COMMIT;
 `);
-  assert.equal(teacherInvoices.split("\\n").at(-1), "0",
+  assert.equal(teacherInvoices.split("\n").at(-1), "0",
     "Teachers without finance permission must not see invoices");
 
   const financeReaderInvoices = runPsql(`
@@ -369,7 +369,7 @@ SELECT set_config('request.jwt.claim.sub', '${authFinanceReader}', true);
 SELECT count(*) FROM public.student_invoices;
 COMMIT;
 `);
-  assert.equal(financeReaderInvoices.split("\\n").at(-1), "1",
+  assert.equal(financeReaderInvoices.split("\n").at(-1), "1",
     "Finance-read staff must be able to view their school's invoices");
 
   runPsql(`
