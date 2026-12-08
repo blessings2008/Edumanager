@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildApp } from "../src/app.js";
+import { buildApp, type ApiDependencies } from "../src/app.js";
 import { readConfig } from "../src/config.js";
 import { createTenantContextResolver, hasSchoolPermission } from "../../../packages/contracts/src/authorization.js";
 import { SCHOOL_ROLES, SCHOOL_STATUSES } from "../../../packages/contracts/src/identity.js";
@@ -1100,7 +1100,7 @@ const financeStudentId = "a3000000-0000-4000-8000-000000000003";
 const financeYearId = "a4000000-0000-4000-8000-000000000004";
 const financeInvoiceId = "a5000000-0000-4000-8000-000000000005";
 
-function financeDependencies(permissions: string[], overrides: Record<string, unknown> = {}) {
+function financeDependencies(permissions: string[], overrides: Partial<ApiDependencies> = {}): ApiDependencies {
   return {
     authenticateRequest: async () => ({
       userId: financeUserId, userStatus: "active", accessToken: "valid.finance.access.token",
