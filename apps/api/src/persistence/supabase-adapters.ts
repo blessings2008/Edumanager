@@ -567,3 +567,62 @@ export function createSupabaseFinanceStructureCreator(config: SupabaseAdapterCon
     });
   };
 }
+
+
+export type FinanceAdjustment = {
+  id: string; invoice_id: string; adjustment_type: string; amount: number;
+  reason: string; status: string; created_at: string; review_note: string;
+};
+export type FinanceAdjustmentReader = (input: { schoolId: string; limit: number; offset: number; accessToken: string }) => Promise<unknown[] | null>;
+export type FinanceAdjustmentCreator = (input: {
+  schoolId: string; invoiceId: string; adjustmentType: string; amount: number; reason: string; accessToken: string;
+}) => Promise<unknown | null>;
+export type FinanceAdjustmentReviewer = (input: {
+  schoolId: string; adjustmentId: string; decision: "approved" | "rejected"; reviewNote: string; accessToken: string;
+}) => Promise<boolean>;
+
+export function createSupabaseFinanceAdjustmentReader(config: SupabaseAdapterConfig): FinanceAdjustmentReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, limit, offset, accessToken }) => {
+    if (!isUuid(schoolId) || accessToken.length < 20) return null;
+    const params = new URLSearchParams({
+      select: "id,invoice_id,adjustment_type,amount,reason,status,created_at,review_note",
+      school_id: `eq.${schoolId}`,
+      order: "created_at.desc",
+      limit: String(limit),
+      offset: String(offset),
+    });
+    const rows = await api.request<unknown>(`/rest/v1/student_fee_adjustments?${params.toString()}`, accessToken);
+    return Array.isArray(rows) ? rows : null;
+  };
+}
+
+export function createSupabaseFinanceAdjustmentCreator(config: SupabaseAdapterConfig): FinanceAdjustmentCreator {
+  const api = createDataApi(config);
+  return async ({ schoolId, invoiceId, adjustmentType, amount, reason, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(invoiceId) || accessToken.length < 20
+      || !Number.isFinite(amount) || amount <= 0) return null;
+    return await api.request<unknown>("/rest/v1/rpc/create_fee_adjustment", accessToken, {
+      method: "POST",
+      body: JSON.stringify({
+        p_school_id: schoolId, p_invoice_id: invoiceId,
+        p_adjustment_type: adjustmentType, p_amount: amount, p_reason: reason,
+      }),
+    });
+  };
+}
+
+export function createSupabaseFinanceAdjustmentReviewer(config: SupabaseAdapterConfig): FinanceAdjustmentReviewer {
+  const api = createDataApi(config);
+  return async ({ schoolId, adjustmentId, decision, reviewNote, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(adjustmentId) || accessToken.length < 20) return false;
+    const result = await api.request<unknown>("/rest/v1/rpc/review_fee_adjustment", accessToken, {
+      method: "POST",
+      body: JSON.stringify({
+        p_school_id: schoolId, p_adjustment_id: adjustmentId,
+        p_decision: decision, p_review_note: reviewNote,
+      }),
+    });
+    return result === true;
+  };
+}
