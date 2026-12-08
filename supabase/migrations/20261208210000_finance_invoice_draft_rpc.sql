@@ -59,7 +59,7 @@ begin
   if not exists (
     select 1 from public.academic_years y
     where y.id = p_academic_year_id and y.school_id = p_school_id
-      and y.status in ('active','upcoming')
+      and y.status in ('planned','active')
   ) then raise exception 'An available academic year in this school is required'; end if;
 
   invoice_number := 'INV-' || to_char(current_date, 'YYYY') || '-'
