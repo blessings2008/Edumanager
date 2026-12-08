@@ -12,7 +12,7 @@ create or replace function public.create_fee_adjustment(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public, private, auth, pg_temp
+set search_path = ''
 as $function$
 declare
   actor_user_id uuid;
@@ -70,7 +70,7 @@ create or replace function public.issue_fee_invoice(p_school_id uuid, p_invoice_
 returns boolean
 language plpgsql
 security definer
-set search_path = public, private, auth, pg_temp
+set search_path = ''
 as $function$
 declare
   actor_user_id uuid;
