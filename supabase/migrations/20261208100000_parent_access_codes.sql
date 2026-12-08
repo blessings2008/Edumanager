@@ -155,7 +155,8 @@ alter table public.parent_portal_attempts enable row level security;
 revoke all on table public.parent_portal_sessions, public.parent_portal_attempts from public, anon, authenticated, service_role;
 
 -- This narrowly scoped SECURITY DEFINER function is the anonymous verification
--- boundary. It returns only the student's basic identity after a valid code.
+-- boundary. It accepts the student ID number plus credential/attempt/session digests,
+-- and returns only the linked student's basic identity after a valid code.
 create or replace function public.verify_parent_access(
   p_student_id_number text,
   p_code_hash text,
