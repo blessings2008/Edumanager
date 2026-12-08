@@ -56,3 +56,22 @@ test("readConfig rejects malformed or non-Supabase project URLs", () => {
     }), /SUPABASE_URL/);
   }
 });
+
+
+test("readConfig accepts an optional server-only Supabase secret key", () => {
+  const config = readConfig({
+    SUPABASE_URL: "https://project.supabase.co",
+    SUPABASE_PUBLISHABLE_KEY: "sb_publishable_example_key",
+    SUPABASE_SECRET_KEY: "sb_secret_server_only_key",
+  });
+  assert.equal(config.supabaseSecretKey, "sb_secret_server_only_key");
+});
+
+test("readConfig rejects malformed or unpaired Supabase secret keys", () => {
+  assert.throws(() => readConfig({ SUPABASE_SECRET_KEY: "sb_secret_example_key" }), /requires the Supabase URL/);
+  assert.throws(() => readConfig({
+    SUPABASE_URL: "https://project.supabase.co",
+    SUPABASE_PUBLISHABLE_KEY: "sb_publishable_example_key",
+    SUPABASE_SECRET_KEY: "sb_publishable_wrong_key",
+  }), /server-side Supabase secret key/);
+});
