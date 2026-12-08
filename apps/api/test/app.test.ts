@@ -111,7 +111,7 @@ test("parent access verifier receives hashed credentials and issues a short-live
     });
     assert.equal(response.statusCode, 200);
     assert.equal(response.headers["cache-control"], "no-store");
-    assert.match(response.headers["set-cookie"] || "", /^edumanager_parent_session=[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Lax; Path=\/api\/v1\/parent; Max-Age=28800$/);
+    assert.match(String(response.headers["set-cookie"] || ""), /^edumanager_parent_session=[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Lax; Path=\/api\/v1\/parent; Max-Age=28800$/);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].studentIdNumber, "STU-001");
     assert.match(calls[0].codeHash, /^[0-9a-f]{64}$/);
