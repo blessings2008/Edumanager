@@ -269,14 +269,14 @@ SELECT set_config('request.jwt.claim.sub', '${authA}', true);
 INSERT INTO public.fee_categories (id, school_id, code, name, created_by)
 VALUES ('${categoryA}', '${schoolA}', 'TUITION', 'Tuition', '${userA}');
 INSERT INTO public.fee_structures (
-  school_id, academic_year_id, class_id, category_id, name, amount, currency_code, created_by
+  school_id, academic_year_id, class_id, category_id, name, amount, created_by
 ) VALUES (
-  '${schoolA}', '${yearA}', '${classA}', '${categoryA}', 'Annual tuition', 50000, 'MWK', '${userA}'
+  '${schoolA}', '${yearA}', '${classA}', '${categoryA}', 'Annual tuition', 50000, '${userA}'
 );
 INSERT INTO public.student_invoices (
-  id, school_id, student_id, academic_year_id, invoice_number, due_date, currency_code, created_by
+  id, school_id, student_id, academic_year_id, invoice_number, due_date, created_by
 ) VALUES (
-  '${invoiceA}', '${schoolA}', '${studentA}', '${yearA}', 'INV-2026-001', '2026-06-30', 'MWK', '${userA}'
+  '${invoiceA}', '${schoolA}', '${studentA}', '${yearA}', 'INV-2026-001', '2026-06-30', '${userA}'
 );
 INSERT INTO public.student_invoice_lines (
   school_id, invoice_id, category_id, description, quantity, unit_amount
@@ -295,6 +295,22 @@ SELECT public.record_fee_payment(
 );
 COMMIT;
 `);
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+INSERT INTO public.fee_structures (
+  school_id, academic_year_id, category_id, name, amount, currency_code, created_by
+) VALUES (
+  '${schoolA}', '${yearA}', '${categoryA}', 'Wrong currency', 100, 'USD', '${userA}'
+);
+COMMIT;
+`, true);
+
+  runPsql(`
+UPDATE public.schools SET currency_code='USD' WHERE id='${schoolA}';
+`, true);
 
   const partialBalance = runPsql(`
 BEGIN;
