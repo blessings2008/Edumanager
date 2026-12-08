@@ -206,7 +206,7 @@ This dated snapshot supersedes earlier statements above wherever they conflict w
 
 ### Live Supabase verification
 - Project `rtcpeatxwuisefdymocp` is `ACTIVE_HEALTHY`, PostgreSQL 17.11.
-- The database records 34 migrations and 22 public tables. Current counts include 1 school, 1 student, 1 guardian, 2 memberships, 1 academic year, 1 class, 1 school invitation and 5 audit events. These are observations only; no production records were created, edited or deleted during this review.
+- The database records 33 migrations and 22 public tables (rechecked 2026-12-08). Current counts include 1 school, 1 student, 1 guardian, 2 memberships, 1 academic year, 1 class, 1 school invitation and 5 audit events. These are observations only; no production records were created, edited or deleted during this review.
 - **Founder guardrail reconciliation required:** production now contains school-specific data, whereas the earlier project instructions said no pilot school had been selected and no school-specific production records should exist. Do not provision, alter or delete anything until the Founder confirms the intended status and authorises the next operation. This note does not infer that the existing school is the selected pilot.
 - Security advisor reports two tables with RLS disabled: `public.student_number_counters` and `public.student_stage_counters`. Supabase classifies this as critical because browser roles may access rows through exposed APIs. Do not apply the advisor's simple enable-RLS SQL blindly: enabling RLS without a reviewed policy may break identifier allocation. First inspect grants, function owners, execution paths and intended access, then prepare a reviewed migration and test it outside production.
 - Security advisor also reports 11 `SECURITY DEFINER` functions executable by `authenticated`. The advisor is a review signal, not proof that each function is exploitable: inspect each function's authorization checks, search path, ownership and grants. The current attendance report function explicitly checks `attendance:read` and validates class/school scope.
@@ -220,3 +220,9 @@ This dated snapshot supersedes earlier statements above wherever they conflict w
 - Review the two RLS-disabled counter tables and all authenticated-executable privileged functions.
 - Backup/restore drill, monitoring/alerting, data export/offboarding and accessibility/performance review.
 - No first-school or first-administrator provisioning was performed or authorised by this verification run.
+
+
+### 2026-12-08 security verification clarification
+- Rechecked the live migration history: 33 migrations are recorded (not 34 as stated in the earlier 2026-12-07 snapshot). The 22-table count remains verified.
+- Supabase's security advisor continues to report both student counter tables as RLS-disabled and critical. A separate read-only catalog ACL inspection showed only the table owner role `postgres` in the explicit table ACL for SELECT/INSERT/UPDATE; no explicit `anon` or `authenticated` table grants were present in that ACL. This does not make the RLS-disabled state acceptable: confirm effective privileges, default privileges, API exposure and the SECURITY DEFINER call chain before changing it. The advisor's exposure warning and the direct ACL result should be reconciled before remediation.
+- No production SQL, policies, grants, data, or Auth settings were changed.
