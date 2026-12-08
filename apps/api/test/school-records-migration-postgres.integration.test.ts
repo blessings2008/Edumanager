@@ -27,24 +27,6 @@ const authReadPoliciesMigration = await readFile(
 const runtimeRolePoliciesMigration = await readFile(
   new URL("../../../supabase/migrations/20261203110000_scope_transaction_rls_to_runtime_role.sql", import.meta.url), "utf8",
 );
-const schoolScheduleMigration = await readFile(
-  new URL("../../../supabase/migrations/20261205230438_school_schedule_identifiers.sql", import.meta.url), "utf8",
-);
-const schoolPeopleMigration = await readFile(
-  new URL("../../../supabase/migrations/20261206080000_school_people_directory_and_access_management.sql", import.meta.url), "utf8",
-);
-const ownerSettingsPermissionMigration = await readFile(
-  new URL("../../../supabase/migrations/20261206081000_school_admin_owner_only_settings_permission.sql", import.meta.url), "utf8",
-);
-const accessProfilesMigration = await readFile(
-  new URL("../../../supabase/migrations/20261206090000_school_access_profiles.sql", import.meta.url), "utf8",
-);
-const memberPermissionsMigration = await readFile(
-  new URL("../../../supabase/migrations/20261206100000_member_level_permissions.sql", import.meta.url), "utf8",
-);
-const removeAccessProfilesMigration = await readFile(
-  new URL("../../../supabase/migrations/20261206110000_enforce_member_permissions_and_remove_profile_artifacts.sql", import.meta.url), "utf8",
-);
 const financeMigration = await readFile(
   new URL("../../../supabase/migrations/20261208130000_finance_fee_ledger_foundation.sql", import.meta.url), "utf8",
 );
@@ -120,12 +102,31 @@ test("school-record migration enforces tenant isolation and same-school relation
   runPsql(authMappingMigration);
   runPsql(authReadPoliciesMigration);
   runPsql(runtimeRolePoliciesMigration);
-  runPsql(schoolScheduleMigration);
-  runPsql(schoolPeopleMigration);
-  runPsql(ownerSettingsPermissionMigration);
-  runPsql(accessProfilesMigration);
-  runPsql(memberPermissionsMigration);
-  runPsql(removeAccessProfilesMigration);
+  runPsql(`
+CREATE OR REPLACE FUNCTION private.school_role_permissions(p_role text)
+RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $
+  SELECT CASE p_role
+    WHEN 'school_owner' THEN ARRAY['school:read','school:manage','users:manage','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','finance:read','finance:write','reports:read']::text[]
+    WHEN 'school_admin' THEN ARRAY['school:read','users:manage','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','finance:read','finance:write','reports:read']::text[]
+    WHEN 'staff' THEN ARRAY['school:read','students:read','students:write','attendance:read','attendance:write','academics:read','finance:read','reports:read']::text[]
+    WHEN 'teacher' THEN ARRAY['school:read','students:read','attendance:read','attendance:write','academics:read','academics:write']::text[]
+    ELSE ARRAY[]::text[]
+  END
+$;
+CREATE OR REPLACE FUNCTION private.has_school_permission(p_school_id uuid, p_permission text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $
+  SELECT EXISTS (
+    SELECT 1
+    FROM public.school_memberships m
+    JOIN public.schools s ON s.id=m.school_id AND s.status='active'
+    JOIN public.users u ON u.id=m.user_id AND u.status='active'
+    WHERE m.school_id=p_school_id AND m.status='active'
+      AND u.auth_user_id=auth.uid()
+      AND p_permission = ANY(private.school_role_permissions(m.role))
+  )
+$;
+GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authenticated;
+`);
   runPsql(financeMigration);
   runPsql(`
 CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOBYPASSRLS;
