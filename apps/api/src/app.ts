@@ -201,7 +201,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     const pin = body.pin.trim();
     const confirmPin = body.confirmPin.trim();
     if (!studentIdNumber || studentIdNumber.length > 80 || activationCode.length < 12 || activationCode.length > 160
-      || !/^\\d{4,8}$/.test(pin) || pin !== confirmPin) {
+      || !/^\d{4,8}$/.test(pin) || pin !== confirmPin) {
       return reply.code(400).send({ error: "Bad Request", message: "Use the setup code from your school and enter matching PINs containing 4 to 8 digits." });
     }
     if (!config.supabaseSecretKey) return reply.code(503).send({ error: "Service Unavailable", message: "Parent access is not configured." });
@@ -235,7 +235,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
     const studentIdNumber = input.studentIdNumber.trim();
     const accessCode = input.accessCode.trim();
-    if (!studentIdNumber || studentIdNumber.length > 80 || !/^\\d{4,8}$/.test(accessCode)) {
+    if (!studentIdNumber || studentIdNumber.length > 80 || !/^\d{4,8}$/.test(accessCode)) {
       return reply.code(400).send({ error: "Bad Request", message: "Enter a valid student ID number and Parent Access Code." });
     }
     const verifier = dependencies.verifyParentAccess;
