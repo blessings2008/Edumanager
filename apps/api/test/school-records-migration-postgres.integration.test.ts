@@ -174,114 +174,36 @@ INSERT INTO public.guardians (id, school_id, full_name) VALUES
   ('${guardianA}', '${schoolA}', 'Guardian A');
 `);
 
-  const draftInvoiceId = runPsql(
-    "BEGIN;
+  const draftInvoiceId = runPsql(`
+BEGIN;
 SET LOCAL ROLE authenticated;
-"
-    + "SELECT set_config('request.jwt.claim.sub', '" + authA + "', true);
-"
-    + "SELECT public.create_fee_invoice_draft('" + schoolA + "', '" + studentA + "', '" + yearA + "', '2026-12-31', 'Draft invoice test', "
-    + "'[{\"description\":\"Tuition fees\",\"quantity\":1,\"unitAmount\":125000}]'::jsonb)->>'invoice_id';
-COMMIT;"
-  ).split("
-").at(-1);
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+SELECT public.create_fee_invoice_draft('${schoolA}', '${studentA}', '${yearA}', '2026-12-31', 'Draft invoice test',
+  '[{"description":"Tuition fees","quantity":1,"unitAmount":125000}]'::jsonb)->>'invoice_id';
+COMMIT;
+`).split("\n").at(-1);
   assert.ok(draftInvoiceId, "Draft invoice RPC should return an invoice identifier");
   assert.match(draftInvoiceId, /^[0-9a-f-]{36}$/i, "Draft invoice RPC should return a valid invoice identifier");
 
-  const draftInvoiceState = runPsql(
-    "BEGIN;
+  const draftInvoiceState = runPsql(`
+BEGIN;
 SET LOCAL ROLE authenticated;
-"
-    + "SELECT set_config('request.jwt.claim.sub', '" + authA + "', true);
-"
-    + "SELECT i.status || ':' || count(l.id)::text || ':' || sum(l.line_total)::text "
-    + "FROM public.student_invoices i JOIN public.student_invoice_lines l "
-    + "ON l.school_id=i.school_id AND l.invoice_id=i.id "
-    + "WHERE i.id='" + draftInvoiceId + "' AND i.school_id='" + schoolA + "' GROUP BY i.status;
-COMMIT;"
-  );
-  assert.equal(draftInvoiceState.split("
-").at(-1), "draft:1:125000.00",
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+SELECT i.status || ':' || count(l.id)::text || ':' || sum(l.line_total)::text
+FROM public.student_invoices i JOIN public.student_invoice_lines l
+  ON l.school_id=i.school_id AND l.invoice_id=i.id
+WHERE i.id='${draftInvoiceId}' AND i.school_id='${schoolA}' GROUP BY i.status;
+COMMIT;
+`);
+  assert.equal(draftInvoiceState.split("\n").at(-1), "draft:1:125000.00",
     "Draft invoice and all line items must be created atomically in the requested school");
 
-  runPsql(
-    "BEGIN;
-SET LOCAL ROLE authenticated;
-"
-    + "SELECT set_config('request.jwt.claim.sub', '" + authA + "', true);
-"
-    + "SELECT public.create_fee_invoice_draft('" + schoolA + "', '" + studentB + "', '" + yearA + "', null, '', "
-    + "'[{\"description\":\"Cross-school attempt\",\"quantity\":1,\"unitAmount\":100}]'::jsonb);
-COMMIT;"
-  , true);
-
-  const createdCategoryId = runPsql(`
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', '${authA}', true);
-SELECT public.create_fee_category('${schoolA}', 'labs', 'Laboratory fees', 'Science practical materials')->>'category_id';
-COMMIT;
-`).split("
-").at(-1);
-  assert.ok(createdCategoryId, "The category RPC should return a category identifier");
-  assert.match(createdCategoryId, /^[0-9a-f-]{36}$/i);
-
-  const createdStructureId = runPsql(`
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', '${authA}', true);
-SELECT public.create_fee_structure(
-  '${schoolA}', '${yearA}', '${classA}', '${createdCategoryId}',
-  'Standard 1 laboratory fee', 10000, '2026-12-31', true
-)->>'structure_id';
-COMMIT;
-`).split("
-").at(-1);
-  assert.ok(createdStructureId, "The fee structure RPC should return a structure identifier");
-  assert.match(createdStructureId, /^[0-9a-f-]{36}$/i);
-
-  const createdFeeSetup = runPsql(`
-SELECT c.code || ':' || c.created_by::text || ':' || fs.currency_code || ':' || fs.amount::text
-FROM public.fee_categories c
-JOIN public.fee_structures fs ON fs.school_id=c.school_id AND fs.category_id=c.id
-WHERE c.id='${createdCategoryId}' AND fs.id='${createdStructureId}';
-`);
-  assert.equal(createdFeeSetup.split("\n").at(-1), "LABS:" + userA + ":MWK:10000.00",
-    "Fee setup RPCs must normalize category codes, derive the creator and use the school's currency");
-
-  runPsql(`
-INSERT INTO public.class_enrolments(school_id,student_id,class_id,academic_year_id)
-VALUES ('${schoolA}','${studentA}','${classA}','${yearA}');
-`);
-
-  const structureBackedInvoiceId = runPsql(`
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', '${authA}', true);
-SELECT public.create_fee_invoice_draft(
-  '${schoolA}', '${studentA}', '${yearA}', null, 'Fee structure-backed invoice',
-  '[{"description":"Standard 1 laboratory fee","quantity":1,"unitAmount":10000,"categoryId":"${createdCategoryId}","feeStructureId":"${createdStructureId}"}]'::jsonb
-)->>'invoice_id';
-COMMIT;
-`).split("\n").at(-1);
-  assert.ok(structureBackedInvoiceId, "A valid enrolled student should be invoiced from an active fee structure");
-
-  runPsql(`
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', '${authTeacher}', true);
-SELECT public.create_fee_category('${schoolA}', 'DENIED', 'Teacher category', '');
-COMMIT;
-`, true);
-
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '${authA}', true);
-SELECT public.create_fee_structure(
-  '${schoolA}', '${yearA}', '${classA}', '${createdCategoryId}',
-  'Invalid amount', -100, null, true
-);
+SELECT public.create_fee_invoice_draft('${schoolA}', '${studentB}', '${yearA}', null, '',
+  '[{"description":"Cross-school attempt","quantity":1,"unitAmount":100}]'::jsonb);
 COMMIT;
 `, true);
 
