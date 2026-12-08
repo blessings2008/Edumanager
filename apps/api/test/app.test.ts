@@ -128,6 +128,97 @@ test("parent access verification returns a generic denial for unknown credential
   }
 });
 
+
+test("parent access-code issuance requires staff authentication and returns the code only once", async () => {
+  const schoolId = "d0000000-0000-4000-8000-000000000004";
+  const studentId = "e0000000-0000-4000-8000-000000000005";
+  const guardianId = "f0000000-0000-4000-8000-000000000006";
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  const calls: Array<{ schoolId: string; studentId: string; guardianId: string; codeHash: string; accessToken: string }> = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    resolveTenantContext: async () => ({
+      userId, schoolId, membershipId: "c0000000-0000-4000-8000-000000000003",
+      role: "school_admin", permissions: ["students:read", "students:write"],
+    }),
+    issueParentAccessCode: async (input) => {
+      calls.push(input);
+      return "a0000000-0000-4000-8000-000000000001";
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${schoolId}/students/${studentId}/guardians/${guardianId}/parent-access-code`,
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.headers["cache-control"], "no-store");
+    const body = response.json().data;
+    assert.equal(body.id, "a0000000-0000-4000-8000-000000000001");
+    assert.match(body.code, /^[A-Za-z0-9_-]{43}$/);
+    assert.equal(calls.length, 1);
+    assert.deepEqual({
+      schoolId: calls[0].schoolId, studentId: calls[0].studentId,
+      guardianId: calls[0].guardianId, accessToken: calls[0].accessToken,
+    }, { schoolId, studentId, guardianId, accessToken: "valid.access.token.value" });
+    assert.match(calls[0].codeHash, /^[0-9a-f]{64}$/);
+    assert.notEqual(calls[0].codeHash, body.code);
+  } finally {
+    await app.close();
+  }
+});
+
+test("parent access-code issuance is denied without students:write permission", async () => {
+  const schoolId = "d0000000-0000-4000-8000-000000000004";
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId: "b0000000-0000-4000-8000-000000000002", userStatus: "active", accessToken: "valid.access.token.value" }),
+    resolveTenantContext: async () => ({
+      userId: "b0000000-0000-4000-8000-000000000002", schoolId,
+      membershipId: "c0000000-0000-4000-8000-000000000003",
+      role: "teacher", permissions: ["students:read"],
+    }),
+    issueParentAccessCode: async () => { throw new Error("must not be called"); },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${schoolId}/students/e0000000-0000-4000-8000-000000000005/guardians/f0000000-0000-4000-8000-000000000006/parent-access-code`,
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 403);
+  } finally {
+    await app.close();
+  }
+});
+
+test("parent access-code revocation is school-scoped and permission-checked", async () => {
+  const schoolId = "d0000000-0000-4000-8000-000000000004";
+  const codeId = "a0000000-0000-4000-8000-000000000001";
+  const calls: Array<{ schoolId: string; codeId: string; accessToken: string }> = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId: "b0000000-0000-4000-8000-000000000002", userStatus: "active", accessToken: "valid.access.token.value" }),
+    resolveTenantContext: async () => ({
+      userId: "b0000000-0000-4000-8000-000000000002", schoolId,
+      membershipId: "c0000000-0000-4000-8000-000000000003",
+      role: "school_admin", permissions: ["students:write"],
+    }),
+    revokeParentAccessCode: async (input) => { calls.push(input); return true; },
+  });
+  try {
+    const response = await app.inject({
+      method: "DELETE",
+      url: `/api/v1/schools/${schoolId}/parent-access-codes/${codeId}`,
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().data, { revoked: true });
+    assert.deepEqual(calls, [{ schoolId, codeId, accessToken: "valid.access.token.value" }]);
+  } finally {
+    await app.close();
+  }
+});
+
 test("readConfig parses comma-separated allowed web origins and trusted proxies", () => {
   const parsed = readConfig({
     API_PORT: "4100",
