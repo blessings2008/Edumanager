@@ -197,7 +197,7 @@ test("parent sign-out revokes the hashed session and clears the cookie", async (
     assert.equal(response.statusCode, 200);
     assert.match(receivedHash, /^[0-9a-f]{64}$/);
     assert.notEqual(receivedHash, token);
-    assert.match(response.headers["set-cookie"] || "", /Max-Age=0/);
+    assert.match(String(response.headers["set-cookie"] || ""), /Max-Age=0/);
   } finally {
     await app.close();
   }
