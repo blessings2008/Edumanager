@@ -137,7 +137,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   const readParentSessionToken = (request: FastifyRequest): string | null => {
     const cookie = request.headers.cookie;
     if (typeof cookie !== "string") return null;
-    const match = /(?:^|;\\s*)edumanager_parent_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(cookie);
+    const match = /(?:^|;\s*)edumanager_parent_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(cookie);
     return match?.[1] ?? null;
   };
 
