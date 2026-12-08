@@ -104,7 +104,7 @@ test("school-record migration enforces tenant isolation and same-school relation
   runPsql(runtimeRolePoliciesMigration);
   runPsql(`
 CREATE OR REPLACE FUNCTION private.school_role_permissions(p_role text)
-RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $
+RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   SELECT CASE p_role
     WHEN 'school_owner' THEN ARRAY['school:read','school:manage','users:manage','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','finance:read','finance:write','reports:read']::text[]
     WHEN 'school_admin' THEN ARRAY['school:read','users:manage','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','finance:read','finance:write','reports:read']::text[]
@@ -112,9 +112,9 @@ RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $
     WHEN 'teacher' THEN ARRAY['school:read','students:read','attendance:read','attendance:write','academics:read','academics:write']::text[]
     ELSE ARRAY[]::text[]
   END
-$;
+$$;
 CREATE OR REPLACE FUNCTION private.has_school_permission(p_school_id uuid, p_permission text)
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalog AS $$
   SELECT EXISTS (
     SELECT 1
     FROM public.school_memberships m
@@ -124,7 +124,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalo
       AND u.auth_user_id=auth.uid()
       AND p_permission = ANY(private.school_role_permissions(m.role))
   )
-$;
+$$;
 GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authenticated;
 `);
   runPsql(financeMigration);
