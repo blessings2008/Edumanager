@@ -8,7 +8,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator } from "./persistence/supabase-adapters.js";
+import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
@@ -37,6 +37,9 @@ export interface ApiDependencies {
   readFinanceCatalog?: FinanceCatalogReader;
   createFinanceCategory?: FinanceCategoryCreator;
   createFinanceStructure?: FinanceStructureCreator;
+  readFinanceAdjustments?: FinanceAdjustmentReader;
+  createFinanceAdjustment?: FinanceAdjustmentCreator;
+  reviewFinanceAdjustment?: FinanceAdjustmentReviewer;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -585,6 +588,98 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
   });
 
+
+  app.get("/api/v1/schools/:schoolId/finance/adjustments", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:read")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to view fee adjustments." });
+    }
+    const page = parseSchoolRecordPage(request.query);
+    if (!page) return reply.code(400).send({ error: "Bad Request", message: "Pagination must use limit 1–100 and offset 0–1000000." });
+    const reader = dependencies.readFinanceAdjustments;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee adjustment access is not configured." });
+    try {
+      const rows = await reader({ schoolId: context.schoolId, ...page, accessToken });
+      if (!Array.isArray(rows)) throw new Error("Invalid adjustment response");
+      return { data: rows, pagination: page };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance adjustment reader failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Fee adjustments are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/invoices/:invoiceId/adjustments", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to create fee adjustments." });
+    }
+    const params = request.params as Record<string, unknown>;
+    const body = request.body;
+    const types = ["scholarship", "discount", "waiver", "credit", "debit"];
+    if (typeof params.invoiceId !== "string" || !financeUuid.test(params.invoiceId)
+      || !isRecord(body) || typeof body.adjustmentType !== "string" || !types.includes(body.adjustmentType)
+      || typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount <= 0
+      || body.amount > 100000000000 || Math.round(body.amount * 100) !== body.amount * 100
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
+      return reply.code(400).send({ error: "Bad Request", message: "Enter a valid adjustment type, amount and reason." });
+    }
+    const creator = dependencies.createFinanceAdjustment;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee adjustment creation is not configured." });
+    try {
+      const result = await creator({
+        schoolId: context.schoolId, invoiceId: params.invoiceId,
+        adjustmentType: body.adjustmentType, amount: body.amount, reason: body.reason.trim(), accessToken,
+      });
+      if (!isRecord(result) || typeof result.adjustment_id !== "string") {
+        return reply.code(503).send({ error: "Service Unavailable", message: "The fee adjustment could not be created." });
+      }
+      return reply.code(201).send({ data: result });
+    } catch (error) {
+      request.log.error({ err: error }, "Finance adjustment creation failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The fee adjustment could not be created." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/adjustments/:adjustmentId/review", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to review fee adjustments." });
+    }
+    const params = request.params as Record<string, unknown>;
+    const body = request.body;
+    if (typeof params.adjustmentId !== "string" || !financeUuid.test(params.adjustmentId)
+      || !isRecord(body) || !["approved", "rejected"].includes(String(body.decision))
+      || (body.reviewNote !== undefined && typeof body.reviewNote !== "string")
+      || (typeof body.reviewNote === "string" && body.reviewNote.length > 500)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Choose approve or reject and provide a valid review note." });
+    }
+    const reviewer = dependencies.reviewFinanceAdjustment;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reviewer || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee adjustment review is not configured." });
+    try {
+      const reviewed = await reviewer({
+        schoolId: context.schoolId, adjustmentId: params.adjustmentId,
+        decision: body.decision as "approved" | "rejected",
+        reviewNote: typeof body.reviewNote === "string" ? body.reviewNote.trim() : "", accessToken,
+      });
+      if (!reviewed) return reply.code(409).send({ error: "Conflict", message: "This adjustment is no longer pending or cannot be reviewed." });
+      return { data: { reviewed: true } };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance adjustment review failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The fee adjustment could not be reviewed." });
+    }
+  });
 
   app.get("/api/v1/schools/:schoolId/finance/catalog", {
     preHandler: [requireAuthentication, requireTenantContext],
