@@ -5,7 +5,10 @@ import { AlertCircle, CheckCircle2, CircleDollarSign, FilePlus2, RefreshCw, Rece
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
 type StudentOption = { id: string; student_id_number: string; first_name: string; last_name: string; other_names?: string | null };
-type YearOption = { id: string; name: string; status: string };\ntype ClassOption = { id: string; name: string; academic_year_id?: string };\ntype FeeCategory = { id: string; code: string; name: string; description: string; is_active: boolean };\ntype FeeStructure = { id: string; academic_year_id: string; class_id: string | null; category_id: string; name: string; amount: number; currency_code: string; due_date: string | null; is_mandatory: boolean; status: string };
+type YearOption = { id: string; name: string; status: string };
+type ClassOption = { id: string; name: string; academic_year_id?: string };
+type FeeCategory = { id: string; code: string; name: string; description: string; is_active: boolean };
+type FeeStructure = { id: string; academic_year_id: string; class_id: string | null; category_id: string; name: string; amount: number; currency_code: string; due_date: string | null; is_mandatory: boolean; status: string };
 type Invoice = {
   invoice_id: string; invoice_number: string; student_id: string; issue_date: string; due_date: string | null;
   currency_code: string; invoice_total: number; paid_total: number; outstanding_balance: number;
@@ -28,7 +31,12 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   students: StudentOption[]; years: YearOption[]; classes: ClassOption[];
 }) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [loading, setLoading] = useState(true);\n  const [categories, setCategories] = useState<FeeCategory[]>([]);\n  const [structures, setStructures] = useState<FeeStructure[]>([]);\n  const [catalogLoading, setCatalogLoading] = useState(false);\n  const [catalogError, setCatalogError] = useState("");\n  const [showFeeSetup, setShowFeeSetup] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [categories, setCategories] = useState<FeeCategory[]>([]);
+  const [structures, setStructures] = useState<FeeStructure[]>([]);
+  const [catalogLoading, setCatalogLoading] = useState(false);
+  const [catalogError, setCatalogError] = useState("");
+  const [showFeeSetup, setShowFeeSetup] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
@@ -37,7 +45,18 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   const [draft, setDraft] = useState<DraftInvoice | null>(null);
   const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null);
   const [selectedStudent, setSelectedStudent] = useState("");
-  const [selectedYear, setSelectedYear] = useState("");\n  const [selectedStructureId, setSelectedStructureId] = useState("");\n  const [categoryCode, setCategoryCode] = useState("");\n  const [categoryName, setCategoryName] = useState("");\n  const [categoryDescription, setCategoryDescription] = useState("");\n  const [structureYear, setStructureYear] = useState("");\n  const [structureClass, setStructureClass] = useState("");\n  const [structureCategory, setStructureCategory] = useState("");\n  const [structureName, setStructureName] = useState("");\n  const [structureAmount, setStructureAmount] = useState("");\n  const [structureDueDate, setStructureDueDate] = useState("");\n  const [structureMandatory, setStructureMandatory] = useState(true);
+  const [selectedYear, setSelectedYear] = useState("");
+  const [selectedStructureId, setSelectedStructureId] = useState("");
+  const [categoryCode, setCategoryCode] = useState("");
+  const [categoryName, setCategoryName] = useState("");
+  const [categoryDescription, setCategoryDescription] = useState("");
+  const [structureYear, setStructureYear] = useState("");
+  const [structureClass, setStructureClass] = useState("");
+  const [structureCategory, setStructureCategory] = useState("");
+  const [structureName, setStructureName] = useState("");
+  const [structureAmount, setStructureAmount] = useState("");
+  const [structureDueDate, setStructureDueDate] = useState("");
+  const [structureMandatory, setStructureMandatory] = useState(true);
   const [description, setDescription] = useState("Tuition fees");
   const [amount, setAmount] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -77,7 +96,8 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     } finally { setLoading(false); }
   }, [schoolId, accessToken, canRead]);
 
-  useEffect(() => { void loadInvoices(); }, [loadInvoices]);\n
+  useEffect(() => { void loadInvoices(); }, [loadInvoices]);
+
   const loadCatalog = useCallback(async () => {
     if (!canRead) { setCategories([]); setStructures([]); return; }
     setCatalogLoading(true); setCatalogError("");
@@ -164,7 +184,8 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
 
   async function createDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setActionError(""); setNotice("");
-    const parsedAmount = Number(amount);\n    const selectedStructure = structures.find(structure => structure.id === selectedStructureId);
+    const parsedAmount = Number(amount);
+    const selectedStructure = structures.find(structure => structure.id === selectedStructureId);
     if (!selectedStudent || !selectedYear || !description.trim() || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       setBusy(false); setActionError("Complete the student, academic year, description and amount."); return;
     }
@@ -288,7 +309,8 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
         : <form className="finance-form" onSubmit={createDraft}>
           <label>Student<select required value={selectedStudent} onChange={event => setSelectedStudent(event.target.value)}><option value="">Select student</option>{students.filter(student => student).map(student => <option key={student.id} value={student.id}>{studentName(student)} · {student.student_id_number}</option>)}</select></label>
           <label>Academic year<select required value={selectedYear} onChange={event => setSelectedYear(event.target.value)}><option value="">Select year</option>{years.map(year => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label>
-          <label>Fee structure (optional)<select value={selectedStructureId} onChange={event => { const id = event.target.value; setSelectedStructureId(id); const selected = structures.find(item => item.id === id); if (selected) { setDescription(selected.name); setAmount(String(selected.amount)); } }}><option value="">Manual fee line</option>{structures.filter(item => item.status === "active" && item.academic_year_id === selectedYear).map(item => <option key={item.id} value={item.id}>{item.name} · {classes.find(entry => entry.id === item.class_id)?.name ?? "All classes"} · {formatMoney(item.amount, item.currency_code)}</option>)}</select></label>\n          <label>Fee description<input required maxLength={200} value={description} onChange={event => { setDescription(event.target.value); setSelectedStructureId(""); }} /></label>
+          <label>Fee structure (optional)<select value={selectedStructureId} onChange={event => { const id = event.target.value; setSelectedStructureId(id); const selected = structures.find(item => item.id === id); if (selected) { setDescription(selected.name); setAmount(String(selected.amount)); } }}><option value="">Manual fee line</option>{structures.filter(item => item.status === "active" && item.academic_year_id === selectedYear).map(item => <option key={item.id} value={item.id}>{item.name} · {classes.find(entry => entry.id === item.class_id)?.name ?? "All classes"} · {formatMoney(item.amount, item.currency_code)}</option>)}</select></label>
+          <label>Fee description<input required maxLength={200} value={description} onChange={event => { setDescription(event.target.value); setSelectedStructureId(""); }} /></label>
           <label>Amount ({currency})<input required type="number" min="0.01" step="0.01" value={amount} onChange={event => { setAmount(event.target.value); setSelectedStructureId(""); }} placeholder="e.g. 125000" /></label>
           <label>Due date (optional)<input type="date" value={dueDate} onChange={event => setDueDate(event.target.value)} /></label>
           <label>Notes (optional)<input maxLength={1000} value={notes} onChange={event => setNotes(event.target.value)} /></label>
