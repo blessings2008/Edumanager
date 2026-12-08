@@ -388,7 +388,7 @@ test("parent access-code revoker calls the school-scoped RPC and returns its boo
 
 
 
-test("backend parent verifier sends hashes with the server-only secret key and no bearer token", async () => {
+test("backend parent verifier sends hashes with the server-only secret key as its bearer credential", async () => {
   let sentBody: Record<string, unknown> | null = null;
   const verifier = createSupabaseParentAccessVerifier({
     ...config,
@@ -396,7 +396,7 @@ test("backend parent verifier sends hashes with the server-only secret key and n
       assert.equal(new URL(String(input)).pathname, "/rest/v1/rpc/verify_parent_access");
       const headers = new Headers(init?.headers);
       assert.equal(headers.get("apikey"), config.secretKey);
-      assert.equal(headers.get("authorization"), null);
+      assert.equal(headers.get("authorization"), `Bearer ${config.secretKey}`);
       sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
       return jsonResponse({ verified: false, limited: false });
     },
@@ -420,7 +420,7 @@ test("parent session reader and revoker send only the session digest", async () 
   const bodies: Record<string, unknown>[] = [];
   const fetcher = async (input: string | URL, init?: RequestInit) => {
     assert.equal(new Headers(init?.headers).get("apikey"), config.secretKey);
-    assert.equal(new Headers(init?.headers).get("authorization"), null);
+    assert.equal(new Headers(init?.headers).get("authorization"), `Bearer ${config.secretKey}`);
     bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
     return jsonResponse(new URL(String(input)).pathname.endsWith("get_parent_portal_session")
       ? { student: { name: "Example Student" } } : true);
