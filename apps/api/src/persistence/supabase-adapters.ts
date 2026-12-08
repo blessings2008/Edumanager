@@ -39,7 +39,7 @@ function createDataApi(config: SupabaseAdapterConfig) {
       method: init.method ?? "GET",
       headers: {
         apikey: init.apiKey ?? config.publishableKey,
-        ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
+        ...((init.apiKey || accessToken) ? { Authorization: `Bearer ${init.apiKey ?? accessToken}` } : {}),
         Accept: "application/json",
         ...(init.body ? { "Content-Type": "application/json" } : {}),
       },
