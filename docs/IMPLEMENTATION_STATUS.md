@@ -205,3 +205,15 @@ The first pilot school and first administrator remain Founder-controlled decisio
 - PostgreSQL integration coverage verifies the school-currency default, rejects mismatched fee currency, and prevents changing currency after finance setup.
 - GitHub Actions run #919 for head `fa3be076` passed the PostgreSQL integration tests, full test command, TypeScript type-check and production build.
 - The implementation remains in draft PR #102 only; no production migration, deployment, school data or secret changes were made.
+
+
+### Staff Finance workspace and API — draft PR #102 update (2026-12-08)
+- Added an authenticated, school-scoped Finance API for reading issued invoice balances, creating draft invoices, issuing invoices and recording manual payments.
+- Finance routes require the resolved tenant context plus the explicit `finance:read` or `finance:write` permission. The caller cannot choose a different school through request-body fields; every persistence call receives the validated school ID from the tenant context.
+- Added Supabase adapters that use the staff member's verified JWT. Database RPCs independently recheck active user, school membership, finance permission, same-school student/year/invoice relationships and payment balance.
+- Added `create_fee_invoice_draft` as a transactional RPC. It creates the invoice and all its line items together, assigns a school-currency invoice number, accepts planned or active academic years, and refuses inactive/cross-school students. Failed line validation rolls back the whole draft.
+- Added the first staff Finance workspace page to the deployed SchoolWorkspace navigation. Staff with finance access can view live issued invoice balances, create a draft, explicitly issue it, and record cash, bank transfer, mobile money, cheque or other manually confirmed payments. The payment RPC remains the atomic balance authority and prevents over-allocation.
+- No sample finance figures are displayed. The workspace currently starts with one manually entered invoice line; fee-category and fee-structure management, invoice adjustments/review UI, receipt printing, payment reversals, reconciliation and provider callbacks/mobile-money settlement remain future work.
+- The parent portal continues to consume the same issued-invoice balance and confirmed-payment ledger; draft invoices remain hidden from parents until issued.
+- Added API route tests for tenant scoping, finance permissions, input validation and invoice/payment actions, plus PostgreSQL integration coverage for atomic draft creation and cross-school student rejection.
+- The migration is repository-only. No production Supabase migration, deployment, merge, school data or production secret changes were made. CI must pass on the final branch head before this slice is considered validated.
