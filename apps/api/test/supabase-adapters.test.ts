@@ -20,6 +20,7 @@ import {
 const config = {
   url: "https://project.supabase.co",
   publishableKey: "sb_publishable_test_key",
+  secretKey: "sb_secret_server_only_test_key",
 };
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -394,7 +395,7 @@ test("anonymous parent verifier sends hashes with the publishable key and no bea
     fetcher: async (input, init) => {
       assert.equal(new URL(String(input)).pathname, "/rest/v1/rpc/verify_parent_access");
       const headers = new Headers(init?.headers);
-      assert.equal(headers.get("apikey"), config.publishableKey);
+      assert.equal(headers.get("apikey"), config.secretKey);
       assert.equal(headers.get("authorization"), null);
       sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
       return jsonResponse({ verified: false, limited: false });
@@ -418,7 +419,7 @@ test("anonymous parent verifier sends hashes with the publishable key and no bea
 test("parent session reader and revoker send only the session digest", async () => {
   const bodies: Record<string, unknown>[] = [];
   const fetcher = async (input: string | URL, init?: RequestInit) => {
-    assert.equal(new Headers(init?.headers).get("apikey"), config.publishableKey);
+    assert.equal(new Headers(init?.headers).get("apikey"), config.secretKey);
     assert.equal(new Headers(init?.headers).get("authorization"), null);
     bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
     return jsonResponse(new URL(String(input)).pathname.endsWith("get_parent_portal_session")
@@ -432,4 +433,25 @@ test("parent session reader and revoker send only the session digest", async () 
     { p_session_hash: "d".repeat(64) },
     { p_session_hash: "d".repeat(64) },
   ]);
+});
+
+
+test("parent verification adapters fail closed without a server-only Supabase secret key", async () => {
+  let calls = 0;
+  const noSecret = { url: config.url, publishableKey: config.publishableKey, fetcher: async () => {
+    calls += 1;
+    return jsonResponse({ verified: true });
+  } };
+  const verifier = createSupabaseParentAccessVerifier(noSecret);
+  const reader = createSupabaseParentPortalSessionReader(noSecret);
+  const revoker = createSupabaseParentPortalSessionRevoker(noSecret);
+  assert.equal(await verifier({
+    studentIdNumber: "STU-001",
+    codeHash: "a".repeat(64),
+    attemptKey: "b".repeat(64),
+    sessionHash: "c".repeat(64),
+  }), null);
+  assert.equal(await reader("c".repeat(64)), null);
+  assert.equal(await revoker("c".repeat(64)), false);
+  assert.equal(calls, 0);
 });
