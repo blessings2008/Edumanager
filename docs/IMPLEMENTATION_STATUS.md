@@ -180,3 +180,13 @@ The first pilot school and first administrator remain Founder-controlled decisio
 - Invitation callbacks with an established Supabase session display a password-creation form; recovery callbacks display the password-reset form. The identity/membership lookup is paused while a credential setup flow is active, then resumes after a successful password update.
 - Password-reset emails now target the dedicated reset route. The invitation redirect target must be configured to the dedicated invite route in Supabase; see [AUTH_CALLBACK_SETUP.md](./AUTH_CALLBACK_SETUP.md).
 - This is frontend callback handling only. It does not change Supabase Dashboard URL/template settings, create Auth users, provision a school or membership, configure a production identity adapter, or prove live invitation delivery. Production callback verification remains pending.
+
+### Finance fee-ledger foundation — draft PR #102, 2026-12-08
+- Added a repository-only migration for school-scoped fee categories and fee structures, draft/issued/void invoices, immutable issued invoice lines, scholarship/discount/waiver/credit/debit adjustments, confirmed receipts and payment allocations.
+- Invoice totals, confirmed payments and outstanding balances are derived in a security-invoker view; balances are not stored as independently mutable values.
+- Added permission-checked database operations to issue invoices, approve/reject draft-invoice adjustments and record partial manual payments atomically. Payment recording locks the invoice while checking the remaining balance to prevent concurrent over-allocation.
+- Payment and allocation tables are read-only to browser roles; direct payment inserts/updates are not granted. Provider callbacks, mobile-money settlement, payment reversals, expense accounting and reconciliation are not implemented in this slice.
+- School currency now defaults to MWK, with a currency code retained on fee structures, invoices and receipts.
+- PostgreSQL 17 integration coverage exercises scholarship-adjusted totals, partial and final payments, overpayment rejection, issued-line immutability, finance read/write permissions, teacher denial and cross-school invoice isolation. GitHub Actions run #905 for head `0c26b2a7` passed tests, type-check and production build.
+- This work is in draft PR #102 on `feature/parent-access-portal`; it is not merged, deployed or applied to production. No school or student data was provisioned.
+- The parent portal still returns its explicit unavailable state for fee records. Connecting the verified parent session to issued invoice balances and payment history remains a follow-on task; assessment/results data is also not implemented.
