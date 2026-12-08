@@ -321,6 +321,7 @@ export function createSupabaseParentAccessVerifier(config: SupabaseAdapterConfig
       || !/^[0-9a-f]{64}$/.test(sessionHash)) return null;
     return await api.request<unknown>("/rest/v1/rpc/verify_parent_access", null, {
       method: "POST",
+      apiKey: config.secretKey,
       body: JSON.stringify({
         p_student_id_number: studentIdNumber.trim(),
         p_code_hash: codeHash,
@@ -335,9 +336,10 @@ export type ParentPortalSessionReader = (sessionHash: string) => Promise<unknown
 export function createSupabaseParentPortalSessionReader(config: SupabaseAdapterConfig): ParentPortalSessionReader {
   const api = createDataApi(config);
   return async (sessionHash) => {
-    if (!/^[0-9a-f]{64}$/.test(sessionHash)) return null;
+    if (!config.secretKey || !/^[0-9a-f]{64}$/.test(sessionHash)) return null;
     return await api.request<unknown>("/rest/v1/rpc/get_parent_portal_session", null, {
       method: "POST",
+      apiKey: config.secretKey,
       body: JSON.stringify({ p_session_hash: sessionHash }),
     });
   };
@@ -347,9 +349,10 @@ export type ParentPortalSessionRevoker = (sessionHash: string) => Promise<boolea
 export function createSupabaseParentPortalSessionRevoker(config: SupabaseAdapterConfig): ParentPortalSessionRevoker {
   const api = createDataApi(config);
   return async (sessionHash) => {
-    if (!/^[0-9a-f]{64}$/.test(sessionHash)) return false;
+    if (!config.secretKey || !/^[0-9a-f]{64}$/.test(sessionHash)) return false;
     const result = await api.request<unknown>("/rest/v1/rpc/revoke_parent_portal_session", null, {
       method: "POST",
+      apiKey: config.secretKey,
       body: JSON.stringify({ p_session_hash: sessionHash }),
     });
     return result === true;
