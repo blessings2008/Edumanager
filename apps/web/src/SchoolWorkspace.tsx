@@ -11,7 +11,8 @@ import StudentProfile from "./StudentProfile";
 import StudentTransfers from "./StudentTransfers";
 import SchoolSchedules from "./SchoolSchedules";
 import SchoolInvitations from "./SchoolInvitations";
-import Attendance from "./Attendance";\nimport Finance from "./Finance";
+import Attendance from "./Attendance";
+import Finance from "./Finance";
 
 export type SchoolMembership = {
   id: string; name: string; slug: string; schoolNumber: string; role: string;
@@ -29,7 +30,8 @@ type LoadState = { status: "loading" } | { status: "ready"; data: WorkspaceData 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 const PAGE_SIZE = 100;
 const nav = [
-  { label: "Overview" as Page, icon: LayoutDashboard, group: "WORKSPACE" },\n  { label: "Finance" as Page, icon: Wallet, group: "FINANCE" },
+  { label: "Overview" as Page, icon: LayoutDashboard, group: "WORKSPACE" },
+  { label: "Finance" as Page, icon: Wallet, group: "FINANCE" },
   { label: "Students" as Page, icon: Users, group: "WORKSPACE" },
   { label: "Attendance" as Page, icon: ClipboardCheck, group: "WORKSPACE" },
   { label: "Transfers" as Page, icon: ArrowLeftRight, group: "WORKSPACE" },
@@ -114,7 +116,8 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const canWriteAcademics = permissions.includes("academics:write");
   const canReadWorkspaceData = canReadStudents || canReadAcademics;
   const visibleNav = nav.filter(({ label }) => label === "Overview" || label === "Invitations"
-    || (label === "People & access" && canManageMembers)\n    || (label === "Finance" && (permissions.includes("finance:read") || permissions.includes("finance:write")) )
+    || (label === "People & access" && canManageMembers)
+    || (label === "Finance" && (permissions.includes("finance:read") || permissions.includes("finance:write")) )
     || (label === "Transfers" && canManage && canReadStudents && canWriteStudents)
     || (label === "Students" && canReadStudents)
     || (label === "Attendance" && permissions.includes("attendance:read") && canReadAcademics)
@@ -374,7 +377,8 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
 
           {data && canManage && canReadStudents && canWriteStudents && setupComplete && page === "Transfers" && <StudentTransfers schoolId={selectedSchoolId} canManage={canManage && canWriteStudents} />}
           {data && setupComplete && page === "Schedules" && <SchoolSchedules schoolId={selectedSchoolId} years={data.years} classes={data.classes} canManage={canWriteAcademics} />}
-          {data && setupComplete && page === "Attendance" && <Attendance schoolId={selectedSchoolId} years={data.years} classes={data.classes} canWrite={permissions.includes("attendance:write")} />}\n          {data && setupComplete && page === "Finance" && <Finance schoolId={selectedSchoolId} accessToken={session.access_token} canRead={permissions.includes("finance:read")} canWrite={permissions.includes("finance:write")} students={data.students} years={data.years} />}
+          {data && setupComplete && page === "Attendance" && <Attendance schoolId={selectedSchoolId} years={data.years} classes={data.classes} canWrite={permissions.includes("attendance:write")} />}
+          {data && setupComplete && page === "Finance" && <Finance schoolId={selectedSchoolId} accessToken={session.access_token} canRead={permissions.includes("finance:read")} canWrite={permissions.includes("finance:write")} students={data.students} years={data.years} />}
 
           {data && setupComplete && page === "Overview" && <>
             <div className="workspace-stat-grid">
