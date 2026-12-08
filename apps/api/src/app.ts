@@ -30,7 +30,10 @@ export interface ApiDependencies {
   readFinanceBalances?: FinanceBalanceReader;
   createFinanceInvoiceDraft?: FinanceInvoiceDraftCreator;
   issueFinanceInvoice?: FinanceInvoiceIssuer;
-  recordFinancePayment?: FinancePaymentRecorder;\n  readFinanceCatalog?: FinanceCatalogReader;\n  createFinanceCategory?: FinanceCategoryCreator;\n  createFinanceStructure?: FinanceStructureCreator;
+  recordFinancePayment?: FinancePaymentRecorder;
+  readFinanceCatalog?: FinanceCatalogReader;
+  createFinanceCategory?: FinanceCategoryCreator;
+  createFinanceStructure?: FinanceStructureCreator;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
