@@ -232,3 +232,8 @@ The first pilot school and first administrator remain Founder-controlled decisio
 - Extended the staff Finance workspace with read-only category/structure listings and forms for creating categories and class-level or school-wide fee structures.
 - Invoice creation can now select an active fee structure for the chosen academic year. The database verifies the structure's school, year, active category, exact amount and (for class-specific fees) the student's active class enrolment before attaching it to the invoice.
 - Fee categories and structures are still read-only after creation in this slice; editing, deactivation, recurring billing, bulk invoice generation and fee adjustment creation/review screens remain future work.
+
+
+### Latest Finance validation
+- CI run #1035 passed on the current Finance implementation snapshot: 201 tests passed, TypeScript type-check passed, and production build passed.
+- The migration and UI work remain in the draft PR branch only. No production migration or deployment was performed.
