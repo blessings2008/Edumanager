@@ -78,6 +78,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => { void loadInvoices(); }, [loadInvoices]);
+  useEffect(() => {\n    setSelectedStudent(""); setSelectedYear(activeYear?.id ?? ""); setDraft(null); setPaymentInvoice(null);\n  }, [schoolId, activeYear?.id]);
 
   const outstandingTotal = invoices.reduce((total, invoice) => total + invoice.outstanding_balance, 0);
   const paidTotal = invoices.reduce((total, invoice) => total + invoice.paid_total, 0);
@@ -86,7 +87,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   async function createDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setActionError(""); setNotice("");
     const parsedAmount = Number(amount);
-    if (!selectedStudent || !selectedYear || !description.trim() || !Number.isFinite(parsedAmount) || parsedAmount < 0) {
+    if (!selectedStudent || !selectedYear || !description.trim() || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       setBusy(false); setActionError("Complete the student, academic year, description and amount."); return;
     }
     try {
