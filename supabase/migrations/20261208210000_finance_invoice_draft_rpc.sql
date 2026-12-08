@@ -90,6 +90,30 @@ begin
       raise exception 'An invoice line contains invalid description, quantity or amount';
     end if;
 
+    if line_category_id is not null and not exists (
+      select 1 from public.fee_categories c
+      where c.id=line_category_id and c.school_id=p_school_id and c.is_active=true
+    ) then
+      raise exception 'An active fee category in this school is required';
+    end if;
+
+    if line_structure_id is not null and not exists (
+      select 1 from public.fee_structures fs
+      where fs.id=line_structure_id and fs.school_id=p_school_id
+        and fs.academic_year_id=p_academic_year_id and fs.category_id=line_category_id
+        and fs.amount=line_amount and fs.status='active'
+        and (
+          fs.class_id is null or exists (
+            select 1 from public.class_enrolments ce
+            where ce.school_id=p_school_id and ce.student_id=p_student_id
+              and ce.class_id=fs.class_id and ce.academic_year_id=p_academic_year_id
+              and ce.status='active'
+          )
+        )
+    ) then
+      raise exception 'The selected fee structure is not active or does not apply to this student';
+    end if;
+
     insert into public.student_invoice_lines(
       school_id, invoice_id, category_id, fee_structure_id,
       description, quantity, unit_amount
