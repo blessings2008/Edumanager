@@ -1,4 +1,5 @@
 name: EduManager CI
+# Keep feature/* branches covered so long-running product work is validated on push.
 
 on:
   push:
