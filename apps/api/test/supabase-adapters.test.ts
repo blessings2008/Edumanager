@@ -11,6 +11,9 @@ import { parseUserSchools } from "../src/domain/user-schools.js";
 import {
   createSupabaseParentAccessCodeIssuer,
   createSupabaseParentAccessCodeRevoker,
+  createSupabaseParentAccessVerifier,
+  createSupabaseParentPortalSessionReader,
+  createSupabaseParentPortalSessionRevoker,
 } from "../src/persistence/supabase-adapters.js";
 
 
@@ -382,3 +385,51 @@ test("parent access-code revoker calls the school-scoped RPC and returns its boo
   });
 });
 
+
+
+test("anonymous parent verifier sends hashes with the publishable key and no bearer token", async () => {
+  let sentBody: Record<string, unknown> | null = null;
+  const verifier = createSupabaseParentAccessVerifier({
+    ...config,
+    fetcher: async (input, init) => {
+      assert.equal(new URL(String(input)).pathname, "/rest/v1/rpc/verify_parent_access");
+      const headers = new Headers(init?.headers);
+      assert.equal(headers.get("apikey"), config.publishableKey);
+      assert.equal(headers.get("authorization"), null);
+      sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return jsonResponse({ verified: false, limited: false });
+    },
+  });
+  const result = await verifier({
+    studentIdNumber: "STU-001",
+    codeHash: "a".repeat(64),
+    attemptKey: "b".repeat(64),
+    sessionHash: "c".repeat(64),
+  });
+  assert.deepEqual(result, { verified: false, limited: false });
+  assert.deepEqual(sentBody, {
+    p_student_id_number: "STU-001",
+    p_code_hash: "a".repeat(64),
+    p_attempt_key: "b".repeat(64),
+    p_session_hash: "c".repeat(64),
+  });
+});
+
+test("parent session reader and revoker send only the session digest", async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const fetcher = async (input: string | URL, init?: RequestInit) => {
+    assert.equal(new Headers(init?.headers).get("apikey"), config.publishableKey);
+    assert.equal(new Headers(init?.headers).get("authorization"), null);
+    bodies.push(JSON.parse(String(init?.body)) as Record<string, unknown>);
+    return jsonResponse(new URL(String(input)).pathname.endsWith("get_parent_portal_session")
+      ? { student: { name: "Example Student" } } : true);
+  };
+  const reader = createSupabaseParentPortalSessionReader({ ...config, fetcher });
+  const revoker = createSupabaseParentPortalSessionRevoker({ ...config, fetcher });
+  assert.deepEqual(await reader("d".repeat(64)), { student: { name: "Example Student" } });
+  assert.equal(await revoker("d".repeat(64)), true);
+  assert.deepEqual(bodies, [
+    { p_session_hash: "d".repeat(64) },
+    { p_session_hash: "d".repeat(64) },
+  ]);
+});
