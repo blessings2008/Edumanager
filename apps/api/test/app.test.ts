@@ -16,6 +16,7 @@ const config = {
   host: "127.0.0.1",
   webOrigins: ["http://localhost:5173"],
   trustedProxies: [],
+  supabaseSecretKey: "sb_secret_test_parent_pin_pepper",
 };
 
 test("GET /health returns a healthy API response", async () => {
@@ -78,7 +79,7 @@ test("parent access verification fails closed when no trusted verifier is config
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/parent/access/verify",
-      payload: { studentIdNumber: "STU-001", accessCode: "a-long-parent-access-code" },
+      payload: { studentIdNumber: "STU-001", accessCode: "123456" },
     });
     assert.equal(response.statusCode, 503);
     assert.deepEqual(response.json(), {
@@ -107,7 +108,7 @@ test("parent access verifier receives hashed credentials and issues a short-live
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/parent/access/verify",
-      payload: { studentIdNumber: " STU-001 ", accessCode: " a-long-parent-access-code " },
+      payload: { studentIdNumber: " STU-001 ", accessCode: " 123456 " },
     });
     assert.equal(response.statusCode, 200);
     assert.equal(response.headers["cache-control"], "no-store");
@@ -115,7 +116,7 @@ test("parent access verifier receives hashed credentials and issues a short-live
     assert.equal(calls.length, 1);
     assert.equal(calls[0].studentIdNumber, "STU-001");
     assert.match(calls[0].codeHash, /^[0-9a-f]{64}$/);
-    assert.notEqual(calls[0].codeHash, "a-long-parent-access-code");
+    assert.notEqual(calls[0].codeHash, "123456");
     assert.match(calls[0].attemptKey, /^[0-9a-f]{64}$/);
     assert.match(calls[0].sessionHash, /^[0-9a-f]{64}$/);
     assert.equal(response.json().data.student.name, "Example Student");
@@ -130,7 +131,7 @@ test("parent access verification returns a generic denial for unknown credential
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/parent/access/verify",
-      payload: { studentIdNumber: "STU-001", accessCode: "a-long-parent-access-code" },
+      payload: { studentIdNumber: "STU-001", accessCode: "123456" },
     });
     assert.equal(response.statusCode, 401);
     assert.equal(response.json().message, "The student ID number or Parent Access Code is incorrect.");
@@ -153,7 +154,7 @@ test("parent verification returns a generic denial without exposing student deta
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/parent/access/verify",
-      payload: { studentIdNumber: "STU-001", accessCode: "a-long-parent-access-code" },
+      payload: { studentIdNumber: "STU-001", accessCode: "123456" },
     });
     assert.equal(response.statusCode, 401);
     assert.equal(response.json().message, "The student ID number or Parent Access Code is incorrect.");
@@ -172,7 +173,7 @@ test("parent access verification applies the database rate-limit response", asyn
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/parent/access/verify",
-      payload: { studentIdNumber: "STU-001", accessCode: "a-long-parent-access-code" },
+      payload: { studentIdNumber: "STU-001", accessCode: "123456" },
     });
     assert.equal(response.statusCode, 429);
     assert.equal(response.headers["retry-after"], "900");
