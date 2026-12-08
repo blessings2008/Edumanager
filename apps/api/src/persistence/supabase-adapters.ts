@@ -358,3 +358,115 @@ export function createSupabaseParentPortalSessionRevoker(config: SupabaseAdapter
     return result === true;
   };
 }
+
+
+export type FinanceInvoiceLineInput = {
+  description: string;
+  quantity: number;
+  unitAmount: number;
+  categoryId?: string;
+  feeStructureId?: string;
+};
+export type FinanceInvoiceDraftCreator = (input: {
+  schoolId: string;
+  studentId: string;
+  academicYearId: string;
+  dueDate: string | null;
+  notes: string;
+  lines: FinanceInvoiceLineInput[];
+  accessToken: string;
+}) => Promise<unknown | null>;
+export type FinanceInvoiceIssuer = (input: { schoolId: string; invoiceId: string; accessToken: string }) => Promise<boolean>;
+export type FinancePaymentRecorder = (input: {
+  schoolId: string;
+  invoiceId: string;
+  amount: number;
+  paymentMethod: string;
+  reference: string;
+  payerName: string;
+  paidAt: string | null;
+  notes: string;
+  accessToken: string;
+}) => Promise<unknown | null>;
+export type FinanceBalanceReader = (input: {
+  schoolId: string;
+  limit: number;
+  offset: number;
+  accessToken: string;
+}) => Promise<unknown | null>;
+
+/** Finance mutations use authenticated RPCs; the database rechecks permission and tenant relationships. */
+export function createSupabaseFinanceInvoiceDraftCreator(config: SupabaseAdapterConfig): FinanceInvoiceDraftCreator {
+  const api = createDataApi(config);
+  return async ({ schoolId, studentId, academicYearId, dueDate, notes, lines, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(studentId) || !isUuid(academicYearId)
+      || accessToken.length < 20 || !Array.isArray(lines) || lines.length < 1 || lines.length > 50) return null;
+    return await api.request<unknown>("/rest/v1/rpc/create_fee_invoice_draft", accessToken, {
+      method: "POST",
+      body: JSON.stringify({
+        p_school_id: schoolId,
+        p_student_id: studentId,
+        p_academic_year_id: academicYearId,
+        p_due_date: dueDate,
+        p_notes: notes,
+        p_lines: lines.map(line => ({
+          description: line.description,
+          quantity: line.quantity,
+          unitAmount: line.unitAmount,
+          categoryId: line.categoryId ?? null,
+          feeStructureId: line.feeStructureId ?? null,
+        })),
+      }),
+    });
+  };
+}
+
+export function createSupabaseFinanceInvoiceIssuer(config: SupabaseAdapterConfig): FinanceInvoiceIssuer {
+  const api = createDataApi(config);
+  return async ({ schoolId, invoiceId, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(invoiceId) || accessToken.length < 20) return false;
+    const result = await api.request<unknown>("/rest/v1/rpc/issue_fee_invoice", accessToken, {
+      method: "POST",
+      body: JSON.stringify({ p_school_id: schoolId, p_invoice_id: invoiceId }),
+    });
+    return result === true;
+  };
+}
+
+export function createSupabaseFinancePaymentRecorder(config: SupabaseAdapterConfig): FinancePaymentRecorder {
+  const api = createDataApi(config);
+  return async ({ schoolId, invoiceId, amount, paymentMethod, reference, payerName, paidAt, notes, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(invoiceId) || accessToken.length < 20
+      || !Number.isFinite(amount) || amount <= 0) return null;
+    return await api.request<unknown>("/rest/v1/rpc/record_fee_payment", accessToken, {
+      method: "POST",
+      body: JSON.stringify({
+        p_school_id: schoolId,
+        p_invoice_id: invoiceId,
+        p_amount: amount,
+        p_payment_method: paymentMethod,
+        p_reference: reference,
+        p_payer_name: payerName,
+        p_paid_at: paidAt,
+        p_notes: notes,
+      }),
+    });
+  };
+}
+
+export function createSupabaseFinanceBalanceReader(config: SupabaseAdapterConfig): FinanceBalanceReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, limit, offset, accessToken }) => {
+    if (!isUuid(schoolId) || accessToken.length < 20) return null;
+    const params = new URLSearchParams({
+      select: "school_id,invoice_id,invoice_number,student_id,academic_year_id,issue_date,due_date,status,currency_code,subtotal,adjustment_total,invoice_total,paid_total,outstanding_balance",
+      school_id: `eq.${schoolId}`,
+      status: "eq.issued",
+      order: "issue_date.desc,invoice_number.desc",
+      limit: String(limit),
+      offset: String(offset),
+    });
+    const rows = await api.request<unknown>(`/rest/v1/student_invoice_balances?${params.toString()}`, accessToken);
+    return Array.isArray(rows) ? rows : null;
+  };
+}
