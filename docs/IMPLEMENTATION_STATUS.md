@@ -198,3 +198,10 @@ The first pilot school and first administrator remain Founder-controlled decisio
 - The API uses the server-only Supabase secret as both the Data API key and bearer credential for these restricted RPC calls. It is never sent to the web client; parent access remains fail-closed until that secret is configured on the API service.
 - PostgreSQL 17 CI run #911 passed tests, type-check and build with the parent fee snapshot and dashboard-session flow. CI run #913 is validating the additional bearer-header assertion.
 - Published examination results remain unavailable until the assessment/gradebook module and publication workflow are implemented. This branch has not been merged, deployed or applied to production; no production data or secrets were changed.
+
+### Finance currency integrity and latest validation — 2026-12-08
+- Fee structures and invoices inherit the school's configured currency; mixed-currency fee ledgers are rejected so parent totals cannot accidentally add different currencies together.
+- The school currency can be selected before financial records are created, then becomes immutable once a fee structure or invoice exists. This keeps historical invoice and receipt values consistent.
+- PostgreSQL integration coverage verifies the school-currency default, rejects mismatched fee currency, and prevents changing currency after finance setup.
+- GitHub Actions run #919 for head `fa3be076` passed the PostgreSQL integration tests, full test command, TypeScript type-check and production build.
+- The implementation remains in draft PR #102 only; no production migration, deployment, school data or secret changes were made.
