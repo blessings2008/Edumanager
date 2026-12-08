@@ -26,7 +26,15 @@ export interface ApiDependencies {
   readParentPortalSession?: ParentPortalSessionReader;
   revokeParentPortalSession?: ParentPortalSessionRevoker;
   issueParentAccessCode?: ParentAccessCodeIssuer;
-  revokeParentAccessCode?: ParentAccessCodeRevoker;\n  readFinanceBalances?: FinanceBalanceReader;\n  createFinanceInvoiceDraft?: FinanceInvoiceDraftCreator;\n  issueFinanceInvoice?: FinanceInvoiceIssuer;\n  recordFinancePayment?: FinancePaymentRecorder;
+  revokeParentAccessCode?: ParentAccessCodeRevoker;
+  readFinanceBalances?: FinanceBalanceReader;
+  createFinanceInvoiceDraft?: FinanceInvoiceDraftCreator;
+  issueFinanceInvoice?: FinanceInvoiceIssuer;
+  recordFinancePayment?: FinancePaymentRecorder;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 
 export function buildApp(config: ApiConfig, logger: boolean | object = true, dependencies: ApiDependencies = {}): FastifyInstance {
