@@ -328,6 +328,20 @@ COMMIT;
   assert.equal(settledBalance.split("\n").at(-1), "45000.00:45000.00:0.00",
     "The balance must reach zero after the remaining instalment is recorded");
 
+  const parentFeeSnapshot = runPsql(`
+SELECT
+  (private.parent_finance_snapshot('${schoolA}','${studentA}')->>'outstanding')
+  || ':' || (private.parent_finance_snapshot('${schoolA}','${studentA}')->>'totalPaid')
+  || ':' || jsonb_array_length(private.parent_finance_snapshot('${schoolA}','${studentA}')->'payments')::text;
+`);
+  assert.equal(parentFeeSnapshot.split("\\n").at(-1), "0.00:45000.00:2",
+    "The parent read model must expose only issued fee balances and confirmed receipt allocations");
+  const helperExposure = runPsql(`
+SELECT has_function_privilege('authenticated', 'private.parent_finance_snapshot(uuid,uuid)', 'EXECUTE');
+`);
+  assert.equal(helperExposure.split("\\n").at(-1), "f",
+    "The internal parent fee snapshot must not be directly callable by browser roles");
+
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
