@@ -71,26 +71,32 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     if (!canRead) { setInvoices([]); setLoading(false); return; }
     setLoading(true); setLoadError("");
     try {
-      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/invoices?limit=100&offset=0`, {
-        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
-      });
-      if (!response.ok) throw new Error(response.status === 403 ? "Your account does not have permission to view finance records." : "Finance records could not be loaded. Please try again.");
-      const body: unknown = await response.json();
-      if (!isRecord(body) || !Array.isArray(body.data)) throw new Error("The finance response was incomplete.");
-      const parsed = body.data.filter((row): row is Invoice => isRecord(row)
-        && typeof row.invoice_id === "string" && typeof row.invoice_number === "string"
-        && typeof row.student_id === "string" && typeof row.currency_code === "string"
-        && typeof row.invoice_total === "number" && typeof row.paid_total === "number"
-        && typeof row.outstanding_balance === "number"
-        && typeof row.issue_date === "string"
-      ).map(row => ({
-        invoice_id: row.invoice_id, invoice_number: row.invoice_number, student_id: row.student_id,
-        issue_date: row.issue_date, due_date: typeof row.due_date === "string" ? row.due_date : null,
-        currency_code: row.currency_code, invoice_total: row.invoice_total,
-        paid_total: row.paid_total, outstanding_balance: row.outstanding_balance,
-      }));
-      if (parsed.length !== body.data.length) throw new Error("EduManager received an invalid finance record.");
-      setInvoices(parsed);
+      const allInvoices: Invoice[] = [];
+      let complete = false;
+      for (let offset = 0; offset < 10000; offset += 100) {
+        const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/invoices?limit=100&offset=${offset}`, {
+          headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+        });
+        if (!response.ok) throw new Error(response.status === 403 ? "Your account does not have permission to view finance records." : "Finance records could not be loaded. Please try again.");
+        const body: unknown = await response.json();
+        if (!isRecord(body) || !Array.isArray(body.data)) throw new Error("The finance response was incomplete.");
+        const parsed = body.data.filter((row): row is Invoice => isRecord(row)
+          && typeof row.invoice_id === "string" && typeof row.invoice_number === "string"
+          && typeof row.student_id === "string" && typeof row.currency_code === "string"
+          && typeof row.invoice_total === "number" && typeof row.paid_total === "number"
+          && typeof row.outstanding_balance === "number" && typeof row.issue_date === "string"
+        ).map(row => ({
+          invoice_id: row.invoice_id, invoice_number: row.invoice_number, student_id: row.student_id,
+          issue_date: row.issue_date, due_date: typeof row.due_date === "string" ? row.due_date : null,
+          currency_code: row.currency_code, invoice_total: row.invoice_total,
+          paid_total: row.paid_total, outstanding_balance: row.outstanding_balance,
+        }));
+        if (parsed.length !== body.data.length) throw new Error("EduManager received an invalid finance record.");
+        allInvoices.push(...parsed);
+        if (body.data.length < 100) { complete = true; break; }
+      }
+      if (!complete) throw new Error("This school has more than 10,000 issued invoices. Please narrow the finance report before continuing.");
+      setInvoices(allInvoices);
     } catch (error) {
       setLoadError(error instanceof Error ? error.message : "Finance records could not be loaded.");
     } finally { setLoading(false); }
