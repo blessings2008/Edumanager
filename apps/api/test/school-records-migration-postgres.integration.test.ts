@@ -27,6 +27,27 @@ const authReadPoliciesMigration = await readFile(
 const runtimeRolePoliciesMigration = await readFile(
   new URL("../../../supabase/migrations/20261203110000_scope_transaction_rls_to_runtime_role.sql", import.meta.url), "utf8",
 );
+const schoolScheduleMigration = await readFile(
+  new URL("../../../supabase/migrations/20261205230438_school_schedule_identifiers.sql", import.meta.url), "utf8",
+);
+const schoolPeopleMigration = await readFile(
+  new URL("../../../supabase/migrations/20261206080000_school_people_directory_and_access_management.sql", import.meta.url), "utf8",
+);
+const ownerSettingsPermissionMigration = await readFile(
+  new URL("../../../supabase/migrations/20261206081000_school_admin_owner_only_settings_permission.sql", import.meta.url), "utf8",
+);
+const accessProfilesMigration = await readFile(
+  new URL("../../../supabase/migrations/20261206090000_school_access_profiles.sql", import.meta.url), "utf8",
+);
+const memberPermissionsMigration = await readFile(
+  new URL("../../../supabase/migrations/20261206100000_member_level_permissions.sql", import.meta.url), "utf8",
+);
+const removeAccessProfilesMigration = await readFile(
+  new URL("../../../supabase/migrations/20261206110000_enforce_member_permissions_and_remove_profile_artifacts.sql", import.meta.url), "utf8",
+);
+const financeMigration = await readFile(
+  new URL("../../../supabase/migrations/20261208130000_finance_fee_ledger_foundation.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -73,9 +94,11 @@ test("school-record migration enforces tenant isolation and same-school relation
   const userA = "10000000-0000-4000-8000-000000000001";
   const userB = "10000000-0000-4000-8000-000000000002";
   const teacherUser = "10000000-0000-4000-8000-000000000003";
+  const financeReaderUser = "10000000-0000-4000-8000-000000000004";
   const authA = "11000000-0000-4000-8000-000000000001";
   const authB = "11000000-0000-4000-8000-000000000002";
   const authTeacher = "11000000-0000-4000-8000-000000000003";
+  const authFinanceReader = "11000000-0000-4000-8000-000000000004";
   const schoolA = "20000000-0000-4000-8000-000000000001";
   const schoolB = "20000000-0000-4000-8000-000000000002";
   const studentA = "30000000-0000-4000-8000-000000000001";
@@ -83,6 +106,9 @@ test("school-record migration enforces tenant isolation and same-school relation
   const guardianA = "40000000-0000-4000-8000-000000000001";
   const yearA = "50000000-0000-4000-8000-000000000001";
   const classA = "60000000-0000-4000-8000-000000000001";
+  const categoryA = "71000000-0000-4000-8000-000000000001";
+  const invoiceA = "72000000-0000-4000-8000-000000000001";
+  const adjustmentA = "73000000-0000-4000-8000-000000000001";
 
   resetSchema();
   runPsql(initialMigration);
@@ -91,6 +117,13 @@ test("school-record migration enforces tenant isolation and same-school relation
   runPsql(authMappingMigration);
   runPsql(authReadPoliciesMigration);
   runPsql(runtimeRolePoliciesMigration);
+  runPsql(schoolScheduleMigration);
+  runPsql(schoolPeopleMigration);
+  runPsql(ownerSettingsPermissionMigration);
+  runPsql(accessProfilesMigration);
+  runPsql(memberPermissionsMigration);
+  runPsql(removeAccessProfilesMigration);
+  runPsql(financeMigration);
   runPsql(`
 CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOBYPASSRLS;
 GRANT edumanager_runtime TO ${role};
@@ -104,14 +137,16 @@ TO ${role};
 INSERT INTO public.users (id, email, full_name, auth_user_id) VALUES
   ('${userA}', 'a@example.test', 'User A', '${authA}'),
   ('${userB}', 'b@example.test', 'User B', '${authB}'),
-  ('${teacherUser}', 'teacher@example.test', 'Teacher', '${authTeacher}');
+  ('${teacherUser}', 'teacher@example.test', 'Teacher', '${authTeacher}'),
+  ('${financeReaderUser}', 'finance@example.test', 'Finance Reader', '${authFinanceReader}');
 INSERT INTO public.schools (id, name, slug, status) VALUES
   ('${schoolA}', 'School A', 'school-a', 'active'),
   ('${schoolB}', 'School B', 'school-b', 'active');
 INSERT INTO public.school_memberships (school_id, user_id, role, status) VALUES
   ('${schoolA}', '${userA}', 'school_admin', 'active'),
   ('${schoolB}', '${userB}', 'school_admin', 'active'),
-  ('${schoolA}', '${teacherUser}', 'teacher', 'active');
+  ('${schoolA}', '${teacherUser}', 'teacher', 'active'),
+  ('${schoolA}', '${financeReaderUser}', 'staff', 'active');
 INSERT INTO public.students (id, school_id, admission_number, first_name, last_name) VALUES
   ('${studentA}', '${schoolA}', 'A-001', 'Student', 'A'),
   ('${studentB}', '${schoolB}', 'B-001', 'Student', 'B');
@@ -219,6 +254,130 @@ SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '${authA}', true);
 INSERT INTO public.students (school_id, admission_number, first_name, last_name)
 VALUES ('${schoolA}', 'A-003', 'Blocked', 'Write');
+COMMIT;
+`, true);
+
+  // Finance permissions, invoice immutability, adjustments, payment allocation and balances.
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+INSERT INTO public.fee_categories (id, school_id, code, name, created_by)
+VALUES ('${categoryA}', '${schoolA}', 'TUITION', 'Tuition', '${userA}');
+INSERT INTO public.fee_structures (
+  school_id, academic_year_id, class_id, category_id, name, amount, currency_code, created_by
+) VALUES (
+  '${schoolA}', '${yearA}', '${classA}', '${categoryA}', 'Annual tuition', 50000, 'MWK', '${userA}'
+);
+INSERT INTO public.student_invoices (
+  id, school_id, student_id, academic_year_id, invoice_number, due_date, currency_code, created_by
+) VALUES (
+  '${invoiceA}', '${schoolA}', '${studentA}', '${yearA}', 'INV-2026-001', '2026-06-30', 'MWK', '${userA}'
+);
+INSERT INTO public.student_invoice_lines (
+  school_id, invoice_id, category_id, description, quantity, unit_amount
+) VALUES (
+  '${schoolA}', '${invoiceA}', '${categoryA}', 'Annual tuition', 1, 50000
+);
+INSERT INTO public.student_fee_adjustments (
+  id, school_id, invoice_id, adjustment_type, amount, reason, created_by
+) VALUES (
+  '${adjustmentA}', '${schoolA}', '${invoiceA}', 'scholarship', 5000, 'Approved merit scholarship', '${userA}'
+);
+SELECT public.review_fee_adjustment('${schoolA}', '${adjustmentA}', 'approved', 'Verified by finance');
+SELECT public.issue_fee_invoice('${schoolA}', '${invoiceA}');
+SELECT public.record_fee_payment(
+  '${schoolA}', '${invoiceA}', 20000, 'cash', 'CASH-001', 'Parent A', '2026-05-01T10:00:00Z', 'First instalment'
+);
+COMMIT;
+`);
+
+  const partialBalance = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authFinanceReader}', true);
+SELECT invoice_total || ':' || paid_total || ':' || outstanding_balance
+FROM public.student_invoice_balances WHERE invoice_id = '${invoiceA}';
+COMMIT;
+`);
+  assert.equal(partialBalance.split("\\n").at(-1), "45000.00:20000.00:25000.00",
+    "The invoice balance must reflect approved scholarships and confirmed partial payments");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+SELECT public.record_fee_payment(
+  '${schoolA}', '${invoiceA}', 25000, 'bank_transfer', 'BANK-002', 'Parent A', '2026-05-02T10:00:00Z', ''
+);
+COMMIT;
+`);
+
+  const settledBalance = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authFinanceReader}', true);
+SELECT invoice_total || ':' || paid_total || ':' || outstanding_balance
+FROM public.student_invoice_balances WHERE invoice_id = '${invoiceA}';
+COMMIT;
+`);
+  assert.equal(settledBalance.split("\\n").at(-1), "45000.00:45000.00:0.00",
+    "The balance must reach zero after the remaining instalment is recorded");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+SELECT public.record_fee_payment('${schoolA}', '${invoiceA}', 1, 'cash', '', '', now(), '');
+COMMIT;
+`, true);
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+INSERT INTO public.student_invoice_lines (
+  school_id, invoice_id, description, quantity, unit_amount
+) VALUES ('${schoolA}', '${invoiceA}', 'Late change', 1, 100);
+COMMIT;
+`, true);
+
+  const schoolBInvoices = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authB}', true);
+SELECT count(*) FROM public.student_invoices;
+COMMIT;
+`);
+  assert.equal(schoolBInvoices.split("\\n").at(-1), "0",
+    "School B must not see School A invoices");
+
+  const teacherInvoices = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authTeacher}', true);
+SELECT count(*) FROM public.student_invoices;
+COMMIT;
+`);
+  assert.equal(teacherInvoices.split("\\n").at(-1), "0",
+    "Teachers without finance permission must not see invoices");
+
+  const financeReaderInvoices = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authFinanceReader}', true);
+SELECT count(*) FROM public.student_invoices;
+COMMIT;
+`);
+  assert.equal(financeReaderInvoices.split("\\n").at(-1), "1",
+    "Finance-read staff must be able to view their school's invoices");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authFinanceReader}', true);
+INSERT INTO public.fee_categories (school_id, code, name, created_by)
+VALUES ('${schoolA}', 'DENIED', 'Denied category', '${financeReaderUser}');
 COMMIT;
 `, true);
 
