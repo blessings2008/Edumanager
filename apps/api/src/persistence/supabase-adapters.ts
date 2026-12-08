@@ -256,3 +256,49 @@ export function createSupabaseUserSchoolsReader(config: SupabaseAdapterConfig): 
     });
   };
 }
+
+
+export type ParentAccessCodeIssuer = (input: {
+  schoolId: string;
+  studentId: string;
+  guardianId: string;
+  codeHash: string;
+  accessToken: string;
+}) => Promise<string | null>;
+
+export type ParentAccessCodeRevoker = (input: {
+  schoolId: string;
+  codeId: string;
+  accessToken: string;
+}) => Promise<boolean>;
+
+/** Uses the staff member's verified Supabase JWT; database function rechecks school permission and guardian linkage. */
+export function createSupabaseParentAccessCodeIssuer(config: SupabaseAdapterConfig): ParentAccessCodeIssuer {
+  const api = createDataApi(config);
+  return async ({ schoolId, studentId, guardianId, codeHash, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(studentId) || !isUuid(guardianId)
+      || !/^[0-9a-f]{64}$/.test(codeHash) || accessToken.length < 20) return null;
+    const result = await api.request<unknown>("/rest/v1/rpc/issue_parent_access_code", accessToken, {
+      method: "POST",
+      body: JSON.stringify({
+        p_school_id: schoolId,
+        p_student_id: studentId,
+        p_guardian_id: guardianId,
+        p_code_hash: codeHash,
+      }),
+    });
+    return isUuid(result) ? result : null;
+  };
+}
+
+export function createSupabaseParentAccessCodeRevoker(config: SupabaseAdapterConfig): ParentAccessCodeRevoker {
+  const api = createDataApi(config);
+  return async ({ schoolId, codeId, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(codeId) || accessToken.length < 20) return false;
+    const result = await api.request<unknown>("/rest/v1/rpc/revoke_parent_access_code", accessToken, {
+      method: "POST",
+      body: JSON.stringify({ p_school_id: schoolId, p_code_id: codeId }),
+    });
+    return result === true;
+  };
+}
