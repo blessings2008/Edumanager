@@ -8,6 +8,9 @@ import {
   createSupabaseTenantContextResolver,
   createSupabaseParentAccessCodeIssuer,
   createSupabaseParentAccessCodeRevoker,
+  createSupabaseParentAccessVerifier,
+  createSupabaseParentPortalSessionReader,
+  createSupabaseParentPortalSessionRevoker,
 } from "./persistence/supabase-adapters.js";
 
 const config = readConfig();
@@ -26,6 +29,9 @@ const app = buildApp(config, true, supabase ? {
   listUserSchools: createSupabaseUserSchoolsReader(supabase),
   issueParentAccessCode: createSupabaseParentAccessCodeIssuer(supabase),
   revokeParentAccessCode: createSupabaseParentAccessCodeRevoker(supabase),
+  verifyParentAccess: createSupabaseParentAccessVerifier(supabase),
+  readParentPortalSession: createSupabaseParentPortalSessionReader(supabase),
+  revokeParentPortalSession: createSupabaseParentPortalSessionRevoker(supabase),
 } : {});
 
 try {
