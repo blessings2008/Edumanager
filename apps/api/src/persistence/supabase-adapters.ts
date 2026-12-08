@@ -305,6 +305,35 @@ export function createSupabaseParentAccessCodeRevoker(config: SupabaseAdapterCon
 }
 
 
+export type ParentPinSetter = (input: {
+  studentIdNumber: string;
+  activationHash: string;
+  pinHash: string;
+  attemptKey: string;
+}) => Promise<boolean>;
+
+/** Completes first-time PIN setup using a one-time school-issued activation code. */
+export function createSupabaseParentPinSetter(config: SupabaseAdapterConfig): ParentPinSetter {
+  const api = createDataApi(config);
+  return async ({ studentIdNumber, activationHash, pinHash, attemptKey }) => {
+    if (!config.secretKey || !studentIdNumber.trim() || studentIdNumber.length > 80
+      || !/^[0-9a-f]{64}$/.test(activationHash)
+      || !/^[0-9a-f]{64}$/.test(pinHash)
+      || !/^[0-9a-f]{64}$/.test(attemptKey)) return false;
+    const result = await api.request<unknown>("/rest/v1/rpc/set_parent_pin", null, {
+      method: "POST",
+      apiKey: config.secretKey,
+      body: JSON.stringify({
+        p_student_id_number: studentIdNumber.trim(),
+        p_activation_hash: activationHash,
+        p_pin_hash: pinHash,
+        p_attempt_key: attemptKey,
+      }),
+    });
+    return result === true;
+  };
+}
+
 export type ParentAccessVerifier = (input: {
   studentIdNumber: string;
   codeHash: string;
