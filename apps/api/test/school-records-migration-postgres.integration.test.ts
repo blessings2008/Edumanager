@@ -250,6 +250,23 @@ WHERE c.id='${createdCategoryId}' AND fs.id='${createdStructureId}';
     "Fee setup RPCs must normalize category codes, derive the creator and use the school's currency");
 
   runPsql(`
+INSERT INTO public.class_enrolments(school_id,student_id,class_id,academic_year_id)
+VALUES ('${schoolA}','${studentA}','${classA}','${yearA}');
+`);
+
+  const structureBackedInvoiceId = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+SELECT public.create_fee_invoice_draft(
+  '${schoolA}', '${studentA}', '${yearA}', null, 'Fee structure-backed invoice',
+  '[{"description":"Standard 1 laboratory fee","quantity":1,"unitAmount":10000,"categoryId":"${createdCategoryId}","feeStructureId":"${createdStructureId}"}]'::jsonb
+)->>'invoice_id';
+COMMIT;
+`).split("\n").at(-1);
+  assert.ok(structureBackedInvoiceId, "A valid enrolled student should be invoiced from an active fee structure");
+
+  runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '${authTeacher}', true);
