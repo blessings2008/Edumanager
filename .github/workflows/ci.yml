@@ -2,10 +2,10 @@ name: EduManager CI
 
 on:
   push:
-    branches: [main, "feat/**", "fix/**", "security/**", "test/**"]
+    branches: [main, "feat/**", "feature/**", "fix/**", "security/**", "test/**"]
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    branches: [main, "feat/**", "fix/**", "security/**", "test/**"]
+    branches: [main, "feat/**", "feature/**", "fix/**", "security/**", "test/**"]
 
 permissions:
   contents: read
