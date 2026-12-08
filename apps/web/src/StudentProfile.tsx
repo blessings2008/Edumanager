@@ -45,7 +45,7 @@ export default function StudentProfile({studentId,schoolId,classes,years,canEdit
   try{
    const {data:{session},error:sessionError}=await supabase.auth.getSession();
    if(sessionError||!session?.access_token)throw new Error("Your staff session has expired. Sign in again and retry.");
-   const apiUrl=(import.meta.env.VITE_EDUMANAGER_API_URL||"https://edumanager-api-live.onrender.com").replace(/\\/$/,"");
+   const apiUrl=(import.meta.env.VITE_EDUMANAGER_API_URL||"https://edumanager-api-live.onrender.com").replace(/\/$/,"");
    const response=await fetch(`${apiUrl}/api/v1/schools/${schoolId}/students/${studentId}/guardians/${guardianId}/parent-access-code`,{
     method:"POST",headers:{Authorization:`Bearer ${session.access_token}`,Accept:"application/json"},cache:"no-store"
    });
