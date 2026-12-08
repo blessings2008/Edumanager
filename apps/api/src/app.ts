@@ -6,9 +6,12 @@ import { parseTenantRequestContext, type TenantContextResolver } from "./domain/
 import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } from "./domain/school-profile.js";
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
-import { generateParentAccessCode } from "./domain/parent-access.js";
+import { createHash } from "node:crypto";
+import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken } from "./domain/parent-access.js";
 
-export type ParentPortalReader = (input: { studentIdNumber: string; accessCode: string }) => Promise<unknown | null>;
+export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
+export type ParentPortalSessionReader = (sessionHash: string) => Promise<unknown | null>;
+export type ParentPortalSessionRevoker = (sessionHash: string) => Promise<boolean>;
 export type ParentAccessCodeIssuer = (input: { schoolId: string; studentId: string; guardianId: string; codeHash: string; accessToken: string }) => Promise<string | null>;
 export type ParentAccessCodeRevoker = (input: { schoolId: string; codeId: string; accessToken: string }) => Promise<boolean>;
 
@@ -19,6 +22,8 @@ export interface ApiDependencies {
   readSchoolRecords?: SchoolRecordsReader;
   listUserSchools?: UserSchoolsReader;
   verifyParentAccess?: ParentPortalReader;
+  readParentPortalSession?: ParentPortalSessionReader;
+  revokeParentPortalSession?: ParentPortalSessionRevoker;
   issueParentAccessCode?: ParentAccessCodeIssuer;
   revokeParentAccessCode?: ParentAccessCodeRevoker;
 }
@@ -129,6 +134,41 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   }));
 
   app.get("/api/v1", async () => ({ name: "EduManager API", version: "0.1.0", status: "foundation" }));
+  const readParentSessionToken = (request: FastifyRequest): string | null => {
+    const cookie = request.headers.cookie;
+    if (typeof cookie !== "string") return null;
+    const match = /(?:^|;\\s*)edumanager_parent_session=([A-Za-z0-9_-]{43})(?:;|$)/.exec(cookie);
+    return match?.[1] ?? null;
+  };
+
+  app.get("/api/v1/parent/session", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    reply.header("Pragma", "no-cache");
+    const token = readParentSessionToken(request);
+    const reader = dependencies.readParentPortalSession;
+    if (!token || !reader) return reply.code(401).send({ error: "Unauthorized", message: "Parent session is not valid." });
+    try {
+      const result = await reader(hashParentSessionToken(token));
+      if (result === null || result === undefined) return reply.code(401).send({ error: "Unauthorized", message: "Parent session is not valid." });
+      return { data: result };
+    } catch (error) {
+      request.log.error({ err: error }, "Parent portal session lookup failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Parent access is temporarily unavailable." });
+    }
+  });
+
+  app.delete("/api/v1/parent/session", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const token = readParentSessionToken(request);
+    const revoker = dependencies.revokeParentPortalSession;
+    if (token && revoker) {
+      try { await revoker(hashParentSessionToken(token)); }
+      catch (error) { request.log.error({ err: error }, "Parent session revocation failed"); }
+    }
+    reply.header("Set-Cookie", "edumanager_parent_session=; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/parent; Max-Age=0");
+    return reply.code(200).send({ data: { signedOut: true } });
+  });
+
   app.post("/api/v1/parent/access/verify", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     reply.header("Pragma", "no-cache");
@@ -149,17 +189,30 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (!verifier) {
       return reply.code(503).send({ error: "Service Unavailable", message: "Parent access is not configured." });
     }
+    const sessionToken = generateParentSessionToken();
+    const sessionHash = hashParentSessionToken(sessionToken);
+    const attemptKey = createParentAttemptKey(studentIdNumber, request.ip);
+    const codeHash = createHash("sha256").update(accessCode, "utf8").digest("hex");
     let result: unknown | null;
     try {
-      result = await verifier({ studentIdNumber, accessCode });
+      result = await verifier({ studentIdNumber, codeHash, attemptKey, sessionHash });
     } catch (error) {
       request.log.error({ err: error }, "Parent access verifier failed");
       return reply.code(503).send({ error: "Service Unavailable", message: "Parent access is temporarily unavailable." });
     }
-    if (result === null || result === undefined) {
+    if (typeof result !== "object" || result === null || Array.isArray(result)) {
       return reply.code(401).send({ error: "Unauthorized", message: "The student ID number or Parent Access Code is incorrect." });
     }
-    return { data: result };
+    const verified = result as Record<string, unknown>;
+    if (verified.verified !== true) {
+      if (verified.limited === true) {
+        reply.header("Retry-After", "900");
+        return reply.code(429).send({ error: "Too Many Requests", message: "Too many attempts. Please wait before trying again." });
+      }
+      return reply.code(401).send({ error: "Unauthorized", message: "The student ID number or Parent Access Code is incorrect." });
+    }
+    reply.header("Set-Cookie", `edumanager_parent_session=${sessionToken}; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/parent; Max-Age=28800`);
+    return { data: { student: verified.student, fees: verified.fees, results: verified.results } };
   });
 
 
