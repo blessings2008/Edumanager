@@ -74,7 +74,7 @@ export default function ParentPortal() {
       if (response.status === 503) throw new Error("The Parent Portal is not available yet. Please contact the school office for assistance.");
       if (!response.ok) throw new Error("We couldn't load the student account. Please try again later.");
       const body: unknown = await response.json();
-      const parsed = parsePortalData(body);
+      const parsed = parsePortalData(isRecord(body) ? body.data : body);
       if (!parsed) throw new Error("The school returned an incomplete account record. Please contact the school office.");
       setData(parsed);
       setAccessCode("");
