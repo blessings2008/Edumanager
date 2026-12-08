@@ -8,6 +8,11 @@ import {
   createSupabaseTenantContextResolver,
 } from "../src/persistence/supabase-adapters.js";
 import { parseUserSchools } from "../src/domain/user-schools.js";
+import {
+  createSupabaseParentAccessCodeIssuer,
+  createSupabaseParentAccessCodeRevoker,
+} from "../src/persistence/supabase-adapters.js";
+
 
 const config = {
   url: "https://project.supabase.co",
@@ -329,3 +334,51 @@ test("user school parsing requires the permanent numeric school number", () => {
   assert.deepEqual(parseUserSchools(valid), valid);
   assert.equal(parseUserSchools([{ ...valid[0], schoolNumber: "ABC" }]), null);
 });
+
+test("parent access-code issuer sends only the code hash through the caller's authenticated Supabase session", async () => {
+  let sentBody: Record<string, unknown> | null = null;
+  const issuer = createSupabaseParentAccessCodeIssuer({
+    ...config,
+    fetcher: async (_input, init) => {
+      assert.equal(new Headers(init?.headers).get("authorization"), "Bearer staff.access.token.value");
+      sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return jsonResponse("a0000000-0000-4000-8000-000000000001");
+    },
+  });
+  const result = await issuer({
+    schoolId: "d0000000-0000-4000-8000-000000000004",
+    studentId: "e0000000-0000-4000-8000-000000000005",
+    guardianId: "f0000000-0000-4000-8000-000000000006",
+    codeHash: "a".repeat(64),
+    accessToken: "staff.access.token.value",
+  });
+  assert.equal(result, "a0000000-0000-4000-8000-000000000001");
+  assert.deepEqual(sentBody, {
+    p_school_id: "d0000000-0000-4000-8000-000000000004",
+    p_student_id: "e0000000-0000-4000-8000-000000000005",
+    p_guardian_id: "f0000000-0000-4000-8000-000000000006",
+    p_code_hash: "a".repeat(64),
+  });
+});
+
+test("parent access-code revoker calls the school-scoped RPC and returns its boolean result", async () => {
+  let sentBody: Record<string, unknown> | null = null;
+  const revoker = createSupabaseParentAccessCodeRevoker({
+    ...config,
+    fetcher: async (_input, init) => {
+      sentBody = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return jsonResponse(true);
+    },
+  });
+  const result = await revoker({
+    schoolId: "d0000000-0000-4000-8000-000000000004",
+    codeId: "a0000000-0000-4000-8000-000000000001",
+    accessToken: "staff.access.token.value",
+  });
+  assert.equal(result, true);
+  assert.deepEqual(sentBody, {
+    p_school_id: "d0000000-0000-4000-8000-000000000004",
+    p_code_id: "a0000000-0000-4000-8000-000000000001",
+  });
+});
+
