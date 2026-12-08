@@ -687,7 +687,7 @@ begin
   end if;
   if new.currency_code is null then new.currency_code := configured_currency; end if;
   if new.currency_code is distinct from configured_currency then
-    raise exception 'Fee schedules and invoices must use the school's configured currency';
+    raise exception 'Fee schedules and invoices must use the configured school currency';
   end if;
   return new;
 end;
@@ -711,7 +711,7 @@ begin
     exists (select 1 from public.fee_structures f where f.school_id=old.id)
     or exists (select 1 from public.student_invoices i where i.school_id=old.id)
   ) then
-    raise exception 'A school's currency cannot change after fee schedules or invoices have been created';
+    raise exception 'The school currency cannot change after fee schedules or invoices have been created';
   end if;
   return new;
 end;
