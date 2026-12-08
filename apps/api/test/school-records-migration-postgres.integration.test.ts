@@ -433,8 +433,8 @@ SELECT set_config('request.jwt.claim.sub', '${authFinanceReader}', true);
 SELECT count(*) FROM public.student_invoices;
 COMMIT;
 `);
-  assert.equal(financeReaderInvoices.split("\n").at(-1), "1",
-    "Finance-read staff must be able to view their school's invoices");
+  assert.equal(financeReaderInvoices.split("\n").at(-1), "2",
+    "Finance-read staff can view issued invoices and drafts in their school");
 
   runPsql(`
 BEGIN;
