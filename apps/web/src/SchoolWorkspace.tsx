@@ -354,7 +354,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
           </select>
         </label>
         {["WORKSPACE", "ACADEMICS", "FINANCE", "ADMINISTRATION", "ACCOUNT"].map((group) => {
-          const items = visibleNav.filter((item) => item.group === group && (group === "ACCOUNT" || group === "ADMINISTRATION" || setupComplete || item.label === "Overview"));
+          const items = visibleNav.filter((item) => item.group === group && (group === "ACCOUNT" || group === "ADMINISTRATION" || setupComplete || item.label === "Overview" || item.label === "Finance"));
           return items.length ? <div className="workspace-nav-group" key={group}><span>{group}</span>{items.map(({ label, icon: Icon }) => <button key={label} className={page === label ? "active" : ""} onClick={() => { setPage(label); setQuery(""); setSelectedStudentId(null); }}><Icon size={18} /><span>{label}</span></button>)}</div> : null;
         })}
         <div className="workspace-sidebar-bottom"><div className="workspace-secure"><ShieldCheck size={16} /><span>Secure school data</span></div><div className="workspace-user"><span className="user-avatar">{(session.user.email?.[0] ?? "U").toUpperCase()}</span><span><strong>{session.user.email}</strong><small>{selectedSchool?.role.replaceAll("_", " ")}</small></span><button onClick={onSignOut} disabled={signingOut} aria-label="Sign out"><LogOut size={17} /></button></div></div>
@@ -378,7 +378,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
           {data && canManage && canReadStudents && canWriteStudents && setupComplete && page === "Transfers" && <StudentTransfers schoolId={selectedSchoolId} canManage={canManage && canWriteStudents} />}
           {data && setupComplete && page === "Schedules" && <SchoolSchedules schoolId={selectedSchoolId} years={data.years} classes={data.classes} canManage={canWriteAcademics} />}
           {data && setupComplete && page === "Attendance" && <Attendance schoolId={selectedSchoolId} years={data.years} classes={data.classes} canWrite={permissions.includes("attendance:write")} />}
-          {data && setupComplete && page === "Finance" && <Finance schoolId={selectedSchoolId} accessToken={session.access_token} canRead={permissions.includes("finance:read")} canWrite={permissions.includes("finance:write")} students={data.students} years={data.years} />}
+          {data && page === "Finance" && <Finance schoolId={selectedSchoolId} accessToken={session.access_token} canRead={permissions.includes("finance:read")} canWrite={permissions.includes("finance:write")} students={data.students} years={data.years} />}
 
           {data && setupComplete && page === "Overview" && <>
             <div className="workspace-stat-grid">
