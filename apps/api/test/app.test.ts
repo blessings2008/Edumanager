@@ -140,6 +140,70 @@ test("parent access verification returns a generic denial for unknown credential
 });
 
 
+test("parent access verification applies the database rate-limit response", async () => {
+  const app = buildApp(config, false, {
+    verifyParentAccess: async () => ({ verified: false, limited: true }),
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/parent/access/verify",
+      payload: { studentIdNumber: "STU-001", accessCode: "a-long-parent-access-code" },
+    });
+    assert.equal(response.statusCode, 429);
+    assert.equal(response.headers["retry-after"], "900");
+    assert.equal(response.headers["cache-control"], "no-store");
+  } finally {
+    await app.close();
+  }
+});
+
+test("parent session lookup hashes the HttpOnly cookie token before reading", async () => {
+  let receivedHash = "";
+  const token = "a".repeat(43);
+  const app = buildApp(config, false, {
+    readParentPortalSession: async (sessionHash) => {
+      receivedHash = sessionHash;
+      return { student: { name: "Example Student" }, fees: { currency: "MWK", outstanding: null, totalPaid: null, payments: [], available: false }, results: [] };
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/parent/session",
+      headers: { cookie: `edumanager_parent_session=${token}` },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.match(receivedHash, /^[0-9a-f]{64}$/);
+    assert.notEqual(receivedHash, token);
+  } finally {
+    await app.close();
+  }
+});
+
+test("parent sign-out revokes the hashed session and clears the cookie", async () => {
+  let receivedHash = "";
+  const token = "b".repeat(43);
+  const app = buildApp(config, false, {
+    revokeParentPortalSession: async (sessionHash) => { receivedHash = sessionHash; return true; },
+  });
+  try {
+    const response = await app.inject({
+      method: "DELETE",
+      url: "/api/v1/parent/session",
+      headers: { cookie: `edumanager_parent_session=${token}` },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.match(receivedHash, /^[0-9a-f]{64}$/);
+    assert.notEqual(receivedHash, token);
+    assert.match(response.headers["set-cookie"] || "", /Max-Age=0/);
+  } finally {
+    await app.close();
+  }
+});
+
+
 test("parent access-code issuance requires staff authentication and returns the code only once", async () => {
   const schoolId = "d0000000-0000-4000-8000-000000000004";
   const studentId = "e0000000-0000-4000-8000-000000000005";
