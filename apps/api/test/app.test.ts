@@ -140,6 +140,30 @@ test("parent access verification returns a generic denial for unknown credential
 });
 
 
+ 
+test("parent verification returns a generic denial without exposing student details", async () => {
+  const app = buildApp(config, false, {
+    verifyParentAccess: async () => ({
+      verified: false,
+      limited: false,
+      student: { name: "Private Student Name" },
+    }),
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/parent/access/verify",
+      payload: { studentIdNumber: "STU-001", accessCode: "a-long-parent-access-code" },
+    });
+    assert.equal(response.statusCode, 401);
+    assert.equal(response.json().message, "The student ID number or Parent Access Code is incorrect.");
+    assert.equal(JSON.stringify(response.json()).includes("Private Student Name"), false);
+  } finally {
+    await app.close();
+  }
+});
+
+
 test("parent access verification applies the database rate-limit response", async () => {
   const app = buildApp(config, false, {
     verifyParentAccess: async () => ({ verified: false, limited: true }),
