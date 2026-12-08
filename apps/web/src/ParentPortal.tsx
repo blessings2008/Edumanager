@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { ArrowLeft, BookOpen, GraduationCap, LockKeyhole, ReceiptText, ShieldCheck } from "lucide-react";
+import { ArrowLeft, BookOpen, Eye, EyeOff, GraduationCap, LockKeyhole, ReceiptText, ShieldCheck } from "lucide-react";
 import "./parent-portal.css";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
@@ -54,6 +54,7 @@ function dateLabel(value: string) {
 export default function ParentPortal() {
   const [studentId, setStudentId] = useState("");
   const [accessCode, setAccessCode] = useState("");
+  const [showAccessCode, setShowAccessCode] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [data, setData] = useState<PortalData | null>(null);
@@ -79,6 +80,7 @@ export default function ParentPortal() {
       setData(null);
       setStudentId("");
       setAccessCode("");
+      setShowAccessCode(false);
       setSection("fees");
       setMessage("");
     } catch {
@@ -114,6 +116,7 @@ export default function ParentPortal() {
       if (!parsed) throw new Error("The school returned an incomplete account record. Please contact the school office.");
       setData(parsed);
       setAccessCode("");
+      setShowAccessCode(false);
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to connect. Please try again.");
     } finally {
@@ -137,9 +140,9 @@ export default function ParentPortal() {
             {message && <div className="parent-alert" role="alert">{message}</div>}
             <form onSubmit={handleSubmit} className="parent-form">
               <label htmlFor="parent-student-id">Student ID number</label>
-              <input id="parent-student-id" value={studentId} onChange={(event) => setStudentId(event.target.value)} placeholder="Enter the student ID" autoComplete="username" required maxLength={80} />
+              <input id="parent-student-id" value={studentId} onChange={(event) => setStudentId(event.target.value)} placeholder="Enter the student ID" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required maxLength={80} />
               <label htmlFor="parent-access-code">Permanent Parent Access Code</label>
-              <input id="parent-access-code" type="password" value={accessCode} onChange={(event) => setAccessCode(event.target.value)} placeholder="Enter your access code" autoComplete="current-password" required minLength={12} maxLength={160} />
+              <div className="parent-code-input"><input id="parent-access-code" type={showAccessCode ? "text" : "password"} value={accessCode} onChange={(event) => setAccessCode(event.target.value)} placeholder="Enter your access code" autoComplete="current-password" autoCapitalize="none" autoCorrect="off" spellCheck={false} required minLength={12} maxLength={160} /><button type="button" className="parent-code-visibility" onClick={() => setShowAccessCode(value => !value)} aria-label={showAccessCode ? "Hide access code" : "Show access code"}>{showAccessCode ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
               <button type="submit" disabled={busy || !studentId.trim() || !accessCode.trim()}>{busy ? "Verifying details…" : "View student account"} <ArrowLeft className="parent-button-arrow" size={17} /></button>
             </form>
             <div className="parent-security-note"><ShieldCheck size={17} /><span>Your access is limited to the student linked to your code. Never share your access code publicly.</span></div>
