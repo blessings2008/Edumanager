@@ -138,7 +138,8 @@ GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authentica
 `);
   runPsql(financeMigration);
   runPsql(financeInvoiceDraftMigration);
-  runPsql(financeWriteRpcOnlyMigration);\n  runPsql(financeFeeSetupMigration);
+  runPsql(financeWriteRpcOnlyMigration);
+  runPsql(financeFeeSetupMigration);
   runPsql(`
 CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOBYPASSRLS;
 GRANT edumanager_runtime TO ${role};
@@ -174,30 +175,44 @@ INSERT INTO public.guardians (id, school_id, full_name) VALUES
 `);
 
   const draftInvoiceId = runPsql(
-    "BEGIN;\nSET LOCAL ROLE authenticated;\n"
-    + "SELECT set_config('request.jwt.claim.sub', '" + authA + "', true);\n"
+    "BEGIN;
+SET LOCAL ROLE authenticated;
+"
+    + "SELECT set_config('request.jwt.claim.sub', '" + authA + "', true);
+"
     + "SELECT public.create_fee_invoice_draft('" + schoolA + "', '" + studentA + "', '" + yearA + "', '2026-12-31', 'Draft invoice test', "
-    + "'[{\"description\":\"Tuition fees\",\"quantity\":1,\"unitAmount\":125000}]'::jsonb)->>'invoice_id';\nCOMMIT;"
-  ).split("\n").at(-1);
+    + "'[{\"description\":\"Tuition fees\",\"quantity\":1,\"unitAmount\":125000}]'::jsonb)->>'invoice_id';
+COMMIT;"
+  ).split("
+").at(-1);
   assert.ok(draftInvoiceId, "Draft invoice RPC should return an invoice identifier");
   assert.match(draftInvoiceId, /^[0-9a-f-]{36}$/i, "Draft invoice RPC should return a valid invoice identifier");
 
   const draftInvoiceState = runPsql(
-    "BEGIN;\nSET LOCAL ROLE authenticated;\n"
-    + "SELECT set_config('request.jwt.claim.sub', '" + authA + "', true);\n"
+    "BEGIN;
+SET LOCAL ROLE authenticated;
+"
+    + "SELECT set_config('request.jwt.claim.sub', '" + authA + "', true);
+"
     + "SELECT i.status || ':' || count(l.id)::text || ':' || sum(l.line_total)::text "
     + "FROM public.student_invoices i JOIN public.student_invoice_lines l "
     + "ON l.school_id=i.school_id AND l.invoice_id=i.id "
-    + "WHERE i.id='" + draftInvoiceId + "' AND i.school_id='" + schoolA + "' GROUP BY i.status;\nCOMMIT;"
+    + "WHERE i.id='" + draftInvoiceId + "' AND i.school_id='" + schoolA + "' GROUP BY i.status;
+COMMIT;"
   );
-  assert.equal(draftInvoiceState.split("\n").at(-1), "draft:1:125000.00",
+  assert.equal(draftInvoiceState.split("
+").at(-1), "draft:1:125000.00",
     "Draft invoice and all line items must be created atomically in the requested school");
 
   runPsql(
-    "BEGIN;\nSET LOCAL ROLE authenticated;\n"
-    + "SELECT set_config('request.jwt.claim.sub', '" + authA + "', true);\n"
+    "BEGIN;
+SET LOCAL ROLE authenticated;
+"
+    + "SELECT set_config('request.jwt.claim.sub', '" + authA + "', true);
+"
     + "SELECT public.create_fee_invoice_draft('" + schoolA + "', '" + studentB + "', '" + yearA + "', null, '', "
-    + "'[{\"description\":\"Cross-school attempt\",\"quantity\":1,\"unitAmount\":100}]'::jsonb);\nCOMMIT;"
+    + "'[{\"description\":\"Cross-school attempt\",\"quantity\":1,\"unitAmount\":100}]'::jsonb);
+COMMIT;"
   , true);
 
   const createdCategoryId = runPsql(`
@@ -206,7 +221,8 @@ SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '${authA}', true);
 SELECT public.create_fee_category('${schoolA}', 'labs', 'Laboratory fees', 'Science practical materials')->>'category_id';
 COMMIT;
-`).split("\n").at(-1);
+`).split("
+").at(-1);
   assert.ok(createdCategoryId, "The category RPC should return a category identifier");
   assert.match(createdCategoryId, /^[0-9a-f-]{36}$/i);
 
@@ -219,7 +235,8 @@ SELECT public.create_fee_structure(
   'Standard 1 laboratory fee', 10000, '2026-12-31', true
 )->>'structure_id';
 COMMIT;
-`).split("\n").at(-1);
+`).split("
+").at(-1);
   assert.ok(createdStructureId, "The fee structure RPC should return a structure identifier");
   assert.match(createdStructureId, /^[0-9a-f-]{36}$/i);
 
@@ -229,7 +246,8 @@ FROM public.fee_categories c
 JOIN public.fee_structures fs ON fs.school_id=c.school_id AND fs.category_id=c.id
 WHERE c.id='${createdCategoryId}' AND fs.id='${createdStructureId}';
 `);
-  assert.equal(createdFeeSetup.split("\n").at(-1), 'LABS:${userA}:MWK:10000.00',
+  assert.equal(createdFeeSetup.split("
+").at(-1), 'LABS:${userA}:MWK:10000.00',
     "Fee setup RPCs must normalize category codes, derive the creator and use the school's currency");
 
   runPsql(`
@@ -259,7 +277,8 @@ SELECT set_config('app.school_id', '${schoolA}', true);
 SELECT string_agg(admission_number, ',' ORDER BY admission_number) FROM public.students;
 COMMIT;
 `);
-  assert.equal(visibleToA.split("\n").at(-1), "A-001", "School A must not see School B's student");
+  assert.equal(visibleToA.split("
+").at(-1), "A-001", "School A must not see School B's student");
 
   const inserted = runPsql(`
 BEGIN;
@@ -271,7 +290,8 @@ VALUES ('${schoolA}', 'A-002', 'Second', 'Student');
 SELECT count(*) FROM public.students;
 COMMIT;
 `);
-  assert.equal(inserted.split("\n").at(-1), "2", "A member can insert a student in their own school");
+  assert.equal(inserted.split("
+").at(-1), "2", "A member can insert a student in their own school");
 
   runPsql(`
 BEGIN;
@@ -292,7 +312,8 @@ WITH changed AS (UPDATE public.students SET last_name = 'Changed' WHERE id = '${
 SELECT count(*) FROM changed;
 COMMIT;
 `);
-  assert.equal(changedRows.split("\n").at(-1), "0", "School A must not update School B's student");
+  assert.equal(changedRows.split("
+").at(-1), "0", "School A must not update School B's student");
 
   runPsql(`
 BEGIN;
@@ -321,7 +342,8 @@ SELECT set_config('request.jwt.claim.sub', '${authA}', true);
 SELECT string_agg(admission_number, ',' ORDER BY admission_number) FROM public.students;
 COMMIT;
 `);
-  assert.equal(adminVisible.split("\n").at(-1), "A-001,A-002", "School admin must see only their school's students");
+  assert.equal(adminVisible.split("
+").at(-1), "A-001,A-002", "School admin must see only their school's students");
 
   const otherSchoolVisible = runPsql(`
 BEGIN;
@@ -330,7 +352,8 @@ SELECT set_config('request.jwt.claim.sub', '${authB}', true);
 SELECT string_agg(admission_number, ',' ORDER BY admission_number) FROM public.students;
 COMMIT;
 `);
-  assert.equal(otherSchoolVisible.split("\n").at(-1), "B-001", "School B admin must not see School A students");
+  assert.equal(otherSchoolVisible.split("
+").at(-1), "B-001", "School B admin must not see School A students");
 
   const teacherVisible = runPsql(`
 BEGIN;
@@ -339,7 +362,8 @@ SELECT set_config('request.jwt.claim.sub', '${authTeacher}', true);
 SELECT count(*) FROM public.students;
 COMMIT;
 `);
-  assert.equal(teacherVisible.split("\n").at(-1), "0", "Teachers must not receive broad student-record access");
+  assert.equal(teacherVisible.split("
+").at(-1), "0", "Teachers must not receive broad student-record access");
 
   runPsql(`
 BEGIN;
@@ -395,7 +419,8 @@ SELECT has_table_privilege('authenticated','public.fee_categories','INSERT')::te
   || has_table_privilege('authenticated','public.student_invoice_lines','INSERT')::text || ':'
   || has_table_privilege('authenticated','public.student_fee_adjustments','INSERT')::text;
 `);
-  assert.equal(financeWriteGrants.split("\n").at(-1), "false:false:false:false:false",
+  assert.equal(financeWriteGrants.split("
+").at(-1), "false:false:false:false:false",
     "Browser roles must use finance RPCs rather than direct finance-table writes");
 
   runPsql(`
@@ -418,7 +443,8 @@ SELECT invoice_total || ':' || paid_total || ':' || outstanding_balance
 FROM public.student_invoice_balances WHERE invoice_id = '${invoiceA}';
 COMMIT;
 `);
-  assert.equal(partialBalance.split("\n").at(-1), "45000.00:20000.00:25000.00",
+  assert.equal(partialBalance.split("
+").at(-1), "45000.00:20000.00:25000.00",
     "The invoice balance must reflect approved scholarships and confirmed partial payments");
 
   runPsql(`
@@ -439,7 +465,8 @@ SELECT invoice_total || ':' || paid_total || ':' || outstanding_balance
 FROM public.student_invoice_balances WHERE invoice_id = '${invoiceA}';
 COMMIT;
 `);
-  assert.equal(settledBalance.split("\n").at(-1), "45000.00:45000.00:0.00",
+  assert.equal(settledBalance.split("
+").at(-1), "45000.00:45000.00:0.00",
     "The balance must reach zero after the remaining instalment is recorded");
 
   const parentFeeSnapshot = runPsql(`
@@ -448,12 +475,14 @@ SELECT
   || ':' || (private.parent_finance_snapshot('${schoolA}','${studentA}')->>'totalPaid')
   || ':' || jsonb_array_length(private.parent_finance_snapshot('${schoolA}','${studentA}')->'payments')::text;
 `);
-  assert.equal(parentFeeSnapshot.split("\n").at(-1), "0.00:45000.00:2",
+  assert.equal(parentFeeSnapshot.split("
+").at(-1), "0.00:45000.00:2",
     "The parent read model must expose only issued fee balances and confirmed receipt allocations");
   const helperExposure = runPsql(`
 SELECT has_function_privilege('authenticated', 'private.parent_finance_snapshot(uuid,uuid)', 'EXECUTE');
 `);
-  assert.equal(helperExposure.split("\n").at(-1), "f",
+  assert.equal(helperExposure.split("
+").at(-1), "f",
     "The internal parent fee snapshot must not be directly callable by browser roles");
 
   runPsql(`
@@ -477,7 +506,8 @@ SELECT set_config('request.jwt.claim.sub', '${authB}', true);
 SELECT count(*) FROM public.student_invoices;
 COMMIT;
 `);
-  assert.equal(schoolBInvoices.split("\n").at(-1), "0",
+  assert.equal(schoolBInvoices.split("
+").at(-1), "0",
     "School B must not see School A invoices");
 
   const teacherInvoices = runPsql(`
@@ -487,7 +517,8 @@ SELECT set_config('request.jwt.claim.sub', '${authTeacher}', true);
 SELECT count(*) FROM public.student_invoices;
 COMMIT;
 `);
-  assert.equal(teacherInvoices.split("\n").at(-1), "0",
+  assert.equal(teacherInvoices.split("
+").at(-1), "0",
     "Teachers without finance permission must not see invoices");
 
   const financeReaderInvoices = runPsql(`
@@ -497,7 +528,8 @@ SELECT set_config('request.jwt.claim.sub', '${authFinanceReader}', true);
 SELECT count(*) FROM public.student_invoices;
 COMMIT;
 `);
-  assert.equal(financeReaderInvoices.split("\n").at(-1), "2",
+  assert.equal(financeReaderInvoices.split("
+").at(-1), "2",
     "Finance-read staff can view issued invoices and drafts in their school");
 
   runPsql(`
@@ -519,7 +551,8 @@ SELECT set_config('app.school_id', '${schoolA}', true);
 SELECT count(*) FROM public.students;
 COMMIT;
 `);
-  assert.equal(inactiveMembershipVisible.split("\n").at(-1), "0", "Suspended membership must lose tenant visibility");
+  assert.equal(inactiveMembershipVisible.split("
+").at(-1), "0", "Suspended membership must lose tenant visibility");
 
   runPsql(`DROP OWNED BY ${role}; DROP ROLE ${role};`);
 });
