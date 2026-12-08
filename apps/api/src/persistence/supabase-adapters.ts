@@ -10,6 +10,7 @@ type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 export interface SupabaseAdapterConfig {
   url: string;
   publishableKey: string;
+  secretKey?: string;
   fetcher?: FetchLike;
 }
 
@@ -33,11 +34,11 @@ function createDataApi(config: SupabaseAdapterConfig) {
   const base = config.url.replace(/\/$/, "");
   const fetcher = config.fetcher ?? fetch;
 
-  async function request<T>(path: string, accessToken: string | null, init: { method?: "GET" | "POST"; body?: string } = {}): Promise<T> {
+  async function request<T>(path: string, accessToken: string | null, init: { method?: "GET" | "POST"; body?: string; apiKey?: string } = {}): Promise<T> {
     const response = await fetcher(new URL(path, base), {
       method: init.method ?? "GET",
       headers: {
-        apikey: config.publishableKey,
+        apikey: init.apiKey ?? config.publishableKey,
         ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
         Accept: "application/json",
         ...(init.body ? { "Content-Type": "application/json" } : {}),
@@ -314,7 +315,7 @@ export type ParentAccessVerifier = (input: {
 export function createSupabaseParentAccessVerifier(config: SupabaseAdapterConfig): ParentAccessVerifier {
   const api = createDataApi(config);
   return async ({ studentIdNumber, codeHash, attemptKey, sessionHash }) => {
-    if (!studentIdNumber.trim() || studentIdNumber.length > 80
+    if (!config.secretKey || !studentIdNumber.trim() || studentIdNumber.length > 80
       || !/^[0-9a-f]{64}$/.test(codeHash)
       || !/^[0-9a-f]{64}$/.test(attemptKey)
       || !/^[0-9a-f]{64}$/.test(sessionHash)) return null;
