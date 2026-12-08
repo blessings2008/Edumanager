@@ -302,3 +302,55 @@ export function createSupabaseParentAccessCodeRevoker(config: SupabaseAdapterCon
     return result === true;
   };
 }
+
+
+export type ParentAccessVerifier = (input: {
+  studentIdNumber: string;
+  codeHash: string;
+  attemptKey: string;
+  sessionHash: string;
+}) => Promise<unknown | null>;
+
+export function createSupabaseParentAccessVerifier(config: SupabaseAdapterConfig): ParentAccessVerifier {
+  const api = createDataApi(config);
+  return async ({ studentIdNumber, codeHash, attemptKey, sessionHash }) => {
+    if (!studentIdNumber.trim() || studentIdNumber.length > 80
+      || !/^[0-9a-f]{64}$/.test(codeHash)
+      || !/^[0-9a-f]{64}$/.test(attemptKey)
+      || !/^[0-9a-f]{64}$/.test(sessionHash)) return null;
+    return await api.request<unknown>("/rest/v1/rpc/verify_parent_access", "PUBLIC_ANON", {
+      method: "POST",
+      body: JSON.stringify({
+        p_student_id_number: studentIdNumber.trim(),
+        p_code_hash: codeHash,
+        p_attempt_key: attemptKey,
+        p_session_hash: sessionHash,
+      }),
+    });
+  };
+}
+
+export type ParentPortalSessionReader = (sessionHash: string) => Promise<unknown | null>;
+export function createSupabaseParentPortalSessionReader(config: SupabaseAdapterConfig): ParentPortalSessionReader {
+  const api = createDataApi(config);
+  return async (sessionHash) => {
+    if (!/^[0-9a-f]{64}$/.test(sessionHash)) return null;
+    return await api.request<unknown>("/rest/v1/rpc/get_parent_portal_session", "PUBLIC_ANON", {
+      method: "POST",
+      body: JSON.stringify({ p_session_hash: sessionHash }),
+    });
+  };
+}
+
+export type ParentPortalSessionRevoker = (sessionHash: string) => Promise<boolean>;
+export function createSupabaseParentPortalSessionRevoker(config: SupabaseAdapterConfig): ParentPortalSessionRevoker {
+  const api = createDataApi(config);
+  return async (sessionHash) => {
+    if (!/^[0-9a-f]{64}$/.test(sessionHash)) return false;
+    const result = await api.request<unknown>("/rest/v1/rpc/revoke_parent_portal_session", "PUBLIC_ANON", {
+      method: "POST",
+      body: JSON.stringify({ p_session_hash: sessionHash }),
+    });
+    return result === true;
+  };
+}
