@@ -1,20 +1,22 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import type { ApiConfig } from "./config.js";
+import { createHash } from "node:crypto";
 import { parseAuthenticatedPrincipal, type AuthenticationAdapter } from "./domain/authentication.js";
 import { parseTenantRequestContext, type TenantContextResolver } from "./domain/tenant-authorization.js";
 import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } from "./domain/school-profile.js";
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
-import { createHash } from "node:crypto";
+
 import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator } from "./persistence/supabase-adapters.js";
-import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken } from "./domain/parent-access.js";
+import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
 export type ParentPortalSessionReader = (sessionHash: string) => Promise<unknown | null>;
 export type ParentPortalSessionRevoker = (sessionHash: string) => Promise<boolean>;
 export type ParentAccessCodeIssuer = (input: { schoolId: string; studentId: string; guardianId: string; codeHash: string; accessToken: string }) => Promise<string | null>;
 export type ParentAccessCodeRevoker = (input: { schoolId: string; codeId: string; accessToken: string }) => Promise<boolean>;
+export type ParentPinSetter = (input: { studentIdNumber: string; activationHash: string; pinHash: string; attemptKey: string }) => Promise<boolean>;
 
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
@@ -27,6 +29,7 @@ export interface ApiDependencies {
   revokeParentPortalSession?: ParentPortalSessionRevoker;
   issueParentAccessCode?: ParentAccessCodeIssuer;
   revokeParentAccessCode?: ParentAccessCodeRevoker;
+  setParentPin?: ParentPinSetter;
   readFinanceBalances?: FinanceBalanceReader;
   createFinanceInvoiceDraft?: FinanceInvoiceDraftCreator;
   issueFinanceInvoice?: FinanceInvoiceIssuer;
@@ -181,6 +184,41 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     return reply.code(200).send({ data: { signedOut: true } });
   });
 
+  app.post("/api/v1/parent/access/setup", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    reply.header("Pragma", "no-cache");
+    const body: unknown = request.body;
+    if (!isRecord(body) || typeof body.studentIdNumber !== "string"
+      || typeof body.activationCode !== "string" || typeof body.pin !== "string"
+      || typeof body.confirmPin !== "string") {
+      return reply.code(400).send({ error: "Bad Request", message: "Enter your student ID, school setup code and new PIN." });
+    }
+    const studentIdNumber = body.studentIdNumber.trim();
+    const activationCode = body.activationCode.trim();
+    const pin = body.pin.trim();
+    const confirmPin = body.confirmPin.trim();
+    if (!studentIdNumber || studentIdNumber.length > 80 || activationCode.length < 12 || activationCode.length > 160
+      || !/^\\d{4,8}$/.test(pin) || pin !== confirmPin) {
+      return reply.code(400).send({ error: "Bad Request", message: "Use the setup code from your school and enter matching PINs containing 4 to 8 digits." });
+    }
+    if (!config.supabaseSecretKey) return reply.code(503).send({ error: "Service Unavailable", message: "Parent access is not configured." });
+    const setter = dependencies.setParentPin;
+    if (!setter) return reply.code(503).send({ error: "Service Unavailable", message: "Parent PIN setup is not configured." });
+    try {
+      const success = await setter({
+        studentIdNumber,
+        activationHash: createHash("sha256").update(activationCode, "utf8").digest("hex"),
+        pinHash: hashParentPin(pin, config.supabaseSecretKey),
+        attemptKey: createParentAttemptKey(studentIdNumber, "global"),
+      });
+      if (!success) return reply.code(400).send({ error: "Bad Request", message: "We couldn't set up access with those details. Check the student ID and setup code, then try again." });
+      return reply.code(200).send({ data: { pinSet: true } });
+    } catch (error) {
+      request.log.error({ err: error }, "Parent PIN setup failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Parent PIN setup is temporarily unavailable." });
+    }
+  });
+
   app.post("/api/v1/parent/access/verify", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     reply.header("Pragma", "no-cache");
@@ -194,7 +232,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
     const studentIdNumber = input.studentIdNumber.trim();
     const accessCode = input.accessCode.trim();
-    if (!studentIdNumber || studentIdNumber.length > 80 || accessCode.length < 12 || accessCode.length > 160) {
+    if (!studentIdNumber || studentIdNumber.length > 80 || !/^\\d{4,8}$/.test(accessCode)) {
       return reply.code(400).send({ error: "Bad Request", message: "Enter a valid student ID number and Parent Access Code." });
     }
     const verifier = dependencies.verifyParentAccess;
@@ -203,8 +241,9 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
     const sessionToken = generateParentSessionToken();
     const sessionHash = hashParentSessionToken(sessionToken);
-    const attemptKey = createParentAttemptKey(studentIdNumber, request.ip);
-    const codeHash = createHash("sha256").update(accessCode, "utf8").digest("hex");
+    const attemptKey = createParentAttemptKey(studentIdNumber, "global");
+    if (!config.supabaseSecretKey) return reply.code(503).send({ error: "Service Unavailable", message: "Parent access is not configured." });
+    const codeHash = hashParentPin(accessCode, config.supabaseSecretKey);
     let result: unknown | null;
     try {
       result = await verifier({ studentIdNumber, codeHash, attemptKey, sessionHash });
