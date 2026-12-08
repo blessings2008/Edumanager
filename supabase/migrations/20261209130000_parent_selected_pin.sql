@@ -13,7 +13,7 @@ create or replace function public.set_parent_pin(
 returns boolean
 language plpgsql
 security definer
-set search_path = public, pg_temp
+set search_path = ''
 as $function$
 declare
   attempt_row public.parent_portal_attempts%rowtype;
@@ -109,7 +109,7 @@ create or replace function public.verify_parent_access(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public, pg_temp
+set search_path = ''
 as $function$
 declare
   attempt_row public.parent_portal_attempts%rowtype;
