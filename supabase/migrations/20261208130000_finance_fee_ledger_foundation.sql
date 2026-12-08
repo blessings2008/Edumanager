@@ -669,6 +669,8 @@ grant execute on function public.get_parent_portal_session(text) to service_role
 
 -- Parent statements aggregate one currency per school. Keep every fee schedule
 -- and invoice in that school's configured currency; lock the setting once used.
+alter table public.fee_structures alter column currency_code drop default;
+
 create or replace function private.enforce_school_finance_currency()
 returns trigger
 language plpgsql
@@ -680,7 +682,11 @@ declare
 begin
   select s.currency_code into configured_currency
   from public.schools s where s.id=new.school_id;
-  if configured_currency is null or new.currency_code is distinct from configured_currency then
+  if configured_currency is null then
+    raise exception 'The school's configured currency could not be found';
+  end if;
+  if new.currency_code is null then new.currency_code := configured_currency; end if;
+  if new.currency_code is distinct from configured_currency then
     raise exception 'Fee schedules and invoices must use the school's configured currency';
   end if;
   return new;
