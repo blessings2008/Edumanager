@@ -664,3 +664,5 @@ begin
   );
 end;
 $function$;
+revoke all on function public.get_parent_portal_session(text) from public, anon, authenticated;
+grant execute on function public.get_parent_portal_session(text) to service_role;
