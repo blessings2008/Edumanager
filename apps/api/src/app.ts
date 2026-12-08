@@ -6,8 +6,11 @@ import { parseTenantRequestContext, type TenantContextResolver } from "./domain/
 import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } from "./domain/school-profile.js";
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
+import { generateParentAccessCode } from "./domain/parent-access.js";
 
 export type ParentPortalReader = (input: { studentIdNumber: string; accessCode: string }) => Promise<unknown | null>;
+export type ParentAccessCodeIssuer = (input: { schoolId: string; studentId: string; guardianId: string; codeHash: string; accessToken: string }) => Promise<string | null>;
+export type ParentAccessCodeRevoker = (input: { schoolId: string; codeId: string; accessToken: string }) => Promise<boolean>;
 
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
@@ -16,6 +19,8 @@ export interface ApiDependencies {
   readSchoolRecords?: SchoolRecordsReader;
   listUserSchools?: UserSchoolsReader;
   verifyParentAccess?: ParentPortalReader;
+  issueParentAccessCode?: ParentAccessCodeIssuer;
+  revokeParentAccessCode?: ParentAccessCodeRevoker;
 }
 
 export function buildApp(config: ApiConfig, logger: boolean | object = true, dependencies: ApiDependencies = {}): FastifyInstance {
@@ -157,6 +162,74 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     return { data: result };
   });
 
+
+
+  app.post("/api/v1/schools/:schoolId/students/:studentId/guardians/:guardianId/parent-access-code", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("students:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to issue parent access codes." });
+    }
+    const params = request.params as Record<string, unknown>;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (typeof params.studentId !== "string" || !uuid.test(params.studentId)
+      || typeof params.guardianId !== "string" || !uuid.test(params.guardianId)) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid student and guardian are required." });
+    }
+    const issuer = dependencies.issueParentAccessCode;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!issuer || !accessToken) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "Parent access-code management is not configured." });
+    }
+    const generated = generateParentAccessCode();
+    let codeId: string | null;
+    try {
+      codeId = await issuer({
+        schoolId: context.schoolId,
+        studentId: params.studentId,
+        guardianId: params.guardianId,
+        codeHash: generated.codeHash,
+        accessToken,
+      });
+    } catch (error) {
+      request.log.error({ err: error }, "Parent access-code issuance failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "The parent access code could not be issued." });
+    }
+    if (!codeId) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "The parent access code could not be issued." });
+    }
+    return reply.code(201).send({ data: { id: codeId, code: generated.code, createdAt: new Date().toISOString() } });
+  });
+
+  app.delete("/api/v1/schools/:schoolId/parent-access-codes/:codeId", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("students:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to revoke parent access codes." });
+    }
+    const params = request.params as Record<string, unknown>;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (typeof params.codeId !== "string" || !uuid.test(params.codeId)) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid parent access-code ID is required." });
+    }
+    const revoker = dependencies.revokeParentAccessCode;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!revoker || !accessToken) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "Parent access-code management is not configured." });
+    }
+    try {
+      const revoked = await revoker({ schoolId: context.schoolId, codeId: params.codeId, accessToken });
+      if (!revoked) return reply.code(404).send({ error: "Not Found", message: "The active parent access code was not found." });
+      return reply.code(200).send({ data: { revoked: true } });
+    } catch (error) {
+      request.log.error({ err: error }, "Parent access-code revocation failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "The parent access code could not be revoked." });
+    }
+  });
 
   app.get("/api/v1/me", { preHandler: requireAuthentication }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
