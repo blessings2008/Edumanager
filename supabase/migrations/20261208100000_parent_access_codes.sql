@@ -337,9 +337,9 @@ begin
 end;
 $function$;
 
-revoke all on function public.verify_parent_access(text,text,text,text) from public, authenticated, service_role;
-revoke all on function public.get_parent_portal_session(text) from public, authenticated, service_role;
-revoke all on function public.revoke_parent_portal_session(text) from public, authenticated, service_role;
-grant execute on function public.verify_parent_access(text,text,text,text) to anon;
-grant execute on function public.get_parent_portal_session(text) to anon;
-grant execute on function public.revoke_parent_portal_session(text) to anon;
+revoke all on function public.verify_parent_access(text,text,text,text) from public, anon, authenticated;
+revoke all on function public.get_parent_portal_session(text) from public, anon, authenticated;
+revoke all on function public.revoke_parent_portal_session(text) from public, anon, authenticated;
+grant execute on function public.verify_parent_access(text,text,text,text) to service_role;
+grant execute on function public.get_parent_portal_session(text) to service_role;
+grant execute on function public.revoke_parent_portal_session(text) to service_role;
