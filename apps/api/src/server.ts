@@ -14,7 +14,10 @@ import {
   createSupabaseFinanceBalanceReader,
   createSupabaseFinanceInvoiceDraftCreator,
   createSupabaseFinanceInvoiceIssuer,
-  createSupabaseFinancePaymentRecorder,\n  createSupabaseFinanceCatalogReader,\n  createSupabaseFinanceCategoryCreator,\n  createSupabaseFinanceStructureCreator,
+  createSupabaseFinancePaymentRecorder,
+  createSupabaseFinanceCatalogReader,
+  createSupabaseFinanceCategoryCreator,
+  createSupabaseFinanceStructureCreator,
 } from "./persistence/supabase-adapters.js";
 
 const config = readConfig();
@@ -37,7 +40,10 @@ const app = buildApp(config, true, supabase ? {
   readFinanceBalances: createSupabaseFinanceBalanceReader(supabase),
   createFinanceInvoiceDraft: createSupabaseFinanceInvoiceDraftCreator(supabase),
   issueFinanceInvoice: createSupabaseFinanceInvoiceIssuer(supabase),
-  recordFinancePayment: createSupabaseFinancePaymentRecorder(supabase),\n  readFinanceCatalog: createSupabaseFinanceCatalogReader(supabase),\n  createFinanceCategory: createSupabaseFinanceCategoryCreator(supabase),\n  createFinanceStructure: createSupabaseFinanceStructureCreator(supabase),
+  recordFinancePayment: createSupabaseFinancePaymentRecorder(supabase),
+  readFinanceCatalog: createSupabaseFinanceCatalogReader(supabase),
+  createFinanceCategory: createSupabaseFinanceCategoryCreator(supabase),
+  createFinanceStructure: createSupabaseFinanceStructureCreator(supabase),
   ...(supabase.secretKey ? {
     verifyParentAccess: createSupabaseParentAccessVerifier(supabase),
     readParentPortalSession: createSupabaseParentPortalSessionReader(supabase),
