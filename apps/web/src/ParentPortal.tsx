@@ -105,14 +105,10 @@ export default function ParentPortal() {
       if (response.status === 429) throw new Error("Too many attempts. Please wait a little before trying again.");
       if (response.status === 503) throw new Error("The Parent Portal is not available yet. Please contact the school office for assistance.");
       if (!response.ok) throw new Error("We couldn't load the student account. Please try again later.");
-      const sessionResponse = await fetch(`${API_URL}/api/v1/parent/session`, {
-        headers: { Accept: "application/json" },
-        cache: "no-store",
-        credentials: "include",
-      });
-      if (!sessionResponse.ok) throw new Error("We couldn't establish a secure parent session. Please try again.");
-      const sessionBody: unknown = await sessionResponse.json();
-      const parsed = parsePortalData(isRecord(sessionBody) ? sessionBody.data : sessionBody);
+      // Verification already creates the server-side session and returns the
+      // authorized dashboard payload. Do not block sign-in on a second request.
+      const verificationBody: unknown = await response.json();
+      const parsed = parsePortalData(isRecord(verificationBody) ? verificationBody.data : verificationBody);
       if (!parsed) throw new Error("The school returned an incomplete account record. Please contact the school office.");
       setData(parsed);
       setAccessCode("");
