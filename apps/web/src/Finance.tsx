@@ -25,6 +25,11 @@ function formatMoney(amount: number, currency: string) {
 function studentName(student?: StudentOption) {
   return student ? [student.first_name, student.other_names, student.last_name].filter(Boolean).join(" ") : "Student record";
 }
+function schoolToday() {
+  const parts = new Intl.DateTimeFormat("en", { timeZone: "Africa/Blantyre", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const part = (type: string) => parts.find(item => item.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
 
 export default function Finance({ schoolId, accessToken, canRead, canWrite, students, years, classes }: {
   schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean;
@@ -72,7 +77,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
 
   const filteredInvoices = useMemo(() => {
     const query = invoiceSearch.trim().toLocaleLowerCase();
-    const today = new Date().toISOString().slice(0, 10);
+    const today = schoolToday();
     return invoices.filter(invoice => {
       const student = students.find(item => item.id === invoice.student_id);
       const matchesSearch = !query || [
