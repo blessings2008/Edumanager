@@ -90,12 +90,17 @@ test("parent access verification fails closed when no trusted verifier is config
   }
 });
 
-test("parent access verifier receives only trimmed student ID and code", async () => {
-  const calls: Array<{ studentIdNumber: string; accessCode: string }> = [];
+test("parent access verifier receives hashed credentials and issues a short-lived HttpOnly session", async () => {
+  const calls: Array<{ studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }> = [];
   const app = buildApp(config, false, {
     verifyParentAccess: async (input) => {
       calls.push(input);
-      return { student: { name: "Example Student" }, fees: { outstanding: 0 }, results: [] };
+      return {
+        verified: true,
+        student: { name: "Example Student", studentIdNumber: "STU-001", schoolName: "Example School" },
+        fees: { currency: "MWK", outstanding: null, totalPaid: null, payments: [], available: false },
+        results: [],
+      };
     },
   });
   try {
@@ -106,7 +111,13 @@ test("parent access verifier receives only trimmed student ID and code", async (
     });
     assert.equal(response.statusCode, 200);
     assert.equal(response.headers["cache-control"], "no-store");
-    assert.deepEqual(calls, [{ studentIdNumber: "STU-001", accessCode: "a-long-parent-access-code" }]);
+    assert.match(response.headers["set-cookie"] || "", /^edumanager_parent_session=[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Lax; Path=\/api\/v1\/parent; Max-Age=28800$/);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].studentIdNumber, "STU-001");
+    assert.match(calls[0].codeHash, /^[0-9a-f]{64}$/);
+    assert.notEqual(calls[0].codeHash, "a-long-parent-access-code");
+    assert.match(calls[0].attemptKey, /^[0-9a-f]{64}$/);
+    assert.match(calls[0].sessionHash, /^[0-9a-f]{64}$/);
     assert.equal(response.json().data.student.name, "Example Student");
   } finally {
     await app.close();
