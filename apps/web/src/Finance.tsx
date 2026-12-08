@@ -142,7 +142,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
 
   const outstandingTotal = invoices.reduce((total, invoice) => total + invoice.outstanding_balance, 0);
   const paidTotal = invoices.reduce((total, invoice) => total + invoice.paid_total, 0);
-  const currency = invoices[0]?.currency_code ?? "MWK";
+  const currency = invoices[0]?.currency_code ?? structures[0]?.currency_code ?? "MWK";
 
 
   async function createCategory(event: FormEvent<HTMLFormElement>) {
@@ -289,7 +289,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
             <label>Fee category<select required value={structureCategory} onChange={event => setStructureCategory(event.target.value)}><option value="">Select category</option>{categories.filter(category => category.is_active).map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
             <label>Class (optional)<select value={structureClass} onChange={event => setStructureClass(event.target.value)}><option value="">All classes</option>{classes.filter(item => !item.academic_year_id || item.academic_year_id === structureYear).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
             <label>Structure name<input required minLength={2} maxLength={120} value={structureName} onChange={event => setStructureName(event.target.value)} placeholder="e.g. Standard 1 tuition" /></label>
-            <label>Amount ({currency})<input required type="number" min="0.01" step="0.01" value={structureAmount} onChange={event => setStructureAmount(event.target.value)} /></label>
+            <label>Amount (school currency)<input required type="number" min="0.01" step="0.01" value={structureAmount} onChange={event => setStructureAmount(event.target.value)} /></label>
             <label>Due date (optional)<input type="date" value={structureDueDate} onChange={event => setStructureDueDate(event.target.value)} /></label>
             <label className="finance-checkbox-label"><input type="checkbox" checked={structureMandatory} onChange={event => setStructureMandatory(event.target.checked)} /> Mandatory fee</label>
             <div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy || !categories.some(category => category.is_active)}>{busy ? "Saving…" : "Create structure"}</button></div>
