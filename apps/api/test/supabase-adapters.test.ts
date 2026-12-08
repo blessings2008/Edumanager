@@ -13,7 +13,11 @@ import {
   createSupabaseParentAccessCodeRevoker,
   createSupabaseParentAccessVerifier,
   createSupabaseParentPortalSessionReader,
-  createSupabaseParentPortalSessionRevoker,\n  createSupabaseFinanceBalanceReader,\n  createSupabaseFinanceInvoiceDraftCreator,\n  createSupabaseFinanceInvoiceIssuer,\n  createSupabaseFinancePaymentRecorder,
+  createSupabaseParentPortalSessionRevoker,
+  createSupabaseFinanceBalanceReader,
+  createSupabaseFinanceInvoiceDraftCreator,
+  createSupabaseFinanceInvoiceIssuer,
+  createSupabaseFinancePaymentRecorder,
 } from "../src/persistence/supabase-adapters.js";
 
 
