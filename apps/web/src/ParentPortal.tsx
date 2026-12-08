@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowLeft, BookOpen, GraduationCap, LockKeyhole, ReceiptText, ShieldCheck } from "lucide-react";
 import "./parent-portal.css";
@@ -7,7 +7,7 @@ const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-
 
 type PortalData = {
   student: { name: string; studentIdNumber: string; schoolName: string; className?: string | null };
-  fees: { currency: string; outstanding: number; totalPaid: number; payments: Array<{ date: string; reference?: string | null; amount: number; description?: string | null }> };
+  fees: { currency: string; outstanding: number | null; totalPaid: number | null; available: boolean; payments: Array<{ date: string; reference?: string | null; amount: number; description?: string | null }> };
   results: Array<{ examination: string; academicYear?: string | null; publishedAt?: string | null; subjects: Array<{ subject: string; score?: number | null; grade?: string | null; remark?: string | null }> }>;
 };
 
@@ -37,7 +37,7 @@ function parsePortalData(value: unknown): PortalData | null {
   if (payments.some((payment) => payment === null) || results.some((result) => result === null)) return null;
   return {
     student: { name: student.name, studentIdNumber: student.studentIdNumber, schoolName: student.schoolName, className: typeof student.className === "string" ? student.className : null },
-    fees: { currency: fees.currency, outstanding: fees.outstanding, totalPaid: fees.totalPaid, payments: payments as PortalData["fees"]["payments"] },
+    fees: { currency: fees.currency, outstanding: fees.outstanding as number | null, totalPaid: fees.totalPaid as number | null, available: fees.available === true, payments: payments as PortalData["fees"]["payments"] },
     results: results as PortalData["results"],
   };
 }
@@ -56,6 +56,30 @@ export default function ParentPortal() {
   const [message, setMessage] = useState("");
   const [data, setData] = useState<PortalData | null>(null);
   const [section, setSection] = useState<"fees" | "results">("fees");
+
+  useEffect(() => {
+    let active = true;
+    void fetch(`${API_URL}/api/v1/parent/session`, { credentials: "include", cache: "no-store" })
+      .then(async (response) => {
+        if (!response.ok) return null;
+        const body: unknown = await response.json();
+        return parsePortalData(isRecord(body) ? body.data : body);
+      })
+      .then((parsed) => { if (active && parsed) setData(parsed); })
+      .catch(() => { /* A missing session simply leaves the sign-in screen visible. */ });
+    return () => { active = false; };
+  }, []);
+
+  async function handleSignOut() {
+    try {
+      await fetch(`${API_URL}/api/v1/parent/session`, { method: "DELETE", credentials: "include", cache: "no-store" });
+    } finally {
+      setData(null);
+      setStudentId("");
+      setAccessCode("");
+      setSection("fees");
+    }
+  }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -111,7 +135,7 @@ export default function ParentPortal() {
           </div>
         ) : (
           <div className="parent-dashboard">
-            <button className="parent-back" onClick={() => { setData(null); setStudentId(""); setSection("fees"); }}><ArrowLeft size={16} /> Sign out</button>
+            <button className="parent-back" onClick={() => { void handleSignOut(); }}><ArrowLeft size={16} /> Sign out</button>
             <div className="parent-student-heading">
               <div className="parent-icon"><GraduationCap size={23} /></div>
               <div><span className="parent-eyebrow">STUDENT ACCOUNT</span><h1>{data.student.name}</h1><p>{data.student.schoolName} · {data.student.studentIdNumber}{data.student.className ? ` · ${data.student.className}` : ""}</p></div>
@@ -123,11 +147,11 @@ export default function ParentPortal() {
             {section === "fees" ? (
               <section className="parent-content">
                 <div className="parent-balance-grid">
-                  <article><span>Outstanding balance</span><strong>{money(data.fees.outstanding, data.fees.currency)}</strong></article>
-                  <article><span>Total paid</span><strong>{money(data.fees.totalPaid, data.fees.currency)}</strong></article>
+                  <article><span>Outstanding balance</span><strong>{data.fees.available && data.fees.outstanding !== null ? money(data.fees.outstanding, data.fees.currency) : "Not available yet"}</strong></article>
+                  <article><span>Total paid</span><strong>{data.fees.available && data.fees.totalPaid !== null ? money(data.fees.totalPaid, data.fees.currency) : "Not available yet"}</strong></article>
                 </div>
                 <div className="parent-section-title"><h2>Payment history</h2><span>{data.fees.payments.length} records</span></div>
-                {data.fees.payments.length ? <div className="parent-table">{data.fees.payments.map((payment, index) => <div className="parent-payment" key={payment.reference || `${payment.date}-${index}`}><div><strong>{payment.description || "School fee payment"}</strong><small>{dateLabel(payment.date)}{payment.reference ? ` · ${payment.reference}` : ""}</small></div><b>{money(payment.amount, data.fees.currency)}</b></div>)}</div> : <div className="parent-empty">No payment records have been published for this student yet.</div>}
+                {data.fees.payments.length ? <div className="parent-table">{data.fees.payments.map((payment, index) => <div className="parent-payment" key={payment.reference || `${payment.date}-${index}`}><div><strong>{payment.description || "School fee payment"}</strong><small>{dateLabel(payment.date)}{payment.reference ? ` · ${payment.reference}` : ""}</small></div><b>{money(payment.amount, data.fees.currency)}</b></div>)}</div> : <div className="parent-empty">{data.fees.available ? "No payment records have been published for this student yet." : "Fee records are not available in this school workspace yet. Please contact the school office."}</div>}
               </section>
             ) : (
               <section className="parent-content">
