@@ -108,7 +108,7 @@ RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $$
   SELECT CASE p_role
     WHEN 'school_owner' THEN ARRAY['school:read','school:manage','users:manage','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','finance:read','finance:write','reports:read']::text[]
     WHEN 'school_admin' THEN ARRAY['school:read','users:manage','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','finance:read','finance:write','reports:read']::text[]
-    WHEN 'staff' THEN ARRAY['school:read','students:read','students:write','attendance:read','attendance:write','academics:read','finance:read','reports:read']::text[]
+    WHEN 'school_staff' THEN ARRAY['school:read','students:read','students:write','attendance:read','attendance:write','academics:read','finance:read','reports:read']::text[]
     WHEN 'teacher' THEN ARRAY['school:read','students:read','attendance:read','attendance:write','academics:read','academics:write']::text[]
     ELSE ARRAY[]::text[]
   END
@@ -150,7 +150,7 @@ INSERT INTO public.school_memberships (school_id, user_id, role, status) VALUES
   ('${schoolA}', '${userA}', 'school_admin', 'active'),
   ('${schoolB}', '${userB}', 'school_admin', 'active'),
   ('${schoolA}', '${teacherUser}', 'teacher', 'active'),
-  ('${schoolA}', '${financeReaderUser}', 'staff', 'active');
+  ('${schoolA}', '${financeReaderUser}', 'school_staff', 'active');
 INSERT INTO public.students (id, school_id, admission_number, first_name, last_name) VALUES
   ('${studentA}', '${schoolA}', 'A-001', 'Student', 'A'),
   ('${studentB}', '${schoolB}', 'B-001', 'Student', 'B');
