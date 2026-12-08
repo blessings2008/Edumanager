@@ -5,7 +5,7 @@ import { AlertCircle, CheckCircle2, CircleDollarSign, FilePlus2, RefreshCw, Rece
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
 type StudentOption = { id: string; student_id_number: string; first_name: string; last_name: string; other_names?: string | null };
-type YearOption = { id: string; name: string; status: string };
+type YearOption = { id: string; name: string; status: string };\ntype ClassOption = { id: string; name: string; academic_year_id?: string };\ntype FeeCategory = { id: string; code: string; name: string; description: string; is_active: boolean };\ntype FeeStructure = { id: string; academic_year_id: string; class_id: string | null; category_id: string; name: string; amount: number; currency_code: string; due_date: string | null; is_mandatory: boolean; status: string };
 type Invoice = {
   invoice_id: string; invoice_number: string; student_id: string; issue_date: string; due_date: string | null;
   currency_code: string; invoice_total: number; paid_total: number; outstanding_balance: number;
@@ -23,12 +23,12 @@ function studentName(student?: StudentOption) {
   return student ? [student.first_name, student.other_names, student.last_name].filter(Boolean).join(" ") : "Student record";
 }
 
-export default function Finance({ schoolId, accessToken, canRead, canWrite, students, years }: {
+export default function Finance({ schoolId, accessToken, canRead, canWrite, students, years, classes }: {
   schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean;
-  students: StudentOption[]; years: YearOption[];
+  students: StudentOption[]; years: YearOption[]; classes: ClassOption[];
 }) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(true);\n  const [categories, setCategories] = useState<FeeCategory[]>([]);\n  const [structures, setStructures] = useState<FeeStructure[]>([]);\n  const [catalogLoading, setCatalogLoading] = useState(false);\n  const [catalogError, setCatalogError] = useState("");\n  const [showFeeSetup, setShowFeeSetup] = useState(false);
   const [loadError, setLoadError] = useState("");
   const [actionError, setActionError] = useState("");
   const [notice, setNotice] = useState("");
@@ -37,7 +37,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   const [draft, setDraft] = useState<DraftInvoice | null>(null);
   const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null);
   const [selectedStudent, setSelectedStudent] = useState("");
-  const [selectedYear, setSelectedYear] = useState("");
+  const [selectedYear, setSelectedYear] = useState("");\n  const [selectedStructureId, setSelectedStructureId] = useState("");\n  const [categoryCode, setCategoryCode] = useState("");\n  const [categoryName, setCategoryName] = useState("");\n  const [categoryDescription, setCategoryDescription] = useState("");\n  const [structureYear, setStructureYear] = useState("");\n  const [structureClass, setStructureClass] = useState("");\n  const [structureCategory, setStructureCategory] = useState("");\n  const [structureName, setStructureName] = useState("");\n  const [structureAmount, setStructureAmount] = useState("");\n  const [structureDueDate, setStructureDueDate] = useState("");\n  const [structureMandatory, setStructureMandatory] = useState(true);
   const [description, setDescription] = useState("Tuition fees");
   const [amount, setAmount] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -77,18 +77,94 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     } finally { setLoading(false); }
   }, [schoolId, accessToken, canRead]);
 
-  useEffect(() => { void loadInvoices(); }, [loadInvoices]);
+  useEffect(() => { void loadInvoices(); }, [loadInvoices]);\n
+  const loadCatalog = useCallback(async () => {
+    if (!canRead) { setCategories([]); setStructures([]); return; }
+    setCatalogLoading(true); setCatalogError("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/catalog`, {
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+      });
+      if (!response.ok) throw new Error("Fee categories and structures could not be loaded.");
+      const body: unknown = await response.json();
+      if (!isRecord(body) || !isRecord(body.data) || !Array.isArray(body.data.categories) || !Array.isArray(body.data.structures)) {
+        throw new Error("The fee setup response was incomplete.");
+      }
+      const nextCategories = body.data.categories.filter((row): row is FeeCategory => isRecord(row)
+        && typeof row.id === "string" && typeof row.code === "string" && typeof row.name === "string"
+        && typeof row.description === "string" && typeof row.is_active === "boolean");
+      const nextStructures = body.data.structures.filter((row): row is FeeStructure => isRecord(row)
+        && typeof row.id === "string" && typeof row.academic_year_id === "string"
+        && (typeof row.class_id === "string" || row.class_id === null)
+        && typeof row.category_id === "string" && typeof row.name === "string"
+        && typeof row.amount === "number" && typeof row.currency_code === "string"
+        && typeof row.is_mandatory === "boolean" && typeof row.status === "string"
+        && (typeof row.due_date === "string" || row.due_date === null));
+      if (nextCategories.length !== body.data.categories.length || nextStructures.length !== body.data.structures.length) {
+        throw new Error("EduManager received invalid fee setup records.");
+      }
+      setCategories(nextCategories); setStructures(nextStructures);
+    } catch (error) {
+      setCatalogError(error instanceof Error ? error.message : "Fee setup could not be loaded.");
+    } finally { setCatalogLoading(false); }
+  }, [schoolId, accessToken, canRead]);
+
+  useEffect(() => { void loadCatalog(); }, [loadCatalog]);
   useEffect(() => {
-    setSelectedStudent(""); setSelectedYear(activeYear?.id ?? ""); setDraft(null); setPaymentInvoice(null);
+    setSelectedStudent(""); setSelectedYear(activeYear?.id ?? ""); setSelectedStructureId(""); setStructureYear(activeYear?.id ?? ""); setStructureCategory(""); setDraft(null); setPaymentInvoice(null);
   }, [schoolId, activeYear?.id]);
 
   const outstandingTotal = invoices.reduce((total, invoice) => total + invoice.outstanding_balance, 0);
   const paidTotal = invoices.reduce((total, invoice) => total + invoice.paid_total, 0);
   const currency = invoices[0]?.currency_code ?? "MWK";
 
+
+  async function createCategory(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setActionError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/categories`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ code: categoryCode.trim(), name: categoryName.trim(), description: categoryDescription.trim() }),
+      });
+      const body: unknown = await response.json();
+      if (!response.ok || !isRecord(body) || !isRecord(body.data)) {
+        throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The fee category could not be created.");
+      }
+      setNotice(`Fee category ${categoryName.trim()} created.`);
+      setCategoryCode(""); setCategoryName(""); setCategoryDescription("");
+      await loadCatalog();
+    } catch (error) { setActionError(error instanceof Error ? error.message : "The fee category could not be created."); }
+    finally { setBusy(false); }
+  }
+
+  async function createStructure(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setActionError(""); setNotice("");
+    const parsedAmount = Number(structureAmount);
+    if (!structureYear || !structureCategory || !structureName.trim() || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
+      setBusy(false); setActionError("Complete the academic year, category, name and amount."); return;
+    }
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/structures`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          academicYearId: structureYear, classId: structureClass || null, categoryId: structureCategory,
+          name: structureName.trim(), amount: parsedAmount, dueDate: structureDueDate || null, isMandatory: structureMandatory,
+        }),
+      });
+      const body: unknown = await response.json();
+      if (!response.ok || !isRecord(body) || !isRecord(body.data)) {
+        throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The fee structure could not be created.");
+      }
+      setNotice(`Fee structure ${structureName.trim()} created.`);
+      setStructureName(""); setStructureAmount(""); setStructureDueDate("");
+      await loadCatalog();
+    } catch (error) { setActionError(error instanceof Error ? error.message : "The fee structure could not be created."); }
+    finally { setBusy(false); }
+  }
+
   async function createDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setActionError(""); setNotice("");
-    const parsedAmount = Number(amount);
+    const parsedAmount = Number(amount);\n    const selectedStructure = structures.find(structure => structure.id === selectedStructureId);
     if (!selectedStudent || !selectedYear || !description.trim() || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       setBusy(false); setActionError("Complete the student, academic year, description and amount."); return;
     }
@@ -97,7 +173,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
         method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({
           studentId: selectedStudent, academicYearId: selectedYear, dueDate: dueDate || null, notes,
-          lines: [{ description: description.trim(), quantity: 1, unitAmount: parsedAmount }],
+          lines: [{ description: description.trim(), quantity: 1, unitAmount: parsedAmount, ...(selectedStructure ? { categoryId: selectedStructure.category_id, feeStructureId: selectedStructure.id } : {}) }],
         }),
       });
       const body: unknown = await response.json();
@@ -107,7 +183,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
       }
       setDraft({ invoice_id: body.data.invoice_id, invoice_number: body.data.invoice_number, status: "draft", currency_code: typeof body.data.currency_code === "string" ? body.data.currency_code : currency, studentName: studentName(students.find(student => student.id === selectedStudent)), amount: parsedAmount });
       setNotice(`Draft ${body.data.invoice_number} created. Review it, then issue it when ready.`);
-      setShowCreate(false); setAmount(""); setNotes("");
+      setShowCreate(false); setAmount(""); setNotes(""); setSelectedStructureId("");
     } catch (error) { setActionError(error instanceof Error ? error.message : "The draft invoice could not be created."); }
     finally { setBusy(false); }
   }
@@ -163,8 +239,40 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     {actionError && <div className="finance-message finance-error"><AlertCircle size={16} />{actionError}</div>}
     {draft && <section className="workspace-card finance-draft-card"><div><span className="workspace-eyebrow">DRAFT READY</span><h2>{draft.invoice_number}</h2><p>{draft.studentName} · {formatMoney(draft.amount, draft.currency_code)}. This invoice is still a draft. Issuing it will make it visible in the parent fee statement and lock its line items.</p></div><div className="finance-draft-actions"><button className="workspace-secondary" onClick={() => setDraft(null)} disabled={busy}>Keep as draft</button><button className="workspace-primary" onClick={() => void issueDraft()} disabled={busy}>{busy ? "Issuing…" : "Issue invoice"}</button></div></section>}
 
+
+    {showFeeSetup && <section className="workspace-card finance-form-card">
+      <div className="workspace-card-heading"><div><h2>Fee setup</h2><p>Create reusable categories and school or class-level fee structures</p></div><button className="workspace-secondary" onClick={() => setShowFeeSetup(false)}>Close</button></div>
+      {catalogError && <div className="finance-message finance-error"><AlertCircle size={16} />{catalogError}</div>}
+      {catalogLoading ? <div className="workspace-loading"><span className="loading-spinner" />Loading fee setup…</div> : <div className="finance-setup-grid">
+        <div className="finance-setup-column">
+          <h3>Fee categories</h3>
+          {categories.length ? <ul className="finance-category-list">{categories.map(category => <li key={category.id}><span><strong>{category.name}</strong><small>{category.code} · {category.description || "No description"}</small></span><em>{category.is_active ? "Active" : "Inactive"}</em></li>)}</ul> : <p className="finance-empty-note">No fee categories yet.</p>}
+          {canWrite && <form className="finance-form finance-single-column" onSubmit={createCategory}>
+            <label>Category code<input required minLength={2} maxLength={32} pattern="[A-Za-z0-9_-]+" value={categoryCode} onChange={event => setCategoryCode(event.target.value)} placeholder="e.g. TUITION" /></label>
+            <label>Category name<input required minLength={2} maxLength={100} value={categoryName} onChange={event => setCategoryName(event.target.value)} placeholder="e.g. Tuition fees" /></label>
+            <label>Description (optional)<input maxLength={500} value={categoryDescription} onChange={event => setCategoryDescription(event.target.value)} /></label>
+            <div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Create category"}</button></div>
+          </form>}
+        </div>
+        <div className="finance-setup-column">
+          <h3>Fee structures</h3>
+          {structures.length ? <ul className="finance-category-list">{structures.map(structure => <li key={structure.id}><span><strong>{structure.name}</strong><small>{years.find(year => year.id === structure.academic_year_id)?.name ?? "Academic year"} · {classes.find(item => item.id === structure.class_id)?.name ?? "All classes"} · {categories.find(item => item.id === structure.category_id)?.name ?? "Category"}</small></span><em>{formatMoney(structure.amount, structure.currency_code)}</em></li>)}</ul> : <p className="finance-empty-note">No fee structures yet.</p>}
+          {canWrite && <form className="finance-form finance-single-column" onSubmit={createStructure}>
+            <label>Academic year<select required value={structureYear} onChange={event => setStructureYear(event.target.value)}><option value="">Select year</option>{years.filter(year => ["active", "planned"].includes(year.status)).map(year => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label>
+            <label>Fee category<select required value={structureCategory} onChange={event => setStructureCategory(event.target.value)}><option value="">Select category</option>{categories.filter(category => category.is_active).map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
+            <label>Class (optional)<select value={structureClass} onChange={event => setStructureClass(event.target.value)}><option value="">All classes</option>{classes.filter(item => !item.academic_year_id || item.academic_year_id === structureYear).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</select></label>
+            <label>Structure name<input required minLength={2} maxLength={120} value={structureName} onChange={event => setStructureName(event.target.value)} placeholder="e.g. Standard 1 tuition" /></label>
+            <label>Amount ({currency})<input required type="number" min="0.01" step="0.01" value={structureAmount} onChange={event => setStructureAmount(event.target.value)} /></label>
+            <label>Due date (optional)<input type="date" value={structureDueDate} onChange={event => setStructureDueDate(event.target.value)} /></label>
+            <label className="finance-checkbox-label"><input type="checkbox" checked={structureMandatory} onChange={event => setStructureMandatory(event.target.checked)} /> Mandatory fee</label>
+            <div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy || !categories.some(category => category.is_active)}>{busy ? "Saving…" : "Create structure"}</button></div>
+          </form>}
+        </div>
+      </div>}
+    </section>}
+
     <section className="workspace-card finance-invoice-card">
-      <div className="workspace-card-heading"><div><h2>Student invoices</h2><p>Issued invoices and their live outstanding balances</p></div><div className="finance-heading-actions"><button className="workspace-secondary" onClick={() => void loadInvoices()} disabled={loading}><RefreshCw size={14} /> Refresh</button>{canWrite && <button className="workspace-primary compact" onClick={() => { setActionError(""); setShowCreate(value => !value); setSelectedYear(activeYear?.id ?? ""); }}><FilePlus2 size={15} /> Create invoice</button>}</div></div>
+      <div className="workspace-card-heading"><div><h2>Student invoices</h2><p>Issued invoices and their live outstanding balances</p></div><div className="finance-heading-actions">{canWrite && <button className="workspace-secondary" onClick={() => setShowFeeSetup(value => !value)}>Fee setup</button><button className="workspace-secondary" onClick={() => void loadInvoices()} disabled={loading}><RefreshCw size={14} /> Refresh</button>{canWrite && <button className="workspace-primary compact" onClick={() => { setActionError(""); setShowCreate(value => !value); setSelectedYear(activeYear?.id ?? ""); }}><FilePlus2 size={15} /> Create invoice</button>}</div></div>
       {!canWrite && <p className="finance-read-only-note">You have read-only finance access.</p>}
       {loading ? <div className="workspace-loading"><span className="loading-spinner" />Loading invoices…</div>
         : loadError ? <div className="workspace-error"><strong>Finance records unavailable</strong><p>{loadError}</p><button onClick={() => void loadInvoices()}>Try again</button></div>
@@ -180,8 +288,8 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
         : <form className="finance-form" onSubmit={createDraft}>
           <label>Student<select required value={selectedStudent} onChange={event => setSelectedStudent(event.target.value)}><option value="">Select student</option>{students.filter(student => student).map(student => <option key={student.id} value={student.id}>{studentName(student)} · {student.student_id_number}</option>)}</select></label>
           <label>Academic year<select required value={selectedYear} onChange={event => setSelectedYear(event.target.value)}><option value="">Select year</option>{years.map(year => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label>
-          <label>Fee description<input required maxLength={200} value={description} onChange={event => setDescription(event.target.value)} /></label>
-          <label>Amount ({currency})<input required type="number" min="0.01" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} placeholder="e.g. 125000" /></label>
+          <label>Fee structure (optional)<select value={selectedStructureId} onChange={event => { const id = event.target.value; setSelectedStructureId(id); const selected = structures.find(item => item.id === id); if (selected) { setDescription(selected.name); setAmount(String(selected.amount)); } }}><option value="">Manual fee line</option>{structures.filter(item => item.status === "active" && item.academic_year_id === selectedYear).map(item => <option key={item.id} value={item.id}>{item.name} · {classes.find(entry => entry.id === item.class_id)?.name ?? "All classes"} · {formatMoney(item.amount, item.currency_code)}</option>)}</select></label>\n          <label>Fee description<input required maxLength={200} value={description} onChange={event => { setDescription(event.target.value); setSelectedStructureId(""); }} /></label>
+          <label>Amount ({currency})<input required type="number" min="0.01" step="0.01" value={amount} onChange={event => { setAmount(event.target.value); setSelectedStructureId(""); }} placeholder="e.g. 125000" /></label>
           <label>Due date (optional)<input type="date" value={dueDate} onChange={event => setDueDate(event.target.value)} /></label>
           <label>Notes (optional)<input maxLength={1000} value={notes} onChange={event => setNotes(event.target.value)} /></label>
           <div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy}>{busy ? "Creating draft…" : "Create draft invoice"}</button></div>
