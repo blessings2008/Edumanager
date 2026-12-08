@@ -10,7 +10,7 @@ type Invoice = {
   invoice_id: string; invoice_number: string; student_id: string; issue_date: string; due_date: string | null;
   currency_code: string; invoice_total: number; paid_total: number; outstanding_balance: number;
 };
-type DraftInvoice = { invoice_id: string; invoice_number: string; status: string; currency_code: string };
+type DraftInvoice = { invoice_id: string; invoice_number: string; status: string; currency_code: string; studentName: string; amount: number };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -102,7 +102,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
         || typeof body.data.invoice_id !== "string" || typeof body.data.invoice_number !== "string") {
         throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The draft invoice could not be created.");
       }
-      setDraft({ invoice_id: body.data.invoice_id, invoice_number: body.data.invoice_number, status: "draft", currency_code: typeof body.data.currency_code === "string" ? body.data.currency_code : currency });
+      setDraft({ invoice_id: body.data.invoice_id, invoice_number: body.data.invoice_number, status: "draft", currency_code: typeof body.data.currency_code === "string" ? body.data.currency_code : currency, studentName: studentName(students.find(student => student.id === selectedStudent)), amount: parsedAmount });
       setNotice(`Draft ${body.data.invoice_number} created. Review it, then issue it when ready.`);
       setShowCreate(false); setAmount(""); setNotes("");
     } catch (error) { setActionError(error instanceof Error ? error.message : "The draft invoice could not be created."); }
@@ -158,7 +158,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
 
     {notice && <div className="finance-message finance-success"><CheckCircle2 size={16} />{notice}</div>}
     {actionError && <div className="finance-message finance-error"><AlertCircle size={16} />{actionError}</div>}
-    {draft && <section className="workspace-card finance-draft-card"><div><span className="workspace-eyebrow">DRAFT READY</span><h2>{draft.invoice_number}</h2><p>This invoice is still a draft. Issuing it will make it visible in the parent fee statement and lock its line items.</p></div><div className="finance-draft-actions"><button className="workspace-secondary" onClick={() => setDraft(null)} disabled={busy}>Keep as draft</button><button className="workspace-primary" onClick={() => void issueDraft()} disabled={busy}>{busy ? "Issuing…" : "Issue invoice"}</button></div></section>}
+    {draft && <section className="workspace-card finance-draft-card"><div><span className="workspace-eyebrow">DRAFT READY</span><h2>{draft.invoice_number}</h2><p>{draft.studentName} · {formatMoney(draft.amount, draft.currency_code)}. This invoice is still a draft. Issuing it will make it visible in the parent fee statement and lock its line items.</p></div><div className="finance-draft-actions"><button className="workspace-secondary" onClick={() => setDraft(null)} disabled={busy}>Keep as draft</button><button className="workspace-primary" onClick={() => void issueDraft()} disabled={busy}>{busy ? "Issuing…" : "Issue invoice"}</button></div></section>}
 
     <section className="workspace-card finance-invoice-card">
       <div className="workspace-card-heading"><div><h2>Student invoices</h2><p>Issued invoices and their live outstanding balances</p></div><div className="finance-heading-actions"><button className="workspace-secondary" onClick={() => void loadInvoices()} disabled={loading}><RefreshCw size={14} /> Refresh</button>{canWrite && <button className="workspace-primary compact" onClick={() => { setActionError(""); setShowCreate(value => !value); setSelectedYear(activeYear?.id ?? ""); }}><FilePlus2 size={15} /> Create invoice</button>}</div></div>
@@ -169,7 +169,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
           const student = students.find(item => item.id === invoice.student_id);
           return <tr key={invoice.invoice_id}><td><strong>{invoice.invoice_number}</strong></td><td>{studentName(student)}<small className="finance-student-id">{student?.student_id_number ?? invoice.student_id}</small></td><td>{invoice.issue_date}</td><td>{formatMoney(invoice.invoice_total, invoice.currency_code)}</td><td>{formatMoney(invoice.paid_total, invoice.currency_code)}</td><td><strong>{formatMoney(invoice.outstanding_balance, invoice.currency_code)}</strong></td><td>{canWrite && invoice.outstanding_balance > 0 && <button className="finance-table-action" onClick={() => { setPaymentInvoice(invoice); setPaymentAmount(String(invoice.outstanding_balance)); setActionError(""); }}>Record payment</button>}</td></tr>;
         })}</tbody></table></div>
-        : <div className="workspace-empty"><span><ReceiptText size={21} /></span><strong>No issued invoices yet</strong><p>Once your school creates and issues fee invoices, balances and payments will appear here. EduManager does not display sample finance figures.</p>{canWrite && <button onClick={() => setShowCreate(true)}><FilePlus2 size={15} /> Create first invoice</button>}</div>}
+        : <div className="workspace-empty"><span><ReceiptText size={21} /></span><strong>No issued invoices yet</strong><p>Once your school creates and issues fee invoices, balances and payments will appear here. EduManager does not display sample finance figures.</p>{canWrite && <button onClick={() => { setShowCreate(true); setSelectedYear(activeYear?.id ?? ""); }}><FilePlus2 size={15} /> Create first invoice</button>}</div>}
     </section>
 
     {showCreate && <section className="workspace-card finance-form-card"><div className="workspace-card-heading"><div><h2>Create a fee invoice</h2><p>Start with a draft. Review it before issuing it to the student account.</p></div><button className="workspace-secondary" onClick={() => setShowCreate(false)}>Close</button></div>
@@ -178,7 +178,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
           <label>Student<select required value={selectedStudent} onChange={event => setSelectedStudent(event.target.value)}><option value="">Select student</option>{students.filter(student => student).map(student => <option key={student.id} value={student.id}>{studentName(student)} · {student.student_id_number}</option>)}</select></label>
           <label>Academic year<select required value={selectedYear} onChange={event => setSelectedYear(event.target.value)}><option value="">Select year</option>{years.map(year => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label>
           <label>Fee description<input required maxLength={200} value={description} onChange={event => setDescription(event.target.value)} /></label>
-          <label>Amount ({currency})<input required type="number" min="0" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} placeholder="e.g. 125000" /></label>
+          <label>Amount ({currency})<input required type="number" min="0.01" step="0.01" value={amount} onChange={event => setAmount(event.target.value)} placeholder="e.g. 125000" /></label>
           <label>Due date (optional)<input type="date" value={dueDate} onChange={event => setDueDate(event.target.value)} /></label>
           <label>Notes (optional)<input maxLength={1000} value={notes} onChange={event => setNotes(event.target.value)} /></label>
           <div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy}>{busy ? "Creating draft…" : "Create draft invoice"}</button></div>
