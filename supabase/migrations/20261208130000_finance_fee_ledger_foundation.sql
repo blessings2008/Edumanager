@@ -553,3 +553,114 @@ comment on table public.fee_structures is 'School fee schedules scoped to academ
 comment on table public.student_invoices is 'Student fee invoices. Draft lines are editable; issued invoices are immutable.';
 comment on table public.fee_payments is 'Confirmed, manually recorded fee receipts. Gateway callbacks must use a separate verified idempotent integration.';
 comment on view public.student_invoice_balances is 'Derived invoice totals, confirmed allocations and outstanding balances; not a stored balance.';
+
+-- Parent sessions read the same issued-invoice ledger as finance staff, but only
+-- for the student and school already bound to the validated parent session.
+create or replace function private.parent_finance_snapshot(p_school_id uuid, p_student_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  school_currency text;
+  outstanding_total numeric(14,2);
+  paid_total numeric(14,2);
+  payment_history jsonb;
+begin
+  select s.currency_code into school_currency
+  from public.schools s
+  where s.id=p_school_id and s.status='active';
+  if school_currency is null or not exists (
+    select 1 from public.students st
+    where st.id=p_student_id and st.school_id=p_school_id and st.status='active'
+  ) then
+    return jsonb_build_object(
+      'currency', coalesce(school_currency,'MWK'),
+      'outstanding', null,
+      'totalPaid', null,
+      'available', false,
+      'payments', '[]'::jsonb
+    );
+  end if;
+
+  select coalesce(sum(b.outstanding_balance),0),
+         coalesce(sum(b.paid_total),0)
+  into outstanding_total, paid_total
+  from public.student_invoice_balances b
+  where b.school_id=p_school_id and b.student_id=p_student_id and b.status='issued';
+
+  select coalesce(jsonb_agg(
+    jsonb_build_object(
+      'date', p.paid_at,
+      'reference', p.receipt_number,
+      'amount', a.amount,
+      'description', 'Fee payment for invoice ' || i.invoice_number
+    ) order by p.paid_at desc, p.created_at desc
+  ), '[]'::jsonb)
+  into payment_history
+  from public.fee_payment_allocations a
+  join public.fee_payments p
+    on p.id=a.payment_id and p.school_id=a.school_id and p.status='confirmed'
+  join public.student_invoices i
+    on i.id=a.invoice_id and i.school_id=a.school_id and i.status='issued'
+  where a.school_id=p_school_id and i.student_id=p_student_id;
+
+  return jsonb_build_object(
+    'currency', school_currency,
+    'outstanding', outstanding_total,
+    'totalPaid', paid_total,
+    'available', true,
+    'payments', payment_history
+  );
+end;
+$function$;
+
+revoke all on function private.parent_finance_snapshot(uuid,uuid) from public, anon, authenticated, service_role;
+
+create or replace function public.get_parent_portal_session(p_session_hash text)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public, pg_temp
+as $function$
+declare
+  session_row record;
+  fees_snapshot jsonb;
+begin
+  if p_session_hash is null or p_session_hash !~ '^[0-9a-f]{64}$' then return null; end if;
+  select ps.id as session_id, ps.school_id, ps.student_id,
+         st.student_id_number,
+         concat_ws(' ', nullif(st.first_name,''), nullif(st.other_names,''), nullif(st.last_name,'')) as full_name,
+         sc.name as school_name
+  into session_row
+  from public.parent_portal_sessions ps
+  join public.parent_access_codes pac
+    on pac.id=ps.access_code_id and pac.status='active'
+    and pac.school_id=ps.school_id and pac.student_id=ps.student_id and pac.guardian_id=ps.guardian_id
+  join public.students st
+    on st.id=ps.student_id and st.school_id=ps.school_id and st.status='active'
+  join public.student_guardians sg
+    on sg.student_id=st.id and sg.guardian_id=ps.guardian_id and sg.school_id=ps.school_id
+  join public.schools sc on sc.id=ps.school_id and sc.status='active'
+  where ps.token_hash=p_session_hash
+    and ps.revoked_at is null and ps.expires_at>now()
+  limit 1;
+  if session_row.session_id is null then return null; end if;
+
+  update public.parent_portal_sessions set last_seen_at=now() where id=session_row.session_id;
+  fees_snapshot := private.parent_finance_snapshot(session_row.school_id,session_row.student_id);
+
+  return jsonb_build_object(
+    'student', jsonb_build_object(
+      'name', session_row.full_name,
+      'studentIdNumber', session_row.student_id_number,
+      'schoolName', session_row.school_name
+    ),
+    'fees', fees_snapshot,
+    'results', '[]'::jsonb,
+    'resultsAvailable', false
+  );
+end;
+$function$;
