@@ -10,7 +10,11 @@ import {
   createSupabaseParentAccessCodeRevoker,
   createSupabaseParentAccessVerifier,
   createSupabaseParentPortalSessionReader,
-  createSupabaseParentPortalSessionRevoker,\n  createSupabaseFinanceBalanceReader,\n  createSupabaseFinanceInvoiceDraftCreator,\n  createSupabaseFinanceInvoiceIssuer,\n  createSupabaseFinancePaymentRecorder,
+  createSupabaseParentPortalSessionRevoker,
+  createSupabaseFinanceBalanceReader,
+  createSupabaseFinanceInvoiceDraftCreator,
+  createSupabaseFinanceInvoiceIssuer,
+  createSupabaseFinancePaymentRecorder,
 } from "./persistence/supabase-adapters.js";
 
 const config = readConfig();
@@ -29,7 +33,11 @@ const app = buildApp(config, true, supabase ? {
   readSchoolRecords: createSupabaseSchoolRecordsReader(supabase),
   listUserSchools: createSupabaseUserSchoolsReader(supabase),
   issueParentAccessCode: createSupabaseParentAccessCodeIssuer(supabase),
-  revokeParentAccessCode: createSupabaseParentAccessCodeRevoker(supabase),\n  readFinanceBalances: createSupabaseFinanceBalanceReader(supabase),\n  createFinanceInvoiceDraft: createSupabaseFinanceInvoiceDraftCreator(supabase),\n  issueFinanceInvoice: createSupabaseFinanceInvoiceIssuer(supabase),\n  recordFinancePayment: createSupabaseFinancePaymentRecorder(supabase),
+  revokeParentAccessCode: createSupabaseParentAccessCodeRevoker(supabase),
+  readFinanceBalances: createSupabaseFinanceBalanceReader(supabase),
+  createFinanceInvoiceDraft: createSupabaseFinanceInvoiceDraftCreator(supabase),
+  issueFinanceInvoice: createSupabaseFinanceInvoiceIssuer(supabase),
+  recordFinancePayment: createSupabaseFinancePaymentRecorder(supabase),
   ...(supabase.secretKey ? {
     verifyParentAccess: createSupabaseParentAccessVerifier(supabase),
     readParentPortalSession: createSupabaseParentPortalSessionReader(supabase),
