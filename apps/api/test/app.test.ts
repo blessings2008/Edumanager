@@ -56,6 +56,78 @@ test("unknown routes return a consistent 404 response", async () => {
   }
 });
 
+test("parent access verification validates inputs and does not cache responses", async () => {
+  const app = buildApp(config, false);
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/parent/access/verify",
+      payload: { studentIdNumber: "STU-001", accessCode: "short" },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.equal(response.headers.pragma, "no-cache");
+  } finally {
+    await app.close();
+  }
+});
+
+test("parent access verification fails closed when no trusted verifier is configured", async () => {
+  const app = buildApp(config, false);
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/parent/access/verify",
+      payload: { studentIdNumber: "STU-001", accessCode: "a-long-parent-access-code" },
+    });
+    assert.equal(response.statusCode, 503);
+    assert.deepEqual(response.json(), {
+      error: "Service Unavailable",
+      message: "Parent access is not configured.",
+    });
+  } finally {
+    await app.close();
+  }
+});
+
+test("parent access verifier receives only trimmed student ID and code", async () => {
+  const calls: Array<{ studentIdNumber: string; accessCode: string }> = [];
+  const app = buildApp(config, false, {
+    verifyParentAccess: async (input) => {
+      calls.push(input);
+      return { student: { name: "Example Student" }, fees: { outstanding: 0 }, results: [] };
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/parent/access/verify",
+      payload: { studentIdNumber: " STU-001 ", accessCode: " a-long-parent-access-code " },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(calls, [{ studentIdNumber: "STU-001", accessCode: "a-long-parent-access-code" }]);
+    assert.equal(response.json().data.student.name, "Example Student");
+  } finally {
+    await app.close();
+  }
+});
+
+test("parent access verification returns a generic denial for unknown credentials", async () => {
+  const app = buildApp(config, false, { verifyParentAccess: async () => null });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/parent/access/verify",
+      payload: { studentIdNumber: "STU-001", accessCode: "a-long-parent-access-code" },
+    });
+    assert.equal(response.statusCode, 401);
+    assert.equal(response.json().message, "The student ID number or Parent Access Code is incorrect.");
+  } finally {
+    await app.close();
+  }
+});
+
 test("readConfig parses comma-separated allowed web origins and trusted proxies", () => {
   const parsed = readConfig({
     API_PORT: "4100",
