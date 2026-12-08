@@ -217,3 +217,10 @@ The first pilot school and first administrator remain Founder-controlled decisio
 - The parent portal continues to consume the same issued-invoice balance and confirmed-payment ledger; draft invoices remain hidden from parents until issued.
 - Added API route tests for tenant scoping, finance permissions, input validation and invoice/payment actions, plus PostgreSQL integration coverage for atomic draft creation and cross-school student rejection.
 - The migration is repository-only. No production Supabase migration, deployment, merge, school data or production secret changes were made. CI must pass on the final branch head before this slice is considered validated.
+
+
+### Finance write-boundary hardening — repository-only migration
+- Added a follow-up migration that revokes direct browser-role INSERT/UPDATE/DELETE access to fee categories, fee structures, student invoices, invoice lines and fee adjustments.
+- Finance tables remain readable under the existing `finance:read` RLS policies. Mutations are restricted to permission-checked, audited database RPCs; the draft-invoice, issue-invoice, adjustment-review and payment-recording functions run as their controlled database owner.
+- PostgreSQL integration coverage now checks that authenticated browser roles cannot write directly, while invoice creation, adjustment review, invoice issue and payment allocation still succeed through the approved RPC path. The issued-line immutability test is run as the disposable database owner so it specifically exercises the trigger rather than merely checking table grants.
+- This is a repository migration only; production remains unchanged.
