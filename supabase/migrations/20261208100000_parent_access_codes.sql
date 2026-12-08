@@ -269,7 +269,8 @@ begin
       'payments', '[]'::jsonb,
       'available', false
     ),
-    'results', '[]'::jsonb
+    'results', '[]'::jsonb,
+    'resultsAvailable', false
   );
 end;
 $function$;
@@ -311,7 +312,8 @@ begin
       'payments', '[]'::jsonb,
       'available', false
     ),
-    'results', '[]'::jsonb
+    'results', '[]'::jsonb,
+    'resultsAvailable', false
   );
 end;
 $function$;
