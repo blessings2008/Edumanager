@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import { AlertCircle, CheckCircle2, CircleDollarSign, FilePlus2, RefreshCw, ReceiptText, Wallet } from "lucide-react";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
@@ -82,7 +83,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   const paidTotal = invoices.reduce((total, invoice) => total + invoice.paid_total, 0);
   const currency = invoices[0]?.currency_code ?? "MWK";
 
-  async function createDraft(event: React.FormEvent<HTMLFormElement>) {
+  async function createDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setActionError(""); setNotice("");
     const parsedAmount = Number(amount);
     if (!selectedStudent || !selectedYear || !description.trim() || !Number.isFinite(parsedAmount) || parsedAmount < 0) {
@@ -122,7 +123,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     finally { setBusy(false); }
   }
 
-  async function recordPayment(event: React.FormEvent<HTMLFormElement>) {
+  async function recordPayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!paymentInvoice) return;
     setBusy(true); setActionError(""); setNotice("");
     const parsedAmount = Number(paymentAmount);
