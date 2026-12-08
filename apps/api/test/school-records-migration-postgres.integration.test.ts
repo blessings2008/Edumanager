@@ -30,6 +30,9 @@ const runtimeRolePoliciesMigration = await readFile(
 const financeMigration = await readFile(
   new URL("../../../supabase/migrations/20261208130000_finance_fee_ledger_foundation.sql", import.meta.url), "utf8",
 );
+const financeInvoiceDraftMigration = await readFile(
+  new URL("../../../supabase/migrations/20261208210000_finance_invoice_draft_rpc.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -128,6 +131,7 @@ $$;
 GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authenticated;
 `);
   runPsql(financeMigration);
+  runPsql(financeInvoiceDraftMigration);
   runPsql(`
 CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOBYPASSRLS;
 GRANT edumanager_runtime TO ${role};
@@ -161,6 +165,32 @@ INSERT INTO public.school_classes (id, school_id, academic_year_id, name) VALUES
 INSERT INTO public.guardians (id, school_id, full_name) VALUES
   ('${guardianA}', '${schoolA}', 'Guardian A');
 `);
+
+  const draftInvoiceId = runPsql(
+    "BEGIN;\nSET LOCAL ROLE authenticated;\n"
+    + "SELECT set_config('request.jwt.claim.sub', '${authA}', true);\n"
+    + "SELECT public.create_fee_invoice_draft('${schoolA}', '${studentA}', '${yearA}', '2026-12-31', 'Draft invoice test', "
+    + "'[{\"description\":\"Tuition fees\",\"quantity\":1,\"unitAmount\":125000}]'::jsonb)->>'invoice_id';\nCOMMIT;"
+  ).split("\\n").at(-1);
+  assert.match(draftInvoiceId, /^[0-9a-f-]{36}$/i, "Draft invoice RPC should return the new invoice identifier");
+
+  const draftInvoiceState = runPsql(
+    "BEGIN;\nSET LOCAL ROLE authenticated;\n"
+    + "SELECT set_config('request.jwt.claim.sub', '${authA}', true);\n"
+    + "SELECT i.status || ':' || count(l.id)::text || ':' || sum(l.line_total)::text "
+    + "FROM public.student_invoices i JOIN public.student_invoice_lines l "
+    + "ON l.school_id=i.school_id AND l.invoice_id=i.id "
+    + "WHERE i.id='${draftInvoiceId}' AND i.school_id='${schoolA}' GROUP BY i.status;\nCOMMIT;"
+  );
+  assert.equal(draftInvoiceState.split("\\n").at(-1), "draft:1:125000.00",
+    "Draft invoice and all line items must be created atomically in the requested school");
+
+  runPsql(
+    "BEGIN;\nSET LOCAL ROLE authenticated;\n"
+    + "SELECT set_config('request.jwt.claim.sub', '${authA}', true);\n"
+    + "SELECT public.create_fee_invoice_draft('${schoolA}', '${studentB}', '${yearA}', null, '', "
+    + "'[{\"description\":\"Cross-school attempt\",\"quantity\":1,\"unitAmount\":100}]'::jsonb);\nCOMMIT;"
+  , true);
 
   const visibleToA = runPsql(`
 BEGIN;
