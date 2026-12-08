@@ -17,7 +17,10 @@ import {
   createSupabaseFinanceBalanceReader,
   createSupabaseFinanceInvoiceDraftCreator,
   createSupabaseFinanceInvoiceIssuer,
-  createSupabaseFinancePaymentRecorder,\n  createSupabaseFinanceCatalogReader,\n  createSupabaseFinanceCategoryCreator,\n  createSupabaseFinanceStructureCreator,
+  createSupabaseFinancePaymentRecorder,
+  createSupabaseFinanceCatalogReader,
+  createSupabaseFinanceCategoryCreator,
+  createSupabaseFinanceStructureCreator,
 } from "../src/persistence/supabase-adapters.js";
 
 
