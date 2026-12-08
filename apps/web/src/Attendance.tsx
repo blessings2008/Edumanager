@@ -1,6 +1,10 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { CalendarDays, CheckCheck, ClipboardCheck, FileBarChart, LoaderCircle, RefreshCw, Save, Users } from "lucide-react";
 import { supabase } from "./supabase";
+import {
+  cacheAttendanceRegister, getPendingAttendanceSyncs, queueAttendanceSync,
+  readCachedAttendanceRegister, removePendingAttendanceSync,
+} from "./attendance-offline";
 import "./attendance.css";
 
 type SchoolClass = { id: string; name: string; stream: string | null; status: string; academic_year_id?: string };
@@ -66,6 +70,9 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
   const [loading, setLoading] = useState(false);
   const [reportLoading, setReportLoading] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [isOnline, setIsOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
+  const [pendingSyncCount, setPendingSyncCount] = useState(0);
+  const [syncing, setSyncing] = useState(false);
   const [error, setError] = useState("");
   const [reportError, setReportError] = useState("");
   const [notice, setNotice] = useState("");
@@ -82,6 +89,19 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
     const requestId = ++requestSequence.current;
     if (!supabase || !schoolId || !classId || !attendanceDate) { setRows([]); setLoading(false); return; }
     setLoading(true); setError("");
+    if (!navigator.onLine) {
+      try {
+        const cached = await readCachedAttendanceRegister(schoolId, classId, attendanceDate);
+        if (requestId !== requestSequence.current) return;
+        if (cached) setRows(cached as AttendanceRow[]);
+        else { setRows([]); setError("This class register has not been saved on this device yet. Connect to the internet and open it once before using it offline."); }
+      } catch (storageError) {
+        setRows([]);
+        setError(storageError instanceof Error ? storageError.message : "Offline register storage is unavailable.");
+      }
+      setLoading(false);
+      return;
+    }
     const { data, error: rpcError } = await supabase.rpc("get_student_attendance_register", {
       p_school_id: schoolId, p_class_id: classId, p_attendance_date: attendanceDate,
     });
@@ -90,7 +110,19 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
       setRows([]);
       setError(rpcError.message || "Could not load this class register.");
     } else {
-      setRows(Array.isArray(data) ? data as AttendanceRow[] : []);
+      const serverRows = Array.isArray(data) ? data as AttendanceRow[] : [];
+      try {
+        await cacheAttendanceRegister(schoolId, classId, attendanceDate, serverRows);
+        const pending = await getPendingAttendanceSyncs(schoolId);
+        const local = pending.find(item => item.classId === classId && item.attendanceDate === attendanceDate);
+        const mergedRows = local ? serverRows.map(row => {
+          const saved = local.records.find(record => record.student_id === row.student_id);
+          return saved ? { ...row, attendance_status: saved.status, remarks: saved.remarks } : row;
+        }) : serverRows;
+        setRows(mergedRows);
+      } catch {
+        setRows(serverRows);
+      }
     }
     setLoading(false);
   }, [schoolId, classId, attendanceDate, revision]);
@@ -112,6 +144,53 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
     }
     setReportLoading(false);
   }, [schoolId, classId, fromDate, toDate, revision]);
+
+  useEffect(() => {
+    const updateConnection = () => setIsOnline(navigator.onLine);
+    window.addEventListener("online", updateConnection);
+    window.addEventListener("offline", updateConnection);
+    return () => {
+      window.removeEventListener("online", updateConnection);
+      window.removeEventListener("offline", updateConnection);
+    };
+  }, []);
+
+  const syncPending = useCallback(async () => {
+    if (!supabase || !canWrite || !schoolId || !navigator.onLine || syncing) return;
+    setSyncing(true);
+    try {
+      const pending = await getPendingAttendanceSyncs(schoolId);
+      setPendingSyncCount(pending.length);
+      for (const item of pending) {
+        if (!navigator.onLine) break;
+        const { error: syncError } = await supabase.rpc("save_student_attendance_register", {
+          p_school_id: item.schoolId,
+          p_class_id: item.classId,
+          p_attendance_date: item.attendanceDate,
+          p_submit: item.submit,
+          p_records: item.records,
+        });
+        if (syncError) {
+          if (!navigator.onLine || /failed to fetch|network|timeout|load failed/i.test(syncError.message)) break;
+          setError("Some offline attendance is still pending. " + (syncError.message || "Please review the register before retrying."));
+          break;
+        }
+        await removePendingAttendanceSync(item.key);
+      }
+      const remaining = await getPendingAttendanceSyncs(schoolId);
+      setPendingSyncCount(remaining.length);
+      if (pending.length > remaining.length) {
+        setNotice(remaining.length ? "Some attendance records synchronised. More are still pending." : "All offline attendance has synchronised successfully.");
+        setRevision(value => value + 1);
+      }
+    } catch {
+      // Keep queued records for the next connection attempt.
+    } finally {
+      setSyncing(false);
+    }
+  }, [schoolId, canWrite, syncing]);
+
+  useEffect(() => { void syncPending(); }, [syncPending, isOnline]);
 
   useEffect(() => { if (tab === "register") void load(); }, [load, tab]);
   useEffect(() => { if (tab === "reports") void loadReport(); }, [loadReport, tab]);
@@ -146,19 +225,40 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
       return;
     }
     setSaving(true); setError(""); setNotice("");
+    const records = rows.map(row => ({
+      student_id: row.student_id,
+      status: row.attendance_status,
+      remarks: row.remarks?.trim() || null,
+    }));
+    const saveLocally = async () => {
+      await queueAttendanceSync({ schoolId, classId, attendanceDate, submit, records });
+      const pending = await getPendingAttendanceSyncs(schoolId);
+      setPendingSyncCount(pending.length);
+      setNotice(submit
+        ? "Attendance is saved on this device and will be submitted when the connection returns."
+        : "Attendance is saved on this device and will synchronise when the connection returns.");
+    };
+    if (!navigator.onLine) {
+      try { await saveLocally(); }
+      catch (storageError) { setError(storageError instanceof Error ? storageError.message : "Attendance could not be saved offline."); }
+      setSaving(false);
+      return;
+    }
     const { error: rpcError } = await supabase.rpc("save_student_attendance_register", {
       p_school_id: schoolId,
       p_class_id: classId,
       p_attendance_date: attendanceDate,
       p_submit: submit,
-      p_records: rows.map(row => ({
-        student_id: row.student_id,
-        status: row.attendance_status,
-        remarks: row.remarks?.trim() || null,
-      })),
+      p_records: records,
     });
     if (rpcError) {
-      setError(rpcError.message || "Attendance could not be saved.");
+      const networkFailure = !navigator.onLine || /failed to fetch|network|timeout|load failed/i.test(rpcError.message);
+      if (networkFailure) {
+        try { await saveLocally(); }
+        catch (storageError) { setError(storageError instanceof Error ? storageError.message : "Attendance could not be saved offline."); }
+      } else {
+        setError(rpcError.message || "Attendance could not be saved.");
+      }
     } else {
       setNotice(submit ? "Attendance submitted successfully." : "Attendance draft saved.");
       setRevision(value => value + 1);
@@ -186,6 +286,12 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
       <button className="attendance-refresh" onClick={() => void (tab === "register" ? load() : loadReport())} disabled={loading || reportLoading}><RefreshCw size={15} /> Refresh</button>
     </div>
 
+    <div className="attendance-connectivity" role="status">
+      <span className={isOnline ? "online" : "offline"}>{isOnline ? "Online" : "Offline"}</span>
+      {pendingSyncCount > 0 && <span>{pendingSyncCount} register(s) waiting to sync</span>}
+      {syncing && <span>Synchronising…</span>}
+      {!isOnline && <span>Only registers opened on this device within the last 24 hours are available offline.</span>}
+    </div>
     {notice && <div className="attendance-message success" role="status">{notice}</div>}
     {tab === "register" && error && <div className="attendance-message error" role="alert">{error}</div>}
     {tab === "reports" && reportError && <div className="attendance-message error" role="alert">{reportError}</div>}
