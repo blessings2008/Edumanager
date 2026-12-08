@@ -219,14 +219,23 @@ declare
   target_school uuid;
   target_invoice uuid;
 begin
-  target_school := coalesce(new.school_id, old.school_id);
-  target_invoice := coalesce(new.invoice_id, old.invoice_id);
-  select status into invoice_status
-  from public.student_invoices
-  where school_id = target_school and id = target_invoice
-  for update;
-  if invoice_status is distinct from 'draft' then
-    raise exception 'Invoice lines can only be changed while the invoice is a draft';
+  if tg_op in ('UPDATE','DELETE') then
+    select status into invoice_status
+    from public.student_invoices
+    where school_id = old.school_id and id = old.invoice_id
+    for update;
+    if invoice_status is distinct from 'draft' then
+      raise exception 'Invoice lines can only be changed while the invoice is a draft';
+    end if;
+  end if;
+  if tg_op in ('INSERT','UPDATE') then
+    select status into invoice_status
+    from public.student_invoices
+    where school_id = new.school_id and id = new.invoice_id
+    for update;
+    if invoice_status is distinct from 'draft' then
+      raise exception 'Invoice lines can only be changed while the invoice is a draft';
+    end if;
   end if;
   if tg_op = 'DELETE' then return old; end if;
   return new;
@@ -345,10 +354,14 @@ begin
   where id=p_invoice_id and school_id=p_school_id and status='draft'
   for update;
   if not found then raise exception 'A draft invoice in this school is required'; end if;
-  select coalesce(sum(line_total),0) into line_total
-  from public.student_invoice_lines
-  where school_id=p_school_id and invoice_id=p_invoice_id;
-  if line_total <= 0 then raise exception 'An invoice must contain a positive line total'; end if;
+  select coalesce(sum(l.line_total),0) into line_total
+  from public.student_invoice_lines l
+  where l.school_id=p_school_id and l.invoice_id=p_invoice_id;
+  select line_total + coalesce(sum(case when a.adjustment_type='debit' then a.amount else -a.amount end),0)
+    into line_total
+  from public.student_fee_adjustments a
+  where a.school_id=p_school_id and a.invoice_id=p_invoice_id and a.status='approved';
+  if line_total <= 0 then raise exception 'An invoice must have a positive balance after approved adjustments'; end if;
   update public.student_invoices
   set status='issued', issued_at=now(), issued_by=actor_user_id, updated_at=now()
   where id=p_invoice_id and school_id=p_school_id;
@@ -469,9 +482,10 @@ alter table public.fee_payment_allocations enable row level security;
 revoke all on table public.fee_categories, public.fee_structures, public.student_invoices,
   public.student_invoice_lines, public.student_fee_adjustments, public.fee_payments,
   public.fee_payment_allocations from public, anon, authenticated, service_role;
-grant select, insert, update on public.fee_categories, public.fee_structures,
-  public.student_invoices, public.student_invoice_lines, public.student_fee_adjustments
+grant select, insert, update on public.fee_categories, public.fee_structures
 to authenticated;
+grant select, insert on public.student_invoices, public.student_fee_adjustments to authenticated;
+grant select, insert, update, delete on public.student_invoice_lines to authenticated;
 grant select on public.fee_payments, public.fee_payment_allocations to authenticated;
 grant select on public.student_invoice_balances to authenticated;
 
@@ -495,10 +509,6 @@ create policy student_invoices_finance_read on public.student_invoices
 for select to authenticated using (private.has_school_permission(school_id,'finance:read'));
 create policy student_invoices_finance_write on public.student_invoices
 for insert to authenticated with check (private.has_school_permission(school_id,'finance:write'));
-create policy student_invoices_finance_update on public.student_invoices
-for update to authenticated using (private.has_school_permission(school_id,'finance:write'))
-with check (private.has_school_permission(school_id,'finance:write'));
-
 create policy student_invoice_lines_finance_read on public.student_invoice_lines
 for select to authenticated using (private.has_school_permission(school_id,'finance:read'));
 create policy student_invoice_lines_finance_write on public.student_invoice_lines
@@ -509,13 +519,22 @@ with check (private.has_school_permission(school_id,'finance:write'));
 create policy student_invoice_lines_finance_delete_draft on public.student_invoice_lines
 for delete to authenticated using (
   private.has_school_permission(school_id,'finance:write')
-  and exists(select 1 from public.student_invoices i where i.id=invoice_id and i.school_id=school_id and i.status='draft')
+  and exists(select 1 from public.student_invoices i
+    where i.id=student_invoice_lines.invoice_id
+      and i.school_id=student_invoice_lines.school_id and i.status='draft')
 );
 
 create policy student_fee_adjustments_finance_read on public.student_fee_adjustments
 for select to authenticated using (private.has_school_permission(school_id,'finance:read'));
 create policy student_fee_adjustments_finance_write on public.student_fee_adjustments
-for insert to authenticated with check (private.has_school_permission(school_id,'finance:write'));
+for insert to authenticated with check (
+  private.has_school_permission(school_id,'finance:write')
+  and exists (
+    select 1 from public.student_invoices i
+    where i.id=student_fee_adjustments.invoice_id
+      and i.school_id=student_fee_adjustments.school_id and i.status='draft'
+  )
+);
 
 create policy fee_payments_finance_read on public.fee_payments
 for select to authenticated using (private.has_school_permission(school_id,'finance:read'));
