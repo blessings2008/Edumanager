@@ -17,7 +17,7 @@ import {
   createSupabaseFinanceBalanceReader,
   createSupabaseFinanceInvoiceDraftCreator,
   createSupabaseFinanceInvoiceIssuer,
-  createSupabaseFinancePaymentRecorder,
+  createSupabaseFinancePaymentRecorder,\n  createSupabaseFinanceCatalogReader,\n  createSupabaseFinanceCategoryCreator,\n  createSupabaseFinanceStructureCreator,
 } from "../src/persistence/supabase-adapters.js";
 
 
@@ -534,4 +534,63 @@ test("finance balance reader filters by the resolved school and pagination", asy
   assert.equal(url.searchParams.get("offset"), "50");
   assert.equal(authorization, "Bearer verified.staff.access.token.value");
   assert.deepEqual(result, [{ invoice_id: "invoice-a", outstanding_balance: 100 }]);
+});
+
+
+test("finance catalog adapter reads both school-scoped fee collections with the staff token", async () => {
+  const urls: string[] = [];
+  const reader = createSupabaseFinanceCatalogReader({
+    ...config,
+    fetcher: async (input, init) => {
+      urls.push(String(input));
+      assert.equal(new Headers(init?.headers).get("Authorization"), "Bearer verified.staff.access.token.value");
+      return String(input).includes("fee_categories")
+        ? jsonResponse([{ id: "category-a", code: "TUITION" }])
+        : jsonResponse([{ id: "structure-a", amount: 50000, currency_code: "MWK" }]);
+    },
+  });
+  const result = await reader({
+    schoolId: "a2000000-0000-4000-8000-000000000002",
+    accessToken: "verified.staff.access.token.value",
+  });
+  assert.equal(result?.categories.length, 1);
+  assert.equal(result?.structures.length, 1);
+  assert.ok(urls.some(url => url.includes("/rest/v1/fee_categories?") && url.includes("school_id=eq.")));
+  assert.ok(urls.some(url => url.includes("/rest/v1/fee_structures?") && url.includes("school_id=eq.")));
+});
+
+test("fee setup adapters call the audited category and structure RPCs", async () => {
+  const calls: Array<{ url: string; body: unknown }> = [];
+  const fetcher = async (input: string | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), body: init?.body ? JSON.parse(String(init.body)) : null });
+    return jsonResponse({ category_id: "category-a", structure_id: "structure-a" });
+  };
+  const categoryCreator = createSupabaseFinanceCategoryCreator({ ...config, fetcher });
+  const structureCreator = createSupabaseFinanceStructureCreator({ ...config, fetcher });
+  await categoryCreator({
+    schoolId: "a2000000-0000-4000-8000-000000000002",
+    code: "TUITION", name: "Tuition", description: "School fees",
+    accessToken: "verified.staff.access.token.value",
+  });
+  await structureCreator({
+    schoolId: "a2000000-0000-4000-8000-000000000002",
+    academicYearId: "a4000000-0000-4000-8000-000000000004",
+    classId: null,
+    categoryId: "a7100000-0000-4000-8000-000000000007",
+    name: "Annual tuition", amount: 50000, dueDate: null, isMandatory: true,
+    accessToken: "verified.staff.access.token.value",
+  });
+  assert.deepEqual(calls.map(call => call.url.split("/").at(-1)), [
+    "create_fee_category", "create_fee_structure",
+  ]);
+  assert.deepEqual(calls[0].body, {
+    p_school_id: "a2000000-0000-4000-8000-000000000002",
+    p_code: "TUITION", p_name: "Tuition", p_description: "School fees",
+  });
+  assert.deepEqual(calls[1].body, {
+    p_school_id: "a2000000-0000-4000-8000-000000000002",
+    p_academic_year_id: "a4000000-0000-4000-8000-000000000004",
+    p_class_id: null, p_category_id: "a7100000-0000-4000-8000-000000000007",
+    p_name: "Annual tuition", p_amount: 50000, p_due_date: null, p_is_mandatory: true,
+  });
 });
