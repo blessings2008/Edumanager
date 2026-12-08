@@ -36,6 +36,9 @@ const financeInvoiceDraftMigration = await readFile(
 const financeWriteRpcOnlyMigration = await readFile(
   new URL("../../../supabase/migrations/20261208230000_finance_write_rpc_only.sql", import.meta.url), "utf8",
 );
+const financeFeeSetupMigration = await readFile(
+  new URL("../../../supabase/migrations/20261209090000_finance_fee_setup_rpcs.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -135,7 +138,7 @@ GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authentica
 `);
   runPsql(financeMigration);
   runPsql(financeInvoiceDraftMigration);
-  runPsql(financeWriteRpcOnlyMigration);
+  runPsql(financeWriteRpcOnlyMigration);\n  runPsql(financeFeeSetupMigration);
   runPsql(`
 CREATE ROLE ${role} NOLOGIN NOSUPERUSER NOBYPASSRLS;
 GRANT edumanager_runtime TO ${role};
@@ -196,6 +199,57 @@ INSERT INTO public.guardians (id, school_id, full_name) VALUES
     + "SELECT public.create_fee_invoice_draft('" + schoolA + "', '" + studentB + "', '" + yearA + "', null, '', "
     + "'[{\"description\":\"Cross-school attempt\",\"quantity\":1,\"unitAmount\":100}]'::jsonb);\nCOMMIT;"
   , true);
+
+  const createdCategoryId = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+SELECT public.create_fee_category('${schoolA}', 'labs', 'Laboratory fees', 'Science practical materials')->>'category_id';
+COMMIT;
+`).split("\n").at(-1);
+  assert.ok(createdCategoryId, "The category RPC should return a category identifier");
+  assert.match(createdCategoryId, /^[0-9a-f-]{36}$/i);
+
+  const createdStructureId = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+SELECT public.create_fee_structure(
+  '${schoolA}', '${yearA}', '${classA}', '${createdCategoryId}',
+  'Standard 1 laboratory fee', 10000, '2026-12-31', true
+)->>'structure_id';
+COMMIT;
+`).split("\n").at(-1);
+  assert.ok(createdStructureId, "The fee structure RPC should return a structure identifier");
+  assert.match(createdStructureId, /^[0-9a-f-]{36}$/i);
+
+  const createdFeeSetup = runPsql(`
+SELECT c.code || ':' || c.created_by::text || ':' || fs.currency_code || ':' || fs.amount::text
+FROM public.fee_categories c
+JOIN public.fee_structures fs ON fs.school_id=c.school_id AND fs.category_id=c.id
+WHERE c.id='${createdCategoryId}' AND fs.id='${createdStructureId}';
+`);
+  assert.equal(createdFeeSetup.split("\n").at(-1), 'LABS:${userA}:MWK:10000.00',
+    "Fee setup RPCs must normalize category codes, derive the creator and use the school's currency");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authTeacher}', true);
+SELECT public.create_fee_category('${schoolA}', 'DENIED', 'Teacher category', '');
+COMMIT;
+`, true);
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+SELECT public.create_fee_structure(
+  '${schoolA}', '${yearA}', '${classA}', '${createdCategoryId}',
+  'Invalid amount', -100, null, true
+);
+COMMIT;
+`, true);
 
   const visibleToA = runPsql(`
 BEGIN;
