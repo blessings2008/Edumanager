@@ -93,8 +93,15 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
       try {
         const cached = await readCachedAttendanceRegister(schoolId, classId, attendanceDate);
         if (requestId !== requestSequence.current) return;
-        if (cached) setRows(cached as AttendanceRow[]);
-        else { setRows([]); setError("This class register has not been saved on this device yet. Connect to the internet and open it once before using it offline."); }
+        if (cached) {
+          const pending = await getPendingAttendanceSyncs(schoolId);
+          const local = pending.find(item => item.classId === classId && item.attendanceDate === attendanceDate);
+          setPendingSyncCount(pending.length);
+          setRows(local ? cached.map(row => {
+            const saved = local.records.find(record => record.student_id === row.student_id);
+            return saved ? { ...row, attendance_status: saved.status, remarks: saved.remarks } : row;
+          }) as AttendanceRow[] : cached as AttendanceRow[]);
+        } else { setRows([]); setError("This class register has not been saved on this device yet. Connect to the internet and open it once before using it offline."); }
       } catch (storageError) {
         setRows([]);
         setError(storageError instanceof Error ? storageError.message : "Offline register storage is unavailable.");
@@ -107,8 +114,31 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
     });
     if (requestId !== requestSequence.current) return;
     if (rpcError) {
-      setRows([]);
-      setError(rpcError.message || "Could not load this class register.");
+      const networkFailure = !navigator.onLine || /failed to fetch|network|timeout|load failed/i.test(rpcError.message);
+      if (networkFailure) {
+        try {
+          const cached = await readCachedAttendanceRegister(schoolId, classId, attendanceDate);
+          const pending = await getPendingAttendanceSyncs(schoolId);
+          const local = pending.find(item => item.classId === classId && item.attendanceDate === attendanceDate);
+          setPendingSyncCount(pending.length);
+          if (cached) {
+            setRows(local ? cached.map(row => {
+              const saved = local.records.find(record => record.student_id === row.student_id);
+              return saved ? { ...row, attendance_status: saved.status, remarks: saved.remarks } : row;
+            }) as AttendanceRow[] : cached as AttendanceRow[]);
+            setNotice("Showing the last saved register from this device. Changes will synchronise when the connection returns.");
+          } else {
+            setRows([]);
+            setError("The connection failed and this register is not available offline on this device.");
+          }
+        } catch {
+          setRows([]);
+          setError("The connection failed and the saved offline register could not be opened.");
+        }
+      } else {
+        setRows([]);
+        setError(rpcError.message || "Could not load this class register.");
+      }
     } else {
       const serverRows = Array.isArray(data) ? data as AttendanceRow[] : [];
       try {
@@ -319,7 +349,7 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
       </table></div>
       {canWrite && <div className="attendance-save-row">
         <span>{counts.unmarked ? `${counts.unmarked} student(s) still need a status` : "All students have been marked"}</span>
-        <div><button className="attendance-save-draft" disabled={saving || counts.unmarked > 0} onClick={() => void save(false)}><Save size={15} /> Save draft</button><button className="attendance-submit" disabled={saving || counts.unmarked > 0} onClick={() => void save(true)}><CheckCheck size={15} /> {saving ? "Saving…" : "Submit attendance"}</button></div>
+        <div><button className="attendance-save-draft" disabled={saving || syncing || counts.unmarked > 0} onClick={() => void save(false)}><Save size={15} /> Save draft</button><button className="attendance-submit" disabled={saving || counts.unmarked > 0} onClick={() => void save(true)}><CheckCheck size={15} /> {saving ? "Saving…" : "Submit attendance"}</button></div>
       </div>}
     </> : reportLoading ? <div className="attendance-loading"><LoaderCircle size={19} /> Loading attendance report…</div> : !reportRows.length ? <div className="attendance-empty"><FileBarChart size={28} /><strong>No attendance records in this period</strong><span>Submitted and draft class registers will appear here once attendance has been recorded.</span></div> : <>
       <div className="attendance-stats attendance-report-stats">
