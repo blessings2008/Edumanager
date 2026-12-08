@@ -4,7 +4,9 @@ import AuthApp from "./AuthApp";
 import ParentPortal from "./ParentPortal";
 
 const root = ReactDOM.createRoot(document.getElementById("root")!);
-if (window.location.pathname.replace(/\/$/, "") === "/parent") {
+const pathname = window.location.pathname.replace(/\/$/, "");
+const hashRoute = window.location.hash.replace(/^#/, "").replace(/\/$/, "");
+if (pathname === "/parent" || hashRoute === "/parent") {
   root.render(<React.StrictMode><ParentPortal /></React.StrictMode>);
 } else {
   root.render(<React.StrictMode><AuthApp /></React.StrictMode>);
