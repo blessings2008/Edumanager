@@ -230,3 +230,32 @@
 .parent-code-reveal code{display:block;padding:10px;border-radius:7px;background:#fff;border:1px dashed #a9cfc0;color:#174d45;font-size:13px;overflow-wrap:anywhere;user-select:all}
 .parent-code-reveal p{margin:0;color:#637b73;font-size:10px;line-height:1.5}
 .parent-code-reveal button{display:inline-flex;align-items:center;gap:6px;justify-self:start}
+
+/* Staff finance workspace */
+.finance-workspace{display:grid;gap:16px}
+.finance-summary-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:13px}
+.finance-summary-grid article{display:flex;align-items:center;gap:12px;padding:17px}
+.finance-summary-grid article>span{width:38px;height:38px;display:grid;place-items:center;border-radius:10px;background:#edf6f2;color:#28776a}
+.finance-summary-grid article>div{display:grid;gap:5px;min-width:0}
+.finance-summary-grid small{color:#87958f;font-size:10px}
+.finance-summary-grid strong{color:#284b42;font-size:18px;overflow-wrap:anywhere}
+.finance-heading-actions,.finance-draft-actions{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+.finance-heading-actions .workspace-secondary{display:inline-flex;align-items:center;gap:6px}
+.finance-read-only-note{margin:0 0 12px;padding:10px 12px;border:1px solid #e5ece8;border-radius:8px;background:#f8faf9;color:#71817a;font-size:10px;line-height:1.6}
+.finance-student-id{display:block;margin-top:4px;color:#899791;font-size:9px}
+.finance-table-action{padding:7px 9px;border:1px solid #d8e8e1;border-radius:7px;background:#f7fbf9;color:#28776a;font-size:9px;font-weight:700;white-space:nowrap;cursor:pointer}
+.finance-table-action:hover{background:#eaf5f0}
+.finance-message{display:flex;align-items:flex-start;gap:9px;padding:11px 13px;border-radius:8px;font-size:10px;line-height:1.6}
+.finance-message svg{flex:none;margin-top:1px}
+.finance-success{border:1px solid #d9e9df;background:#f3faf5;color:#327553}
+.finance-error{border:1px solid #efd9d2;background:#fff7f4;color:#985541}
+.finance-draft-card{display:flex;align-items:center;justify-content:space-between;gap:20px;padding:19px}
+.finance-draft-card h2{margin:6px 0;color:#284b42;font-size:19px}
+.finance-draft-card p{margin:0;color:#7b8a84;font-size:10px;line-height:1.6}
+.finance-form-card{padding:19px}
+.finance-form{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:13px}
+.finance-form label{display:grid;gap:6px;color:#50656c;font-size:10px;font-weight:700}
+.finance-form input,.finance-form select{box-sizing:border-box;width:100%;min-height:40px;padding:9px 10px;border:1px solid #dfe7e8;border-radius:7px;background:#fff;color:#304950;font:11px "DM Sans",Arial,sans-serif;outline-color:#4d9b8d}
+.finance-form-actions{display:flex;align-items:end;justify-content:flex-end;grid-column:1/-1}
+.finance-form-actions button{min-height:40px}
+@media(max-width:760px){.finance-summary-grid{grid-template-columns:1fr}.finance-draft-card{align-items:flex-start;flex-direction:column}.finance-form{grid-template-columns:1fr}.finance-form-actions{grid-column:auto}.finance-heading-actions{width:100%}}
