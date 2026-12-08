@@ -247,7 +247,6 @@ JOIN public.fee_structures fs ON fs.school_id=c.school_id AND fs.category_id=c.i
 WHERE c.id='${createdCategoryId}' AND fs.id='${createdStructureId}';
 `);
   assert.equal(createdFeeSetup.split("\n").at(-1), "LABS:" + userA + ":MWK:10000.00",
-").at(-1), 'LABS:${userA}:MWK:10000.00',
     "Fee setup RPCs must normalize category codes, derive the creator and use the school's currency");
 
   runPsql(`
