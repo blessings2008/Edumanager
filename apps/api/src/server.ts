@@ -18,6 +18,7 @@ const supabase = config.supabaseUrl && config.supabasePublishableKey
   ? {
       url: config.supabaseUrl,
       publishableKey: config.supabasePublishableKey,
+      ...(config.supabaseSecretKey ? { secretKey: config.supabaseSecretKey } : {}),
     }
   : null;
 
@@ -29,9 +30,11 @@ const app = buildApp(config, true, supabase ? {
   listUserSchools: createSupabaseUserSchoolsReader(supabase),
   issueParentAccessCode: createSupabaseParentAccessCodeIssuer(supabase),
   revokeParentAccessCode: createSupabaseParentAccessCodeRevoker(supabase),
-  verifyParentAccess: createSupabaseParentAccessVerifier(supabase),
-  readParentPortalSession: createSupabaseParentPortalSessionReader(supabase),
-  revokeParentPortalSession: createSupabaseParentPortalSessionRevoker(supabase),
+  ...(supabase.secretKey ? {
+    verifyParentAccess: createSupabaseParentAccessVerifier(supabase),
+    readParentPortalSession: createSupabaseParentPortalSessionReader(supabase),
+    revokeParentPortalSession: createSupabaseParentPortalSessionRevoker(supabase),
+  } : {}),
 } : {});
 
 try {
