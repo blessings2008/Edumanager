@@ -142,6 +142,7 @@ export default function ParentPortal() {
         ) : (
           <div className="parent-dashboard">
             <button className="parent-back" onClick={() => { void handleSignOut(); }}><ArrowLeft size={16} /> Sign out</button>
+            {message && <div className="parent-alert" role="alert">{message}</div>}
             <div className="parent-student-heading">
               <div className="parent-icon"><GraduationCap size={23} /></div>
               <div><span className="parent-eyebrow">STUDENT ACCOUNT</span><h1>{data.student.name}</h1><p>{data.student.schoolName} · {data.student.studentIdNumber}{data.student.className ? ` · ${data.student.className}` : ""}</p></div>
