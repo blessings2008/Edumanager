@@ -170,10 +170,10 @@ export default function ParentPortal() {
                 <label htmlFor="parent-student-id">Student ID number</label>
                 <input id="parent-student-id" value={studentId} onChange={(event) => setStudentId(event.target.value)} placeholder="Enter the student ID" autoComplete="username" autoCapitalize="none" autoCorrect="off" spellCheck={false} required maxLength={80} />
                 <label htmlFor="parent-access-code">Parent PIN</label>
-                <div className="parent-code-input"><input id="parent-access-code" type={showAccessCode ? "text" : "password"} inputMode="numeric" pattern="[0-9]{4,8}" value={accessCode} onChange={(event) => setAccessCode(event.target.value.replace(/\\D/g, "").slice(0, 8))} placeholder="Enter your 4–8 digit PIN" autoComplete="current-password" required minLength={4} maxLength={8} /><button type="button" className="parent-code-visibility" onClick={() => setShowAccessCode(value => !value)} aria-label={showAccessCode ? "Hide PIN" : "Show PIN"}>{showAccessCode ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
+                <div className="parent-code-input"><input id="parent-access-code" type={showAccessCode ? "text" : "password"} inputMode="numeric" pattern="[0-9]{4,8}" value={accessCode} onChange={(event) => setAccessCode(event.target.value.replace(/\D/g, "").slice(0, 8))} placeholder="Enter your 4–8 digit PIN" autoComplete="current-password" required minLength={4} maxLength={8} /><button type="button" className="parent-code-visibility" onClick={() => setShowAccessCode(value => !value)} aria-label={showAccessCode ? "Hide PIN" : "Show PIN"}>{showAccessCode ? <EyeOff size={17} /> : <Eye size={17} />}</button></div>
                 <button type="submit" disabled={busy || !studentId.trim() || !/^\\d{4,8}$/.test(accessCode)}>{busy ? "Verifying details…" : "View student account"} <ArrowLeft className="parent-button-arrow" size={17} /></button>
               </form>
-              <button type="button" className="parent-help" onClick={() => { setSetupMode(true); setMessage(""); setAccessCode(""); }}>First time here? Set up your PIN</button>
+              <button type="button" className="parent-help parent-mode-toggle" onClick={() => { setSetupMode(true); setMessage(""); setAccessCode(""); }}>First time here? Set up your PIN</button>
             </> : <>
               <form onSubmit={handlePinSetup} className="parent-form">
                 <label htmlFor="parent-student-id">Student ID number</label>
@@ -181,12 +181,12 @@ export default function ParentPortal() {
                 <label htmlFor="parent-activation-code">One-time setup code from your school</label>
                 <input id="parent-activation-code" type="password" value={activationCode} onChange={(event) => setActivationCode(event.target.value)} placeholder="Enter the setup code" autoComplete="one-time-code" required minLength={12} maxLength={160} />
                 <label htmlFor="parent-new-pin">Choose your PIN (4–8 digits)</label>
-                <input id="parent-new-pin" type="password" inputMode="numeric" pattern="[0-9]{4,8}" value={newPin} onChange={(event) => setNewPin(event.target.value.replace(/\\D/g, "").slice(0, 8))} placeholder="Create a PIN" autoComplete="new-password" required minLength={4} maxLength={8} />
+                <input id="parent-new-pin" type="password" inputMode="numeric" pattern="[0-9]{4,8}" value={newPin} onChange={(event) => setNewPin(event.target.value.replace(/\D/g, "").slice(0, 8))} placeholder="Create a PIN" autoComplete="new-password" required minLength={4} maxLength={8} />
                 <label htmlFor="parent-confirm-pin">Confirm your PIN</label>
-                <input id="parent-confirm-pin" type="password" inputMode="numeric" pattern="[0-9]{4,8}" value={confirmPin} onChange={(event) => setConfirmPin(event.target.value.replace(/\\D/g, "").slice(0, 8))} placeholder="Re-enter your PIN" autoComplete="new-password" required minLength={4} maxLength={8} />
+                <input id="parent-confirm-pin" type="password" inputMode="numeric" pattern="[0-9]{4,8}" value={confirmPin} onChange={(event) => setConfirmPin(event.target.value.replace(/\D/g, "").slice(0, 8))} placeholder="Re-enter your PIN" autoComplete="new-password" required minLength={4} maxLength={8} />
                 <button type="submit" disabled={busy || !studentId.trim() || activationCode.length < 12 || !/^\\d{4,8}$/.test(newPin) || newPin !== confirmPin}>{busy ? "Setting up PIN…" : "Set my PIN"}</button>
               </form>
-              <button type="button" className="parent-help" onClick={() => { setSetupMode(false); setMessage(""); }}>Back to sign in</button>
+              <button type="button" className="parent-help parent-mode-toggle" onClick={() => { setSetupMode(false); setMessage(""); }}>Back to sign in</button>
             </>}
             <div className="parent-security-note"><ShieldCheck size={17} /><span>Your PIN is protected and only gives access to the linked student account. Avoid sharing it or choosing an easy-to-guess sequence.</span></div>
             <p className="parent-help">Need a one-time setup code or help signing in? Please contact your school office.</p>
