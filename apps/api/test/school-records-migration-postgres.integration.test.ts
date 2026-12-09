@@ -156,10 +156,12 @@ test("school-record migration enforces tenant isolation and same-school relation
   const userB = "10000000-0000-4000-8000-000000000002";
   const teacherUser = "10000000-0000-4000-8000-000000000003";
   const financeReaderUser = "10000000-0000-4000-8000-000000000004";
+  const payrollApproverUser = "10000000-0000-4000-8000-000000000005";
   const authA = "11000000-0000-4000-8000-000000000001";
   const authB = "11000000-0000-4000-8000-000000000002";
   const authTeacher = "11000000-0000-4000-8000-000000000003";
   const authFinanceReader = "11000000-0000-4000-8000-000000000004";
+  const authPayrollApprover = "11000000-0000-4000-8000-000000000005";
   const schoolA = "20000000-0000-4000-8000-000000000001";
   const schoolB = "20000000-0000-4000-8000-000000000002";
   const studentA = "30000000-0000-4000-8000-000000000001";
@@ -277,7 +279,8 @@ INSERT INTO public.users (id, email, full_name, auth_user_id) VALUES
   ('${userA}', 'a@example.test', 'User A', '${authA}'),
   ('${userB}', 'b@example.test', 'User B', '${authB}'),
   ('${teacherUser}', 'teacher@example.test', 'Teacher', '${authTeacher}'),
-  ('${financeReaderUser}', 'finance@example.test', 'Finance Reader', '${authFinanceReader}');
+  ('${financeReaderUser}', 'finance@example.test', 'Finance Reader', '${authFinanceReader}'),
+  ('${payrollApproverUser}', 'payroll-approver@example.test', 'Payroll Approver', '${authPayrollApprover}');
 INSERT INTO public.schools (id, name, slug, status) VALUES
   ('${schoolA}', 'School A', 'school-a', 'active'),
   ('${schoolB}', 'School B', 'school-b', 'active');
@@ -1558,7 +1561,7 @@ COMMIT;
   // are snapshotted into a monthly run and require a second authorised approver.
   runPsql(`
 INSERT INTO public.school_memberships (school_id,user_id,role,status)
-VALUES ('${schoolA}','${userB}','school_admin','active');
+VALUES ('${schoolA}','${payrollApproverUser}','school_admin','active');
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
@@ -1607,7 +1610,7 @@ COMMIT;
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT set_config('request.jwt.claim.sub','${authPayrollApprover}',true);
 SELECT public.approve_school_payroll_run('${schoolA}','${payrollRunId}');
 COMMIT;
 `);
