@@ -1576,14 +1576,14 @@ SELECT monthly_basic_salary::text FROM public.get_school_payroll_staff('${school
 WHERE membership_id='${teacherMembership}';
 COMMIT;
 `);
-  assert.equal(payrollSalary.split("\\n").at(-1),"400000.00","Payroll managers can view the configured monthly salary");
+  assert.equal(payrollSalary.split("\n").at(-1),"400000.00","Payroll managers can view the configured monthly salary");
   const payrollRunId = runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
 SELECT public.create_school_payroll_run('${schoolA}','2026-06-01');
 COMMIT;
-`).split("\\n").at(-1);
+`).split("\n").at(-1);
   assert.match(payrollRunId ?? "", /^[0-9a-f-]{36}$/i,"Payroll manager can create a monthly draft");
   const payslipValues = runPsql(`
 BEGIN;
@@ -1595,7 +1595,7 @@ FROM public.get_school_payroll_run_lines('${schoolA}','${payrollRunId}')
 WHERE membership_id='${teacherMembership}';
 COMMIT;
 `);
-  assert.equal(payslipValues.split("\\n").at(-1),"400000.00:50000.00:450000.00:84000.00:10000.00:20000.00:356000.00",
+  assert.equal(payslipValues.split("\n").at(-1),"400000.00:50000.00:450000.00:84000.00:10000.00:20000.00:356000.00",
     "Monthly PAYE and net pay are calculated progressively and captured in the payslip snapshot");
   runPsql(`
 BEGIN;
@@ -1626,13 +1626,13 @@ SELECT status || ':' || payment_reference FROM public.school_payroll_runs
 WHERE school_id='${schoolA}' AND id='${payrollRunId}';
 COMMIT;
 `);
-  assert.equal(paidPayroll.split("\\n").at(-1),"paid:TEST-PAYROLL-REF","Approved payroll can be marked paid with an auditable reference");
+  assert.equal(paidPayroll.split("\n").at(-1),"paid:TEST-PAYROLL-REF","Approved payroll can be marked paid with an auditable reference");
   const payrollTableGrants = runPsql(`
 SELECT has_table_privilege('authenticated','public.school_staff_compensation','SELECT')::text || ':' ||
   has_table_privilege('authenticated','public.school_payroll_runs','SELECT')::text || ':' ||
   has_table_privilege('authenticated','public.school_payroll_run_lines','SELECT')::text;
 `);
-  assert.equal(payrollTableGrants.split("\\n").at(-1),"false:false:false",
+  assert.equal(payrollTableGrants.split("\n").at(-1),"false:false:false",
     "Payroll tables are not directly accessible to authenticated clients");
   runPsql(`
 BEGIN;
