@@ -17,6 +17,7 @@ import Notices from "./Notices";
 import SchoolSettings from "./SchoolSettings";
 import AcademicSubjects from "./AcademicSubjects";
 import StaffManagement from "./StaffManagement";
+import PayrollManagement from "./PayrollManagement";
 import Assessments from "./Assessments";
 
 export type SchoolMembership = {
@@ -30,7 +31,7 @@ type SchoolClass = { id: string; name: string; level_code: string | null; stream
 type Student = { id: string; student_id_number: string; admission_number: string; first_name: string; last_name: string; other_names: string | null; date_of_birth: string | null; admission_date: string; status: string };
 type ClassEnrolment = { id: string; student_id: string; class_id: string; academic_year_id: string; status: string };
 type WorkspaceData = { years: AcademicYear[]; terms: AcademicTerm[]; classes: SchoolClass[]; students: Student[]; enrolments: ClassEnrolment[] };
-type Page = "Overview" | "Students" | "Attendance" | "Academics" | "Classes" | "Transfers" | "Schedules" | "Invitations" | "People & access" | "Finance" | "Notices" | "Settings" | "Subjects" | "Staff" | "Assessments";
+type Page = "Overview" | "Students" | "Attendance" | "Academics" | "Classes" | "Transfers" | "Schedules" | "Invitations" | "People & access" | "Finance" | "Notices" | "Settings" | "Subjects" | "Staff" | "Payroll" | "Assessments";
 type LoadState = { status: "loading" } | { status: "ready"; data: WorkspaceData } | { status: "error"; message: string };
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
@@ -41,6 +42,7 @@ const nav = [
   { label: "Notices" as Page, icon: Megaphone, group: "COMMUNICATION" },
   { label: "Settings" as Page, icon: Settings, group: "ADMINISTRATION" },
   { label: "Staff" as Page, icon: BriefcaseBusiness, group: "STAFF" },
+  { label: "Payroll" as Page, icon: Wallet, group: "STAFF" },
   { label: "Students" as Page, icon: Users, group: "WORKSPACE" },
   { label: "Attendance" as Page, icon: ClipboardCheck, group: "WORKSPACE" },
   { label: "Transfers" as Page, icon: ArrowLeftRight, group: "WORKSPACE" },
@@ -135,6 +137,9 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const canManageSettings = permissions.includes("school:manage");
   const canReadStaff = permissions.includes("staff:read");
   const canRequestStaffLeave = permissions.includes("staff:leave:request");
+  const canReadPayroll = permissions.includes("staff:payroll:read");
+  const canManagePayroll = permissions.includes("staff:payroll:manage");
+  const canApprovePayroll = permissions.includes("staff:payroll:approve");
   const canReadWorkspaceData = canReadStudents || canReadAcademics;
   const visibleNav = nav.filter(({ label }) => label === "Overview" || label === "Invitations"
     || (label === "People & access" && canManageMembers)
@@ -142,6 +147,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
     || (label === "Notices" && canReadNotices)
     || (label === "Settings" && canManageSettings)
     || (label === "Staff" && canReadStaff)
+    || (label === "Payroll" && canReadPayroll)
     || (label === "Transfers" && canManage && canReadStudents && canWriteStudents)
     || (label === "Students" && canReadStudents)
     || (label === "Attendance" && permissions.includes("attendance:read") && canReadAcademics)
@@ -433,7 +439,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
       <main className="workspace-main">
         <header className="workspace-topbar"><div><span className="workspace-breadcrumb">{selectedSchool?.name ?? "School"}</span><span className="breadcrumb-divider">/</span><strong>{pageTitle}</strong></div><div className="workspace-top-actions"><span className="workspace-live"><i /> Live school data</span><button onClick={onSignOut} disabled={signingOut}><LogOut size={16} /> Sign out</button></div></header>
         <div className="workspace-content">
-          <section className="workspace-page-heading"><div><span className="workspace-eyebrow">SCHOOL WORKSPACE</span><h1>{page === "Overview" ? `Welcome to ${selectedSchool?.name ?? "your school"}` : page}</h1><p>{page === "Overview" ? "A clear view of your school's academic records and activity."  : page === "Students" ? "Manage student profiles and admission records." : page === "Attendance" ? "Manage student and staff attendance, review reports and prepare parent absence alerts." : page === "Finance" ? "Create fee invoices, record payments and monitor outstanding balances." : page === "Academics" ? "Set up academic years and terms for your school." : page === "Transfers" ? "Verify student identities and manage school-to-school transfer requests." : page === "Schedules" ? "Create and manage uniquely numbered school timetables and schedule entries." : page === "People & access" ? "Manage school members, invitations, roles and access privileges." : page === "Notices" ? "Create, publish and manage school announcements." : page === "Settings" ? "Manage official school details and protected configuration." : page === "Subjects" ? "Manage the school subject catalogue and assign subjects to classes." : page === "Staff" ? "Manage staff profiles and leave requests." : page === "Assessments" ? "Create assessments, enter marks and publish school results." : "Organise classes, streams and capacity."}</p></div>{setupComplete && ((page === "Students" && canWriteStudents && canReadAcademics) || (["Academics", "Classes"].includes(page) && canWriteAcademics)) && <button className="workspace-primary" onClick={() => setModal(page === "Students" ? "student" : page === "Academics" ? "year" : "class")}><Plus size={17} />{page === "Students" ? "Register student" : page === "Academics" ? "Add academic year" : "Add class"}</button>}</section>
+          <section className="workspace-page-heading"><div><span className="workspace-eyebrow">SCHOOL WORKSPACE</span><h1>{page === "Overview" ? `Welcome to ${selectedSchool?.name ?? "your school"}` : page}</h1><p>{page === "Overview" ? "A clear view of your school's academic records and activity."  : page === "Students" ? "Manage student profiles and admission records." : page === "Attendance" ? "Manage student and staff attendance, review reports and prepare parent absence alerts." : page === "Finance" ? "Create fee invoices, record payments and monitor outstanding balances." : page === "Academics" ? "Set up academic years and terms for your school." : page === "Transfers" ? "Verify student identities and manage school-to-school transfer requests." : page === "Schedules" ? "Create and manage uniquely numbered school timetables and schedule entries." : page === "People & access" ? "Manage school members, invitations, roles and access privileges." : page === "Notices" ? "Create, publish and manage school announcements." : page === "Settings" ? "Manage official school details and protected configuration." : page === "Subjects" ? "Manage the school subject catalogue and assign subjects to classes." : page === "Staff" ? "Manage staff profiles and leave requests." : page === "Payroll" ? "Manage confidential staff compensation, payroll runs and payslips." : page === "Assessments" ? "Create assessments, enter marks and publish school results." : "Organise classes, streams and capacity."}</p></div>{setupComplete && ((page === "Students" && canWriteStudents && canReadAcademics) || (["Academics", "Classes"].includes(page) && canWriteAcademics)) && <button className="workspace-primary" onClick={() => setModal(page === "Students" ? "student" : page === "Academics" ? "year" : "class")}><Plus size={17} />{page === "Students" ? "Register student" : page === "Academics" ? "Add academic year" : "Add class"}</button>}</section>
           {page === "Invitations" && <SchoolInvitations session={session} />}
           {page === "People & access" && canManageMembers && <SchoolInvitations session={session} schoolId={selectedSchoolId} canManage={canManageMembers} />}
 
@@ -452,6 +458,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
           {page === "Notices" && canReadNotices && <Notices schoolId={selectedSchoolId} canRead={canReadNotices} canWrite={canWriteNotices} onNotify={setNotice} />}
           {page === "Settings" && canManageSettings && <SchoolSettings schoolId={selectedSchoolId} onNotify={setNotice} />}
           {page === "Staff" && canReadStaff && <StaffManagement schoolId={selectedSchoolId} canManage={canManageMembers} canRead={canReadStaff} canRequestLeave={canRequestStaffLeave} onNotify={setNotice} />}
+          {page === "Payroll" && canReadPayroll && <PayrollManagement schoolId={selectedSchoolId} canManage={canManagePayroll} canApprove={canApprovePayroll} onNotify={setNotice} />}
 
           {data && setupComplete && page === "Overview" && <>
             <div className="workspace-stat-grid">
