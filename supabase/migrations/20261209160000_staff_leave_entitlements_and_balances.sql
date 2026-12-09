@@ -192,6 +192,11 @@ begin
     or p_year_start_day not between 1 and 31 then
     raise exception 'Enter valid leave policy settings';
   end if;
+  if exists(select 1 from public.school_staff_leave_requests r
+    where r.school_id=p_school_id and r.leave_type=p_leave_type and r.status='pending')
+    and (not p_is_active or not p_is_paid) then
+    raise exception 'Resolve pending requests for this leave type before disabling its paid policy';
+  end if;
   if (not p_is_paid or p_leave_type='unpaid') and p_annual_entitlement<>0 then
     raise exception 'Unpaid leave must have zero annual entitlement';
   end if;
@@ -340,6 +345,7 @@ begin
     raise exception 'You do not have permission to view school leave balances';
   end if;
   select u.id into actor_id from public.users u where u.auth_user_id=auth.uid() and u.status='active';
+  if actor_id is null then raise exception 'An active school user is required'; end if;
   year_start:=private.staff_leave_year_start(p_school_id,current_date);
   for member_row in
     select m.id,u.full_name,p.employee_number from public.school_memberships m
