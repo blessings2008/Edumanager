@@ -5,7 +5,8 @@ import { supabase } from "./supabase";
 import "./payroll-management.css";
 
 type Staff = { membership_id:string; full_name:string; employee_number:string|null; job_title:string|null; employment_status:string; monthly_basic_salary:number|null; compensation_effective_from:string|null };
-type PayItem = { id:string; item_name:string; item_type:string; amount:number; taxable:boolean; effective_from:string; is_active:boolean };
+type PayItem = { id:string; item_name:string; item_type:string; amount:number; taxable:boolean; effective_from:string; effective_to:string|null; is_active:boolean };
+type CompensationHistory = { id:string; monthly_basic_salary:number; effective_from:string; effective_to:string|null; is_active:boolean; created_at:string };
 type Run = { id:string; period_start:string; period_end:string; status:string; employee_count:number; total_gross:number; total_paye:number; total_employee_deductions:number; total_net:number; total_employer_contributions:number; created_at:string };
 type Line = { membership_id:string; staff_name:string; employee_number:string|null; job_title:string|null; basic_salary:number; allowances:number; taxable_pay:number; paye:number; employee_deductions:number; employer_contributions:number; gross_pay:number; net_pay:number };
 const money=(v:number)=>new Intl.NumberFormat("en-MW",{style:"currency",currency:"MWK",maximumFractionDigits:2}).format(Number(v||0));
@@ -16,6 +17,7 @@ const pretty=(v:string)=>v.replaceAll("_"," ").replace(/\b\w/g,x=>x.toUpperCase(
 export default function PayrollManagement({schoolId,canManage,canApprove,onNotify}:{schoolId:string;canManage:boolean;canApprove:boolean;onNotify:(message:string)=>void}) {
   const [staff,setStaff]=useState<Staff[]>([]);
   const [items,setItems]=useState<PayItem[]>([]);
+  const [history,setHistory]=useState<CompensationHistory[]>([]);
   const [runs,setRuns]=useState<Run[]>([]);
   const [selectedStaff,setSelectedStaff]=useState("");
   const [selectedRun,setSelectedRun]=useState<Run|null>(null);
@@ -41,6 +43,11 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
     setLoading(false);
   },[schoolId,selectedStaff]);
 
+  const loadHistory=useCallback(async()=>{
+    if(!supabase||!selectedStaff){setHistory([]);return;}
+    const {data,error:e}=await supabase.rpc("get_school_staff_compensation_history",{p_school_id:schoolId,p_membership_id:selectedStaff});
+    if(e){setError(e.message);setHistory([]);}else setHistory((data??[]) as CompensationHistory[]);
+  },[schoolId,selectedStaff]);
   const loadItems=useCallback(async()=>{
     if(!supabase||!selectedStaff){setItems([]);return;}
     const {data,error:e}=await supabase.rpc("get_school_staff_pay_items",{p_school_id:schoolId,p_membership_id:selectedStaff});
@@ -48,6 +55,7 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
   },[schoolId,selectedStaff]);
   useEffect(()=>{void load();},[load]);
   useEffect(()=>{void loadItems();},[loadItems]);
+  useEffect(()=>{void loadHistory();},[loadHistory]);
   const selected=useMemo(()=>staff.find(x=>x.membership_id===selectedStaff)??null,[staff,selectedStaff]);
 
   const saveSalary=async(e:FormEvent<HTMLFormElement>)=>{
@@ -56,6 +64,12 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
     const {error:e2}=await supabase.rpc("save_school_staff_compensation",{p_school_id:schoolId,p_membership_id:selectedStaff,p_monthly_basic_salary:Number(salary.amount),p_effective_from:salary.from,p_effective_to:salary.to||null});
     setSaving(false);if(e2){setError(e2.message);return;}
     setSalary({amount:"",from:today(),to:""});onNotify("Compensation record saved.");await load();
+  };
+  const deactivateItem=async(payItem:PayItem)=>{
+    if(!supabase||!selectedStaff||!canManage||!window.confirm("Deactivate this recurring payroll item? Existing payroll snapshots will remain unchanged."))return;
+    setSaving(true);setError("");
+    const {error:e}=await supabase.rpc("save_school_staff_pay_item",{p_school_id:schoolId,p_membership_id:selectedStaff,p_item_id:payItem.id,p_item_name:payItem.item_name,p_item_type:payItem.item_type,p_amount:Number(payItem.amount),p_taxable:payItem.taxable,p_effective_from:payItem.effective_from,p_effective_to:payItem.effective_to,p_is_active:false});
+    setSaving(false);if(e){setError(e.message);return;}onNotify("Recurring payroll item deactivated.");await loadItems();
   };
   const saveItem=async(e:FormEvent<HTMLFormElement>)=>{
     e.preventDefault();if(!supabase||!selectedStaff||!canManage)return;
@@ -100,11 +114,12 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
     {loading?<div className="staff-empty"><LoaderCircle className="staff-spin" size={18}/> Loading confidential payroll records…</div>:tab==="compensation"?<>
       <section className="workspace-card payroll-card"><div className="workspace-card-heading"><div><h2>Staff compensation</h2><p>Salary rates are effective-dated; previous rates remain in the history.</p></div></div>
         {staff.length?<><label className="payroll-staff-select">Staff member<select value={selectedStaff} onChange={e=>setSelectedStaff(e.target.value)}>{staff.map(s=><option key={s.membership_id} value={s.membership_id}>{s.full_name}{s.employee_number?" · "+s.employee_number:""}</option>)}</select></label>
-        {selected&&<div className="payroll-current"><span>Current monthly basic salary</span><strong>{selected.monthly_basic_salary===null?"Not configured":money(selected.monthly_basic_salary)}</strong><small>{selected.compensation_effective_from?"Effective "+selected.compensation_effective_from:"No active compensation record"}</small></div>}</>:<div className="staff-empty"><Wallet size={20}/><strong>No active staff profiles</strong><span>Add staff in Staff Management before configuring compensation.</span></div>}
+        {selected&&<div className="payroll-current"><span>Current monthly basic salary</span><strong>{selected.monthly_basic_salary===null?"Not configured":money(selected.monthly_basic_salary)}</strong><small>{selected.compensation_effective_from?"Effective "+selected.compensation_effective_from:"No active compensation record"}</small></div>}
+        {history.length>0&&<div className="workspace-table-wrap payroll-history"><table><thead><tr><th>SALARY RATE</th><th>EFFECTIVE FROM</th><th>EFFECTIVE TO</th><th>STATUS</th></tr></thead><tbody>{history.map(h=><tr key={h.id}><td>{money(h.monthly_basic_salary)}</td><td>{h.effective_from}</td><td>{h.effective_to||"Open-ended"}</td><td>{h.is_active?"Active":"Inactive"}</td></tr>)}</tbody></table></div>}</>:<div className="staff-empty"><Wallet size={20}/><strong>No active staff profiles</strong><span>Add staff in Staff Management before configuring compensation.</span></div>}
         {canManage&&selected&&<form className="payroll-form" onSubmit={saveSalary}><h3>Add salary rate</h3><div className="payroll-form-grid"><label>Monthly basic salary (MWK)<input required type="number" min="1" step="0.01" value={salary.amount} onChange={e=>setSalary({...salary,amount:e.target.value})}/></label><label>Effective from<input required type="date" value={salary.from} onChange={e=>setSalary({...salary,from:e.target.value})}/></label><label>Effective to (optional)<input type="date" value={salary.to} onChange={e=>setSalary({...salary,to:e.target.value})}/></label></div><button className="workspace-primary" disabled={saving}><Check size={14}/> Save compensation</button></form>}
       </section>
       {selected&&<section className="workspace-card payroll-card"><div className="workspace-card-heading"><div><h2>Recurring pay items</h2><p>Allowances, employee deductions and employer contributions.</p></div></div>
-        {items.length?<div className="workspace-table-wrap"><table><thead><tr><th>ITEM</th><th>TYPE</th><th>MONTHLY AMOUNT</th><th>TAXABLE</th><th>START DATE</th></tr></thead><tbody>{items.map(x=><tr key={x.id}><td>{x.item_name}</td><td>{pretty(x.item_type)}</td><td>{money(x.amount)}</td><td>{x.taxable?"Yes":"No"}</td><td>{x.effective_from}</td></tr>)}</tbody></table></div>:<div className="staff-empty">No recurring pay items configured.</div>}
+        {items.length?<div className="workspace-table-wrap"><table><thead><tr><th>ITEM</th><th>TYPE</th><th>MONTHLY AMOUNT</th><th>TAXABLE</th><th>START DATE</th><th>STATUS</th>{canManage&&<th></th>}</tr></thead><tbody>{items.map(x=><tr key={x.id}><td>{x.item_name}</td><td>{pretty(x.item_type)}</td><td>{money(x.amount)}</td><td>{x.taxable?"Yes":"No"}</td><td>{x.effective_from}</td><td>{x.is_active?"Active":"Inactive"}</td>{canManage&&<td>{x.is_active&&<button className="workspace-secondary compact" disabled={saving} onClick={()=>void deactivateItem(x)}>Deactivate</button>}</td>}</tr>)}</tbody></table></div>:<div className="staff-empty">No recurring pay items configured.</div>}
         {canManage&&<form className="payroll-form" onSubmit={saveItem}><h3>Add recurring pay item</h3><div className="payroll-form-grid"><label>Item name<input required minLength={2} maxLength={100} value={item.name} onChange={e=>setItem({...item,name:e.target.value})}/></label><label>Type<select value={item.type} onChange={e=>setItem({...item,type:e.target.value})}><option value="allowance">Allowance</option><option value="employee_deduction">Employee deduction</option><option value="employer_contribution">Employer contribution</option></select></label><label>Monthly amount (MWK)<input required type="number" min="0.01" step="0.01" value={item.amount} onChange={e=>setItem({...item,amount:e.target.value})}/></label><label>Effective from<input required type="date" value={item.from} onChange={e=>setItem({...item,from:e.target.value})}/></label><label>Effective to (optional)<input type="date" value={item.to} onChange={e=>setItem({...item,to:e.target.value})}/></label></div>{item.type==="allowance"&&<label className="payroll-check"><input type="checkbox" checked={item.taxable} onChange={e=>setItem({...item,taxable:e.target.checked})}/> Include in PAYE taxable pay</label>}<button className="workspace-primary" disabled={saving}><Plus size={14}/> Add pay item</button></form>}
       </section>}
     </>:<section className="workspace-card payroll-card"><div className="workspace-card-heading"><div><h2>Monthly payroll runs</h2><p>Create a draft, review each payslip, approve it and record payment separately.</p></div></div>
