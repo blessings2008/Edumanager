@@ -327,7 +327,7 @@ SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
 SELECT available::text || ':' || pending::text FROM public.get_my_staff_leave_balances('${schoolA}') WHERE leave_type='annual';
 COMMIT;
 `);
-  assert.equal(reservedBalance.split("\n").at(-1),"8:2","Pending paid leave must reserve balance without being deducted as used");
+  assert.equal(reservedBalance.split("\n").at(-1),"8.00:2","Pending paid leave must reserve balance without being deducted as used");
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
@@ -345,7 +345,7 @@ WHERE membership_id=(SELECT id FROM public.school_memberships WHERE school_id='$
   AND leave_type='annual';
 COMMIT;
 `);
-  assert.equal(approvedBalance.split("\n").at(-1),"2:0:8","Approval must write one leave debit and release the pending reservation");
+  assert.equal(approvedBalance.split("\n").at(-1),"2.00:0:8.00","Approval must write one leave debit and release the pending reservation");
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
@@ -362,7 +362,7 @@ SELECT public.review_staff_leave_request('${schoolA}','${unpaidRequest}','approv
 COMMIT;
 `);
   const unpaidBalance = runPsql(`BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${authA}',true); SELECT available::text FROM public.get_school_staff_leave_balances('${schoolA}') WHERE membership_id=(SELECT id FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}') AND leave_type='annual'; COMMIT;`);
-  assert.equal(unpaidBalance.split("\n").at(-1),"8","Unpaid leave must not consume paid leave entitlement");
+  assert.equal(unpaidBalance.split("\n").at(-1),"8.00","Unpaid leave must not consume paid leave entitlement");
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
