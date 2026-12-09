@@ -340,7 +340,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
     <span className="workspace-eyebrow">SCHOOL REGISTERED SUCCESSFULLY</span>
     <h1>{schoolCreated.name} is ready.</h1>
     <p>Your school has been registered and assigned a permanent EduManager number. Keep this number safe; it forms part of every student’s permanent ID.</p>
-    <div className="school-number-display"><span>YOUR PERMANENT SCHOOL NUMBER</span><strong>{schoolCreated.schoolNumber}</strong><small>Student IDs will use this school number, for example P/{schoolCreated.schoolNumber}/001.</small></div>
+    <div className="school-number-display"><span>YOUR PERMANENT SCHOOL NUMBER</span><strong>{schoolCreated.schoolNumber}</strong><small>Student IDs will use this school number with a randomly generated student code, for example P/{schoolCreated.schoolNumber}/48271639.</small></div>
     <button className="workspace-primary onboarding-submit" onClick={() => window.location.reload()}>Continue to school workspace</button>
     <button className="workspace-secondary onboarding-signout" onClick={onSignOut} disabled={signingOut}>Sign out</button>
   </section></main>;
