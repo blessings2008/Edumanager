@@ -1,5 +1,5 @@
 -- Correct monthly payroll calculations for mid-period salary changes and final pay.
--- Include all effective salary segments, prorated by calendar days, and include ended
+-- Include all effective salary segments, prorated by calendar days, and ended
 -- employees whose employment dates overlap the payroll period.
 create or replace function public.create_school_payroll_run(p_school_id uuid,p_period_start date)
 returns uuid
@@ -38,7 +38,17 @@ begin
       and c.effective_from<=period_end and (c.effective_to is null or c.effective_to>=p_period_start)
     where p.school_id=p_school_id and p.employment_status in ('active','on_leave','ended')
       and (p.start_date is null or p.start_date<=period_end)
-      and (  insert into public.school_payroll_run_lines(
+      and (p.end_date is null or p.end_date>=p_period_start)
+    group by p.membership_id,p.start_date,p.end_date
+  ) coverage
+  where coverage.covered_days < coverage.employment_days;
+  if missing_count>0 then
+    raise exception 'Payroll cannot be created: % active staff member(s) do not have compensation configured for this month',missing_count;
+  end if;
+  insert into public.school_payroll_runs(school_id,period_start,period_end,created_by)
+  values(p_school_id,p_period_start,period_end,actor_id) returning id into run_id;
+
+  insert into public.school_payroll_run_lines(
     school_id,payroll_run_id,membership_id,staff_name_snapshot,employee_number_snapshot,job_title_snapshot,
     basic_salary,allowances,taxable_pay,paye,employee_deductions,employer_contributions,gross_pay,net_pay,calculation_details
   )
@@ -108,14 +118,6 @@ begin
     jsonb_build_object('currency','MWK','period_start',p_period_start,'period_end',period_end,
       'compensation_segments',c.compensation_segments,'pay_items',c.item_details,
       'paye_rule_effective_from','2025-12-30',
-      'paye_taxable_pay',round(c.basic_amount+c.taxable_allowances,2))
-  from calculations c;
-
-    c.employee_deductions,c.employer_contributions,
-    round(c.basic_amount+c.allowances,2),
-    round(c.basic_amount+c.allowances-c.employee_deductions-private.calculate_malawi_monthly_paye(round(c.basic_amount+c.taxable_allowances,2),p_period_start),2),
-    jsonb_build_object('currency','MWK','period_start',p_period_start,'period_end',period_end,
-      'pay_items',c.item_details,'paye_rule_effective_from','2025-12-30',
       'paye_taxable_pay',round(c.basic_amount+c.taxable_allowances,2))
   from calculations c;
 
