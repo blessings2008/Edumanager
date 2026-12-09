@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import { Check, LoaderCircle, Plus, RefreshCw, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { supabase } from "./supabase";
 import "./staff-leave-balances.css";
@@ -29,7 +30,7 @@ const label = (value: string) => types.find(([key]) => key === value)?.[1] ?? va
 const amount = (value: number) => Number(value ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
 
 export default function StaffLeaveBalances({ schoolId, staff, canManage, canRequestLeave, onNotify }: {
-  schoolId: string; staff: StaffOption[]; canManage: boolean; canRequestLeave: boolean; onNotify: (message: string) => void;
+  schoolId: string; staff: StaffOption[]; canManage: boolean; onNotify: (message: string) => void;
 }) {
   const [balances, setBalances] = useState<Balance[]>([]);
   const [policies, setPolicies] = useState<Policy[]>([]);
@@ -70,7 +71,7 @@ export default function StaffLeaveBalances({ schoolId, staff, canManage, canRequ
     setError("");
   };
 
-  const savePolicy = async (event: React.FormEvent<HTMLFormElement>) => {
+  const savePolicy = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!supabase || !canManage) return;
     setSaving(true); setError("");
@@ -90,7 +91,7 @@ export default function StaffLeaveBalances({ schoolId, staff, canManage, canRequ
     await load();
   };
 
-  const saveAdjustment = async (event: React.FormEvent<HTMLFormElement>) => {
+  const saveAdjustment = async (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (!supabase || !canManage) return;
     setSaving(true); setError("");
