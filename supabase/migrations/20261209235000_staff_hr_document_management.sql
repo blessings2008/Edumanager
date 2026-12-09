@@ -37,8 +37,8 @@ create table public.school_staff_documents (
   uploaded_by uuid not null references public.users(id) on delete restrict,
   created_at timestamptz not null default now(),
   constraint school_staff_documents_membership_same_school_fk
-    foreign key (school_id,membership_id)
-    references public.school_memberships(school_id,id) on delete restrict
+    foreign key (membership_id,school_id)
+    references public.school_memberships(id,school_id) on delete restrict
 );
 create index school_staff_documents_staff_idx
   on public.school_staff_documents(school_id,membership_id,created_at desc);
