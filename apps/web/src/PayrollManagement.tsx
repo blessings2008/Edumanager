@@ -68,13 +68,13 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
   const deactivateItem=async(payItem:PayItem)=>{
     if(!supabase||!selectedStaff||!canManage||!window.confirm("Deactivate this recurring payroll item? Existing payroll snapshots will remain unchanged."))return;
     setSaving(true);setError("");
-    const {error:e}=await supabase.rpc("save_school_staff_pay_item",{p_school_id:schoolId,p_membership_id:selectedStaff,p_item_id:payItem.id,p_item_name:payItem.item_name,p_item_type:payItem.item_type,p_amount:Number(payItem.amount),p_taxable:false,p_effective_from:payItem.effective_from,p_effective_to:payItem.effective_to,p_is_active:false});
+    const {error:e}=await supabase.rpc("save_school_staff_pay_item",{p_school_id:schoolId,p_membership_id:selectedStaff,p_item_id:payItem.id,p_item_name:payItem.item_name,p_item_type:payItem.item_type,p_amount:Number(payItem.amount),p_effective_from:payItem.effective_from,p_effective_to:payItem.effective_to,p_is_active:false});
     setSaving(false);if(e){setError(e.message);return;}onNotify("Recurring payroll item deactivated.");await loadItems();
   };
   const saveItem=async(e:FormEvent<HTMLFormElement>)=>{
     e.preventDefault();if(!supabase||!selectedStaff||!canManage)return;
     setSaving(true);setError("");
-    const {error:e2}=await supabase.rpc("save_school_staff_pay_item",{p_school_id:schoolId,p_membership_id:selectedStaff,p_item_id:null,p_item_name:item.name.trim(),p_item_type:item.type,p_amount:Number(item.amount),p_taxable:false,p_effective_from:item.from,p_effective_to:item.to||null,p_is_active:true});
+    const {error:e2}=await supabase.rpc("save_school_staff_pay_item",{p_school_id:schoolId,p_membership_id:selectedStaff,p_item_id:null,p_item_name:item.name.trim(),p_item_type:item.type,p_amount:Number(item.amount),p_effective_from:item.from,p_effective_to:item.to||null,p_is_active:true});
     setSaving(false);if(e2){setError(e2.message);return;}
     setItem({name:"",type:"allowance",amount:"",from:today(),to:""});onNotify("Recurring pay item saved.");await loadItems();
   };
