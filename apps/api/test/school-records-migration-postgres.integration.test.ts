@@ -78,6 +78,9 @@ const guardianManagementMigration = await readFile(
 const staffDocumentsMigration = await readFile(
   new URL("../../../supabase/migrations/20261209235000_staff_hr_document_management.sql", import.meta.url), "utf8",
 );
+const staffLeaveBalancesMigration = await readFile(
+  new URL("../../../supabase/migrations/20261209235500_staff_leave_entitlements_and_balances.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -243,6 +246,7 @@ CREATE TABLE public.parent_portal_sessions (
   runPsql(parentResultsMigration);
   runPsql(guardianManagementMigration);
   runPsql(staffDocumentsMigration);
+  runPsql(staffLeaveBalancesMigration);
   const guardianRpcSecurity = runPsql(`
 SELECT n.nspname || ':' || p.prosecdef::text
 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
@@ -290,11 +294,110 @@ VALUES ('${termA}','${schoolA}','${yearA}','Term 1','2026-01-01','2026-06-30','a
 INSERT INTO public.guardians (id, school_id, full_name, phone, email) VALUES
   ('${guardianA}', '${schoolA}', 'Guardian A', '+265888000111', 'guardian@example.test');
 UPDATE public.academic_years SET status='active' WHERE id='${yearA}';
+
 INSERT INTO public.student_guardians (school_id,student_id,guardian_id,relationship,is_primary,can_receive_sms)
 VALUES ('${schoolA}','${studentA}','${guardianA}','Parent',true,true);
 INSERT INTO public.class_enrolments (school_id,student_id,class_id,academic_year_id,start_date,status)
 VALUES ('${schoolA}','${studentA}','${classA}','${yearA}','2026-01-01','active');
 `);
+
+  const teacherMembershipId = runPsql(`SELECT id FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}';`).split("\n").at(-1);
+
+  // Leave policies and balances must be tenant-scoped, reserve pending days,
+  // deduct only approved paid leave, and reject requests above available balance.
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.save_school_staff_leave_policy(
+  '${schoolA}','annual',true,true,10,'upfront',false,0,0,false,1,1
+);
+COMMIT;
+`);
+  const annualRequest = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT public.submit_staff_leave_request('${schoolA}','annual','2026-12-10','2026-12-12','Family commitment');
+COMMIT;
+`).split("\n").at(-1);
+  assert.match(annualRequest ?? "", /^[0-9a-f-]{36}$/i, "Staff member should be able to submit a paid leave request within balance");
+  const reservedBalance = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT available::text || ':' || pending::text FROM public.get_my_staff_leave_balances('${schoolA}') WHERE leave_type='annual';
+COMMIT;
+`);
+  assert.equal(reservedBalance.split("\n").at(-1),"8.00:2","Pending paid leave must reserve balance without being deducted as used");
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.review_staff_leave_request('${schoolA}','${annualRequest}','approved','Approved for testing');
+COMMIT;
+`);
+  const approvedBalance = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT used::text || ':' || pending::text || ':' || available::text
+FROM public.get_school_staff_leave_balances('${schoolA}')
+WHERE membership_id='${teacherMembershipId}' AND leave_type='annual';
+COMMIT;
+`);
+  assert.equal(approvedBalance.split("\n").at(-1),"2.00:0:8.00","Approval must write one leave debit and release the pending reservation");
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT public.submit_staff_leave_request('${schoolA}','unpaid','2026-12-14','2026-12-14','Unpaid personal day');
+COMMIT;
+`);
+  const unpaidRequest = runPsql(`SELECT id FROM public.school_staff_leave_requests WHERE school_id='${schoolA}' AND leave_type='unpaid' ORDER BY created_at DESC LIMIT 1;`).split("\n").at(-1);
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.review_staff_leave_request('${schoolA}','${unpaidRequest}','approved',null);
+COMMIT;
+`);
+  const unpaidBalance = runPsql(`BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${authA}',true); SELECT available::text FROM public.get_school_staff_leave_balances('${schoolA}') WHERE membership_id='${teacherMembershipId}' AND leave_type='annual'; COMMIT;`);
+  assert.equal(unpaidBalance.split("\n").at(-1),"8.00","Unpaid leave must not consume paid leave entitlement");
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT public.submit_staff_leave_request('${schoolA}','annual','2026-12-14','2026-12-24','Extended leave request');
+COMMIT;
+`, true);
+  const legacyCrossYearRequest = runPsql(`
+INSERT INTO public.school_staff_leave_requests(school_id,membership_id,leave_type,start_date,end_date,reason)
+SELECT '${schoolA}',id,'annual','2026-12-31','2027-01-04','Legacy cross-year pending request'
+FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}'
+RETURNING id;
+`).split("\n").at(-1);
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.review_staff_leave_request('${schoolA}','${legacyCrossYearRequest}','approved',null);
+COMMIT;
+`, true);
+  const legacyCrossYearStatus = runPsql(`SELECT status FROM public.school_staff_leave_requests WHERE id='${legacyCrossYearRequest}';`);
+  assert.equal(legacyCrossYearStatus.split("\n").at(-1),"pending",
+    "A legacy pending request that crosses leave years must not be approved into one year's balance");
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT * FROM public.get_school_staff_leave_balances('${schoolA}');
+COMMIT;
+`, true);
+  // Keep the focused HR assertions isolated from the pre-existing staff HR tests below.
+  runPsql(`DELETE FROM public.school_staff_leave_balance_transactions WHERE school_id='${schoolA}'; DELETE FROM public.school_staff_leave_requests WHERE school_id='${schoolA}';`);
+
+
 
   // Guardian changes must be atomic, tenant-scoped, audited and revoke parent
   // access when a guardian is removed from the student's linked contacts.
