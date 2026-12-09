@@ -16,7 +16,7 @@ type Balance = {
   used: number; pending: number; available: number; accrual_method: string;
 };
 const types = [
-  ["annual", "Annual leave"], ["sick", "Sick leave"], ["compassionate", "Compassionate leave"],
+  ["annual", "Annual leave"], ["sick", "Sick leave"], ["compassionate", "Compassionate leave"], ["unpaid", "Unpaid leave"],
   ["maternity", "Maternity leave"], ["paternity", "Paternity leave"], ["other", "Other leave"],
 ];
 const initialPolicy = (): Policy => ({
@@ -66,7 +66,7 @@ export default function StaffLeaveBalances({ schoolId, staff, canManage, canRequ
   const selectPolicy = (type: string) => {
     setSelectedType(type);
     const found = policies.find((item) => item.leave_type === type);
-    setPolicy(found ? { ...found } : { ...initialPolicy(), leave_type: type });
+    setPolicy(found ? { ...found } : { ...initialPolicy(), leave_type: type, is_paid: type !== "unpaid" });
     setError("");
   };
 
@@ -133,7 +133,7 @@ export default function StaffLeaveBalances({ schoolId, staff, canManage, canRequ
         <div className="workspace-modal-heading"><div><span className="workspace-eyebrow">SCHOOL HR SETTINGS</span><h2 id="slb-policy-title">Leave policies</h2><p>Set allowances and rules for this school.</p></div><button type="button" onClick={() => setShowPolicy(false)} aria-label="Close">×</button></div>
         <form onSubmit={savePolicy}>
           <label>Leave type<select value={selectedType} onChange={(event) => selectPolicy(event.target.value)}>{types.map(([key, name]) => <option key={key} value={key}>{name}</option>)}</select></label>
-          <div className="slb-toggle-row"><label><input type="checkbox" checked={policy.is_active} onChange={(event) => setPolicy({ ...policy, is_active: event.target.checked })}/> Policy active</label><label><input type="checkbox" checked={policy.is_paid} onChange={(event) => setPolicy({ ...policy, is_paid: event.target.checked, annual_entitlement: event.target.checked ? policy.annual_entitlement : 0 })}/> Paid leave</label></div>
+          <div className="slb-toggle-row"><label><input type="checkbox" checked={policy.is_active} onChange={(event) => setPolicy({ ...policy, is_active: event.target.checked })}/> Policy active</label>{policy.leave_type !== "unpaid" && <label><input type="checkbox" checked={policy.is_paid} onChange={(event) => setPolicy({ ...policy, is_paid: event.target.checked, annual_entitlement: event.target.checked ? policy.annual_entitlement : 0 })}/> Paid leave</label>}</div>
           {policy.is_paid && <div className="workspace-form-row"><label>Annual entitlement (days)<input required min="0.01" max="366" step="0.5" type="number" value={policy.annual_entitlement || ""} onChange={(event) => setPolicy({ ...policy, annual_entitlement: Number(event.target.value) })}/></label><label>Accrual method<select value={policy.accrual_method} onChange={(event) => setPolicy({ ...policy, accrual_method: event.target.value })}><option value="upfront">Granted upfront</option><option value="monthly">Accrued monthly</option></select></label></div>}
           <label className="slb-check"><input type="checkbox" checked={policy.count_weekends} onChange={(event) => setPolicy({ ...policy, count_weekends: event.target.checked })}/> Count Saturdays and Sundays as leave days</label>
           {policy.is_paid && <><div className="workspace-form-row"><label>Carry-forward limit (days)<input min="0" max="366" step="0.5" type="number" value={policy.carry_forward_limit} onChange={(event) => setPolicy({ ...policy, carry_forward_limit: Number(event.target.value) })}/></label><label>Carry-forward expiry (months)<input min="0" max="24" type="number" value={policy.carry_forward_expiry_months} onChange={(event) => setPolicy({ ...policy, carry_forward_expiry_months: Number(event.target.value) })}/></label></div><label className="slb-check"><input type="checkbox" checked={policy.allow_negative_balance} onChange={(event) => setPolicy({ ...policy, allow_negative_balance: event.target.checked })}/> Allow requests that exceed the available balance</label></>}
