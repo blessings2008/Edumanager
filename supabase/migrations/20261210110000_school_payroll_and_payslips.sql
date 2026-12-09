@@ -291,7 +291,8 @@ begin
   update public.school_staff_compensation c
     set effective_to=p_effective_from-1
     where c.school_id=p_school_id and c.membership_id=p_membership_id and c.is_active
-      and c.effective_to is null and c.effective_from<p_effective_from;
+      and (c.effective_to is null or c.effective_to>=p_effective_from)
+      and c.effective_from<p_effective_from;
   if exists(select 1 from public.school_staff_compensation c
     where c.school_id=p_school_id and c.membership_id=p_membership_id and c.is_active
       and daterange(c.effective_from,c.effective_to,'[]') && daterange(p_effective_from,p_effective_to,'[]')) then
