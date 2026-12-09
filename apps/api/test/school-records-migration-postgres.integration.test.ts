@@ -370,6 +370,22 @@ SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
 SELECT public.submit_staff_leave_request('${schoolA}','annual','2026-12-14','2026-12-24','Extended leave request');
 COMMIT;
 `, true);
+  const legacyCrossYearRequest = runPsql(`
+INSERT INTO public.school_staff_leave_requests(school_id,membership_id,leave_type,start_date,end_date,reason)
+SELECT '${schoolA}',id,'annual','2026-12-31','2027-01-04','Legacy cross-year pending request'
+FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}'
+RETURNING id;
+`).split("\n").at(-1);
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.review_staff_leave_request('${schoolA}','${legacyCrossYearRequest}','approved',null);
+COMMIT;
+`, true);
+  const legacyCrossYearStatus = runPsql(`SELECT status FROM public.school_staff_leave_requests WHERE id='${legacyCrossYearRequest}';`);
+  assert.equal(legacyCrossYearStatus.split("\n").at(-1),"pending",
+    "A legacy pending request that crosses leave years must not be approved into one year's balance");
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
