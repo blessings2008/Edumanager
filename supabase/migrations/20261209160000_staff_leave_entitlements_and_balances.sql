@@ -50,6 +50,9 @@ create index school_staff_leave_balance_transactions_lookup_idx
 create unique index school_staff_leave_balance_request_deduction_unique_idx
   on public.school_staff_leave_balance_transactions(source_request_id)
   where transaction_type='leave_deduction' and source_request_id is not null;
+create unique index school_staff_leave_balance_carry_forward_unique_idx
+  on public.school_staff_leave_balance_transactions(school_id,membership_id,leave_type,leave_year_start)
+  where transaction_type='carry_forward';
 
 alter table public.school_staff_leave_year_settings enable row level security;
 alter table public.school_staff_leave_policies enable row level security;
@@ -102,63 +105,60 @@ as $function$
 $function$;
 revoke all on function private.staff_leave_days(date,date,boolean) from public,anon,authenticated;
 
-create or replace function private.staff_leave_balance(
-  p_school_id uuid,p_membership_id uuid,p_leave_type text,p_year_start date,
-  p_as_of date,p_exclude_request uuid default null
+create or replace function private.ensure_staff_leave_carry_forward(
+  p_school_id uuid,p_membership_id uuid,p_leave_type text,p_year_start date,p_actor_id uuid
 )
-returns numeric
-language plpgsql
-stable
-security definer
+returns void language plpgsql security definer
 set search_path to public,private,pg_temp
 as $function$
-declare
-  policy_row public.school_staff_leave_policies%rowtype;
-  earned numeric:=0;
-  credits numeric:=0;
-  reserved numeric:=0;
-  prior_remaining numeric:=0;
-  months_earned integer;
-  prior_year_start date;
+declare policy_row public.school_staff_leave_policies%rowtype; prior_start date; remaining numeric; carry_days numeric;
 begin
   select * into policy_row from public.school_staff_leave_policies p
   where p.school_id=p_school_id and p.leave_type=p_leave_type and p.is_active and p.is_paid;
-  if not found then return null; end if;
+  if not found or policy_row.carry_forward_limit<=0 then return; end if;
+  if exists(select 1 from public.school_staff_leave_balance_transactions t where t.school_id=p_school_id
+    and t.membership_id=p_membership_id and t.leave_type=p_leave_type and t.leave_year_start=p_year_start
+    and t.transaction_type='carry_forward') then return; end if;
+  if policy_row.carry_forward_expiry_months>0 and current_date>
+    (p_year_start + interval '1 month'*policy_row.carry_forward_expiry_months)::date then return; end if;
+  prior_start:=(p_year_start-interval '1 year')::date;
+  select greatest(0,policy_row.annual_entitlement+coalesce(sum(t.quantity),0)) into remaining
+  from public.school_staff_leave_balance_transactions t where t.school_id=p_school_id
+    and t.membership_id=p_membership_id and t.leave_type=p_leave_type and t.leave_year_start=prior_start;
+  carry_days:=least(policy_row.carry_forward_limit,coalesce(remaining,policy_row.annual_entitlement));
+  if carry_days>0 then
+    insert into public.school_staff_leave_balance_transactions(
+      school_id,membership_id,leave_type,leave_year_start,transaction_type,quantity,reason,created_by
+    ) values(p_school_id,p_membership_id,p_leave_type,p_year_start,'carry_forward',carry_days,
+      'Automatic carry-forward under school leave policy',p_actor_id) on conflict do nothing;
+  end if;
+end;
+$function$;
+revoke all on function private.ensure_staff_leave_carry_forward(uuid,uuid,text,date,uuid) from public,anon,authenticated;
 
-  if policy_row.accrual_method='upfront' then
-    earned:=policy_row.annual_entitlement;
+create or replace function private.staff_leave_balance(
+  p_school_id uuid,p_membership_id uuid,p_leave_type text,p_year_start date,p_as_of date,p_exclude_request uuid default null
+)
+returns numeric language plpgsql stable security definer
+set search_path to public,private,pg_temp
+as $function$
+declare policy_row public.school_staff_leave_policies%rowtype; earned numeric:=0; credits numeric:=0; reserved numeric:=0; months_earned integer;
+begin
+  select * into policy_row from public.school_staff_leave_policies p where p.school_id=p_school_id
+    and p.leave_type=p_leave_type and p.is_active and p.is_paid;
+  if not found then return null; end if;
+  if policy_row.accrual_method='upfront' then earned:=policy_row.annual_entitlement;
   else
     months_earned:=greatest(0,least(12,
-      (extract(year from age(date_trunc('month',p_as_of),date_trunc('month',p_year_start)))::integer*12)
-      + extract(month from age(date_trunc('month',p_as_of),date_trunc('month',p_year_start)))::integer + 1));
+      extract(year from age(date_trunc('month',p_as_of),date_trunc('month',p_year_start)))::integer*12
+      +extract(month from age(date_trunc('month',p_as_of),date_trunc('month',p_year_start)))::integer+1));
     earned:=round(policy_row.annual_entitlement*months_earned/12.0,2);
   end if;
-
-  prior_year_start:=(p_year_start - interval '1 year')::date;
-  if policy_row.carry_forward_limit>0 then
-    select greatest(0,policy_row.annual_entitlement + coalesce(sum(t.quantity),0)) into prior_remaining
-    from public.school_staff_leave_balance_transactions t
-    where t.school_id=p_school_id and t.membership_id=p_membership_id
-      and t.leave_type=p_leave_type and t.leave_year_start=prior_year_start;
-    if policy_row.accrual_method='monthly' then
-      prior_remaining:=greatest(0,policy_row.annual_entitlement + coalesce(prior_remaining-policy_row.annual_entitlement,0));
-    end if;
-    if policy_row.carry_forward_expiry_months=0 or p_as_of<=((p_year_start + interval '1 month' * policy_row.carry_forward_expiry_months)::date) then
-      earned:=earned+least(policy_row.carry_forward_limit,prior_remaining);
-    end if;
-  end if;
-
-  select coalesce(sum(t.quantity),0) into credits
-  from public.school_staff_leave_balance_transactions t
-  where t.school_id=p_school_id and t.membership_id=p_membership_id
-    and t.leave_type=p_leave_type and t.leave_year_start=p_year_start;
-
-  select coalesce(sum(private.staff_leave_days(r.start_date,r.end_date,policy_row.count_weekends)),0)
-    into reserved
-  from public.school_staff_leave_requests r
-  where r.school_id=p_school_id and r.membership_id=p_membership_id
-    and r.leave_type=p_leave_type and r.status='pending'
-    and r.id is distinct from p_exclude_request
+  select coalesce(sum(t.quantity),0) into credits from public.school_staff_leave_balance_transactions t
+  where t.school_id=p_school_id and t.membership_id=p_membership_id and t.leave_type=p_leave_type and t.leave_year_start=p_year_start;
+  select coalesce(sum(private.staff_leave_days(r.start_date,r.end_date,policy_row.count_weekends)),0) into reserved
+  from public.school_staff_leave_requests r where r.school_id=p_school_id and r.membership_id=p_membership_id
+    and r.leave_type=p_leave_type and r.status='pending' and r.id is distinct from p_exclude_request
     and private.staff_leave_year_start(p_school_id,r.start_date)=p_year_start;
   return earned+credits-reserved;
 end;
@@ -276,6 +276,7 @@ begin
   end if;
   perform pg_advisory_xact_lock(hashtextextended(p_school_id::text||':'||p_membership_id::text||':'||p_leave_type,0));
   year_start:=private.staff_leave_year_start(p_school_id,current_date);
+  perform private.ensure_staff_leave_carry_forward(p_school_id,p_membership_id,p_leave_type,year_start,actor_id);
   insert into public.school_staff_leave_balance_transactions(
     school_id,membership_id,leave_type,leave_year_start,transaction_type,quantity,reason,created_by
   ) values(p_school_id,p_membership_id,p_leave_type,year_start,'adjustment',p_quantity,clean_reason,actor_id)
@@ -290,7 +291,7 @@ $function$;
 create or replace function public.get_my_staff_leave_balances(p_school_id uuid)
 returns table(leave_type text,leave_year_start date,annual_entitlement numeric,earned numeric,adjustments numeric,
   used numeric,pending numeric,available numeric,accrual_method text)
-language plpgsql stable security definer
+language plpgsql security definer
 set search_path to public,private,pg_temp
 as $function$
 declare actor_id uuid; member_id uuid; policy_row record; year_start date; earned_value numeric;
@@ -306,6 +307,7 @@ begin
   for policy_row in select p.* from public.school_staff_leave_policies p
     where p.school_id=p_school_id and p.is_active and p.is_paid order by p.leave_type
   loop
+    perform private.ensure_staff_leave_carry_forward(p_school_id,member_id,policy_row.leave_type,year_start,actor_id);
     earned_value:=case when policy_row.accrual_method='upfront' then policy_row.annual_entitlement
       else round(policy_row.annual_entitlement*greatest(0,least(12,
         extract(year from age(date_trunc('month',current_date),date_trunc('month',year_start)))::integer*12
@@ -329,14 +331,15 @@ $function$;
 create or replace function public.get_school_staff_leave_balances(p_school_id uuid)
 returns table(membership_id uuid,staff_name text,employee_number text,leave_type text,leave_year_start date,
   annual_entitlement numeric,earned numeric,adjustments numeric,used numeric,pending numeric,available numeric,accrual_method text)
-language plpgsql stable security definer
+language plpgsql security definer
 set search_path to public,private,pg_temp
 as $function$
-declare policy_row record; member_row record; year_start date; earned_value numeric;
+declare actor_id uuid; policy_row record; member_row record; year_start date; earned_value numeric;
 begin
   if auth.uid() is null or not private.has_school_permission(p_school_id,'users:manage') then
     raise exception 'You do not have permission to view school leave balances';
   end if;
+  select u.id into actor_id from public.users u where u.auth_user_id=auth.uid() and u.status='active';
   year_start:=private.staff_leave_year_start(p_school_id,current_date);
   for member_row in
     select m.id,u.full_name,p.employee_number from public.school_memberships m
@@ -349,6 +352,7 @@ begin
     for policy_row in select p.* from public.school_staff_leave_policies p
       where p.school_id=p_school_id and p.is_active and p.is_paid order by p.leave_type
     loop
+      perform private.ensure_staff_leave_carry_forward(p_school_id,member_row.id,policy_row.leave_type,year_start,actor_id);
       earned_value:=case when policy_row.accrual_method='upfront' then policy_row.annual_entitlement
         else round(policy_row.annual_entitlement*greatest(0,least(12,
           extract(year from age(date_trunc('month',current_date),date_trunc('month',year_start)))::integer*12
@@ -404,6 +408,7 @@ begin
     where p.school_id=p_school_id and p.leave_type=p_leave_type and p.is_active;
   if found and policy_row.is_paid then
     year_start:=private.staff_leave_year_start(p_school_id,p_start_date);
+    perform private.ensure_staff_leave_carry_forward(p_school_id,actor_membership_id,p_leave_type,year_start,actor_id);
     if private.staff_leave_year_start(p_school_id,p_end_date)<>year_start then
       raise exception 'A leave request cannot cross the configured leave-year boundary. Submit separate requests for each leave year.';
     end if;
@@ -453,6 +458,7 @@ begin
       where p.school_id=p_school_id and p.leave_type=target_leave_type and p.is_active and p.is_paid;
     if found then
       year_start:=private.staff_leave_year_start(p_school_id,target_start);
+      perform private.ensure_staff_leave_carry_forward(p_school_id,target_membership_id,target_leave_type,year_start,actor_id);
       requested_days:=private.staff_leave_days(target_start,target_end,policy_row.count_weekends);
       available:=private.staff_leave_balance(p_school_id,target_membership_id,target_leave_type,year_start,target_start,p_request_id);
       if not policy_row.allow_negative_balance and (available is null or available<requested_days) then
