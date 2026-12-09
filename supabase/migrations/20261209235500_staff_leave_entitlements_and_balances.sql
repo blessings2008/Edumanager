@@ -111,7 +111,7 @@ create or replace function private.ensure_staff_leave_carry_forward(
 returns void language plpgsql security definer
 set search_path to public,private,pg_temp
 as $function$
-declare policy_row public.school_staff_leave_policies%rowtype; prior_start date; remaining numeric; carry_days numeric;
+declare policy_row public.school_staff_leave_policies%rowtype; prior_start date; remaining numeric; carry_days numeric; tx_id uuid;
 begin
   select * into policy_row from public.school_staff_leave_policies p
   where p.school_id=p_school_id and p.leave_type=p_leave_type and p.is_active and p.is_paid;
@@ -130,7 +130,12 @@ begin
     insert into public.school_staff_leave_balance_transactions(
       school_id,membership_id,leave_type,leave_year_start,transaction_type,quantity,reason,created_by
     ) values(p_school_id,p_membership_id,p_leave_type,p_year_start,'carry_forward',carry_days,
-      'Automatic carry-forward under school leave policy',p_actor_id) on conflict do nothing;
+      'Automatic carry-forward under school leave policy',p_actor_id) on conflict do nothing returning id into tx_id;
+    if tx_id is not null then
+      insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
+      values(p_school_id,p_actor_id,'school.staff.leave.carry_forward.created','school_staff_leave_balance_transaction',tx_id,
+        jsonb_build_object('membership_id',p_membership_id,'leave_type',p_leave_type,'quantity',carry_days,'leave_year_start',p_year_start));
+    end if;
   end if;
 end;
 $function$;
