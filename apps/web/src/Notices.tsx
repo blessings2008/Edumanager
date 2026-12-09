@@ -286,7 +286,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
           </div>
           <button className="notice-modal-close" onClick={() => setSelected(null)} aria-label="Close" disabled={saving}><X size={19}/></button>
         </div>
-        <div className="notice-modal-body">{selected.body}</div>
+        {error && <div className="notice-error"><span>{error}</span></div>}\n        <div className="notice-modal-body">{selected.body}</div>
         <div className="notice-modal-audience"><Users size={15}/><span>Intended audience</span><strong>{audienceLabel(selected.audience)}</strong></div>
         <div className="notice-modal-actions">
           <button className="notice-button notice-button-light" onClick={() => setSelected(null)} disabled={saving}>Close</button>
