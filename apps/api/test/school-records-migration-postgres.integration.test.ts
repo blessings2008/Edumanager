@@ -124,8 +124,12 @@ CREATE TABLE storage.objects (
 );
 CREATE FUNCTION storage.foldername(name text) RETURNS text[]
 LANGUAGE sql IMMUTABLE
-AS $ SELECT CASE WHEN strpos(name,'/')=0 THEN ARRAY[]::text[]
-  ELSE string_to_array(regexp_replace(name,'/[^/]*
+AS $$ SELECT CASE WHEN strpos(name,'/')=0 THEN ARRAY[]::text[]
+  ELSE string_to_array(regexp_replace(name,'/[^/]*$',''),'/') END $$;
+ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+GRANT USAGE ON SCHEMA storage TO authenticated;
+GRANT SELECT,INSERT,DELETE ON storage.objects TO authenticated;
+GRANT USAGE ON SCHEMA private TO authenticated;
 CREATE FUNCTION auth.uid() RETURNS uuid
 LANGUAGE sql STABLE
 AS $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
