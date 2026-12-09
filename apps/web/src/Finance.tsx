@@ -116,20 +116,22 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
         invoice.issue_date, invoice.due_date ?? "—", invoice.currency_code, Number(invoice.invoice_total),
         Number(invoice.paid_total), Number(invoice.outstanding_balance), status] as (string | number)[];
     });
-    const currency = filteredInvoices[0]?.currency_code ?? "Currency";
+    const currencies = [...new Set(filteredInvoices.map(item => item.currency_code))];
+    const currency = currencies.length === 1 ? currencies[0] : "Mixed currencies";
     downloadExcelReport({
       fileName: `edumanager-invoices-${schoolToday()}.xlsx`,
       title: "Student invoice register",
-      subtitle: `${filteredInvoices.length} invoices · Amounts shown in the currency recorded on each invoice`,
+      subtitle: `${filteredInvoices.length} invoices · ${currencies.length === 1 ? `Amounts in ${currency}` : "Multiple currencies; totals are intentionally not combined"}`,
       sheets: [{
         name: "Invoices",
         headers: ["Invoice number", "Student", "Student ID", "Issue date", "Due date", "Currency", "Total billed", "Paid", "Outstanding", "Status"],
         rows,
         widths: [20, 28, 20, 15, 15, 12, 17, 16, 17, 16],
-        totals: ["TOTALS", "", "", "", "", currency,
+        totals: currencies.length === 1 ? ["TOTALS", "", "", "", "", currency,
           filteredInvoices.reduce((sum, item) => sum + Number(item.invoice_total), 0),
           filteredInvoices.reduce((sum, item) => sum + Number(item.paid_total), 0),
-          filteredInvoices.reduce((sum, item) => sum + Number(item.outstanding_balance), 0), ""],
+          filteredInvoices.reduce((sum, item) => sum + Number(item.outstanding_balance), 0), ""]
+          : ["TOTALS — currencies separate", "", "", "", "", "Mixed", "", "", "", ""],
       }],
     });
   }
