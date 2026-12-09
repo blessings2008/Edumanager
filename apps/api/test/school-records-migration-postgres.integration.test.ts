@@ -301,6 +301,8 @@ INSERT INTO public.class_enrolments (school_id,student_id,class_id,academic_year
 VALUES ('${schoolA}','${studentA}','${classA}','${yearA}','2026-01-01','active');
 `);
 
+  const teacherMembershipId = runPsql(`SELECT id FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}';`).split("\n").at(-1);
+
   // Leave policies and balances must be tenant-scoped, reserve pending days,
   // deduct only approved paid leave, and reject requests above available balance.
   runPsql(`
@@ -341,8 +343,7 @@ SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
 SELECT used::text || ':' || pending::text || ':' || available::text
 FROM public.get_school_staff_leave_balances('${schoolA}')
-WHERE membership_id=(SELECT id FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}')
-  AND leave_type='annual';
+WHERE membership_id='${teacherMembershipId}' AND leave_type='annual';
 COMMIT;
 `);
   assert.equal(approvedBalance.split("\n").at(-1),"2.00:0:8.00","Approval must write one leave debit and release the pending reservation");
@@ -361,7 +362,7 @@ SELECT set_config('request.jwt.claim.sub','${authA}',true);
 SELECT public.review_staff_leave_request('${schoolA}','${unpaidRequest}','approved',null);
 COMMIT;
 `);
-  const unpaidBalance = runPsql(`BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${authA}',true); SELECT available::text FROM public.get_school_staff_leave_balances('${schoolA}') WHERE membership_id=(SELECT id FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}') AND leave_type='annual'; COMMIT;`);
+  const unpaidBalance = runPsql(`BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${authA}',true); SELECT available::text FROM public.get_school_staff_leave_balances('${schoolA}') WHERE membership_id='${teacherMembershipId}' AND leave_type='annual'; COMMIT;`);
   assert.equal(unpaidBalance.split("\n").at(-1),"8.00","Unpaid leave must not consume paid leave entitlement");
   runPsql(`
 BEGIN;
