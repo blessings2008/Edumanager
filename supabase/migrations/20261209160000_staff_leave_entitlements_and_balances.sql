@@ -411,7 +411,10 @@ begin
     raise exception 'This request overlaps an existing pending or approved leave period';
   end if;
   select * into policy_row from public.school_staff_leave_policies p
-    where p.school_id=p_school_id and p.leave_type=p_leave_type and p.is_active;
+    where p.school_id=p_school_id and p.leave_type=p_leave_type;
+  if found and not policy_row.is_active then
+    raise exception 'This leave type is currently disabled by school management';
+  end if;
   if found and policy_row.is_paid then
     year_start:=private.staff_leave_year_start(p_school_id,p_start_date);
     perform private.ensure_staff_leave_carry_forward(p_school_id,actor_membership_id,p_leave_type,year_start,actor_id);
