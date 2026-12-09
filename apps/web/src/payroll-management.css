@@ -1,0 +1,40 @@
+.payroll-page{display:grid;gap:16px}
+.payroll-intro{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.payroll-intro h2{margin:4px 0;font-size:22px;color:var(--text-primary)}
+.payroll-intro p,.payroll-card .workspace-card-heading p{margin:4px 0;color:var(--text-muted);font-size:13px}
+.payroll-tabs{display:flex;gap:8px;border-bottom:1px solid var(--border-color);overflow-x:auto}
+.payroll-tabs button{border:0;background:transparent;color:var(--text-muted);padding:11px 14px;border-bottom:2px solid transparent;white-space:nowrap;cursor:pointer}
+.payroll-tabs button.active{color:var(--text-primary);border-bottom-color:var(--accent,#2563eb);font-weight:650}
+.payroll-tabs small{margin-left:5px}
+.payroll-card{padding:18px}
+.payroll-staff-select,.payroll-form label,.payroll-create label{display:grid;gap:6px;color:var(--text-secondary);font-size:12px;font-weight:600}
+.payroll-staff-select{max-width:520px}
+.payroll-staff-select select,.payroll-form input,.payroll-form select,.payroll-create input,.payroll-actions input{width:100%;min-height:40px;border:1px solid var(--border-color);border-radius:8px;background:var(--surface,#fff);color:var(--text-primary);padding:8px 10px}
+.payroll-current{display:grid;gap:3px;padding:14px;margin:14px 0;border:1px solid var(--border-color);border-radius:10px;max-width:520px}
+.payroll-current span,.payroll-current small{font-size:12px;color:var(--text-muted)}
+.payroll-current strong{font-size:22px;color:var(--text-primary)}
+.payroll-form{border-top:1px solid var(--border-color);margin-top:18px;padding-top:16px;display:grid;gap:12px}
+.payroll-form h3{margin:0;font-size:15px;color:var(--text-primary)}
+.payroll-form-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.payroll-form .workspace-primary{justify-self:start}
+.payroll-check{display:flex!important;align-items:center;gap:8px!important}
+.payroll-check input{width:auto!important;min-height:0}
+.payroll-create{display:flex;align-items:end;gap:12px;margin-bottom:16px}
+.payroll-create label{min-width:180px}
+.payroll-note{display:flex;gap:10px;align-items:flex-start;padding:12px;border-radius:9px;background:var(--surface-secondary,rgba(127,127,127,.08));color:var(--text-muted);font-size:12px;line-height:1.5}
+.payroll-note svg{flex:0 0 auto;margin-top:1px}
+.payroll-modal{width:min(980px,calc(100vw - 28px));max-height:90vh;overflow:auto}
+.payroll-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
+.payroll-totals div{display:grid;gap:4px;padding:12px;border:1px solid var(--border-color);border-radius:9px}
+.payroll-totals small{font-size:11px;color:var(--text-muted)}
+.payroll-totals strong{font-size:16px;color:var(--text-primary)}
+.payroll-payslip{margin:14px 0;padding:16px;border:1px solid var(--border-color);border-radius:10px;break-inside:avoid}
+.payroll-payslip h3{margin:0 0 3px;font-size:15px}
+.payroll-payslip>small{color:var(--text-muted);font-size:11px}
+.payroll-slip-grid{display:grid;grid-template-columns:1fr auto;gap:8px;padding-top:12px;margin-top:12px;border-top:1px solid var(--border-color);font-size:12px}
+.payroll-slip-grid span{color:var(--text-muted)}
+.payroll-slip-grid strong{color:var(--text-primary);text-align:right}
+.payroll-actions{display:flex;align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:8px;margin-top:18px}
+.payroll-actions input{max-width:220px}
+@media(max-width:720px){.payroll-intro{align-items:flex-start;flex-direction:column}.payroll-form-grid{grid-template-columns:1fr}.payroll-create{align-items:stretch;flex-direction:column}.payroll-totals{grid-template-columns:1fr}.payroll-modal{max-height:calc(100vh - 16px)}}
+@media print{body *{visibility:hidden!important}.payroll-modal,.payroll-modal *{visibility:visible!important}.payroll-modal{position:absolute!important;inset:0!important;width:100%!important;max-height:none!important;overflow:visible!important;box-shadow:none!important}.payroll-actions,.workspace-modal-heading>button{display:none!important}.payroll-payslip{page-break-inside:avoid}}

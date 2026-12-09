@@ -38,6 +38,9 @@ const PERMISSION_LABELS: Record<string, string> = {
   "academics:write": "Manage academics and marks",
   "finance:read": "View finance",
   "finance:write": "Manage finance",
+  "staff:payroll:read": "View confidential payroll",
+  "staff:payroll:manage": "Prepare and manage payroll",
+  "staff:payroll:approve": "Approve payroll runs",
   "reports:read": "View reports",
   "portal:self:read": "View own portal information",
 };
