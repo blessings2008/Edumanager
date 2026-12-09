@@ -265,8 +265,25 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       }
       return reply.code(401).send({ error: "Unauthorized", message: "The student ID number or Parent Access Code is incorrect." });
     }
+    const sessionReader = dependencies.readParentPortalSession;
+    if (!sessionReader) {
+      try { await dependencies.revokeParentPortalSession?.(sessionHash); } catch { /* Best-effort cleanup of an unissued session. */ }
+      return reply.code(503).send({ error: "Service Unavailable", message: "Parent portal records are temporarily unavailable." });
+    }
+    let portalData: unknown | null;
+    try {
+      portalData = await sessionReader(sessionHash);
+    } catch (error) {
+      request.log.error({ err: error }, "Parent portal dashboard lookup after verification failed");
+      try { await dependencies.revokeParentPortalSession?.(sessionHash); } catch { /* Best-effort cleanup of an unissued session. */ }
+      return reply.code(503).send({ error: "Service Unavailable", message: "Parent portal records are temporarily unavailable." });
+    }
+    if (!isRecord(portalData) || !isRecord(portalData.student) || !isRecord(portalData.fees) || !Array.isArray(portalData.results)) {
+      try { await dependencies.revokeParentPortalSession?.(sessionHash); } catch { /* Best-effort cleanup of an unissued session. */ }
+      return reply.code(503).send({ error: "Service Unavailable", message: "Parent portal records are temporarily unavailable." });
+    }
     reply.header("Set-Cookie", `edumanager_parent_session=${sessionToken}; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/parent; Max-Age=28800`);
-    return { data: { student: verified.student, fees: verified.fees, results: verified.results } };
+    return { data: portalData };
   });
 
 

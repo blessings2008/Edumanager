@@ -3,8 +3,8 @@ import type { FormEvent } from "react";
 import { CalendarRange, CheckCircle2, Clock3, Plus, RefreshCw, ShieldCheck } from "lucide-react";
 import { supabase } from "./supabase";
 
-type AcademicYear = { id: string; name: string; status: string };
-type SchoolClass = { id: string; name: string; stream: string | null; status: string };
+type AcademicYear = { id: string; name: string; status: string; starts_on?: string | null; ends_on?: string | null };
+type SchoolClass = { id: string; name: string; stream: string | null; status: string; academic_year_id?: string };
 type Schedule = {
   id: string;
   schedule_number: string;
@@ -36,6 +36,21 @@ const scheduleTypes: Record<string,string> = {
   other: "Other schedule",
 };
 
+function scheduleDatesOverlap(
+  first: Pick<Schedule, "effective_from" | "effective_to">,
+  second: Pick<Schedule, "effective_from" | "effective_to">,
+) {
+  return (!first.effective_to || !second.effective_from || first.effective_to >= second.effective_from)
+    && (!second.effective_to || !first.effective_from || second.effective_to >= first.effective_from);
+}
+function lessonTimesOverlap(first: Pick<ScheduleEntry, "start_time" | "end_time">, second: Pick<ScheduleEntry, "start_time" | "end_time">) {
+  return first.start_time.slice(0, 5) < second.end_time.slice(0, 5)
+    && first.end_time.slice(0, 5) > second.start_time.slice(0, 5);
+}
+function sameResource(first: string | null | undefined, second: string | null | undefined) {
+  return Boolean(first?.trim() && second?.trim() && first.trim().toLocaleLowerCase() === second.trim().toLocaleLowerCase());
+}
+
 export default function SchoolSchedules({ schoolId, years, classes, canManage }: {
   schoolId: string; years: AcademicYear[]; classes: SchoolClass[]; canManage: boolean;
 }) {
@@ -63,7 +78,14 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
     .filter((entry) => entry.schedule_id === selectedSchedule?.id)
     .sort((a,b) => a.day_of_week - b.day_of_week || a.start_time.localeCompare(b.start_time)),
   [entries, selectedSchedule?.id]);
-  const activeClasses = classes.filter((item) => item.status === "active");
+  const activeClasses = useMemo(() => classes.filter((item) => item.status === "active"
+    && item.academic_year_id === selectedSchedule?.academic_year_id), [classes, selectedSchedule?.academic_year_id]);
+
+  useEffect(() => {
+    if (!activeClasses.some((item) => item.id === entryDraft.class_id)) {
+      setEntryDraft((current) => ({ ...current, class_id: activeClasses[0]?.id ?? "" }));
+    }
+  }, [activeClasses, selectedSchedule?.id]);
 
   async function load() {
     if (!supabase) { setError("Schedule storage is not configured."); setLoading(false); return; }
@@ -93,6 +115,15 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
     if (!scheduleDraft.name.trim() || !scheduleDraft.academic_year_id) {
       setError("Enter a schedule name and select an academic year."); return;
     }
+    if (scheduleDraft.effective_from && scheduleDraft.effective_to
+      && scheduleDraft.effective_to < scheduleDraft.effective_from) {
+      setError("The schedule end date cannot be earlier than its start date."); return;
+    }
+    const selectedYear = years.find((year) => year.id === scheduleDraft.academic_year_id);
+    if ((scheduleDraft.effective_from && selectedYear?.starts_on && scheduleDraft.effective_from < selectedYear.starts_on)
+      || (scheduleDraft.effective_to && selectedYear?.ends_on && scheduleDraft.effective_to > selectedYear.ends_on)) {
+      setError("The schedule's effective dates must stay within the selected academic year."); return;
+    }
     setBusy(true); setError(""); setNotice("");
     const { data, error: insertError } = await supabase.from("school_schedules").insert({
       school_id: schoolId,
@@ -115,20 +146,36 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
   async function createEntry(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !canManage || !selectedSchedule) return;
-    if (!entryDraft.class_id || !entryDraft.subject.trim()) { setError("Select a class and enter a subject."); return; }
+    if (!activeClasses.some((item) => item.id === entryDraft.class_id) || !entryDraft.subject.trim()) {
+      setError("Select a class belonging to the selected schedule's academic year and enter a subject."); return;
+    }
     if (entryDraft.end_time <= entryDraft.start_time) { setError("The end time must be after the start time."); return; }
+    if (selectedSchedule.status !== "draft") {
+      setError("Only draft schedules can be changed. Create a new draft schedule to make timetable updates."); return;
+    }
     const start = entryDraft.start_time;
     const end = entryDraft.end_time;
-    const sameDay = selectedEntries.filter((entry) => entry.day_of_week === Number(entryDraft.day_of_week));
-    const overlaps = sameDay.some((entry) => {
-      const overlapsTime = start < entry.end_time.slice(0,5) && end > entry.start_time.slice(0,5);
-      if (!overlapsTime) return false;
-      const sameClass = entry.class_id === entryDraft.class_id;
-      const sameTeacher = Boolean(entryDraft.teacher_name.trim()) && entry.teacher_name?.toLowerCase() === entryDraft.teacher_name.trim().toLowerCase();
-      const sameRoom = Boolean(entryDraft.room.trim()) && entry.room?.toLowerCase() === entryDraft.room.trim().toLowerCase();
-      return sameClass || sameTeacher || sameRoom;
+    const candidate = {
+      class_id: entryDraft.class_id,
+      day_of_week: Number(entryDraft.day_of_week),
+      start_time: start,
+      end_time: end,
+      teacher_name: entryDraft.teacher_name.trim() || null,
+      room: entryDraft.room.trim() || null,
+    };
+    const overlaps = entries.some((entry) => {
+      if (entry.day_of_week !== candidate.day_of_week || !lessonTimesOverlap(candidate, entry)) return false;
+      const otherSchedule = schedules.find((schedule) => schedule.id === entry.schedule_id);
+      if (!otherSchedule || otherSchedule.status === "archived"
+        || !scheduleDatesOverlap(selectedSchedule, otherSchedule)) return false;
+      return entry.class_id === candidate.class_id
+        || sameResource(entry.teacher_name, candidate.teacher_name)
+        || sameResource(entry.room, candidate.room);
     });
-    if (overlaps) { setError("That time overlaps an existing lesson for the same class, teacher or room."); return; }
+    if (overlaps) {
+      setError("That time conflicts with another timetable during the same effective dates for this class, teacher or room.");
+      return;
+    }
 
     setBusy(true); setError(""); setNotice("");
     const { data, error: insertError } = await supabase.from("schedule_entries").insert({
@@ -154,6 +201,19 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
   async function publishSchedule() {
     if (!supabase || !canManage || !selectedSchedule) return;
     if (!selectedEntries.length) { setError("Add at least one schedule entry before publishing."); return; }
+    const hasConflicts = selectedEntries.some((entry) => entries.some((other) => {
+      if (other.id === entry.id || other.day_of_week !== entry.day_of_week || !lessonTimesOverlap(entry, other)) return false;
+      const otherSchedule = schedules.find((schedule) => schedule.id === other.schedule_id);
+      if (!otherSchedule || otherSchedule.status === "archived"
+        || !scheduleDatesOverlap(selectedSchedule, otherSchedule)) return false;
+      return entry.class_id === other.class_id
+        || sameResource(entry.teacher_name, other.teacher_name)
+        || sameResource(entry.room, other.room);
+    }));
+    if (hasConflicts) {
+      setError("This timetable has a class, teacher or room conflict with another schedule covering the same dates. Resolve the conflict before publishing.");
+      return;
+    }
     setBusy(true); setError(""); setNotice("");
     const { error: updateError } = await supabase.from("school_schedules")
       .update({ status: "published" }).eq("id", selectedSchedule.id).eq("school_id", schoolId);
@@ -202,7 +262,7 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
         {selectedSchedule && <section className="workspace-card schedule-detail-card">
           <div className="schedule-detail-heading"><div><span className="workspace-eyebrow">PERMANENT SCHEDULE NUMBER</span><h3>{selectedSchedule.name}</h3><p>{scheduleTypes[selectedSchedule.schedule_type] ?? selectedSchedule.schedule_type} · {years.find((year) => year.id === selectedSchedule.academic_year_id)?.name ?? "Academic year"}</p></div><span className="schedule-number">{selectedSchedule.schedule_number}</span></div>
           <div className="schedule-meta"><span>Status: <strong>{selectedSchedule.status}</strong></span><span>Effective: <strong>{selectedSchedule.effective_from || "Not set"} – {selectedSchedule.effective_to || "Not set"}</strong></span><span><strong>{selectedEntries.length}</strong> entries</span></div>
-          <div className="schedule-entries-heading"><div><h4>Schedule entries</h4><p>Each lesson has its own reference number.</p></div>{canManage && <button className="workspace-primary compact" onClick={() => { setError(""); setShowEntryForm((value) => !value); }}><Plus size={15}/>{showEntryForm ? "Close" : "Add lesson"}</button>}</div>
+          <div className="schedule-entries-heading"><div><h4>Schedule entries</h4><p>Each lesson has its own reference number.</p></div>{canManage && selectedSchedule.status === "draft" && <button className="workspace-primary compact" onClick={() => { setError(""); setShowEntryForm((value) => !value); }}><Plus size={15}/>{showEntryForm ? "Close" : "Add lesson"}</button>}</div>
           {showEntryForm && <form className="schedule-entry-form" onSubmit={createEntry}>
             <label>Class<select value={entryDraft.class_id} onChange={(event) => setEntryDraft({ ...entryDraft, class_id: event.target.value })} required>{activeClasses.map((item) => <option key={item.id} value={item.id}>{className(item.id)}</option>)}</select></label>
             <label>Day<select value={entryDraft.day_of_week} onChange={(event) => setEntryDraft({ ...entryDraft, day_of_week: event.target.value })}>{weekdays.map((day,index) => <option key={day} value={index+1}>{day}</option>)}</select></label>

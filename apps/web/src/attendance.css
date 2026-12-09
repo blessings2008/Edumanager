@@ -67,3 +67,13 @@
 .attendance-connectivity .online,.attendance-connectivity .offline{padding:5px 8px;border-radius:20px;font-weight:700}
 .attendance-connectivity .online{background:#edf8f1;color:#28724c}
 .attendance-connectivity .offline{background:#fff4e8;color:#98651e}
+
+.attendance-alert-notice{display:flex;align-items:flex-start;gap:9px;padding:12px 14px;border:1px solid #e8e5d9;border-radius:10px;background:#fbfaf6;color:#6e6755;font-size:12px;line-height:1.55}
+.attendance-alert-notice svg{flex:0 0 auto;margin-top:1px}
+.attendance-channel-pill,.attendance-alert-status{display:inline-flex;align-items:center;border-radius:20px;padding:5px 8px;font-size:10px;font-weight:700;text-transform:capitalize;white-space:nowrap}
+.attendance-channel-pill{background:#f0f3f7;color:#526174}
+.attendance-alert-status.pending_review{background:#fff4e5;color:#98651e}
+.attendance-alert-status.missing_contact{background:#fceeee;color:#a53e3e}
+.attendance-alert-status.cancelled{background:#f0f1f2;color:#66717d}
+.attendance-alert-status.sent{background:#eaf6ee;color:#28724c}
+.attendance-alert-status.failed{background:#fceeee;color:#a53e3e}

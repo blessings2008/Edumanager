@@ -91,16 +91,22 @@ test("parent access verification fails closed when no trusted verifier is config
   }
 });
 
-test("parent access verifier receives hashed credentials and issues a short-lived HttpOnly session", async () => {
+test("parent access verification returns the full dashboard after creating a short-lived HttpOnly session", async () => {
   const calls: Array<{ studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }> = [];
+  let readHash = "";
   const app = buildApp(config, false, {
     verifyParentAccess: async (input) => {
       calls.push(input);
+      return { verified: true };
+    },
+    readParentPortalSession: async (sessionHash) => {
+      readHash = sessionHash;
       return {
-        verified: true,
         student: { name: "Example Student", studentIdNumber: "STU-001", schoolName: "Example School" },
-        fees: { currency: "MWK", outstanding: null, totalPaid: null, payments: [], available: false },
-        results: [],
+        fees: { currency: "MWK", totalBilled: 95000, outstanding: 70000, totalPaid: 25000, payments: [], invoices: [], available: true },
+        results: [{ examination: "Term 1", subjects: [] }],
+        notices: [{ title: "School opens", body: "Monday", category: "general", pinned: true, publishedAt: "2026-01-01" }],
+        resultsAvailable: true,
       };
     },
   });
@@ -112,6 +118,7 @@ test("parent access verifier receives hashed credentials and issues a short-live
     });
     assert.equal(response.statusCode, 200);
     assert.equal(response.headers["cache-control"], "no-store");
+    assert.equal(response.headers.pragma, "no-cache");
     assert.match(String(response.headers["set-cookie"] || ""), /^edumanager_parent_session=[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Lax; Path=\/api\/v1\/parent; Max-Age=28800$/);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].studentIdNumber, "STU-001");
@@ -119,7 +126,31 @@ test("parent access verifier receives hashed credentials and issues a short-live
     assert.notEqual(calls[0].codeHash, "123456");
     assert.match(calls[0].attemptKey, /^[0-9a-f]{64}$/);
     assert.match(calls[0].sessionHash, /^[0-9a-f]{64}$/);
-    assert.equal(response.json().data.student.name, "Example Student");
+    assert.equal(readHash, calls[0].sessionHash);
+    assert.equal(response.json().data.fees.totalBilled, 95000);
+    assert.equal(response.json().data.results[0].examination, "Term 1");
+    assert.equal(response.json().data.notices[0].title, "School opens");
+  } finally {
+    await app.close();
+  }
+});
+
+test("parent verification revokes the new session and fails closed if dashboard lookup is unavailable", async () => {
+  let revokedHash = "";
+  const app = buildApp(config, false, {
+    verifyParentAccess: async () => ({ verified: true }),
+    readParentPortalSession: async () => null,
+    revokeParentPortalSession: async (sessionHash) => { revokedHash = sessionHash; return true; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/parent/access/verify",
+      payload: { studentIdNumber: "STU-001", accessCode: "123456" },
+    });
+    assert.equal(response.statusCode, 503);
+    assert.match(revokedHash, /^[0-9a-f]{64}$/);
+    assert.equal(response.headers["set-cookie"], undefined);
   } finally {
     await app.close();
   }

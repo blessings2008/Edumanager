@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
-import { AlertCircle, CheckCircle2, CircleDollarSign, FilePlus2, RefreshCw, ReceiptText, Wallet } from "lucide-react";
+import { AlertCircle, CheckCircle2, CircleDollarSign, Download, FilePlus2, RefreshCw, ReceiptText, Wallet } from "lucide-react";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
 type StudentOption = { id: string; student_id_number: string; first_name: string; last_name: string; other_names?: string | null };
 type YearOption = { id: string; name: string; status: string };
 type ClassOption = { id: string; name: string; academic_year_id?: string };
+type EnrolmentOption = { id: string; student_id: string; class_id: string; academic_year_id: string; status: string };
 type FeeCategory = { id: string; code: string; name: string; description: string; is_active: boolean };
 type FeeStructure = { id: string; academic_year_id: string; class_id: string | null; category_id: string; name: string; amount: number; currency_code: string; due_date: string | null; is_mandatory: boolean; status: string };
 type Invoice = {
@@ -32,9 +33,9 @@ function schoolToday() {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
-export default function Finance({ schoolId, accessToken, canRead, canWrite, students, years, classes }: {
+export default function Finance({ schoolId, accessToken, canRead, canWrite, students, years, classes, enrolments }: {
   schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean;
-  students: StudentOption[]; years: YearOption[]; classes: ClassOption[];
+  students: StudentOption[]; years: YearOption[]; classes: ClassOption[]; enrolments: EnrolmentOption[];
 }) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
   const [invoiceSearch, setInvoiceSearch] = useState("");
@@ -80,6 +81,11 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   const [adjustmentReason, setAdjustmentReason] = useState("");
 
   const activeYear = useMemo(() => years.find(year => year.status === "active") ?? years[0], [years]);
+  const applicableStructures = useMemo(() => structures.filter(item => item.status === "active"
+    && item.academic_year_id === selectedYear
+    && (!item.class_id || enrolments.some(enrolment => enrolment.student_id === selectedStudent
+      && enrolment.class_id === item.class_id && enrolment.academic_year_id === selectedYear && enrolment.status === "active"))),
+  [structures, enrolments, selectedStudent, selectedYear]);
 
   const filteredInvoices = useMemo(() => {
     const query = invoiceSearch.trim().toLocaleLowerCase();
@@ -98,6 +104,31 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     });
   }, [invoices, students, invoiceSearch, invoiceFilter]);
 
+
+  function exportInvoicesCsv() {
+    const csvCell = (value: string | number) => { const raw=String(value); const safe=typeof value==="string"&&["=","+","-","@"].includes(raw.trimStart().charAt(0))?"\u0027"+raw:raw; return `"${safe.replaceAll('"', '""')}"`; };
+    const rows = [
+      ["Invoice number","Student","Student ID","Issue date","Due date","Currency","Total billed","Paid","Outstanding","Status"],
+      ...filteredInvoices.map(invoice => {
+        const student = students.find(item => item.id === invoice.student_id);
+        const status = invoice.outstanding_balance <= 0 ? "paid"
+          : invoice.due_date && invoice.due_date < schoolToday() ? "overdue" : "outstanding";
+        return [invoice.invoice_number,studentName(student),student?.student_id_number ?? invoice.student_id,
+          invoice.issue_date,invoice.due_date ?? "",invoice.currency_code,invoice.invoice_total,
+          invoice.paid_total,invoice.outstanding_balance,status];
+      }),
+    ];
+    const csv = "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `edumanager-invoices-${schoolToday()}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  }
 
   const loadInvoices = useCallback(async () => {
     if (!canRead) { setInvoices([]); setLoading(false); return; }
@@ -247,9 +278,12 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   async function createDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setActionError(""); setNotice("");
     const parsedAmount = Number(amount);
-    const selectedStructure = structures.find(structure => structure.id === selectedStructureId && structure.academic_year_id === selectedYear && structure.status === "active");
+    const selectedStructure = applicableStructures.find(structure => structure.id === selectedStructureId);
     if (!selectedStudent || !selectedYear || !description.trim() || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
       setBusy(false); setActionError("Complete the student, academic year, description and amount."); return;
+    }
+    if (selectedStructureId && !selectedStructure) {
+      setBusy(false); setActionError("That fee structure does not apply to the student's active class placement in the selected academic year. Select a valid structure or use a manual fee line."); return;
     }
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/invoices`, {
@@ -399,7 +433,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     </section>}
 
     <section className="workspace-card finance-invoice-card">
-      <div className="workspace-card-heading"><div><h2>Student invoices</h2><p>Issued invoices and their live outstanding balances</p></div><div className="finance-heading-actions"><button className="workspace-secondary" onClick={() => setShowFeeSetup(value => !value)}>Fee setup</button><button className="workspace-secondary" onClick={() => void loadInvoices()} disabled={loading}><RefreshCw size={14} /> Refresh</button>{canWrite && <button className="workspace-primary compact" onClick={() => { setActionError(""); setShowCreate(value => !value); setSelectedYear(activeYear?.id ?? ""); }}><FilePlus2 size={15} /> Create invoice</button>}</div></div>
+      <div className="workspace-card-heading"><div><h2>Student invoices</h2><p>Issued invoices and their live outstanding balances</p></div><div className="finance-heading-actions"><button className="workspace-secondary" onClick={exportInvoicesCsv} disabled={filteredInvoices.length===0}><Download size={14}/> Export CSV</button><button className="workspace-secondary" onClick={() => setShowFeeSetup(value => !value)}>Fee setup</button><button className="workspace-secondary" onClick={() => void loadInvoices()} disabled={loading}><RefreshCw size={14} /> Refresh</button>{canWrite && <button className="workspace-primary compact" onClick={() => { setActionError(""); setShowCreate(value => !value); setSelectedYear(activeYear?.id ?? ""); }}><FilePlus2 size={15} /> Create invoice</button>}</div></div>
       {!canWrite && <p className="finance-read-only-note">You have read-only finance access.</p>}
       {loading ? <div className="workspace-loading"><span className="loading-spinner" />Loading invoices…</div>
         : loadError ? <div className="workspace-error"><strong>Finance records unavailable</strong><p>{loadError}</p><button onClick={() => void loadInvoices()}>Try again</button></div>
@@ -417,9 +451,10 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     {showCreate && <section className="workspace-card finance-form-card"><div className="workspace-card-heading"><div><h2>Create a fee invoice</h2><p>Start with a draft. Review it before issuing it to the student account.</p></div><button className="workspace-secondary" onClick={() => setShowCreate(false)}>Close</button></div>
       {(!students.length || !years.length) ? <p className="finance-read-only-note">An active student and academic year are required. Make sure your account has student-record access and the school has completed its academic setup.</p>
         : <form className="finance-form" onSubmit={createDraft}>
-          <label>Student<select required value={selectedStudent} onChange={event => setSelectedStudent(event.target.value)}><option value="">Select student</option>{students.filter(student => student).map(student => <option key={student.id} value={student.id}>{studentName(student)} · {student.student_id_number}</option>)}</select></label>
+          <label>Student<select required value={selectedStudent} onChange={event => { setSelectedStudent(event.target.value); setSelectedStructureId(""); }}><option value="">Select student</option>{students.filter(student => student).map(student => <option key={student.id} value={student.id}>{studentName(student)} · {student.student_id_number}</option>)}</select></label>
           <label>Academic year<select required value={selectedYear} onChange={event => { setSelectedYear(event.target.value); setSelectedStructureId(""); }}><option value="">Select year</option>{years.filter(year => ["active", "planned"].includes(year.status)).map(year => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label>
-          <label>Fee structure (optional)<select value={selectedStructureId} onChange={event => { const id = event.target.value; setSelectedStructureId(id); const selected = structures.find(item => item.id === id); if (selected) { setDescription(selected.name); setAmount(String(selected.amount)); } }}><option value="">Manual fee line</option>{structures.filter(item => item.status === "active" && item.academic_year_id === selectedYear).map(item => <option key={item.id} value={item.id}>{item.name} · {(item.class_id ? classes.find(entry => entry.id === item.class_id)?.name ?? "Class-specific" : "All classes")} · {formatMoney(item.amount, item.currency_code)}</option>)}</select></label>
+          <label>Fee structure (optional)<select value={selectedStructureId} onChange={event => { const id = event.target.value; setSelectedStructureId(id); const selected = structures.find(item => item.id === id); if (selected) { setDescription(selected.name); setAmount(String(selected.amount)); } }}><option value="">Manual fee line</option>{applicableStructures.map(item => <option key={item.id} value={item.id}>{item.name} · {(item.class_id ? classes.find(entry => entry.id === item.class_id)?.name ?? "Class-specific" : "All classes")} · {formatMoney(item.amount, item.currency_code)}</option>)}</select></label>
+          <small className="finance-read-only-note">Class-specific fee structures are shown only when the selected student has an active class placement in this academic year.</small>
           <label>Fee description<input required maxLength={200} value={description} onChange={event => { setDescription(event.target.value); setSelectedStructureId(""); }} /></label>
           <label>Amount ({currency})<input required type="number" min="0.01" step="0.01" value={amount} onChange={event => { setAmount(event.target.value); setSelectedStructureId(""); }} placeholder="e.g. 125000" /></label>
           <label>Due date (optional)<input type="date" value={dueDate} onChange={event => setDueDate(event.target.value)} /></label>
