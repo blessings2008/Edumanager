@@ -82,6 +82,6 @@
 .auth-button:focus-visible,.auth-text-button:focus-visible,.password-toggle:focus-visible{outline:3px solid #a8d9cd;outline-offset:3px}
 .auth-form-panel label{line-height:1.45}
 .auth-alert{overflow-wrap:anywhere}
-@media(min-width:761px){.auth-card{min-height:630px}.auth-visual{padding:44px 46px}.auth-form-panel{padding:clamp(42px,5vw,68px)}}
+@media(min-width:761px){.auth-card:not(.account-card){min-height:630px}.auth-visual{padding:44px 46px}.auth-form-panel{padding:clamp(42px,5vw,68px)}}
 @media(max-width:760px){.auth-page{min-height:100dvh;justify-content:center;padding:20px 14px}.auth-card{width:min(100%,500px);border-radius:18px}.auth-form-panel{padding:28px 24px 30px}.mobile-brand{margin-bottom:30px}}
 @media(max-width:420px){.auth-page{padding:12px}.auth-card{border-radius:15px}.auth-form-panel{padding:23px 18px 25px}.auth-form-panel h2{font-size:23px}.auth-description{font-size:12px;line-height:1.65}.auth-input-wrap{height:46px}.auth-button{height:47px}}
