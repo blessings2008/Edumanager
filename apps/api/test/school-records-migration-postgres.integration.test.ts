@@ -294,6 +294,13 @@ VALUES ('${termA}','${schoolA}','${yearA}','Term 1','2026-01-01','2026-06-30','a
 INSERT INTO public.guardians (id, school_id, full_name, phone, email) VALUES
   ('${guardianA}', '${schoolA}', 'Guardian A', '+265888000111', 'guardian@example.test');
 UPDATE public.academic_years SET status='active' WHERE id='${yearA}';
+
+INSERT INTO public.student_guardians (school_id,student_id,guardian_id,relationship,is_primary,can_receive_sms)
+VALUES ('${schoolA}','${studentA}','${guardianA}','Parent',true,true);
+INSERT INTO public.class_enrolments (school_id,student_id,class_id,academic_year_id,start_date,status)
+VALUES ('${schoolA}','${studentA}','${classA}','${yearA}','2026-01-01','active');
+`);
+
   // Leave policies and balances must be tenant-scoped, reserve pending days,
   // deduct only approved paid leave, and reject requests above available balance.
   runPsql(`
@@ -371,11 +378,7 @@ SELECT * FROM public.get_school_staff_leave_balances('${schoolA}');
 COMMIT;
 `, true);
 
-INSERT INTO public.student_guardians (school_id,student_id,guardian_id,relationship,is_primary,can_receive_sms)
-VALUES ('${schoolA}','${studentA}','${guardianA}','Parent',true,true);
-INSERT INTO public.class_enrolments (school_id,student_id,class_id,academic_year_id,start_date,status)
-VALUES ('${schoolA}','${studentA}','${classA}','${yearA}','2026-01-01','active');
-`);
+
 
   // Guardian changes must be atomic, tenant-scoped, audited and revoke parent
   // access when a guardian is removed from the student's linked contacts.
