@@ -1653,10 +1653,12 @@ COMMIT;
 
   const payrollTableGrants = runPsql(`
 SELECT has_table_privilege('authenticated','public.school_staff_compensation','SELECT')::text || ':' ||
+  has_table_privilege('authenticated','public.school_staff_pay_items','SELECT')::text || ':' ||
   has_table_privilege('authenticated','public.school_payroll_runs','SELECT')::text || ':' ||
-  has_table_privilege('authenticated','public.school_payroll_run_lines','SELECT')::text;
+  has_table_privilege('authenticated','public.school_payroll_run_lines','SELECT')::text || ':' ||
+  has_table_privilege('authenticated','public.payroll_statutory_rules','UPDATE')::text;
 `);
-  assert.equal(payrollTableGrants.split("\n").at(-1),"false:false:false",
+  assert.equal(payrollTableGrants.split("\n").at(-1),"false:false:false:false:false",
     "Payroll tables are not directly accessible to authenticated clients");
   runPsql(`
 BEGIN;
