@@ -16,7 +16,7 @@ begin
     raise exception 'Random numeric code length must be between 4 and 18 digits';
   end if;
   loop
-    digits := regexp_replace(encode(gen_random_bytes(32), 'hex'), '[^0-9]', '', 'g');
+    digits := regexp_replace(replace(gen_random_uuid()::text, '-', ''), '[^0-9]', '', 'g');
     if length(digits) >= p_digits then
       return substr(digits, 1, p_digits);
     end if;
