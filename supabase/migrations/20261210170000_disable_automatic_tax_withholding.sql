@@ -100,7 +100,7 @@ begin
         round(sum(case when i.item_type='employer_contribution' then i.amount * greatest(0,least(period_end,coalesce(i.effective_to,period_end),s.active_to)-greatest(p_period_start,i.effective_from,s.active_from)+1)::numeric / extract(day from period_end)::numeric else 0 end),2) as employer_contributions,
         jsonb_agg(jsonb_build_object('name',i.item_name,'type',i.item_type,'amount',
           round(i.amount * greatest(0,least(period_end,coalesce(i.effective_to,period_end),s.active_to)-greatest(p_period_start,i.effective_from,s.active_from)+1)::numeric / extract(day from period_end)::numeric,2),
-          'amount_type','monthly_prorated')) filter(where i.id is not null) as details
+          'effective',true)) filter(where i.id is not null) as details
       from public.school_staff_pay_items i
       where i.school_id=p_school_id and i.membership_id=s.membership_id and i.is_active
         and i.effective_from<=period_end and (i.effective_to is null or i.effective_to>=p_period_start)
