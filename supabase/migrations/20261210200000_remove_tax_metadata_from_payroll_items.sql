@@ -2,9 +2,8 @@
 -- directly; EduManager does not calculate taxable pay or withhold income tax.
 
 drop function if exists public.save_school_staff_pay_item(uuid,uuid,uuid,text,text,numeric,boolean,date,date,boolean);
-alter table public.school_staff_pay_items drop column if exists taxable;
-
 drop function if exists public.get_school_staff_pay_items(uuid,uuid);
+alter table public.school_staff_pay_items drop column if exists taxable;
 create function public.get_school_staff_pay_items(p_school_id uuid,p_membership_id uuid)
 returns table(id uuid,item_name text,item_type text,amount numeric,effective_from date,effective_to date,is_active boolean)
 language plpgsql stable security definer
