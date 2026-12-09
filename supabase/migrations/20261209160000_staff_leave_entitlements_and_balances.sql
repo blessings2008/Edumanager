@@ -117,7 +117,9 @@ declare
   earned numeric:=0;
   credits numeric:=0;
   reserved numeric:=0;
+  prior_remaining numeric:=0;
   months_earned integer;
+  prior_year_start date;
 begin
   select * into policy_row from public.school_staff_leave_policies p
   where p.school_id=p_school_id and p.leave_type=p_leave_type and p.is_active and p.is_paid;
@@ -130,6 +132,20 @@ begin
       (extract(year from age(date_trunc('month',p_as_of),date_trunc('month',p_year_start)))::integer*12)
       + extract(month from age(date_trunc('month',p_as_of),date_trunc('month',p_year_start)))::integer + 1));
     earned:=round(policy_row.annual_entitlement*months_earned/12.0,2);
+  end if;
+
+  prior_year_start:=(p_year_start - interval '1 year')::date;
+  if policy_row.carry_forward_limit>0 then
+    select greatest(0,policy_row.annual_entitlement + coalesce(sum(t.quantity),0)) into prior_remaining
+    from public.school_staff_leave_balance_transactions t
+    where t.school_id=p_school_id and t.membership_id=p_membership_id
+      and t.leave_type=p_leave_type and t.leave_year_start=prior_year_start;
+    if policy_row.accrual_method='monthly' then
+      prior_remaining:=greatest(0,policy_row.annual_entitlement + coalesce(prior_remaining-policy_row.annual_entitlement,0));
+    end if;
+    if policy_row.carry_forward_expiry_months=0 or p_as_of<=((p_year_start + interval '1 month' * policy_row.carry_forward_expiry_months)::date) then
+      earned:=earned+least(policy_row.carry_forward_limit,prior_remaining);
+    end if;
   end if;
 
   select coalesce(sum(t.quantity),0) into credits
@@ -458,7 +474,7 @@ insert into public.school_staff_leave_balance_transactions(
 )
 select r.school_id,r.membership_id,r.leave_type,private.staff_leave_year_start(r.school_id,r.start_date),
   'leave_deduction',-private.staff_leave_days(r.start_date,r.end_date,p.count_weekends),r.id,
-  'Historical approved leave request',coalesce(r.reviewed_by,r.membership_id)
+  'Historical approved leave request',coalesce(r.reviewed_by,m.user_id)
 from public.school_staff_leave_requests r
 join public.school_staff_leave_policies p on p.school_id=r.school_id and p.leave_type=r.leave_type and p.is_active and p.is_paid
 where r.status='approved' and private.staff_leave_year_start(r.school_id,r.start_date)=private.staff_leave_year_start(r.school_id,r.end_date)
