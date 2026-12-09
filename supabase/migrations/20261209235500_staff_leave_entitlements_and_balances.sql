@@ -159,8 +159,14 @@ begin
       +extract(month from age(date_trunc('month',p_as_of),date_trunc('month',p_year_start)))::integer+1));
     earned:=round(policy_row.annual_entitlement*months_earned/12.0,2);
   end if;
-  select coalesce(sum(t.quantity),0) into credits from public.school_staff_leave_balance_transactions t
-  where t.school_id=p_school_id and t.membership_id=p_membership_id and t.leave_type=p_leave_type and t.leave_year_start=p_year_start;
+  select coalesce(sum(case
+    when t.transaction_type='carry_forward'
+      and policy_row.carry_forward_expiry_months>0
+      and p_as_of>(p_year_start + interval '1 month'*policy_row.carry_forward_expiry_months)::date
+    then 0 else t.quantity end),0) into credits
+  from public.school_staff_leave_balance_transactions t
+  where t.school_id=p_school_id and t.membership_id=p_membership_id
+    and t.leave_type=p_leave_type and t.leave_year_start=p_year_start;
   select coalesce(sum(private.staff_leave_days(r.start_date,r.end_date,policy_row.count_weekends)),0) into reserved
   from public.school_staff_leave_requests r where r.school_id=p_school_id and r.membership_id=p_membership_id
     and r.leave_type=p_leave_type and r.status='pending' and r.id is distinct from p_exclude_request
@@ -202,6 +208,15 @@ begin
     and (not p_is_active or not p_is_paid) then
     raise exception 'Resolve pending requests for this leave type before disabling its paid policy';
   end if;
+  if exists(
+    select 1 from public.school_staff_leave_year_settings y
+    where y.school_id=p_school_id
+      and (y.year_start_month<>p_year_start_month or y.year_start_day<>p_year_start_day)
+  ) and exists(
+    select 1 from public.school_staff_leave_balance_transactions t where t.school_id=p_school_id
+  ) then
+    raise exception 'The leave-year boundary cannot be changed after leave balance history exists';
+  end if;
   if (not p_is_paid or p_leave_type='unpaid') and p_annual_entitlement<>0 then
     raise exception 'Unpaid leave must have zero annual entitlement';
   end if;
@@ -228,6 +243,23 @@ begin
     count_weekends=excluded.count_weekends,carry_forward_limit=excluded.carry_forward_limit,
     carry_forward_expiry_months=excluded.carry_forward_expiry_months,
     allow_negative_balance=excluded.allow_negative_balance,updated_by=actor_id,updated_at=now();
+
+  -- Reconcile approved leave that predates policy configuration. The unique
+  -- request-deduction index makes this safe to run on every policy save.
+  if p_is_paid and p_leave_type<>'unpaid' then
+    insert into public.school_staff_leave_balance_transactions(
+      school_id,membership_id,leave_type,leave_year_start,transaction_type,quantity,
+      source_request_id,reason,created_by
+    )
+    select r.school_id,r.membership_id,r.leave_type,
+      private.staff_leave_year_start(r.school_id,r.start_date),'leave_deduction',
+      -private.staff_leave_days(r.start_date,r.end_date,p_count_weekends),r.id,
+      'Historical approved leave request',coalesce(r.reviewed_by,actor_id)
+    from public.school_staff_leave_requests r
+    where r.school_id=p_school_id and r.leave_type=p_leave_type and r.status='approved'
+      and private.staff_leave_year_start(r.school_id,r.start_date)=private.staff_leave_year_start(r.school_id,r.end_date)
+    on conflict do nothing;
+  end if;
 
   insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
   values(p_school_id,actor_id,'school.staff.leave.policy.updated','school_staff_leave_policy',null,
