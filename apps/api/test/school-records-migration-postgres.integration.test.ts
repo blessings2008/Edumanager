@@ -1623,6 +1623,31 @@ SELECT status || ':' || payment_reference FROM public.school_payroll_runs
 WHERE school_id='${schoolA}' AND id='${payrollRunId}';
 `);
   assert.equal(paidPayroll.split("\n").at(-1),"paid:TEST-PAYROLL-REF","Approved payroll can be marked paid with an auditable reference");
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.save_school_staff_compensation('${schoolA}','${teacherMembership}','450000','2026-07-01',null);
+COMMIT;
+`);
+  const salaryHistory = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT string_agg(monthly_basic_salary::text || ':' || effective_from::text || ':' || coalesce(effective_to::text,'open'),',' ORDER BY effective_from DESC)
+FROM public.get_school_staff_compensation_history('${schoolA}','${teacherMembership}');
+COMMIT;
+`);
+  assert.equal(salaryHistory.split("\\n").at(-1),"450000.00:2026-07-01:open,400000.00:2026-01-01:2026-06-30",
+    "A new effective-dated salary closes the previous rate without erasing history");
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT count(*) FROM public.get_school_payroll_staff('${schoolB}');
+COMMIT;
+`,true);
+
   const payrollTableGrants = runPsql(`
 SELECT has_table_privilege('authenticated','public.school_staff_compensation','SELECT')::text || ':' ||
   has_table_privilege('authenticated','public.school_payroll_runs','SELECT')::text || ':' ||
