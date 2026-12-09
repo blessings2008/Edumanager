@@ -84,6 +84,9 @@ const staffLeaveBalancesMigration = await readFile(
 const payrollMigration = await readFile(
   new URL("../../../supabase/migrations/20261210110000_school_payroll_and_payslips.sql", import.meta.url), "utf8",
 );
+const payrollVoidReplacementMigration = await readFile(
+  new URL("../../../supabase/migrations/20261210120000_allow_payroll_replacement_after_void.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -253,6 +256,7 @@ CREATE TABLE public.parent_portal_sessions (
   runPsql(staffDocumentsMigration);
   runPsql(staffLeaveBalancesMigration);
   runPsql(payrollMigration);
+  runPsql(payrollVoidReplacementMigration);
   const guardianRpcSecurity = runPsql(`
 SELECT n.nspname || ':' || p.prosecdef::text
 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
@@ -1626,6 +1630,40 @@ SELECT status || ':' || payment_reference FROM public.school_payroll_runs
 WHERE school_id='${schoolA}' AND id='${payrollRunId}';
 `);
   assert.equal(paidPayroll.split("\n").at(-1),"paid:TEST-PAYROLL-REF","Approved payroll can be marked paid with an auditable reference");
+  const voidedJulyRun = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.create_school_payroll_run('${schoolA}','2026-07-01');
+COMMIT;
+`).split("\n").at(-1);
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.void_school_payroll_run('${schoolA}','${voidedJulyRun}','Correction before approval');
+COMMIT;
+`);
+  const replacementJulyRun = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.create_school_payroll_run('${schoolA}','2026-07-01');
+COMMIT;
+`).split("\n").at(-1);
+  assert.match(replacementJulyRun ?? "", /^[0-9a-f-]{36}$/i,
+    "A voided draft can be replaced for the same month");
+  const activeJulyRuns = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT count(*) FROM public.get_school_payroll_runs('${schoolA}')
+WHERE period_start='2026-07-01' AND status<>'void';
+COMMIT;
+`);
+  assert.equal(activeJulyRuns.split("\n").at(-1),"1",
+    "Only one non-void payroll run can exist for a school and month");
+
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
