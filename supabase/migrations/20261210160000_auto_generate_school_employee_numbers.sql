@@ -1,42 +1,54 @@
--- Generate immutable, school-scoped employee numbers in the database.
-create table if not exists private.school_staff_employee_counters (
-  school_id uuid primary key references public.schools(id) on delete cascade,
-  last_value bigint not null default 0 check (last_value >= 0)
-);
-revoke all on private.school_staff_employee_counters from public, anon, authenticated, service_role;
+-- Generate immutable, random, school-scoped employee numbers in the database.
+-- Numeric code generation uses pgcrypto random bytes; uniqueness is enforced by
+-- the existing school-scoped unique index and collision retries.
 
--- Preserve existing employee numbers and backfill profiles that do not have one.
+create or replace function private.random_numeric_code(p_digits integer default 8)
+returns text
+language plpgsql
+volatile
+security definer
+set search_path = public, extensions, private, pg_temp
+as $function$
+declare
+  digits text;
+begin
+  if p_digits < 4 or p_digits > 18 then
+    raise exception 'Random numeric code length must be between 4 and 18 digits';
+  end if;
+  loop
+    digits := regexp_replace(encode(gen_random_bytes(32), 'hex'), '[^0-9]', '', 'g');
+    if length(digits) >= p_digits then
+      return substr(digits, 1, p_digits);
+    end if;
+  end loop;
+end;
+$function$;
+revoke all on function private.random_numeric_code(integer) from public, anon, authenticated, service_role;
+
+-- Preserve existing employee numbers and backfill missing profiles with random codes.
 do $$
 declare
-  school_row record;
   profile_row record;
-  next_value bigint;
+  generated_number text;
 begin
-  for school_row in
-    select distinct school_id from public.school_staff_profiles
+  for profile_row in
+    select id, school_id
+    from public.school_staff_profiles
+    where employee_number is null or btrim(employee_number) = ''
+    order by created_at, id
   loop
-    select greatest(
-      coalesce((select c.last_value from private.school_staff_employee_counters c where c.school_id=school_row.school_id),0),
-      coalesce((select max(substring(p.employee_number from 5)::bigint)
-        from public.school_staff_profiles p
-        where p.school_id=school_row.school_id and p.employee_number ~ '^EMP-[0-9]+$'),0)
-    ) into next_value;
-
-    for profile_row in
-      select id from public.school_staff_profiles
-      where school_id=school_row.school_id and (employee_number is null or btrim(employee_number)='')
-      order by created_at,id
     loop
-      next_value := next_value + 1;
-      update public.school_staff_profiles
-      set employee_number='EMP-' || lpad(next_value::text,6,'0')
-      where id=profile_row.id;
+      generated_number := 'EMP-' || private.random_numeric_code(8);
+      exit when not exists (
+        select 1 from public.school_staff_profiles p
+        where p.school_id = profile_row.school_id
+          and upper(p.employee_number) = upper(generated_number)
+      );
     end loop;
 
-    insert into private.school_staff_employee_counters(school_id,last_value)
-    values(school_row.school_id,next_value)
-    on conflict (school_id) do update
-      set last_value=greatest(private.school_staff_employee_counters.last_value,excluded.last_value);
+    update public.school_staff_profiles
+    set employee_number = generated_number
+    where id = profile_row.id;
   end loop;
 end;
 $$;
@@ -64,7 +76,6 @@ declare
   profile_id uuid;
   current_employee_number text;
   generated_employee_number text;
-  next_employee_number bigint;
   clean_job_title text:=nullif(btrim(coalesce(p_job_title,'')),'');
   clean_department text:=nullif(btrim(coalesce(p_department,'')),'');
 begin
@@ -103,13 +114,14 @@ begin
   where p.school_id=p_school_id and p.membership_id=p_membership_id
   for update;
 
-  if current_employee_number is null then
-    insert into private.school_staff_employee_counters(school_id,last_value)
-    values(p_school_id,1)
-    on conflict (school_id) do update
-      set last_value=private.school_staff_employee_counters.last_value+1
-    returning last_value into next_employee_number;
-    generated_employee_number := 'EMP-' || lpad(next_employee_number::text,6,'0');
+  if current_employee_number is null or btrim(current_employee_number)='' then
+    loop
+      generated_employee_number := 'EMP-' || private.random_numeric_code(8);
+      exit when not exists (
+        select 1 from public.school_staff_profiles p
+        where p.school_id=p_school_id and upper(p.employee_number)=upper(generated_employee_number)
+      );
+    end loop;
   else
     generated_employee_number := current_employee_number;
   end if;
@@ -122,7 +134,7 @@ begin
     p_employment_type,p_employment_status,p_start_date,p_end_date,actor_id,actor_id
   )
   on conflict (school_id,membership_id) do update set
-    employee_number=coalesce(public.school_staff_profiles.employee_number,excluded.employee_number),
+    employee_number=coalesce(nullif(public.school_staff_profiles.employee_number,''),excluded.employee_number),
     job_title=excluded.job_title,department=excluded.department,
     employment_type=excluded.employment_type,employment_status=excluded.employment_status,
     start_date=excluded.start_date,end_date=excluded.end_date,updated_by=actor_id
