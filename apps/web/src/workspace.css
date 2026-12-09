@@ -294,7 +294,7 @@
 .workspace-nav-group button:focus-visible,.workspace-top-actions button:focus-visible,.workspace-primary:focus-visible,.workspace-secondary:focus-visible{outline:3px solid #b7ddd3;outline-offset:2px}
 .workspace-nav-group button.active{box-shadow:inset 3px 0 0 #247d70}
 .workspace-topbar{position:sticky;top:0;z-index:25;backdrop-filter:saturate(160%) blur(12px)}
-.workspace-content{width:100%}
+.workspace-content{width:100%;box-sizing:border-box}
 .workspace-page-heading{margin-bottom:28px}
 .workspace-page-heading h1{letter-spacing:-1.2px}
 .workspace-page-heading p{max-width:760px;line-height:1.65}
