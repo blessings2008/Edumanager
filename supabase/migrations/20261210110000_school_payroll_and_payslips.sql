@@ -237,6 +237,25 @@ begin
 end;
 $function$;
 
+create or replace function public.get_school_staff_compensation_history(p_school_id uuid,p_membership_id uuid)
+returns table(id uuid,monthly_basic_salary numeric,effective_from date,effective_to date,is_active boolean,created_at timestamptz)
+language plpgsql stable security definer
+set search_path to public,private,pg_temp
+as $function$
+begin
+  if auth.uid() is null or not private.has_school_permission(p_school_id,'staff:payroll:read') then
+    raise exception 'You do not have permission to view payroll records';
+  end if;
+  if not exists(select 1 from public.school_staff_profiles p where p.school_id=p_school_id and p.membership_id=p_membership_id) then
+    raise exception 'Staff member was not found in this school';
+  end if;
+  return query select c.id,c.monthly_basic_salary,c.effective_from,c.effective_to,c.is_active,c.created_at
+  from public.school_staff_compensation c
+  where c.school_id=p_school_id and c.membership_id=p_membership_id
+  order by c.effective_from desc,c.created_at desc;
+end;
+$function$;
+
 create or replace function public.save_school_staff_compensation(
   p_school_id uuid,p_membership_id uuid,p_monthly_basic_salary numeric,p_effective_from date,p_effective_to date default null
 )
@@ -478,6 +497,10 @@ begin
       'paye_taxable_pay',round(c.basic_amount+c.taxable_allowances,2))
   from calculations c;
 
+  if not exists(select 1 from public.school_payroll_run_lines l where l.school_id=p_school_id and l.payroll_run_id=run_id) then
+    raise exception 'No eligible staff members with configured compensation were found for this payroll month';
+  end if;
+
   update public.school_payroll_runs r set
     employee_count=(select count(*) from public.school_payroll_run_lines l where l.payroll_run_id=run_id),
     total_gross=coalesce((select sum(l.gross_pay) from public.school_payroll_run_lines l where l.payroll_run_id=run_id),0),
@@ -509,6 +532,7 @@ begin
   select u.id into actor_id from public.users u where u.auth_user_id=auth.uid() and u.status='active';
   select r.created_by into creator_id from public.school_payroll_runs r
     where r.id=p_run_id and r.school_id=p_school_id and r.status='draft' for update;
+  if actor_id is null then raise exception 'An active school user is required'; end if;
   if creator_id is null then raise exception 'Draft payroll run was not found'; end if;
   if creator_id=actor_id then raise exception 'Payroll must be approved by a different authorised user than the person who prepared it'; end if;
   update public.school_payroll_runs set status='approved',approved_by=actor_id,approved_at=now()
@@ -560,6 +584,7 @@ end;
 $function$;
 
 revoke all on function public.get_school_payroll_staff(uuid) from public,anon;
+revoke all on function public.get_school_staff_compensation_history(uuid,uuid) from public,anon;
 revoke all on function public.save_school_staff_compensation(uuid,uuid,numeric,date,date) from public,anon;
 revoke all on function public.get_school_staff_pay_items(uuid,uuid) from public,anon;
 revoke all on function public.save_school_staff_pay_item(uuid,uuid,uuid,text,text,numeric,boolean,date,date,boolean) from public,anon;
@@ -570,6 +595,7 @@ revoke all on function public.approve_school_payroll_run(uuid,uuid) from public,
 revoke all on function public.mark_school_payroll_run_paid(uuid,uuid,text) from public,anon;
 revoke all on function public.void_school_payroll_run(uuid,uuid,text) from public,anon;
 grant execute on function public.get_school_payroll_staff(uuid) to authenticated;
+grant execute on function public.get_school_staff_compensation_history(uuid,uuid) to authenticated;
 grant execute on function public.save_school_staff_compensation(uuid,uuid,numeric,date,date) to authenticated;
 grant execute on function public.get_school_staff_pay_items(uuid,uuid) to authenticated;
 grant execute on function public.save_school_staff_pay_item(uuid,uuid,uuid,text,text,numeric,boolean,date,date,boolean) to authenticated;
