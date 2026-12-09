@@ -364,3 +364,27 @@
  .workspace-form-row,.finance-form,.schedule-form-grid{grid-template-columns:minmax(0,1fr)}
 }
 @media(prefers-reduced-motion:reduce){.workspace-shell *{scroll-behavior:auto!important;transition:none!important;animation-duration:.01ms!important;animation-iteration-count:1!important}}
+
+
+/* Compact viewport fallback for mobile browsers using a wide layout viewport */
+@media(max-width:1100px){
+ .workspace-shell{display:flex;flex-direction:column;min-height:100dvh}
+ .workspace-sidebar{position:relative;top:auto;width:100%;height:auto;min-height:0;padding:12px 16px 9px;border-right:0;border-bottom:1px solid #e6ecee}
+ .workspace-brand{padding:0 2px 10px}
+ .workspace-school-switch{max-width:420px}
+ .workspace-nav-group{display:flex;flex-wrap:nowrap;gap:5px;margin-top:10px;padding:2px 0 6px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none}
+ .workspace-nav-group::-webkit-scrollbar{display:none}
+ .workspace-nav-group>span{display:none}
+ .workspace-nav-group button{width:auto;flex:0 0 auto;white-space:nowrap;padding:9px 11px}
+ .workspace-sidebar-bottom{display:none}
+ .workspace-main{width:100%;min-width:0}
+ .workspace-topbar{height:56px;padding:0 18px}
+ .workspace-content{padding:24px clamp(14px,3vw,30px) 22px}
+}
+@media(max-width:700px){
+ .workspace-content{padding:19px 12px 20px}
+ .workspace-topbar{padding:0 12px}
+ .workspace-page-heading{align-items:flex-start;flex-direction:column}
+ .workspace-page-heading>div:last-child,.workspace-page-heading .workspace-heading-actions{width:100%}
+ .workspace-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
