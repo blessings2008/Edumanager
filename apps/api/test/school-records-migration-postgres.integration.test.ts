@@ -301,7 +301,7 @@ BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
 SELECT public.save_school_staff_leave_policy(
-  '${schoolA}','annual',true,true,10,'upfront',false,2,0,false,1,1
+  '${schoolA}','annual',true,true,10,'upfront',false,0,0,false,1,1
 );
 COMMIT;
 `);
@@ -354,7 +354,7 @@ SELECT set_config('request.jwt.claim.sub','${authA}',true);
 SELECT public.review_staff_leave_request('${schoolA}','${unpaidRequest}','approved',null);
 COMMIT;
 `);
-  const unpaidBalance = runPsql(`SELECT available::text FROM public.get_school_staff_leave_balances('${schoolA}') WHERE membership_id=(SELECT id FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}') AND leave_type='annual';`);
+  const unpaidBalance = runPsql(`BEGIN; SET LOCAL ROLE authenticated; SELECT set_config('request.jwt.claim.sub','${authA}',true); SELECT available::text FROM public.get_school_staff_leave_balances('${schoolA}') WHERE membership_id=(SELECT id FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}') AND leave_type='annual'; COMMIT;`);
   assert.equal(unpaidBalance.split("\\n").at(-1),"8","Unpaid leave must not consume paid leave entitlement");
   runPsql(`
 BEGIN;
