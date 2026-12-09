@@ -81,6 +81,9 @@ const staffDocumentsMigration = await readFile(
 const staffLeaveBalancesMigration = await readFile(
   new URL("../../../supabase/migrations/20261209235500_staff_leave_entitlements_and_balances.sql", import.meta.url), "utf8",
 );
+const payrollMigration = await readFile(
+  new URL("../../../supabase/migrations/20261210110000_school_payroll_and_payslips.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -247,6 +250,7 @@ CREATE TABLE public.parent_portal_sessions (
   runPsql(guardianManagementMigration);
   runPsql(staffDocumentsMigration);
   runPsql(staffLeaveBalancesMigration);
+  runPsql(payrollMigration);
   const guardianRpcSecurity = runPsql(`
 SELECT n.nspname || ':' || p.prosecdef::text
 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
@@ -1550,6 +1554,94 @@ COMMIT;
 `);
   assert.equal(staffDirectoryEntry.split("\n").at(-1), "Teacher:teacher:T-001:Mathematics Teacher",
     "Staff members can view the school staff directory and their profile details");
+  // Payroll is private to designated school managers. Compensation and payslips
+  // are snapshotted into a monthly run and require a second authorised approver.
+  runPsql(`
+INSERT INTO public.school_memberships (school_id,user_id,role,status)
+VALUES ('${schoolA}','${userB}','school_admin','active');
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.save_school_staff_compensation('${schoolA}','${teacherMembership}','400000','2026-01-01',null);
+SELECT public.save_school_staff_pay_item('${schoolA}','${teacherMembership}',null,'Housing allowance','allowance',50000,true,'2026-01-01',null,true);
+SELECT public.save_school_staff_pay_item('${schoolA}','${teacherMembership}',null,'Staff loan','employee_deduction',10000,false,'2026-01-01',null,true);
+SELECT public.save_school_staff_pay_item('${schoolA}','${teacherMembership}',null,'Employer pension top-up','employer_contribution',20000,false,'2026-01-01',null,true);
+COMMIT;
+`);
+  const payrollSalary = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT monthly_basic_salary::text FROM public.get_school_payroll_staff('${schoolA}')
+WHERE membership_id='${teacherMembership}';
+COMMIT;
+`);
+  assert.equal(payrollSalary.split("\\n").at(-1),"400000.00","Payroll managers can view the configured monthly salary");
+  const payrollRunId = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.create_school_payroll_run('${schoolA}','2026-06-01');
+COMMIT;
+`).split("\\n").at(-1);
+  assert.match(payrollRunId ?? "", /^[0-9a-f-]{36}$/i,"Payroll manager can create a monthly draft");
+  const payslipValues = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT basic_salary::text || ':' || allowances::text || ':' || taxable_pay::text || ':' ||
+  paye::text || ':' || employee_deductions::text || ':' || employer_contributions::text || ':' || net_pay::text
+FROM public.get_school_payroll_run_lines('${schoolA}','${payrollRunId}')
+WHERE membership_id='${teacherMembership}';
+COMMIT;
+`);
+  assert.equal(payslipValues.split("\\n").at(-1),"400000.00:50000.00:450000.00:84000.00:10000.00:20000.00:356000.00",
+    "Monthly PAYE and net pay are calculated progressively and captured in the payslip snapshot");
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.approve_school_payroll_run('${schoolA}','${payrollRunId}');
+COMMIT;
+`,true);
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT public.approve_school_payroll_run('${schoolA}','${payrollRunId}');
+COMMIT;
+`);
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.mark_school_payroll_run_paid('${schoolA}','${payrollRunId}','TEST-PAYROLL-REF');
+COMMIT;
+`);
+  const paidPayroll = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT status || ':' || payment_reference FROM public.school_payroll_runs
+WHERE school_id='${schoolA}' AND id='${payrollRunId}';
+COMMIT;
+`);
+  assert.equal(paidPayroll.split("\\n").at(-1),"paid:TEST-PAYROLL-REF","Approved payroll can be marked paid with an auditable reference");
+  const payrollTableGrants = runPsql(`
+SELECT has_table_privilege('authenticated','public.school_staff_compensation','SELECT')::text || ':' ||
+  has_table_privilege('authenticated','public.school_payroll_runs','SELECT')::text || ':' ||
+  has_table_privilege('authenticated','public.school_payroll_run_lines','SELECT')::text;
+`);
+  assert.equal(payrollTableGrants.split("\\n").at(-1),"false:false:false",
+    "Payroll tables are not directly accessible to authenticated clients");
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT count(*) FROM public.get_school_payroll_staff('${schoolA}');
+COMMIT;
+`,true);
+
 
   const staffDocumentId = "88000000-0000-4000-8000-000000000001";
   const staffDocumentPath = `${schoolA}/${teacherMembership}/${staffDocumentId}.pdf`;
