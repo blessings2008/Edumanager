@@ -394,6 +394,8 @@ SELECT set_config('request.jwt.claim.sub','${authB}',true);
 SELECT * FROM public.get_school_staff_leave_balances('${schoolA}');
 COMMIT;
 `, true);
+  // Keep the focused HR assertions isolated from the pre-existing staff HR tests below.
+  runPsql(`DELETE FROM public.school_staff_leave_balance_transactions WHERE school_id='${schoolA}'; DELETE FROM public.school_staff_leave_requests WHERE school_id='${schoolA}';`);
 
 
 
