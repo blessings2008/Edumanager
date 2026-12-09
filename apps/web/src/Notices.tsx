@@ -276,7 +276,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
       <footer className="notice-list-footer"><span>{filtered.length} of {items.length} notices</span><span>Notices are saved to this school's records.</span></footer>
     </div>
 
-    <aside className="notice-delivery-note"><BellRing size={17}/><div><strong>About notice delivery</strong><p>Publishing saves an announcement in EduManager. It does not send SMS, email or WhatsApp messages, and delivery/read receipts are not currently available.</p></div></aside>
+    <aside className="notice-delivery-note"><BellRing size={17}/><div><strong>About notice delivery</strong><p>Publishing saves an announcement in EduManager; it does not send SMS, email or WhatsApp messages, and delivery/read receipts are not available. Parents and guardians can see only whole-school and parent/guardian notices in the parent portal. Student-only notices are not currently displayed in a student portal.</p></div></aside>
 
     {selected && <div className="notice-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setSelected(null); }}>
       <section className="notice-modal" role="dialog" aria-modal="true" aria-labelledby="notice-detail-title">
