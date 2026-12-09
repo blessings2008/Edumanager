@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { ClipboardList, Plus, ArrowLeft, LoaderCircle, RefreshCw, BookOpen, Users, Save, Send, LockKeyhole, RotateCcw, ShieldCheck, X, Pencil, Trash2, Download } from "lucide-react";
 import { supabase } from "./supabase";
 import "./assessments.css";
+import { downloadExcelReport } from "./excel-export";
 
 type AcademicYear = { id: string; name: string; status: string };
 type AcademicTerm = { id: string; name: string; academic_year_id: string; starts_on: string | null; ends_on: string | null; status: string };
@@ -208,37 +209,33 @@ export default function Assessments({ schoolId, years, terms, classes, canWrite,
     await load();await loadRegister();
   };
 
-  const exportAssessmentCsv=()=>{
+  const exportAssessmentExcel=()=>{
     if(!selectedAssessment||register.length===0)return;
-    const cell=(value:string|number)=>{const raw=String(value);const safe=typeof value==="string"&&["=","+","-","@"].includes(raw.trimStart().charAt(0))?"\u0027"+raw:raw;return `"${safe.replaceAll('"','""')}"`;};
-    const rows=[
-      ["Assessment","Academic year","Term","Class","Subject","Assessment date","Total marks","Student","Student ID","Admission number","Status","Marks","Percentage","Grade","Remarks"],
-      ...register.map(item=>{
-        const scored=item.score_status==="scored"&&item.marks.trim()!=="";
-        const percentage=scored?percent(Number(item.marks),Number(selectedAssessment.total_marks)):null;
-        return [selectedAssessment.title,selectedAssessment.academic_year_name,selectedAssessment.term_name,
-          selectedAssessment.class_name,selectedAssessment.subject_name,selectedAssessment.assessment_date,
-          selectedAssessment.total_marks,item.student_name,item.student_id_number,item.admission_number,
-          item.score_status,scored?Number(item.marks):"",percentage===null?"":percentage,
-          percentage===null?"":gradeForPercent(percentage,gradeBands),item.remarks];
-      }),
-    ];
-    const csv="\uFEFF"+rows.map(row=>row.map(cell).join(",")).join("\r\n");
-    const blob=new Blob([csv],{type:"text/csv;charset=utf-8;"});
-    const url=URL.createObjectURL(blob);
-    const link=document.createElement("a");
-    link.href=url;
-    link.download=`edumanager-results-${selectedAssessment.assessment_id}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+    const rows=register.map(item=>{
+      const scored=item.score_status==="scored"&&item.marks.trim()!=="";
+      const percentage=scored?percent(Number(item.marks),Number(selectedAssessment.total_marks)):null;
+      return [item.student_name,item.student_id_number,item.admission_number,item.score_status,
+        scored?Number(item.marks):"",percentage??"",percentage===null?"":gradeForPercent(percentage,gradeBands),item.remarks||""] as (string|number)[];
+    });
+    const scoredCount=register.filter(item=>item.score_status==="scored"&&item.marks.trim()!=="").length;
+    downloadExcelReport({
+      fileName:`edumanager-results-${selectedAssessment.assessment_id}.xlsx`,
+      title:"Assessment results register",
+      subtitle:`${selectedAssessment.title} · ${selectedAssessment.class_name}${selectedAssessment.stream?" · "+selectedAssessment.stream:""} · ${selectedAssessment.subject_name} · ${selectedAssessment.term_name} · ${selectedAssessment.academic_year_name}`,
+      sheets:[{
+        name:"Results",
+        headers:["Student","Student ID","Admission number","Result status",`Marks / ${selectedAssessment.total_marks}`,"Percentage","Grade","Remarks"],
+        rows,
+        widths:[28,20,20,17,16,14,12,36],
+        totals:["REGISTER SUMMARY","","",`${scoredCount} scored / ${register.length} students`,"","","",""],
+      }],
+    });
   };
 
   if(selectedAssessment)return <>
     <div className="assessment-detail-heading"><button className="workspace-secondary" onClick={()=>setSelectedAssessmentId(null)}><ArrowLeft size={14}/> Back to assessments</button><div><span className={"record-status status-"+selectedAssessment.assessment_status}>{selectedAssessment.assessment_status}</span><h2>{selectedAssessment.title}</h2><p>{selectedAssessment.class_name}{selectedAssessment.stream?" · "+selectedAssessment.stream:""} · {selectedAssessment.subject_code} {selectedAssessment.subject_name} · {selectedAssessment.term_name}</p></div></div>
     {error&&<div className="workspace-error"><strong>Assessment needs attention</strong><p>{error}</p></div>}
-    <section className="workspace-card assessment-register-card"><div className="workspace-card-heading"><div><h2>Assessment register</h2><p>{dateLabel(selectedAssessment.assessment_date)} · Total marks: {selectedAssessment.total_marks}</p></div><div className="assessment-register-actions"><button className="workspace-secondary" disabled={registerLoading||register.length===0} onClick={exportAssessmentCsv}><Download size={14}/> Export CSV</button>{selectedAssessment.assessment_status==="draft"&&canWrite&&<><button className="workspace-secondary" disabled={saving||register.length===0} onClick={()=>void saveScores(false)}><Save size={14}/> Save draft</button><button className="workspace-primary" disabled={saving||register.length===0} onClick={()=>void saveScores(true)}><Send size={14}/> Publish results</button></>}{selectedAssessment.assessment_status==="published"&&<><span className="assessment-locked"><LockKeyhole size={13}/> Results locked</span>{canManage&&<button className="workspace-secondary" disabled={saving} onClick={()=>void reopenAssessment()}><RotateCcw size={14}/> Reopen</button>}</>}</div></div>
+    <section className="workspace-card assessment-register-card"><div className="workspace-card-heading"><div><h2>Assessment register</h2><p>{dateLabel(selectedAssessment.assessment_date)} · Total marks: {selectedAssessment.total_marks}</p></div><div className="assessment-register-actions"><button className="workspace-secondary" disabled={registerLoading||register.length===0} onClick={exportAssessmentExcel}><Download size={14}/> Export Excel</button>{selectedAssessment.assessment_status==="draft"&&canWrite&&<><button className="workspace-secondary" disabled={saving||register.length===0} onClick={()=>void saveScores(false)}><Save size={14}/> Save draft</button><button className="workspace-primary" disabled={saving||register.length===0} onClick={()=>void saveScores(true)}><Send size={14}/> Publish results</button></>}{selectedAssessment.assessment_status==="published"&&<><span className="assessment-locked"><LockKeyhole size={13}/> Results locked</span>{canManage&&<button className="workspace-secondary" disabled={saving} onClick={()=>void reopenAssessment()}><RotateCcw size={14}/> Reopen</button>}</>}</div></div>
       {registerLoading?<div className="assessment-empty"><LoaderCircle className="assessment-spin" size={18}/> Loading student register…</div>:register.length?<div className="workspace-table-wrap"><table><thead><tr><th>STUDENT</th><th>STUDENT ID</th><th>ADMISSION NO.</th><th>RESULT STATUS</th><th>MARKS / {selectedAssessment.total_marks}</th><th>PERCENTAGE</th><th>GRADE</th><th>REMARKS</th></tr></thead><tbody>{register.map((item)=><tr key={item.student_id}><td><strong>{item.student_name}</strong></td><td>{item.student_id_number||"—"}</td><td>{item.admission_number}</td><td>{selectedAssessment.assessment_status==="draft"&&canWrite?<select className="assessment-cell-select" value={item.score_status} onChange={(event)=>updateScore(item.student_id,{score_status:event.target.value as ScoreEntry["score_status"],marks:event.target.value==="scored"?item.marks:""})}><option value="pending">Pending</option><option value="scored">Scored</option><option value="absent">Absent</option><option value="exempt">Exempt</option></select>:<span className="assessment-result-status">{item.score_status||"Pending"}</span>}</td><td>{selectedAssessment.assessment_status==="draft"&&canWrite?<input className="assessment-mark-input" type="number" min="0" max={selectedAssessment.total_marks} step="0.01" disabled={item.score_status!=="scored"} value={item.marks} onChange={(event)=>updateScore(item.student_id,{marks:event.target.value})}/>:item.score_status==="scored"?item.marks:"—"}</td><td>{item.score_status==="scored"&&item.marks!==""?percent(Number(item.marks),Number(selectedAssessment.total_marks))+"%":"—"}</td><td>{item.score_status==="scored"&&item.marks!==""?gradeForPercent(percent(Number(item.marks),Number(selectedAssessment.total_marks)),gradeBands):"—"}</td><td>{selectedAssessment.assessment_status==="draft"&&canWrite?<input className="assessment-remark-input" maxLength={500} value={item.remarks} onChange={(event)=>updateScore(item.student_id,{remarks:event.target.value})}/>:item.remarks||"—"}</td></tr>)}</tbody></table></div>:<div className="assessment-empty"><Users size={20}/><strong>No active students in this class</strong><span>Register students and create their active class placements before entering results.</span></div>}
       <div className="assessment-results-note"><ShieldCheck size={15}/> Percentages are calculated from raw marks. Letter grades use only the school's configured percentage bands.</div>
     </section>

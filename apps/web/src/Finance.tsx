@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { AlertCircle, CheckCircle2, CircleDollarSign, Download, FilePlus2, RefreshCw, ReceiptText, Wallet } from "lucide-react";
+import { downloadExcelReport } from "./excel-export";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
@@ -105,29 +106,34 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   }, [invoices, students, invoiceSearch, invoiceFilter]);
 
 
-  function exportInvoicesCsv() {
-    const csvCell = (value: string | number) => { const raw=String(value); const safe=typeof value==="string"&&["=","+","-","@"].includes(raw.trimStart().charAt(0))?"\u0027"+raw:raw; return `"${safe.replaceAll('"', '""')}"`; };
-    const rows = [
-      ["Invoice number","Student","Student ID","Issue date","Due date","Currency","Total billed","Paid","Outstanding","Status"],
-      ...filteredInvoices.map(invoice => {
-        const student = students.find(item => item.id === invoice.student_id);
-        const status = invoice.outstanding_balance <= 0 ? "paid"
-          : invoice.due_date && invoice.due_date < schoolToday() ? "overdue" : "outstanding";
-        return [invoice.invoice_number,studentName(student),student?.student_id_number ?? invoice.student_id,
-          invoice.issue_date,invoice.due_date ?? "",invoice.currency_code,invoice.invoice_total,
-          invoice.paid_total,invoice.outstanding_balance,status];
-      }),
-    ];
-    const csv = "\uFEFF" + rows.map(row => row.map(csvCell).join(",")).join("\r\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `edumanager-invoices-${schoolToday()}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  function exportInvoicesExcel() {
+    if (!filteredInvoices.length) return;
+    const rows = filteredInvoices.map(invoice => {
+      const student = students.find(item => item.id === invoice.student_id);
+      const status = invoice.outstanding_balance <= 0 ? "Paid"
+        : invoice.due_date && invoice.due_date < schoolToday() ? "Overdue" : "Outstanding";
+      return [invoice.invoice_number, studentName(student), student?.student_id_number ?? invoice.student_id,
+        invoice.issue_date, invoice.due_date ?? "—", invoice.currency_code, Number(invoice.invoice_total),
+        Number(invoice.paid_total), Number(invoice.outstanding_balance), status] as (string | number)[];
+    });
+    const currencies = [...new Set(filteredInvoices.map(item => item.currency_code))];
+    const currency = currencies.length === 1 ? currencies[0] : "Mixed currencies";
+    downloadExcelReport({
+      fileName: `edumanager-invoices-${schoolToday()}.xlsx`,
+      title: "Student invoice register",
+      subtitle: `${filteredInvoices.length} invoices · ${currencies.length === 1 ? `Amounts in ${currency}` : "Multiple currencies; totals are intentionally not combined"}`,
+      sheets: [{
+        name: "Invoices",
+        headers: ["Invoice number", "Student", "Student ID", "Issue date", "Due date", "Currency", "Total billed", "Paid", "Outstanding", "Status"],
+        rows,
+        widths: [20, 28, 20, 15, 15, 12, 17, 16, 17, 16],
+        totals: currencies.length === 1 ? ["TOTALS", "", "", "", "", currency,
+          filteredInvoices.reduce((sum, item) => sum + Number(item.invoice_total), 0),
+          filteredInvoices.reduce((sum, item) => sum + Number(item.paid_total), 0),
+          filteredInvoices.reduce((sum, item) => sum + Number(item.outstanding_balance), 0), ""]
+          : ["TOTALS — currencies separate", "", "", "", "", "Mixed", "", "", "", ""],
+      }],
+    });
   }
 
   const loadInvoices = useCallback(async () => {
@@ -433,7 +439,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     </section>}
 
     <section className="workspace-card finance-invoice-card">
-      <div className="workspace-card-heading"><div><h2>Student invoices</h2><p>Issued invoices and their live outstanding balances</p></div><div className="finance-heading-actions"><button className="workspace-secondary" onClick={exportInvoicesCsv} disabled={filteredInvoices.length===0}><Download size={14}/> Export CSV</button><button className="workspace-secondary" onClick={() => setShowFeeSetup(value => !value)}>Fee setup</button><button className="workspace-secondary" onClick={() => void loadInvoices()} disabled={loading}><RefreshCw size={14} /> Refresh</button>{canWrite && <button className="workspace-primary compact" onClick={() => { setActionError(""); setShowCreate(value => !value); setSelectedYear(activeYear?.id ?? ""); }}><FilePlus2 size={15} /> Create invoice</button>}</div></div>
+      <div className="workspace-card-heading"><div><h2>Student invoices</h2><p>Issued invoices and their live outstanding balances</p></div><div className="finance-heading-actions"><button className="workspace-secondary" onClick={exportInvoicesExcel} disabled={filteredInvoices.length===0}><Download size={14}/> Export Excel</button><button className="workspace-secondary" onClick={() => setShowFeeSetup(value => !value)}>Fee setup</button><button className="workspace-secondary" onClick={() => void loadInvoices()} disabled={loading}><RefreshCw size={14} /> Refresh</button>{canWrite && <button className="workspace-primary compact" onClick={() => { setActionError(""); setShowCreate(value => !value); setSelectedYear(activeYear?.id ?? ""); }}><FilePlus2 size={15} /> Create invoice</button>}</div></div>
       {!canWrite && <p className="finance-read-only-note">You have read-only finance access.</p>}
       {loading ? <div className="workspace-loading"><span className="loading-spinner" />Loading invoices…</div>
         : loadError ? <div className="workspace-error"><strong>Finance records unavailable</strong><p>{loadError}</p><button onClick={() => void loadInvoices()}>Try again</button></div>
