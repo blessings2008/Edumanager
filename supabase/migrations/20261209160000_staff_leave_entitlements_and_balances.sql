@@ -192,9 +192,10 @@ begin
     or p_year_start_day not between 1 and 31 then
     raise exception 'Enter valid leave policy settings';
   end if;
-  if not p_is_paid and p_annual_entitlement<>0 then
+  if (not p_is_paid or p_leave_type='unpaid') and p_annual_entitlement<>0 then
     raise exception 'Unpaid leave must have zero annual entitlement';
   end if;
+  if p_leave_type='unpaid' and p_is_paid then raise exception 'Unpaid leave cannot be configured as paid leave'; end if;
   if p_is_paid and p_is_active and p_annual_entitlement<=0 then
     raise exception 'An active paid leave policy needs an entitlement greater than zero';
   end if;
@@ -273,6 +274,7 @@ begin
     and m.status='active' and m.role in ('school_owner','school_admin','teacher','school_staff','staff')) then
     raise exception 'Select an active staff member in this school';
   end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_school_id::text||':'||p_membership_id::text||':'||p_leave_type,0));
   year_start:=private.staff_leave_year_start(p_school_id,current_date);
   insert into public.school_staff_leave_balance_transactions(
     school_id,membership_id,leave_type,leave_year_start,transaction_type,quantity,reason,created_by
@@ -392,6 +394,7 @@ begin
     or length(clean_reason)<5 or length(clean_reason)>1000 then
     raise exception 'Enter valid leave details';
   end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_school_id::text||':'||actor_membership_id::text||':'||p_leave_type,0));
   if exists(select 1 from public.school_staff_leave_requests r where r.school_id=p_school_id
     and r.membership_id=actor_membership_id and r.status in ('pending','approved')
     and daterange(r.start_date,r.end_date,'[]') && daterange(p_start_date,p_end_date,'[]')) then
@@ -444,6 +447,7 @@ begin
   if exists(select 1 from public.school_memberships m where m.id=target_membership_id and m.school_id=p_school_id and m.user_id=actor_id) then
     raise exception 'You cannot approve or reject your own leave request';
   end if;
+  perform pg_advisory_xact_lock(hashtextextended(p_school_id::text||':'||target_membership_id::text||':'||target_leave_type,0));
   if p_decision='approved' then
     select * into policy_row from public.school_staff_leave_policies p
       where p.school_id=p_school_id and p.leave_type=target_leave_type and p.is_active and p.is_paid;
