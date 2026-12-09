@@ -1,15 +1,16 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { ArrowLeft, BookOpen, Eye, EyeOff, GraduationCap, LockKeyhole, ReceiptText, ShieldCheck } from "lucide-react";
+import { ArrowLeft, Bell, BookOpen, Eye, EyeOff, GraduationCap, LockKeyhole, ReceiptText, ShieldCheck } from "lucide-react";
 import "./parent-portal.css";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
 type PortalData = {
   student: { name: string; studentIdNumber: string; schoolName: string; className?: string | null };
-  fees: { currency: string; outstanding: number | null; totalPaid: number | null; available: boolean; payments: Array<{ date: string; reference?: string | null; amount: number; description?: string | null }> };
+  fees: { currency: string; outstanding: number | null; totalBilled: number | null; totalPaid: number | null; available: boolean; invoices: Array<{ invoiceNumber: string; issueDate: string; dueDate: string | null; total: number; paid: number; outstanding: number; currency: string }>; payments: Array<{ date: string; reference?: string | null; amount: number; description?: string | null }> };
   resultsAvailable: boolean;
   results: Array<{ examination: string; academicYear?: string | null; publishedAt?: string | null; subjects: Array<{ subject: string; score?: number | null; grade?: string | null; remark?: string | null }> }>;
+  notices: Array<{ title: string; body: string; category: string; pinned: boolean; publishedAt: string | null }>;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -23,9 +24,20 @@ function parsePortalData(value: unknown): PortalData | null {
     || typeof fees.currency !== "string" || !(typeof fees.outstanding === "number" || fees.outstanding === null) || !(typeof fees.totalPaid === "number" || fees.totalPaid === null)
     || !Array.isArray(fees.payments)) return null;
   const payments = fees.payments.map((item) => {
-    if (!isRecord(item) || typeof item.date !== "string" || typeof item.amount !== "number") return null;
-    return { date: item.date, amount: item.amount, reference: typeof item.reference === "string" ? item.reference : null, description: typeof item.description === "string" ? item.description : null };
+    if (!isRecord(item) || typeof item.amount !== "number") return null;
+    const date = typeof item.paidAt === "string" ? item.paidAt : typeof item.date === "string" ? item.date : "";
+    if (!date) return null;
+    const reference = typeof item.receiptNumber === "string" ? item.receiptNumber : typeof item.reference === "string" ? item.reference : null;
+    const description = typeof item.method === "string" ? item.method.replaceAll("_", " ") : typeof item.description === "string" ? item.description : null;
+    return { date, amount: item.amount, reference, description };
   });
+  const invoices = Array.isArray(fees.invoices) ? fees.invoices.map((item) => {
+    if (!isRecord(item) || typeof item.invoiceNumber !== "string" || typeof item.issueDate !== "string"
+      || typeof item.total !== "number" || typeof item.paid !== "number" || typeof item.outstanding !== "number"
+      || typeof item.currency !== "string") return null;
+    return { invoiceNumber: item.invoiceNumber, issueDate: item.issueDate, dueDate: typeof item.dueDate === "string" ? item.dueDate : null, total: item.total, paid: item.paid, outstanding: item.outstanding, currency: item.currency };
+  }) : [];
+  if (invoices.some((invoice) => invoice === null)) return null;
   const results = value.results.map((item) => {
     if (!isRecord(item) || typeof item.examination !== "string" || !Array.isArray(item.subjects)) return null;
     const subjects = item.subjects.map((subject) => {
@@ -36,11 +48,19 @@ function parsePortalData(value: unknown): PortalData | null {
     return { examination: item.examination, academicYear: typeof item.academicYear === "string" ? item.academicYear : null, publishedAt: typeof item.publishedAt === "string" ? item.publishedAt : null, subjects: subjects as NonNullable<(typeof subjects)[number]>[] };
   });
   if (payments.some((payment) => payment === null) || results.some((result) => result === null)) return null;
+  const notices = Array.isArray(value.notices) ? value.notices.map((item) => {
+    if (!isRecord(item) || typeof item.title !== "string" || typeof item.body !== "string"
+      || typeof item.category !== "string") return null;
+    return { title: item.title, body: item.body, category: item.category,
+      pinned: item.pinned === true, publishedAt: typeof item.publishedAt === "string" ? item.publishedAt : null };
+  }) : [];
+  if (notices.some((notice) => notice === null)) return null;
   return {
     student: { name: student.name, studentIdNumber: student.studentIdNumber, schoolName: student.schoolName, className: typeof student.className === "string" ? student.className : null },
-    fees: { currency: fees.currency, outstanding: fees.outstanding as number | null, totalPaid: fees.totalPaid as number | null, available: fees.available === true, payments: payments as PortalData["fees"]["payments"] },
+    fees: { currency: fees.currency, outstanding: fees.outstanding as number | null, totalBilled: typeof fees.totalBilled === "number" ? fees.totalBilled : null, totalPaid: fees.totalPaid as number | null, available: fees.available === true, invoices: invoices as PortalData["fees"]["invoices"], payments: payments as PortalData["fees"]["payments"] },
     resultsAvailable: value.resultsAvailable === true,
     results: results as PortalData["results"],
+    notices: notices as PortalData["notices"],
   };
 }
 function money(amount: number, currency: string) {
@@ -62,7 +82,7 @@ export default function ParentPortal() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [data, setData] = useState<PortalData | null>(null);
-  const [section, setSection] = useState<"fees" | "results">("fees");
+  const [section, setSection] = useState<"fees" | "results" | "notices">("fees");
 
   useEffect(() => {
     let active = true;
@@ -202,20 +222,33 @@ export default function ParentPortal() {
             <div className="parent-tabs" role="tablist" aria-label="Student account sections">
               <button role="tab" aria-selected={section === "fees"} className={section === "fees" ? "active" : ""} onClick={() => setSection("fees")}><ReceiptText size={17} /> Fees</button>
               <button role="tab" aria-selected={section === "results"} className={section === "results" ? "active" : ""} onClick={() => setSection("results")}><BookOpen size={17} /> Results</button>
+              <button role="tab" aria-selected={section === "notices"} className={section === "notices" ? "active" : ""} onClick={() => setSection("notices")}><Bell size={17} /> Notices{data.notices.length ? ` (${data.notices.length})` : ""}</button>
             </div>
             {section === "fees" ? (
               <section className="parent-content">
                 <div className="parent-balance-grid">
-                  <article><span>Outstanding balance</span><strong>{data.fees.available && data.fees.outstanding !== null ? money(data.fees.outstanding, data.fees.currency) : "Not available yet"}</strong></article>
+                  <article><span>Total billed</span><strong>{data.fees.available && data.fees.totalBilled !== null ? money(data.fees.totalBilled, data.fees.currency) : "Not available yet"}</strong></article>
                   <article><span>Total paid</span><strong>{data.fees.available && data.fees.totalPaid !== null ? money(data.fees.totalPaid, data.fees.currency) : "Not available yet"}</strong></article>
+                  <article><span>Outstanding balance</span><strong>{data.fees.available && data.fees.outstanding !== null ? money(data.fees.outstanding, data.fees.currency) : "Not available yet"}</strong></article>
                 </div>
+                <div className="parent-section-title"><h2>Issued invoices</h2><span>{data.fees.invoices.length} records</span></div>
+                {data.fees.invoices.length ? <div className="parent-table">{data.fees.invoices.map((invoice) => <div className="parent-payment" key={invoice.invoiceNumber}><div><strong>{invoice.invoiceNumber}</strong><small>Issued {dateLabel(invoice.issueDate)} · Total {money(invoice.total, invoice.currency)} · Paid {money(invoice.paid, invoice.currency)}{invoice.dueDate ? ` · Due ${dateLabel(invoice.dueDate)}` : ""}</small></div><b>{money(invoice.outstanding, invoice.currency)} due</b></div>)}</div> : <div className="parent-empty">{data.fees.available ? "No issued invoices have been recorded for this student yet." : "Fee records are not available in this school workspace yet. Please contact the school office."}</div>}
                 <div className="parent-section-title"><h2>Payment history</h2><span>{data.fees.payments.length} records</span></div>
                 {data.fees.payments.length ? <div className="parent-table">{data.fees.payments.map((payment, index) => <div className="parent-payment" key={payment.reference || `${payment.date}-${index}`}><div><strong>{payment.description || "School fee payment"}</strong><small>{dateLabel(payment.date)}{payment.reference ? ` · ${payment.reference}` : ""}</small></div><b>{money(payment.amount, data.fees.currency)}</b></div>)}</div> : <div className="parent-empty">{data.fees.available ? "No payment records have been published for this student yet." : "Fee records are not available in this school workspace yet. Please contact the school office."}</div>}
               </section>
-            ) : (
+            ) : section === "results" ? (
               <section className="parent-content">
                 <div className="parent-section-title"><h2>Published examination results</h2><span>{data.results.length} examinations</span></div>
                 {data.results.length ? data.results.map((result, index) => <article className="parent-result" key={`${result.examination}-${index}`}><div className="parent-result-heading"><div><h3>{result.examination}</h3><small>{result.academicYear || "Academic year not specified"}</small></div>{result.publishedAt && <small>Published {dateLabel(result.publishedAt)}</small>}</div><div className="parent-result-subjects">{result.subjects.map((subject) => <div key={subject.subject}><strong>{subject.subject}</strong><span>{subject.score === null ? "—" : `${subject.score}%`}</span><b>{subject.grade || "—"}</b>{subject.remark && <small>{subject.remark}</small>}</div>)}</div></article>) : <div className="parent-empty">{data.resultsAvailable ? "There are no published examination results for this student yet." : "Examination results are not available in this school workspace yet. Please contact the school office."}</div>}
+              </section>
+            ) : (
+              <section className="parent-content">
+                <div className="parent-section-title"><h2>School notices</h2><span>{data.notices.length} published</span></div>
+                {data.notices.length ? data.notices.map((notice, index) => <article className="parent-result parent-notice" key={`${notice.title}-${index}`}>
+                  <div className="parent-result-heading"><div><h3>{notice.title}</h3><small>{notice.category.replaceAll("_", " ")}</small></div>{notice.pinned && <b>Important</b>}</div>
+                  <p>{notice.body}</p>
+                  {notice.publishedAt && <small>Published {dateLabel(notice.publishedAt)}</small>}
+                </article>) : <div className="parent-empty">There are no published notices for parents at the moment.</div>}
               </section>
             )}
             <p className="parent-help">For corrections or questions about these records, please contact the school office.</p>

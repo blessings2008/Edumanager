@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { CalendarDays, CheckCheck, ClipboardCheck, FileBarChart, LoaderCircle, RefreshCw, Save, Users } from "lucide-react";
+import { BellRing, CalendarDays, CheckCheck, ClipboardCheck, FileBarChart, LoaderCircle, RefreshCw, Save, Users, UserCheck, Download } from "lucide-react";
 import { supabase } from "./supabase";
 import {
   cacheAttendanceRegister, getPendingAttendanceSyncs, queueAttendanceSync,
@@ -24,6 +24,30 @@ type AttendanceRow = {
   attendance_status: AttendanceStatus | null;
   remarks: string | null;
   updated_at: string | null;
+};
+type StaffAttendanceStatus = "present" | "absent" | "late" | "leave";
+type StaffAttendanceRow = {
+  session_id: string | null;
+  session_status: "draft" | "submitted" | null;
+  attendance_date: string;
+  membership_id: string;
+  user_id: string;
+  full_name: string;
+  email: string;
+  member_role: string;
+  record_id: string | null;
+  attendance_status: StaffAttendanceStatus | null;
+  remarks: string | null;
+};
+type ParentAbsenceAlert = {
+  alert_id: string;
+  attendance_date: string;
+  class_name: string;
+  student_name: string;
+  guardian_name: string;
+  channel: "sms" | "unavailable";
+  alert_status: "pending_review" | "missing_contact" | "cancelled" | "sent" | "failed";
+  created_at: string;
 };
 type AttendanceReportRow = {
   attendance_date: string;
@@ -55,24 +79,32 @@ function studentName(row: AttendanceRow) {
 function displayDate(value: string) {
   return new Date(`${value}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
-export default function Attendance({ schoolId, classes, years, canWrite }: {
-  schoolId: string; classes: SchoolClass[]; years: AcademicYear[]; canWrite: boolean;
+export default function Attendance({ schoolId, classes, years, canWrite, canManageStaffAttendance }: {
+  schoolId: string; classes: SchoolClass[]; years: AcademicYear[]; canWrite: boolean; canManageStaffAttendance: boolean;
 }) {
   const activeYear = years.find(year => year.status === "active");
   const activeClasses = useMemo(() => classes.filter(item => item.status === "active" && item.academic_year_id === activeYear?.id), [classes, activeYear?.id]);
-  const [tab, setTab] = useState<"register" | "reports">("register");
+  const [tab, setTab] = useState<"register" | "reports" | "alerts" | "staff">("register");
   const [classId, setClassId] = useState("");
   const [attendanceDate, setAttendanceDate] = useState(localDate);
   const [fromDate, setFromDate] = useState(monthStart);
   const [toDate, setToDate] = useState(localDate);
   const [rows, setRows] = useState<AttendanceRow[]>([]);
   const [reportRows, setReportRows] = useState<AttendanceReportRow[]>([]);
+  const [staffRows, setStaffRows] = useState<StaffAttendanceRow[]>([]);
+  const [staffLoading, setStaffLoading] = useState(false);
+  const [staffSaving, setStaffSaving] = useState(false);
+  const [staffError, setStaffError] = useState("");
+  const [alertRows, setAlertRows] = useState<ParentAbsenceAlert[]>([]);
+  const [alertLoading, setAlertLoading] = useState(false);
+  const [alertError, setAlertError] = useState("");
   const [loading, setLoading] = useState(false);
   const [reportLoading, setReportLoading] = useState(false);
   const [saving, setSaving] = useState(false);
   const [isOnline, setIsOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
+  const syncingRef = useRef(false);
   const [error, setError] = useState("");
   const [reportError, setReportError] = useState("");
   const [notice, setNotice] = useState("");
@@ -175,6 +207,37 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
     setReportLoading(false);
   }, [schoolId, classId, fromDate, toDate, revision]);
 
+  const loadStaff = useCallback(async () => {
+    if (!supabase || !schoolId || !canManageStaffAttendance) { setStaffRows([]); setStaffLoading(false); return; }
+    setStaffLoading(true); setStaffError("");
+    const { data, error: rpcError } = await supabase.rpc("get_staff_attendance_register", {
+      p_school_id: schoolId, p_attendance_date: attendanceDate,
+    });
+    if (rpcError) {
+      setStaffRows([]);
+      setStaffError(rpcError.message || "Could not load the staff attendance register.");
+    } else {
+      setStaffRows(Array.isArray(data) ? data as StaffAttendanceRow[] : []);
+    }
+    setStaffLoading(false);
+  }, [schoolId, attendanceDate, canManageStaffAttendance]);
+
+  const loadAlerts = useCallback(async () => {
+    if (!supabase || !schoolId) { setAlertRows([]); setAlertLoading(false); return; }
+    if (fromDate > toDate) { setAlertRows([]); setAlertError("The start date must be before the end date."); setAlertLoading(false); return; }
+    setAlertLoading(true); setAlertError("");
+    const { data, error: rpcError } = await supabase.rpc("get_parent_absence_alerts", {
+      p_school_id: schoolId, p_from_date: fromDate, p_to_date: toDate,
+    });
+    if (rpcError) {
+      setAlertRows([]);
+      setAlertError(rpcError.message || "Could not load parent absence alerts.");
+    } else {
+      setAlertRows(Array.isArray(data) ? data as ParentAbsenceAlert[] : []);
+    }
+    setAlertLoading(false);
+  }, [schoolId, fromDate, toDate]);
+
   useEffect(() => {
     const updateConnection = () => setIsOnline(navigator.onLine);
     window.addEventListener("online", updateConnection);
@@ -186,7 +249,8 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
   }, []);
 
   const syncPending = useCallback(async () => {
-    if (!supabase || !canWrite || !schoolId || !navigator.onLine || syncing) return;
+    if (!supabase || !canWrite || !schoolId || !navigator.onLine || syncingRef.current) return;
+    syncingRef.current = true;
     setSyncing(true);
     try {
       const pending = await getPendingAttendanceSyncs(schoolId);
@@ -216,14 +280,17 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
     } catch {
       // Keep queued records for the next connection attempt.
     } finally {
+      syncingRef.current = false;
       setSyncing(false);
     }
-  }, [schoolId, canWrite, syncing]);
+  }, [schoolId, canWrite]);
 
   useEffect(() => { void syncPending(); }, [syncPending, isOnline]);
 
   useEffect(() => { if (tab === "register") void load(); }, [load, tab]);
   useEffect(() => { if (tab === "reports") void loadReport(); }, [loadReport, tab]);
+  useEffect(() => { if (tab === "alerts") void loadAlerts(); }, [loadAlerts, tab]);
+  useEffect(() => { if (tab === "staff") void loadStaff(); }, [loadStaff, tab]);
 
   const counts = useMemo(() => ({
     present: rows.filter(row => row.attendance_status === "present").length,
@@ -240,6 +307,31 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
     late: total.late + Number(row.late_count),
     excused: total.excused + Number(row.excused_count),
   }), { sessions: 0, students: 0, present: 0, absent: 0, late: 0, excused: 0 }), [reportRows]);
+  const exportReportCsv = () => {
+    if (!reportRows.length) return;
+    const classLabel = classes.find(item => item.id === classId);
+    const className = [classLabel?.name, classLabel?.stream].filter(Boolean).join(" · ") || "Class";
+    const cell = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
+    const csvRows = [
+      ["Date", "Class", "Session status", "Student records", "Present", "Absent", "Late", "Excused", "Last updated"],
+      ...reportRows.map(row => [
+        row.attendance_date, className, row.session_status, row.total_students,
+        row.present_count, row.absent_count, row.late_count, row.excused_count, row.last_updated ?? "",
+      ]),
+      ["TOTALS", className, "", reportTotals.students, reportTotals.present, reportTotals.absent, reportTotals.late, reportTotals.excused, ""],
+    ];
+    const csv = "\uFEFF" + csvRows.map(row => row.map(cell).join(",")).join("\r\n");
+    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = `attendance-${classId}-${fromDate}-${toDate}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+  };
+
   const sessionStatus = rows.find(row => row.session_status)?.session_status ?? null;
 
   const updateRow = (studentId: string, patch: Partial<AttendanceRow>) => {
@@ -248,6 +340,34 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
   const markAll = (status: AttendanceStatus) => {
     setRows(current => current.map(row => ({ ...row, attendance_status: status })));
   };
+  const updateStaffRow = (membershipId: string, patch: Partial<StaffAttendanceRow>) => {
+    setStaffRows(current => current.map(row => row.membership_id === membershipId ? { ...row, ...patch } : row));
+  };
+  const saveStaff = async (submit: boolean) => {
+    if (!supabase || !canManageStaffAttendance || !schoolId || !staffRows.length) return;
+    if (staffRows.some(row => !row.attendance_status)) {
+      setStaffError("Mark every teacher and staff member before saving the register.");
+      return;
+    }
+    setStaffSaving(true); setStaffError(""); setNotice("");
+    const { error: rpcError } = await supabase.rpc("save_staff_attendance_register", {
+      p_school_id: schoolId,
+      p_attendance_date: attendanceDate,
+      p_submit: submit,
+      p_records: staffRows.map(row => ({
+        membership_id: row.membership_id,
+        status: row.attendance_status,
+        remarks: row.remarks?.trim() || null,
+      })),
+    });
+    if (rpcError) setStaffError(rpcError.message || "Staff attendance could not be saved.");
+    else {
+      setNotice(submit ? "Staff attendance submitted successfully." : "Staff attendance draft saved.");
+      await loadStaff();
+    }
+    setStaffSaving(false);
+  };
+
   const save = async (submit: boolean) => {
     if (!supabase || !canWrite || !classId || !rows.length) return;
     if (rows.some(row => !row.attendance_status)) {
@@ -300,20 +420,22 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
     <div className="attendance-tabs" role="tablist" aria-label="Attendance sections">
       <button type="button" role="tab" aria-selected={tab === "register"} className={tab === "register" ? "active" : ""} onClick={() => setTab("register")}><ClipboardCheck size={15} /> Daily register</button>
       <button type="button" role="tab" aria-selected={tab === "reports"} className={tab === "reports" ? "active" : ""} onClick={() => setTab("reports")}><FileBarChart size={15} /> Reports</button>
+      <button type="button" role="tab" aria-selected={tab === "alerts"} className={tab === "alerts" ? "active" : ""} onClick={() => setTab("alerts")}><BellRing size={15} /> Parent alerts</button>
+      {canManageStaffAttendance && <button type="button" role="tab" aria-selected={tab === "staff"} className={tab === "staff" ? "active" : ""} onClick={() => setTab("staff")}><UserCheck size={15} /> Staff register</button>}
     </div>
 
     <div className="attendance-toolbar">
       <div className="attendance-filters">
-        <label>Academic year<span>{activeYear?.name ?? "No active academic year"}</span></label>
-        <label>Class<select value={classId} onChange={event => setClassId(event.target.value)} disabled={!activeClasses.length}>
+        {tab !== "staff" && tab !== "alerts" && <label>Academic year<span>{activeYear?.name ?? "No active academic year"}</span></label>}
+        {tab !== "staff" && tab !== "alerts" && <label>Class<select value={classId} onChange={event => setClassId(event.target.value)} disabled={!activeClasses.length}>
           {activeClasses.map(item => <option key={item.id} value={item.id}>{item.name}{item.stream ? ` · ${item.stream}` : ""}</option>)}
-        </select></label>
-        {tab === "register" ? <label>Date<span className="attendance-date-input"><CalendarDays size={15} /><input type="date" value={attendanceDate} onChange={event => setAttendanceDate(event.target.value)} /></span></label> : <>
+        </select></label>}
+        {tab === "register" || tab === "staff" ? <label>Date<span className="attendance-date-input"><CalendarDays size={15} /><input type="date" value={attendanceDate} onChange={event => setAttendanceDate(event.target.value)} /></span></label> : <>
           <label>From<span className="attendance-date-input"><CalendarDays size={15} /><input type="date" value={fromDate} max={toDate} onChange={event => setFromDate(event.target.value)} /></span></label>
           <label>To<span className="attendance-date-input"><CalendarDays size={15} /><input type="date" value={toDate} min={fromDate} onChange={event => setToDate(event.target.value)} /></span></label>
         </>}
       </div>
-      <button className="attendance-refresh" onClick={() => void (tab === "register" ? load() : loadReport())} disabled={loading || reportLoading}><RefreshCw size={15} /> Refresh</button>
+      <button className="attendance-refresh" onClick={() => void (tab === "register" ? load() : tab === "reports" ? loadReport() : tab === "alerts" ? loadAlerts() : loadStaff())} disabled={loading || reportLoading || alertLoading || staffLoading}><RefreshCw size={15} /> Refresh</button>
     </div>
 
     <div className="attendance-connectivity" role="status">
@@ -325,8 +447,49 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
     {notice && <div className="attendance-message success" role="status">{notice}</div>}
     {tab === "register" && error && <div className="attendance-message error" role="alert">{error}</div>}
     {tab === "reports" && reportError && <div className="attendance-message error" role="alert">{reportError}</div>}
+    {tab === "alerts" && alertError && <div className="attendance-message error" role="alert">{alertError}</div>}
+    {tab === "staff" && staffError && <div className="attendance-message error" role="alert">{staffError}</div>}
 
-    {!activeYear || !activeClasses.length ? <div className="attendance-empty"><ClipboardCheck size={28} /><strong>No active class available</strong><span>Create an active academic year and class before taking attendance.</span></div> : tab === "register" ? loading ? <div className="attendance-loading"><LoaderCircle size={19} /> Loading class register…</div> : !rows.length ? <div className="attendance-empty"><Users size={28} /><strong>No students enrolled in this class</strong><span>Only active students with an enrolment covering the selected date appear here.</span></div> : <>
+    {tab === "staff" ? staffLoading ? <div className="attendance-loading"><LoaderCircle size={19} /> Loading staff register…</div> : !canManageStaffAttendance ? <div className="attendance-empty"><UserCheck size={28} /><strong>Staff attendance access is restricted</strong><span>Only authorised school administrators can manage staff attendance.</span></div> : !staffRows.length ? <div className="attendance-empty"><UserCheck size={28} /><strong>No active teachers or staff found</strong><span>Active teacher and staff memberships will appear here.</span></div> : <>
+      <div className="attendance-stats">
+        <article><strong>{staffRows.length}</strong><span>Staff members</span></article>
+        <article className="present"><strong>{staffRows.filter(row => row.attendance_status === "present").length}</strong><span>Present</span></article>
+        <article className="absent"><strong>{staffRows.filter(row => row.attendance_status === "absent").length}</strong><span>Absent</span></article>
+        <article className="late"><strong>{staffRows.filter(row => row.attendance_status === "late").length}</strong><span>Late</span></article>
+        <article className="unmarked"><strong>{staffRows.filter(row => !row.attendance_status).length}</strong><span>Unmarked</span></article>
+      </div>
+      <div className="attendance-register-heading"><div><h2>Teacher and staff register</h2><p>{displayDate(attendanceDate)} · {staffRows.length} active members</p></div></div>
+      <div className="attendance-table-wrap"><table className="attendance-table">
+        <thead><tr><th>STAFF MEMBER</th><th>ROLE</th><th>ATTENDANCE</th><th>REMARKS</th></tr></thead>
+        <tbody>{staffRows.map(row => <tr key={row.membership_id}>
+          <td><strong>{row.full_name || row.email}</strong><small>{row.email}</small></td>
+          <td>{row.member_role.replaceAll("_", " ")}</td>
+          <td><div className="attendance-status-options">{(["present","absent","late","leave"] as StaffAttendanceStatus[]).map(status => <button key={status} type="button" disabled={staffSaving} className={row.attendance_status === status ? `selected ${status === "leave" ? "excused" : status}` : ""} onClick={() => updateStaffRow(row.membership_id,{attendance_status:status})}>{status === "leave" ? "On leave" : status[0].toUpperCase()+status.slice(1)}</button>)}</div></td>
+          <td><input className="attendance-remarks" value={row.remarks ?? ""} disabled={staffSaving} maxLength={500} placeholder="Optional note" onChange={event => updateStaffRow(row.membership_id,{remarks:event.target.value})} /></td>
+        </tr>)}</tbody>
+      </table></div>
+      <div className="attendance-save-row">
+        <span>{staffRows.some(row => !row.attendance_status) ? `${staffRows.filter(row => !row.attendance_status).length} member(s) still need a status` : "All staff members have been marked"}</span>
+        <div><button className="attendance-save-draft" disabled={staffSaving || staffRows.some(row => !row.attendance_status)} onClick={() => void saveStaff(false)}><Save size={15} /> Save draft</button><button className="attendance-submit" disabled={staffSaving || staffRows.some(row => !row.attendance_status)} onClick={() => void saveStaff(true)}><CheckCheck size={15} /> {staffSaving ? "Saving…" : "Submit staff attendance"}</button></div>
+      </div>
+    </> : tab === "alerts" ? alertLoading ? <div className="attendance-loading"><LoaderCircle size={19} /> Loading parent alerts…</div> : <>
+      <div className="attendance-alert-notice"><BellRing size={16} /><span>Alerts are created when an absent mark is submitted. They are queued for review only; EduManager does not send SMS or email automatically.</span></div>
+      <div className="attendance-stats attendance-report-stats">
+        <article><strong>{alertRows.length}</strong><span>Total alerts</span></article>
+        <article className="absent"><strong>{alertRows.filter(row => row.alert_status === "pending_review").length}</strong><span>Pending review</span></article>
+        <article><strong>{alertRows.filter(row => row.alert_status === "missing_contact").length}</strong><span>Missing contact</span></article>
+        <article><strong>{alertRows.filter(row => row.alert_status === "cancelled").length}</strong><span>Cancelled</span></article>
+      </div>
+      {!alertRows.length ? <div className="attendance-empty"><BellRing size={28} /><strong>No parent absence alerts</strong><span>Alerts for submitted absences will appear here for linked guardians. Missing or unapproved SMS contacts will be flagged.</span></div> : <div className="attendance-table-wrap"><table className="attendance-table attendance-report-table">
+        <thead><tr><th>DATE</th><th>STUDENT</th><th>CLASS</th><th>GUARDIAN</th><th>CHANNEL</th><th>STATUS</th></tr></thead>
+        <tbody>{alertRows.map(row => <tr key={row.alert_id}>
+          <td><strong>{displayDate(row.attendance_date)}</strong></td>
+          <td>{row.student_name}</td><td>{row.class_name}</td><td>{row.guardian_name}</td>
+          <td><span className="attendance-channel-pill">{row.channel === "sms" ? "SMS" : "Unavailable"}</span></td>
+          <td><span className={`attendance-alert-status ${row.alert_status}`}>{row.alert_status.replaceAll("_", " ")}</span></td>
+        </tr>)}</tbody>
+      </table></div>}
+    </> : !activeYear || !activeClasses.length ? <div className="attendance-empty"><ClipboardCheck size={28} /><strong>No active class available</strong><span>Create an active academic year and class before taking attendance.</span></div> : tab === "register" ? loading ? <div className="attendance-loading"><LoaderCircle size={19} /> Loading class register…</div> : !rows.length ? <div className="attendance-empty"><Users size={28} /><strong>No students enrolled in this class</strong><span>Only active students with an enrolment covering the selected date appear here.</span></div> : <>
       <div className="attendance-stats">
         <article><strong>{rows.length}</strong><span>Students</span></article>
         <article className="present"><strong>{counts.present}</strong><span>Present</span></article>
@@ -360,7 +523,7 @@ export default function Attendance({ schoolId, classes, years, canWrite }: {
         <article className="late"><strong>{reportTotals.late}</strong><span>Late</span></article>
         <article><strong>{reportTotals.excused}</strong><span>Excused</span></article>
       </div>
-      <div className="attendance-register-heading"><div><h2>Attendance history</h2><p>{displayDate(fromDate)} – {displayDate(toDate)} · {reportRows.length} recorded sessions</p></div></div>
+      <div className="attendance-register-heading"><div><h2>Attendance history</h2><p>{displayDate(fromDate)} – {displayDate(toDate)} · {reportRows.length} recorded sessions</p></div><button className="attendance-refresh" onClick={exportReportCsv}><Download size={15} /> Export CSV</button></div>
       <div className="attendance-table-wrap"><table className="attendance-table attendance-report-table">
         <thead><tr><th>DATE</th><th>STATUS</th><th>STUDENTS</th><th>PRESENT</th><th>ABSENT</th><th>LATE</th><th>EXCUSED</th></tr></thead>
         <tbody>{reportRows.map(row => <tr key={row.attendance_date}>
