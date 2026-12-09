@@ -23,7 +23,7 @@ insert into public.payroll_statutory_rules(
 ) values (
   'MW','PAYE','monthly','2025-12-30',null,
   '{"currency":"MWK","bands":[{"up_to":170000,"rate":0},{"up_to":1570000,"rate":0.30},{"up_to":10000000,"rate":0.35},{"up_to":null,"rate":0.40}]}'::jsonb,
-  'https://www.mra.mw/admin/storage/download_files/1767952247_NEW%20TAX%20MEASURES...pdf',
+  'https://www.mra.mw/admin/storage/download_files/1767182853_NEW%20TAX%20MEASURES.pdf',
   current_date
 ) on conflict (jurisdiction,rule_code,pay_frequency,effective_from) do update
 set rule_config=excluded.rule_config,source_url=excluded.source_url,verified_at=excluded.verified_at;
@@ -99,7 +99,8 @@ create table public.school_payroll_runs (
     or (status='approved' and approved_by is not null and approved_at is not null and paid_by is null and paid_at is null)
     or (status='paid' and approved_by is not null and approved_at is not null and paid_by is not null and paid_at is not null)
   ),
-  constraint school_payroll_runs_period_unique unique (school_id,period_start)
+  constraint school_payroll_runs_period_unique unique (school_id,period_start),
+  constraint school_payroll_runs_school_id_id_unique unique (school_id,id)
 );
 create index school_payroll_runs_school_period_idx on public.school_payroll_runs(school_id,period_start desc);
 
@@ -262,10 +263,15 @@ begin
     raise exception 'Select an active staff member in this school';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(p_school_id::text||':'||p_membership_id::text||':compensation',0));
+  -- Close a prior open-ended rate when a later rate is added; preserve history.
+  update public.school_staff_compensation c
+    set effective_to=p_effective_from-1
+    where c.school_id=p_school_id and c.membership_id=p_membership_id and c.is_active
+      and c.effective_to is null and c.effective_from<p_effective_from;
   if exists(select 1 from public.school_staff_compensation c
     where c.school_id=p_school_id and c.membership_id=p_membership_id and c.is_active
       and daterange(c.effective_from,c.effective_to,'[]') && daterange(p_effective_from,p_effective_to,'[]')) then
-    raise exception 'This salary period overlaps an existing compensation record. End the previous record first.';
+    raise exception 'This salary period overlaps an existing compensation record. Choose a non-overlapping effective date.';
   end if;
   insert into public.school_staff_compensation(school_id,membership_id,monthly_basic_salary,effective_from,effective_to,created_by)
   values(p_school_id,p_membership_id,p_monthly_basic_salary,p_effective_from,p_effective_to,actor_id)
