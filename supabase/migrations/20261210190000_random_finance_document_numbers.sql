@@ -2,7 +2,7 @@
 -- Existing issued invoices and historical receipts are deliberately preserved.
 
 -- Draft invoices are not yet issued, so reissue their public numbers randomly.
-do $
+do $random$
 declare
   invoice_row record;
   candidate text;
@@ -21,7 +21,7 @@ begin
     update public.student_invoices set invoice_number=candidate where id=invoice_row.id;
   end loop;
 end;
-$;
+$random$;
 
 create or replace function public.record_fee_payment(
   p_school_id uuid,
