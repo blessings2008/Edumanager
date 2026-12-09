@@ -1,6 +1,9 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { Megaphone, Plus, Search, Pin, CalendarDays, Users, X, Archive, Send, Filter, BellRing, LoaderCircle, RefreshCw, Pencil, Save } from "lucide-react";
+import {
+  Megaphone, Plus, Search, Pin, CalendarDays, Users, X, Archive, Send,
+  BellRing, LoaderCircle, RefreshCw, Pencil, Save, Eye, FileText,
+} from "lucide-react";
 import { supabase } from "./supabase";
 import "./notices.css";
 
@@ -21,6 +24,7 @@ type Notice = {
   author_name: string;
 };
 type NoticeDraft = { title: string; body: string; category: NoticeCategory; audience: NoticeAudience };
+
 const categories: { value: NoticeCategory | "all"; label: string }[] = [
   { value: "all", label: "All categories" },
   { value: "academic", label: "Academic" },
@@ -36,9 +40,13 @@ const audiences: { value: NoticeAudience; label: string }[] = [
   { value: "all_staff", label: "All staff" },
 ];
 const emptyDraft: NoticeDraft = { title: "", body: "", category: "academic", audience: "all_school" };
+
 function displayDate(value: string | null) {
   if (!value) return "Not published";
-  return new Date(value).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
+  const date = new Date(value);
+  return Number.isNaN(date.getTime())
+    ? "Date unavailable"
+    : date.toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 function audienceLabel(value: NoticeAudience) {
   return audiences.find((item) => item.value === value)?.label ?? "Whole school";
@@ -46,6 +54,11 @@ function audienceLabel(value: NoticeAudience) {
 function categoryLabel(value: NoticeCategory) {
   return categories.find((item) => item.value === value)?.label ?? "Academic";
 }
+function excerpt(value: string, limit = 190) {
+  const clean = value.trim();
+  return clean.length > limit ? clean.slice(0, limit).trimEnd() + "…" : clean;
+}
+
 export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }: {
   schoolId?: string; canRead?: boolean; canWrite?: boolean; onNotify: (message: string) => void;
 }) {
@@ -61,9 +74,14 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
   const [editingId, setEditingId] = useState<string | null>(null);
   const [draftPinned, setDraftPinned] = useState(false);
   const [draft, setDraft] = useState<NoticeDraft>(emptyDraft);
+  const formRef = useRef<HTMLFormElement>(null);
 
   const loadNotices = useCallback(async () => {
-    if (!schoolId || !supabase || !canRead) { setItems([]); setLoading(false); return; }
+    if (!schoolId || !supabase || !canRead) {
+      setItems([]);
+      setLoading(false);
+      return;
+    }
     setLoading(true);
     setError("");
     const { data, error: loadError } = await supabase.rpc("get_school_notices", {
@@ -83,9 +101,20 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
   const filtered = useMemo(() => items.filter((notice) =>
     (tab === "all" || notice.notice_status === tab)
     && (category === "all" || notice.category === category)
-    && [notice.title, notice.body, notice.author_name, audienceLabel(notice.audience)].join(" ").toLowerCase().includes(query.trim().toLowerCase())
-  ).sort((a, b) => Number(b.pinned) - Number(a.pinned) || new Date(b.created_at).getTime() - new Date(a.created_at).getTime()),
-  [items, tab, category, query]);
+    && [notice.title, notice.body, notice.author_name, audienceLabel(notice.audience)]
+      .join(" ").toLowerCase().includes(query.trim().toLowerCase())
+  ).sort((a, b) =>
+    Number(b.pinned) - Number(a.pinned)
+    || new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
+  ), [items, tab, category, query]);
+
+  const counts = useMemo(() => ({
+    all: items.length,
+    published: items.filter((notice) => notice.notice_status === "published").length,
+    draft: items.filter((notice) => notice.notice_status === "draft").length,
+    archived: items.filter((notice) => notice.notice_status === "archived").length,
+    pinned: items.filter((notice) => notice.pinned && notice.notice_status === "published").length,
+  }), [items]);
 
   const openComposer = (notice?: Notice) => {
     if (notice) {
@@ -97,12 +126,22 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
       setDraftPinned(false);
       setDraft(emptyDraft);
     }
+    setError("");
     setSelected(null);
     setCompose(true);
   };
 
+  const closeComposer = () => {
+    if (saving) return;
+    setCompose(false);
+    setEditingId(null);
+    setDraftPinned(false);
+    setDraft(emptyDraft);
+    setError("");
+  };
+
   const saveNotice = async (status: NoticeStatus, pinned = draftPinned) => {
-    if (!supabase || !canWrite) return;
+    if (!supabase || !schoolId || !canWrite || saving) return;
     setSaving(true);
     setError("");
     const { error: saveError } = await supabase.rpc("save_school_notice", {
@@ -115,29 +154,31 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
       p_status: status,
       p_pinned: status === "published" && pinned,
     });
+    setSaving(false);
     if (saveError) {
       setError(saveError.message || "The notice could not be saved.");
-      setSaving(false);
       return;
     }
-    setSaving(false);
     setCompose(false);
     setSelected(null);
     setEditingId(null);
     setDraftPinned(false);
     setDraft(emptyDraft);
-    onNotify(status === "published" ? "Notice published in the school workspace. No external message was sent." : status === "archived" ? "Notice archived." : "Notice saved as a draft.");
+    onNotify(status === "published"
+      ? "Notice published in the school workspace. No external message was sent."
+      : "Notice saved as a draft.");
     await loadNotices();
   };
 
-  const submitDraft = (event: FormEvent<HTMLFormElement>, status: NoticeStatus) => {
+  const submitDraft = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
-    void saveNotice(status);
+    void saveNotice("draft");
   };
 
   const updateNotice = async (notice: Notice, status: NoticeStatus, pinned: boolean) => {
-    if (!supabase || !canWrite) return;
+    if (!supabase || !schoolId || !canWrite || saving) return;
     setSaving(true);
+    setError("");
     const { error: updateError } = await supabase.rpc("save_school_notice", {
       p_school_id: schoolId,
       p_notice_id: notice.notice_id,
@@ -149,48 +190,139 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
       p_pinned: status === "published" && pinned,
     });
     setSaving(false);
-    if (updateError) { setError(updateError.message || "The notice could not be updated."); return; }
+    if (updateError) {
+      setError(updateError.message || "The notice could not be updated.");
+      return;
+    }
     setSelected(null);
     onNotify(status === "archived" ? "Notice archived." : pinned ? "Notice pinned." : "Notice updated.");
     await loadNotices();
   };
 
-  const counts = {
-    all: items.length,
-    published: items.filter((notice) => notice.notice_status === "published").length,
-    draft: items.filter((notice) => notice.notice_status === "draft").length,
-    archived: items.filter((notice) => notice.notice_status === "archived").length,
-    pinned: items.filter((notice) => notice.pinned && notice.notice_status === "published").length,
-  };
+  if (!schoolId) return <section className="notice-page"><div className="notice-empty"><FileText size={24}/><strong>Connect a school account</strong><span>Saved school notices will appear here.</span></div></section>;
+  if (!canRead) return <section className="notice-page"><div className="notice-empty"><FileText size={24}/><strong>Access not available</strong><span>Your school membership does not include permission to read notices.</span></div></section>;
 
-  if (!schoolId) return <section className="panel"><div className="empty-state">Connect this preview to a school account to manage saved notices.</div></section>;
-  if (!canRead) return <section className="panel"><div className="empty-state">Your school membership does not include permission to read notices.</div></section>;
-
-  return <>
-    <div className="stats-grid compact-stats notice-stats">
-      <article className="stat-card"><div className="stat-card-top"><span>Published notices</span><span className="stat-icon blue"><Megaphone size={18}/></span></div><div className="stat-value">{counts.published}</div><div className="stat-foot"><span>Saved for this school</span><span>All audiences</span></div></article>
-      <article className="stat-card"><div className="stat-card-top"><span>Drafts</span><span className="stat-icon amber"><Archive size={18}/></span></div><div className="stat-value">{counts.draft}</div><div className="stat-foot"><span>Not published</span><span>Private to authorised staff</span></div></article>
-      <article className="stat-card"><div className="stat-card-top"><span>Pinned notices</span><span className="stat-icon green"><Pin size={18}/></span></div><div className="stat-value">{counts.pinned}</div><div className="stat-foot"><span>Highlighted updates</span><span>Published notices</span></div></article>
-    </div>
-    <section className="panel notices-panel">
-      <div className="notices-toolbar"><div className="notices-tabs">{(["all","published","draft","archived"] as const).map((value) => <button key={value} className={tab===value?"active":""} onClick={() => setTab(value)}>{value==="all"?"All":value[0].toUpperCase()+value.slice(1)}<small>{counts[value]}</small></button>)}</div>
-        <div className="notices-filters">{canWrite&&<button className="button-primary" onClick={() => openComposer()}><Plus size={15}/> Create notice</button>}<div className="search-box"><Search size={16}/><input aria-label="Search notices" placeholder="Search notices..." value={query} onChange={(event) => setQuery(event.target.value)}/></div><select className="select-control" aria-label="Filter category" value={category} onChange={(event) => setCategory(event.target.value as NoticeCategory | "all")}>{categories.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select><button className="icon-button" onClick={() => void loadNotices()} aria-label="Refresh notices"><RefreshCw size={15}/></button></div>
+  return <section className="notice-page">
+    <header className="notice-page-header">
+      <div>
+        <span className="notice-eyebrow">SCHOOL COMMUNICATION</span>
+        <h1>Notices</h1>
+        <p>Keep your school community informed with clear, organised announcements.</p>
       </div>
-      {error && <div className="workspace-error"><strong>Notices need attention</strong><p>{error}</p></div>}
-      {loading ? <div className="empty-state"><LoaderCircle className="spin" size={18}/> Loading school notices…</div> : <div className="notice-feed">
-        {filtered.map((notice) => <article className={"notice-item "+(notice.pinned?"is-pinned":"")} key={notice.notice_id}>
-          <div className={"notice-category "+notice.category}>{notice.category==="urgent"?<BellRing size={16}/>:<Megaphone size={16}/>}</div>
-          <div className="notice-copy"><div className="notice-title-line"><h3>{notice.title}</h3>{notice.pinned&&<span className="pinned-label"><Pin size={11}/> Pinned</span>}<span className={"notice-status "+notice.notice_status}>{notice.notice_status}</span></div><p>{notice.body}</p><div className="notice-meta"><span><CalendarDays size={13}/>{displayDate(notice.published_at ?? notice.created_at)}</span><span><Users size={13}/>{audienceLabel(notice.audience)}</span><span>By {notice.author_name}</span></div></div>
-          <button className="icon-button" aria-label={"Open "+notice.title} onClick={() => {setSelected(notice);setError("");}}><Filter size={16}/></button>
-        </article>)}
-        {filtered.length===0&&<div className="empty-state">No notices match your filters. Create a notice or try another search.</div>}
-      </div>}
-      <div className="timetable-footer"><span>{filtered.length} notices shown</span><span>School records · No external delivery configured</span></div>
-    </section>
-    <div className="notice-panel"><BellRing size={18}/><div><strong>Publishing and delivery</strong><p>Notices are saved to this school's records. Published all-school and parent/guardian notices appear in the Parent Portal. Student-only notices are not yet connected to a student portal. Read-only members see published notices, while drafts and archived notices are restricted to notice editors. SMS, email, WhatsApp delivery and read receipts are not connected.</p></div></div>
+      <div className="notice-header-actions">
+        <button className="notice-button notice-button-light" onClick={() => void loadNotices()} disabled={loading}>
+          <RefreshCw size={15} className={loading ? "notice-spin" : ""}/> Refresh
+        </button>
+        {canWrite && <button className="notice-button notice-button-primary" onClick={() => openComposer()}>
+          <Plus size={16}/> Create notice
+        </button>}
+      </div>
+    </header>
 
-    {selected&&<div className="modal-backdrop" role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget)setSelected(null);}}><section className="modal" role="dialog" aria-modal="true" aria-labelledby="notice-detail-title"><div className="modal-heading"><div><span className="page-eyebrow">{categoryLabel(selected.category).toUpperCase()} · {selected.notice_status.toUpperCase()}</span><h2 id="notice-detail-title">{selected.title}</h2><p>{displayDate(selected.published_at ?? selected.created_at)} · {selected.author_name}</p></div><button className="icon-button" onClick={()=>setSelected(null)} aria-label="Close"><X size={18}/></button></div><p className="notice-detail-body">{selected.body}</p><div className="notice-detail-audience"><Users size={15}/> Audience: {audienceLabel(selected.audience)}</div><div className="modal-actions"><button className="secondary-button" onClick={()=>setSelected(null)}>Close</button>{canWrite&&<><button className="secondary-button" onClick={()=>openComposer(selected)}><Pencil size={14}/> Edit</button>{selected.notice_status==="published"&&<button className="secondary-button" disabled={saving} onClick={()=>void updateNotice(selected,"published",!selected.pinned)}><Pin size={14}/>{selected.pinned?"Unpin":"Pin"}</button>}{selected.notice_status!=="archived"&&<button className="button-primary" disabled={saving} onClick={()=>void updateNotice(selected,"archived",false)}><Archive size={14}/> Archive</button>}</>}</div></section></div>}
-    {compose&&<div className="modal-backdrop" role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget&&!saving)setCompose(false);}}><section className="modal notice-compose-modal" role="dialog" aria-modal="true" aria-labelledby="compose-title"><div className="modal-heading"><div><span className="page-eyebrow">SCHOOL COMMUNICATION</span><h2 id="compose-title">{editingId?"Edit notice":"Create a notice"}</h2><p>Write an announcement and choose who it is intended for.</p></div><button className="icon-button" onClick={()=>setCompose(false)} aria-label="Close" disabled={saving}><X size={18}/></button></div><form onSubmit={(event)=>submitDraft(event,"draft")}><label>Notice title<input required minLength={3} maxLength={120} value={draft.title} onChange={(event)=>setDraft({...draft,title:event.target.value})} placeholder="e.g. Sports day arrangements"/></label><label>Message<textarea required minLength={10} maxLength={5000} rows={5} value={draft.body} onChange={(event)=>setDraft({...draft,body:event.target.value})} placeholder="Write a clear message for your school community..."/></label><div className="notice-compose-grid"><label>Category<select value={draft.category} onChange={(event)=>setDraft({...draft,category:event.target.value as NoticeCategory})}>{categories.slice(1).map((item)=><option key={item.value} value={item.value}>{item.label}</option>)}</select></label><label>Intended audience<select value={draft.audience} onChange={(event)=>setDraft({...draft,audience:event.target.value as NoticeAudience})}>{audiences.map((item)=><option key={item.value} value={item.value}>{item.label}</option>)}</select></label></div>{error&&<p className="workspace-error">{error}</p>}<div className="modal-note"><BellRing size={15}/> Saving or publishing stores this notice only. No recipients are contacted.</div><div className="modal-actions"><button type="button" className="secondary-button" onClick={()=>setCompose(false)} disabled={saving}>Cancel</button><button type="submit" className="secondary-button" disabled={saving}><Save size={14}/> Save draft</button><button type="button" className="button-primary" disabled={saving} onClick={()=>{const form=document.querySelector<HTMLFormElement>(".notice-compose-modal form");if(form?.reportValidity())void saveNotice("published");}}><Send size={14}/> Publish</button></div></form></section></div>}
-  </>;
+    <div className="notice-overview">
+      <div className="notice-overview-item"><span className="notice-overview-icon published"><Megaphone size={17}/></span><div><strong>{counts.published}</strong><span>Published</span></div></div>
+      <div className="notice-overview-item"><span className="notice-overview-icon drafts"><FileText size={17}/></span><div><strong>{counts.draft}</strong><span>Drafts</span></div></div>
+      <div className="notice-overview-item"><span className="notice-overview-icon pinned"><Pin size={17}/></span><div><strong>{counts.pinned}</strong><span>Pinned</span></div></div>
+    </div>
+
+    <div className="notice-content-panel">
+      <div className="notice-controls">
+        <div className="notice-status-tabs" role="tablist" aria-label="Notice status">
+          {(["all", "published", "draft", "archived"] as const).map((value) => (
+            <button key={value} role="tab" aria-selected={tab === value} className={tab === value ? "active" : ""}
+              onClick={() => setTab(value)}>
+              {value === "all" ? "All notices" : value[0].toUpperCase() + value.slice(1)}
+              <span>{counts[value]}</span>
+            </button>
+          ))}
+        </div>
+        <div className="notice-filter-row">
+          <label className="notice-search"><Search size={16}/><input aria-label="Search notices" placeholder="Search notices" value={query} onChange={(event) => setQuery(event.target.value)}/>{query && <button aria-label="Clear search" onClick={() => setQuery("")}><X size={14}/></button>}</label>
+          <select aria-label="Filter by category" value={category} onChange={(event) => setCategory(event.target.value as NoticeCategory | "all")}>
+            {categories.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+          </select>
+        </div>
+      </div>
+
+      {error && <div className="notice-error"><strong>Something needs attention</strong><span>{error}</span></div>}
+
+      {loading ? <div className="notice-empty"><LoaderCircle className="notice-spin" size={22}/><strong>Loading notices</strong><span>Getting the latest school announcements…</span></div>
+        : filtered.length === 0 ? <div className="notice-empty">
+          <span className="notice-empty-icon"><BellRing size={22}/></span>
+          <strong>{query || category !== "all" || tab !== "all" ? "No matching notices" : "No notices yet"}</strong>
+          <span>{query || category !== "all" || tab !== "all" ? "Try changing your search or filters." : "Create the first announcement for your school community."}</span>
+          {canWrite && !query && category === "all" && tab === "all" && <button className="notice-button notice-button-primary" onClick={() => openComposer()}><Plus size={15}/> Create first notice</button>}
+        </div> : <div className="notice-list">
+          {filtered.map((notice) => <article className={"notice-card " + (notice.pinned ? "notice-card-pinned" : "")} key={notice.notice_id}>
+            <div className={"notice-card-icon " + notice.category}>{notice.category === "urgent" ? <BellRing size={18}/> : <Megaphone size={18}/>}</div>
+            <div className="notice-card-main">
+              <div className="notice-card-heading">
+                <div className="notice-card-title"><h2>{notice.title}</h2>{notice.pinned && <span className="notice-pin-label"><Pin size={11}/> Pinned</span>}</div>
+                <span className={"notice-status-pill " + notice.notice_status}>{notice.notice_status}</span>
+              </div>
+              <p className="notice-card-excerpt">{excerpt(notice.body)}</p>
+              <div className="notice-card-meta">
+                <span><CalendarDays size={13}/>{displayDate(notice.published_at ?? notice.created_at)}</span>
+                <span><Users size={13}/>{audienceLabel(notice.audience)}</span>
+                <span>By {notice.author_name}</span>
+                <span className={"notice-category-label " + notice.category}>{categoryLabel(notice.category)}</span>
+              </div>
+            </div>
+            <button className="notice-view-button" onClick={() => { setSelected(notice); setError(""); }} aria-label={"View " + notice.title}>
+              <Eye size={15}/> View
+            </button>
+          </article>)}
+        </div>}
+      <footer className="notice-list-footer"><span>{filtered.length} of {items.length} notices</span><span>Notices are saved to this school's records.</span></footer>
+    </div>
+
+    <aside className="notice-delivery-note"><BellRing size={17}/><div><strong>About notice delivery</strong><p>Publishing saves an announcement in EduManager. It does not send SMS, email or WhatsApp messages, and delivery/read receipts are not currently available.</p></div></aside>
+
+    {selected && <div className="notice-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setSelected(null); }}>
+      <section className="notice-modal" role="dialog" aria-modal="true" aria-labelledby="notice-detail-title">
+        <div className="notice-modal-heading">
+          <div><span className={"notice-category-label " + selected.category}>{categoryLabel(selected.category)}</span><span className={"notice-status-pill " + selected.notice_status}>{selected.notice_status}</span>
+            <h2 id="notice-detail-title">{selected.title}</h2><p>{displayDate(selected.published_at ?? selected.created_at)} · {selected.author_name}</p>
+          </div>
+          <button className="notice-modal-close" onClick={() => setSelected(null)} aria-label="Close" disabled={saving}><X size={19}/></button>
+        </div>
+        <div className="notice-modal-body">{selected.body}</div>
+        <div className="notice-modal-audience"><Users size={15}/><span>Intended audience</span><strong>{audienceLabel(selected.audience)}</strong></div>
+        <div className="notice-modal-actions">
+          <button className="notice-button notice-button-light" onClick={() => setSelected(null)} disabled={saving}>Close</button>
+          {canWrite && <button className="notice-button notice-button-light" onClick={() => openComposer(selected)} disabled={saving}><Pencil size={14}/> Edit</button>}
+          {canWrite && selected.notice_status === "published" && <button className="notice-button notice-button-light" onClick={() => void updateNotice(selected, "published", !selected.pinned)} disabled={saving}><Pin size={14}/>{selected.pinned ? "Unpin" : "Pin"}</button>}
+          {canWrite && selected.notice_status !== "archived" && <button className="notice-button notice-button-primary" onClick={() => void updateNotice(selected, "archived", false)} disabled={saving}><Archive size={14}/> Archive</button>}
+        </div>
+      </section>
+    </div>}
+
+    {compose && <div className="notice-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) closeComposer(); }}>
+      <section className="notice-modal notice-compose-modal" role="dialog" aria-modal="true" aria-labelledby="notice-compose-title">
+        <div className="notice-modal-heading">
+          <div><span className="notice-eyebrow">SCHOOL COMMUNICATION</span><h2 id="notice-compose-title">{editingId ? "Edit notice" : "Create a notice"}</h2><p>Write the announcement and select who should see it.</p></div>
+          <button className="notice-modal-close" onClick={closeComposer} aria-label="Close" disabled={saving}><X size={19}/></button>
+        </div>
+        <form ref={formRef} onSubmit={submitDraft} className="notice-form">
+          <label>Notice title<input required minLength={3} maxLength={120} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder="e.g. Sports day arrangements"/></label>
+          <label>Message<textarea required minLength={10} maxLength={5000} rows={7} value={draft.body} onChange={(event) => setDraft({ ...draft, body: event.target.value })} placeholder="Write a clear message for your school community…"/></label>
+          <div className="notice-form-grid">
+            <label>Category<select value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value as NoticeCategory })}>{categories.slice(1).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+            <label>Intended audience<select value={draft.audience} onChange={(event) => setDraft({ ...draft, audience: event.target.value as NoticeAudience })}>{audiences.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+          </div>
+          {error && <div className="notice-error"><span>{error}</span></div>}
+          <p className="notice-form-hint"><BellRing size={14}/> Publishing stores the notice in EduManager. No external message is sent.</p>
+          <div className="notice-modal-actions">
+            <button type="button" className="notice-button notice-button-light" onClick={closeComposer} disabled={saving}>Cancel</button>
+            <button type="submit" className="notice-button notice-button-light" disabled={saving}>{saving ? <LoaderCircle className="notice-spin" size={14}/> : <Save size={14}/>} Save draft</button>
+            <button type="button" className="notice-button notice-button-primary" disabled={saving} onClick={() => { if (formRef.current?.reportValidity()) void saveNotice("published"); }}>
+              {saving ? <LoaderCircle className="notice-spin" size={14}/> : <Send size={14}/>} Publish notice
+            </button>
+          </div>
+        </form>
+      </section>
+    </div>}
+  </section>;
 }
+
 export default Notices;
