@@ -293,7 +293,7 @@
 .workspace-nav-group button{min-height:41px;transition:background .18s ease,color .18s ease,transform .18s ease}
 .workspace-nav-group button:focus-visible,.workspace-top-actions button:focus-visible,.workspace-primary:focus-visible,.workspace-secondary:focus-visible{outline:3px solid #b7ddd3;outline-offset:2px}
 .workspace-nav-group button.active{box-shadow:inset 3px 0 0 #247d70}
-.workspace-topbar{position:sticky;top:0;z-index:25;backdrop-filter:saturate(160%) blur(12px)}
+.workspace-topbar{position:sticky;top:0;z-index:10;backdrop-filter:saturate(160%) blur(12px)}
 .workspace-content{width:100%;box-sizing:border-box}
 .workspace-page-heading{margin-bottom:28px}
 .workspace-page-heading h1{letter-spacing:-1.2px}
