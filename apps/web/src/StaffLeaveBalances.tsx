@@ -29,7 +29,7 @@ const initialPolicy = (): Policy => ({
 const label = (value: string) => types.find(([key]) => key === value)?.[1] ?? value;
 const amount = (value: number) => Number(value ?? 0).toLocaleString(undefined, { maximumFractionDigits: 2 });
 
-export default function StaffLeaveBalances({ schoolId, staff, canManage, canRequestLeave, onNotify }: {
+export default function StaffLeaveBalances({ schoolId, staff, canManage, onNotify }: {
   schoolId: string; staff: StaffOption[]; canManage: boolean; onNotify: (message: string) => void;
 }) {
   const [balances, setBalances] = useState<Balance[]>([]);
