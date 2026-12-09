@@ -212,3 +212,15 @@ The following items are now present in the merged `main` release and live Render
 - [ ] Reduce the frontend main bundle (latest build emitted a ~544 kB pre-gzip chunk warning) through route/component splitting and measure the resulting build.
 
 The first pilot-school selection and any first-administrator provisioning remain Founder-controlled. No production school data should be created, changed or removed without explicit authorisation.
+
+## Live verification correction — 2026-12-09
+
+The 2026-12-07 delivery snapshot is superseded by the latest read-only inspection. Supabase is healthy on PostgreSQL 17.11 with **40 applied migrations and 32 public tables**. The database contains school-specific records despite the no-pilot-school provisioning guardrail; see the dated correction in IMPLEMENTATION_STATUS.md. Do not create, modify or delete school records or administrator accounts until the Founder resolves this discrepancy and explicitly authorises provisioning.
+
+### Current safety gates
+- [ ] Resolve the discrepancy between the no-school-selected guardrail and existing school-specific production records without destructive changes.
+- [ ] Review and safely remediate the critical RLS-disabled student_number_counters and student_stage_counters tables. Do not apply RLS enablement without reviewed, tested policies and an access-path plan.
+- [ ] Review the 20 SECURITY DEFINER functions currently executable by authenticated; validate internal authorization, fixed search_path, and least-privilege EXECUTE grants function by function.
+- [ ] Enable Supabase leaked-password protection after configuration review.
+- [ ] Reverify Render web/API deployment status and logs using the correct workspace connection.
+- [ ] Complete manual offline/online browser testing for PR #104 before rollout; PR #105 remains stacked on #104.
