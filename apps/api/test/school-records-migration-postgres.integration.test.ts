@@ -1638,7 +1638,7 @@ SELECT string_agg(monthly_basic_salary::text || ':' || effective_from::text || '
 FROM public.get_school_staff_compensation_history('${schoolA}','${teacherMembership}');
 COMMIT;
 `);
-  assert.equal(salaryHistory.split("\\n").at(-1),"450000.00:2026-07-01:open,400000.00:2026-01-01:2026-06-30",
+  assert.equal(salaryHistory.split("\n").at(-1),"450000.00:2026-07-01:open,400000.00:2026-01-01:2026-06-30",
     "A new effective-dated salary closes the previous rate without erasing history");
   runPsql(`
 BEGIN;
