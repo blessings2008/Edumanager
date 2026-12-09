@@ -2,7 +2,7 @@
 -- codes, not internal UUID primary keys, financial values, dates, marks or counters.
 -- private.random_numeric_code() is defined by the employee-number migration.
 
--- School numbers: six random digits, unique across all schools.
+-- School numbers: eight random digits, unique across all schools.
 drop trigger if exists schools_prevent_school_number_change on public.schools;
 do $$
 declare
@@ -11,7 +11,7 @@ declare
 begin
   for school_row in select id from public.schools order by id loop
     loop
-      candidate := private.random_numeric_code(6);
+      candidate := private.random_numeric_code(8);
       exit when not exists (select 1 from public.schools s where s.school_number=candidate and s.id<>school_row.id);
     end loop;
     update public.schools set school_number=candidate where id=school_row.id;
