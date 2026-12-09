@@ -1,6 +1,8 @@
 -- Student IDs are deliberately stable and sequential within each school/stage.
 -- School numbers remain random; only the final student sequence is sequential.
 -- Reissue IDs in original registration order to restore the established format.
+-- Temporarily remove the immutability trigger for this controlled correction.
+drop trigger if exists students_prevent_final_id_change on public.students;
 with ranked as (
   select s.id,s.school_id,s.original_stage_code,sc.school_number,
     row_number() over (
@@ -16,6 +18,10 @@ set student_id_number =
   lpad(ranked.stage_number::text,3,'0')
 from ranked
 where ranked.id=s.id;
+
+create trigger students_prevent_final_id_change
+before update of student_id_number,original_stage_code on public.students
+for each row execute function public.prevent_final_student_id_change();
 
 -- Synchronise each stage counter with the number of existing permanent IDs.
 insert into public.student_stage_counters(school_id,stage_code,last_value)
