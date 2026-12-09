@@ -120,11 +120,11 @@ export default function StaffLeaveBalances({ schoolId, staff, canManage, canRequ
     </div>
     {error && <div className="workspace-error"><strong>Leave balances need attention</strong><p>{error}</p></div>}
     {loading ? <div className="staff-empty"><LoaderCircle className="staff-spin" size={18}/> Loading leave balances…</div>
-      : balances.length ? <div className="workspace-table-wrap"><table className="slb-table"><thead><tr>{canManage&&<th>STAFF MEMBER</th>}<th>LEAVE TYPE</th><th>ENTITLEMENT</th><th>USED</th><th>PENDING</th><th>AVAILABLE</th></tr></thead><tbody>
+      : balances.length ? <div className="workspace-table-wrap"><table className="slb-table"><thead><tr>{canManage&&<th>STAFF MEMBER</th>}<th>LEAVE TYPE</th><th>ANNUAL ALLOWANCE</th><th>CREDITED</th><th>USED</th><th>PENDING</th><th>AVAILABLE</th></tr></thead><tbody>
         {balances.map((item, index) => <tr key={(item.membership_id ?? "self")+"-"+item.leave_type+"-"+index}>
           {canManage&&<td><strong>{item.staff_name}</strong><small className="staff-email">{item.employee_number || ""}</small></td>}
           <td>{label(item.leave_type)}<small className="staff-email">Year from {item.leave_year_start}</small></td>
-          <td>{amount(item.earned + item.adjustments)} days</td><td>{amount(item.used)} days</td><td>{amount(item.pending)} days</td><td><strong className={item.available < 0 ? "slb-negative" : ""}>{amount(item.available)} days</strong></td>
+          <td>{amount(item.annual_entitlement)} days</td><td>{amount(item.earned + item.adjustments)} days</td><td>{amount(item.used)} days</td><td>{amount(item.pending)} days</td><td><strong className={item.available < 0 ? "slb-negative" : ""}>{amount(item.available)} days</strong></td>
         </tr>)}
       </tbody></table></div> : <div className="staff-empty"><ShieldCheck size={20}/><strong>No leave balances configured</strong><span>{canManage ? "Choose Leave policies to configure the paid leave types and entitlements your school uses." : "Your school has not configured paid leave entitlements yet. Contact school management for details."}</span></div>}
     <div className="staff-policy-note"><ShieldCheck size={16}/><span>Pending requests are reserved separately. Only approved paid leave is deducted. Unpaid leave does not consume a paid leave balance. Leave days exclude weekends by default unless a policy says otherwise.</span></div>
