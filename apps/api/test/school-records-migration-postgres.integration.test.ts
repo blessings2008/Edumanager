@@ -75,6 +75,9 @@ const parentResultsMigration = await readFile(
 const guardianManagementMigration = await readFile(
   new URL("../../../supabase/migrations/20261209230000_student_guardian_management.sql", import.meta.url), "utf8",
 );
+const staffDocumentsMigration = await readFile(
+  new URL("../../../supabase/migrations/20261209235000_staff_hr_document_management.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -100,10 +103,32 @@ $roles$;
 DROP SCHEMA IF EXISTS public CASCADE;
 DROP SCHEMA IF EXISTS auth CASCADE;
 DROP SCHEMA IF EXISTS private CASCADE;
+DROP SCHEMA IF EXISTS storage CASCADE;
 CREATE SCHEMA public AUTHORIZATION CURRENT_USER;
 GRANT ALL ON SCHEMA public TO PUBLIC;
 CREATE SCHEMA auth;
 CREATE SCHEMA private;
+CREATE SCHEMA storage;
+CREATE TABLE storage.buckets (
+  id text primary key,
+  name text not null,
+  public boolean not null default false,
+  file_size_limit bigint,
+  allowed_mime_types text[]
+);
+CREATE TABLE storage.objects (
+  id uuid primary key default gen_random_uuid(),
+  bucket_id text not null references storage.buckets(id),
+  name text not null,
+  unique(bucket_id,name)
+);
+CREATE FUNCTION storage.foldername(name text) RETURNS text[]
+LANGUAGE sql IMMUTABLE
+AS $$ SELECT CASE WHEN strpos(name,'/')=0 THEN ARRAY[]::text[]
+  ELSE string_to_array(regexp_replace(name,'/[^/]*$',''),'/') END $$;
+ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+GRANT USAGE ON SCHEMA storage TO authenticated;
+GRANT SELECT,INSERT,DELETE ON storage.objects TO authenticated;
 GRANT USAGE ON SCHEMA private TO authenticated;
 CREATE FUNCTION auth.uid() RETURNS uuid
 LANGUAGE sql STABLE
@@ -217,6 +242,7 @@ CREATE TABLE public.parent_portal_sessions (
 `);
   runPsql(parentResultsMigration);
   runPsql(guardianManagementMigration);
+  runPsql(staffDocumentsMigration);
   const guardianRpcSecurity = runPsql(`
 SELECT n.nspname || ':' || p.prosecdef::text
 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
@@ -1421,6 +1447,120 @@ COMMIT;
 `);
   assert.equal(staffDirectoryEntry.split("\n").at(-1), "Teacher:teacher:T-001:Mathematics Teacher",
     "Staff members can view the school staff directory and their profile details");
+
+  const staffDocumentId = "88000000-0000-4000-8000-000000000001";
+  const staffDocumentPath = `${schoolA}/${teacherMembership}/${staffDocumentId}.pdf`;
+  const documentTableGrants = runPsql(`
+SELECT has_table_privilege('authenticated','public.school_staff_documents','SELECT')::text
+  || ':' || has_table_privilege('authenticated','public.school_staff_documents','INSERT')::text;
+`);
+  assert.equal(documentTableGrants.split("\n").at(-1), "false:false",
+    "Staff document metadata must be accessed only through permission-checked RPCs");
+  const privateBucket = runPsql(`
+SELECT public::text || ':' || file_size_limit::text
+FROM storage.buckets WHERE id='staff-hr-documents';
+`);
+  assert.equal(privateBucket.split("\n").at(-1), "false:10485760",
+    "Staff HR documents must use a private bucket with a 10 MB upload limit");
+  const storageRls = runPsql(`
+SELECT relrowsecurity::text FROM pg_class WHERE oid='storage.objects'::regclass;
+`);
+  assert.equal(storageRls.split("\n").at(-1), "true",
+    "Storage object access must remain protected by row-level security");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+INSERT INTO storage.objects(bucket_id,name)
+VALUES ('staff-hr-documents','${staffDocumentPath}');
+SELECT public.register_school_staff_document(
+  '${staffDocumentId}','${schoolA}','${teacherMembership}',
+  'Teacher employment contract.pdf','contract','application/pdf',12345,'${staffDocumentPath}'
+);
+COMMIT;
+`);
+  const registeredStaffDocument = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT document_name || ':' || document_type || ':' || file_size::text
+FROM public.get_school_staff_documents('${schoolA}','${teacherMembership}')
+WHERE document_id='${staffDocumentId}';
+COMMIT;
+`);
+  assert.equal(registeredStaffDocument.split("\n").at(-1), "Teacher employment contract.pdf:contract:12345",
+    "School management can register and list a staff member's private HR document");
+
+  const teacherStorageVisibility = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT count(*) FROM storage.objects
+WHERE bucket_id='staff-hr-documents' AND name='${staffDocumentPath}';
+COMMIT;
+`);
+  assert.equal(teacherStorageVisibility.split("\n").at(-1), "0",
+    "Staff without management permission cannot read private HR document objects");
+  const otherSchoolStorageVisibility = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT count(*) FROM storage.objects
+WHERE bucket_id='staff-hr-documents' AND name='${staffDocumentPath}';
+COMMIT;
+`);
+  assert.equal(otherSchoolStorageVisibility.split("\n").at(-1), "0",
+    "Managers from another school cannot read this school's private HR document objects");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT count(*) FROM public.get_school_staff_documents('${schoolA}','${teacherMembership}');
+COMMIT;
+`, true);
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+INSERT INTO storage.objects(bucket_id,name)
+VALUES ('staff-hr-documents','${schoolA}/${teacherMembership}/88000000-0000-4000-8000-000000000002.pdf');
+COMMIT;
+`, true);
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT count(*) FROM public.get_school_staff_documents('${schoolA}','${teacherMembership}');
+COMMIT;
+`, true);
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+INSERT INTO storage.objects(bucket_id,name)
+VALUES ('staff-hr-documents','${schoolA}/${teacherMembership}/88000000-0000-4000-8000-000000000003.pdf');
+COMMIT;
+`, true);
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.delete_school_staff_document('${schoolA}','${staffDocumentId}');
+DELETE FROM storage.objects WHERE bucket_id='staff-hr-documents' AND name='${staffDocumentPath}';
+COMMIT;
+`);
+  const removedStaffDocument = runPsql(`
+SELECT
+  (SELECT count(*) FROM public.school_staff_documents WHERE id='${staffDocumentId}')::text
+  || ':' ||
+  (SELECT count(*) FROM storage.objects WHERE bucket_id='staff-hr-documents' AND name='${staffDocumentPath}')::text;
+`);
+  assert.equal(removedStaffDocument.split("\n").at(-1), "0:0",
+    "Deleting a staff HR document removes its metadata and private storage object");
 
   const leaveRequestIdResult = runPsql(`
 BEGIN;
