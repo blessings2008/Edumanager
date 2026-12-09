@@ -141,6 +141,10 @@ create trigger school_staff_pay_items_set_updated_at
 before update on public.school_staff_pay_items
 for each row execute function public.set_updated_at();
 
+create trigger school_payroll_runs_set_updated_at
+before update on public.school_payroll_runs
+for each row execute function public.set_updated_at();
+
 create or replace function private.school_role_permissions(p_role text)
 returns text[]
 language sql
@@ -249,7 +253,8 @@ begin
   if not exists(select 1 from public.school_staff_profiles p where p.school_id=p_school_id and p.membership_id=p_membership_id) then
     raise exception 'Staff member was not found in this school';
   end if;
-  return query select c.id,c.monthly_basic_salary,c.effective_from,c.effective_to,c.is_active,c.created_at
+  return query select c.id,c.monthly_basic_salary,c.effective_from,c.effective_to,
+    (c.is_active and (c.effective_to is null or c.effective_to>=current_date)),c.created_at
   from public.school_staff_compensation c
   where c.school_id=p_school_id and c.membership_id=p_membership_id
   order by c.effective_from desc,c.created_at desc;
