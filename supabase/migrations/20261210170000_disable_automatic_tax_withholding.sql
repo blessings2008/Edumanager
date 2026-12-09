@@ -89,7 +89,6 @@ begin
   ), calculations as (
     select s.*,
       coalesce(items.allowances,0)::numeric(14,2) as allowances,
-      coalesce(items.taxable_allowances,0)::numeric(14,2) as taxable_allowances,
       coalesce(items.employee_deductions,0)::numeric(14,2) as employee_deductions,
       coalesce(items.employer_contributions,0)::numeric(14,2) as employer_contributions,
       coalesce(items.details,'[]'::jsonb) as item_details
@@ -97,12 +96,11 @@ begin
     left join lateral (
       select
         round(sum(case when i.item_type='allowance' then i.amount * greatest(0,least(period_end,coalesce(i.effective_to,period_end),s.active_to)-greatest(p_period_start,i.effective_from,s.active_from)+1)::numeric / extract(day from period_end)::numeric else 0 end),2) as allowances,
-        round(sum(case when i.item_type='allowance' and i.taxable then i.amount * greatest(0,least(period_end,coalesce(i.effective_to,period_end),s.active_to)-greatest(p_period_start,i.effective_from,s.active_from)+1)::numeric / extract(day from period_end)::numeric else 0 end),2) as taxable_allowances,
         round(sum(case when i.item_type='employee_deduction' then i.amount * greatest(0,least(period_end,coalesce(i.effective_to,period_end),s.active_to)-greatest(p_period_start,i.effective_from,s.active_from)+1)::numeric / extract(day from period_end)::numeric else 0 end),2) as employee_deductions,
         round(sum(case when i.item_type='employer_contribution' then i.amount * greatest(0,least(period_end,coalesce(i.effective_to,period_end),s.active_to)-greatest(p_period_start,i.effective_from,s.active_from)+1)::numeric / extract(day from period_end)::numeric else 0 end),2) as employer_contributions,
         jsonb_agg(jsonb_build_object('name',i.item_name,'type',i.item_type,'amount',
           round(i.amount * greatest(0,least(period_end,coalesce(i.effective_to,period_end),s.active_to)-greatest(p_period_start,i.effective_from,s.active_from)+1)::numeric / extract(day from period_end)::numeric,2),
-          'taxable',i.taxable)) filter(where i.id is not null) as details
+          'amount_type','monthly_prorated')) filter(where i.id is not null) as details
       from public.school_staff_pay_items i
       where i.school_id=p_school_id and i.membership_id=s.membership_id and i.is_active
         and i.effective_from<=period_end and (i.effective_to is null or i.effective_to>=p_period_start)
