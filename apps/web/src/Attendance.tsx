@@ -6,6 +6,7 @@ import {
   readCachedAttendanceRegister, removePendingAttendanceSync,
 } from "./attendance-offline";
 import "./attendance.css";
+import { downloadExcelReport } from "./excel-export";
 
 type SchoolClass = { id: string; name: string; stream: string | null; status: string; academic_year_id?: string };
 type AcademicYear = { id: string; name: string; status: string };
@@ -307,29 +308,25 @@ export default function Attendance({ schoolId, classes, years, canWrite, canMana
     late: total.late + Number(row.late_count),
     excused: total.excused + Number(row.excused_count),
   }), { sessions: 0, students: 0, present: 0, absent: 0, late: 0, excused: 0 }), [reportRows]);
-  const exportReportCsv = () => {
+  const exportReportExcel = () => {
     if (!reportRows.length) return;
     const classLabel = classes.find(item => item.id === classId);
     const className = [classLabel?.name, classLabel?.stream].filter(Boolean).join(" · ") || "Class";
-    const cell = (value: unknown) => `"${String(value ?? "").replace(/"/g, '""')}"`;
-    const csvRows = [
-      ["Date", "Class", "Session status", "Student records", "Present", "Absent", "Late", "Excused", "Last updated"],
-      ...reportRows.map(row => [
-        row.attendance_date, className, row.session_status, row.total_students,
-        row.present_count, row.absent_count, row.late_count, row.excused_count, row.last_updated ?? "",
-      ]),
-      ["TOTALS", className, "", reportTotals.students, reportTotals.present, reportTotals.absent, reportTotals.late, reportTotals.excused, ""],
-    ];
-    const csv = "\uFEFF" + csvRows.map(row => row.map(cell).join(",")).join("\r\n");
-    const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = `attendance-${classId}-${fromDate}-${toDate}.csv`;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    downloadExcelReport({
+      fileName: `attendance-${classId}-${fromDate}-${toDate}.xlsx`,
+      title: "Attendance register",
+      subtitle: `${className} · ${displayDate(fromDate)} – ${displayDate(toDate)}`,
+      sheets: [{
+        name: "Attendance",
+        headers: ["Date", "Class", "Session status", "Student records", "Present", "Absent", "Late", "Excused", "Last updated"],
+        rows: reportRows.map(row => [
+          row.attendance_date, className, row.session_status ?? "—", Number(row.total_students),
+          Number(row.present_count), Number(row.absent_count), Number(row.late_count), Number(row.excused_count), row.last_updated ?? "",
+        ]),
+        widths: [15, 24, 17, 16, 13, 13, 13, 13, 23],
+        totals: ["TOTALS", className, "", reportTotals.students, reportTotals.present, reportTotals.absent, reportTotals.late, reportTotals.excused, ""],
+      }],
+    });
   };
 
   const sessionStatus = rows.find(row => row.session_status)?.session_status ?? null;
@@ -523,7 +520,7 @@ export default function Attendance({ schoolId, classes, years, canWrite, canMana
         <article className="late"><strong>{reportTotals.late}</strong><span>Late</span></article>
         <article><strong>{reportTotals.excused}</strong><span>Excused</span></article>
       </div>
-      <div className="attendance-register-heading"><div><h2>Attendance history</h2><p>{displayDate(fromDate)} – {displayDate(toDate)} · {reportRows.length} recorded sessions</p></div><button className="attendance-refresh" onClick={exportReportCsv}><Download size={15} /> Export CSV</button></div>
+      <div className="attendance-register-heading"><div><h2>Attendance history</h2><p>{displayDate(fromDate)} – {displayDate(toDate)} · {reportRows.length} recorded sessions</p></div><button className="attendance-refresh" onClick={exportReportExcel}><Download size={15} /> Export Excel</button></div>
       <div className="attendance-table-wrap"><table className="attendance-table attendance-report-table">
         <thead><tr><th>DATE</th><th>STATUS</th><th>STUDENTS</th><th>PRESENT</th><th>ABSENT</th><th>LATE</th><th>EXCUSED</th></tr></thead>
         <tbody>{reportRows.map(row => <tr key={row.attendance_date}>
