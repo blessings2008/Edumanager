@@ -500,6 +500,7 @@ select r.school_id,r.membership_id,r.leave_type,private.staff_leave_year_start(r
   'leave_deduction',-private.staff_leave_days(r.start_date,r.end_date,p.count_weekends),r.id,
   'Historical approved leave request',coalesce(r.reviewed_by,m.user_id)
 from public.school_staff_leave_requests r
+join public.school_memberships m on m.id=r.membership_id and m.school_id=r.school_id
 join public.school_staff_leave_policies p on p.school_id=r.school_id and p.leave_type=r.leave_type and p.is_active and p.is_paid
 where r.status='approved' and private.staff_leave_year_start(r.school_id,r.start_date)=private.staff_leave_year_start(r.school_id,r.end_date)
 on conflict do nothing;
