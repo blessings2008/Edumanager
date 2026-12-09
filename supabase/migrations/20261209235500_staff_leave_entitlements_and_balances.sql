@@ -472,6 +472,9 @@ begin
       where p.school_id=p_school_id and p.leave_type=target_leave_type and p.is_active and p.is_paid;
     if found then
       year_start:=private.staff_leave_year_start(p_school_id,target_start);
+      if private.staff_leave_year_start(p_school_id,target_end)<>year_start then
+        raise exception 'This pending request crosses the configured leave-year boundary. Reject it and ask the staff member to submit separate requests for each leave year.';
+      end if;
       perform private.ensure_staff_leave_carry_forward(p_school_id,target_membership_id,target_leave_type,year_start,actor_id);
       requested_days:=private.staff_leave_days(target_start,target_end,policy_row.count_weekends);
       available:=private.staff_leave_balance(p_school_id,target_membership_id,target_leave_type,year_start,target_start,p_request_id);
