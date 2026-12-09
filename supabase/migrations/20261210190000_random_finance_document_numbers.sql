@@ -1,6 +1,28 @@
 -- New fee invoice and receipt numbers use random numeric suffixes.
 -- Existing issued invoices and historical receipts are deliberately preserved.
 
+-- Draft invoices are not yet issued, so reissue their public numbers randomly.
+do $
+declare
+  invoice_row record;
+  candidate text;
+begin
+  for invoice_row in
+    select id,school_id,issue_date from public.student_invoices
+    where status='draft' order by id
+  loop
+    loop
+      candidate := 'INV-' || to_char(invoice_row.issue_date,'YYYY') || '-' || private.random_numeric_code(8);
+      exit when not exists(
+        select 1 from public.student_invoices i
+        where i.school_id=invoice_row.school_id and i.invoice_number=candidate and i.id<>invoice_row.id
+      );
+    end loop;
+    update public.student_invoices set invoice_number=candidate where id=invoice_row.id;
+  end loop;
+end;
+$;
+
 create or replace function public.record_fee_payment(
   p_school_id uuid,
   p_invoice_id uuid,
