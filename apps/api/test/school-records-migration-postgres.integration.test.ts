@@ -1492,6 +1492,27 @@ COMMIT;
   assert.equal(registeredStaffDocument.split("\n").at(-1), "Teacher employment contract.pdf:contract:12345",
     "School management can register and list a staff member's private HR document");
 
+  const teacherStorageVisibility = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT count(*) FROM storage.objects
+WHERE bucket_id='staff-hr-documents' AND name='${staffDocumentPath}';
+COMMIT;
+`);
+  assert.equal(teacherStorageVisibility.split("\n").at(-1), "0",
+    "Staff without management permission cannot read private HR document objects");
+  const otherSchoolStorageVisibility = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT count(*) FROM storage.objects
+WHERE bucket_id='staff-hr-documents' AND name='${staffDocumentPath}';
+COMMIT;
+`);
+  assert.equal(otherSchoolStorageVisibility.split("\n").at(-1), "0",
+    "Managers from another school cannot read this school's private HR document objects");
+
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
