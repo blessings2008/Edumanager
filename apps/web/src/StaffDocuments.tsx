@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Download, FileText, LoaderCircle, Plus, Trash2, Upload, X } from "lucide-react";
 import { supabase } from "./supabase";
+import "./staff-documents.css";
 
 type StaffDocument = {
   document_id: string;
