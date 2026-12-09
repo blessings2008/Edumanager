@@ -79,7 +79,7 @@ const staffDocumentsMigration = await readFile(
   new URL("../../../supabase/migrations/20261209235000_staff_hr_document_management.sql", import.meta.url), "utf8",
 );
 const staffLeaveBalancesMigration = await readFile(
-  new URL("../../../supabase/migrations/20261209160000_staff_leave_entitlements_and_balances.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209235500_staff_leave_entitlements_and_balances.sql", import.meta.url), "utf8",
 );
 
 function runPsql(sql: string, expectFailure = false): string {
