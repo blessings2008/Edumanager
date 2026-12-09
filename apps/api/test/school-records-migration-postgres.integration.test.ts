@@ -87,6 +87,9 @@ const payrollMigration = await readFile(
 const payrollVoidReplacementMigration = await readFile(
   new URL("../../../supabase/migrations/20261210120000_allow_payroll_replacement_after_void.sql", import.meta.url), "utf8",
 );
+const payrollSegmentsMigration = await readFile(
+  new URL("../../../supabase/migrations/20261210130000_fix_payroll_salary_segments_and_final_pay.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -257,6 +260,7 @@ CREATE TABLE public.parent_portal_sessions (
   runPsql(staffLeaveBalancesMigration);
   runPsql(payrollMigration);
   runPsql(payrollVoidReplacementMigration);
+  runPsql(payrollSegmentsMigration);
   const guardianRpcSecurity = runPsql(`
 SELECT n.nspname || ':' || p.prosecdef::text
 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
@@ -1681,6 +1685,33 @@ COMMIT;
 `);
   assert.equal(salaryHistory.split("\n").at(-1),"450000.00:2026-07-01:open,400000.00:2026-01-01:2026-06-30",
     "A new effective-dated salary closes the previous rate without erasing history");
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.save_school_staff_compensation('${schoolA}','${teacherMembership}','500000','2026-08-16',null);
+SELECT public.save_school_staff_profile('${schoolA}','${teacherMembership}','T-001','Mathematics Teacher','Academics','full_time','ended','2025-01-01','2026-08-20');
+COMMIT;
+`);
+  const finalPayRunId = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.create_school_payroll_run('${schoolA}','2026-08-01');
+COMMIT;
+`).split("\n").at(-1);
+  const finalPay = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT basic_salary::text || ':' || taxable_pay::text || ':' || paye::text || ':' || net_pay::text
+FROM public.get_school_payroll_run_lines('${schoolA}','${finalPayRunId}')
+WHERE membership_id='${teacherMembership}';
+COMMIT;
+`);
+  assert.equal(finalPay.split("\n").at(-1),"298387.10:330645.16:48193.55:276000.00",
+    "Payroll sums each salary rate segment and includes an ended employee's final-pay period");
+
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
