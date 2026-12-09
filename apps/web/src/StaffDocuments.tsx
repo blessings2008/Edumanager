@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { AlertTriangle, Download, FileText, LoaderCircle, Plus, Trash2, Upload, X } from "lucide-react";
+import { AlertTriangle, Download, FileText, LoaderCircle, Trash2, Upload, X } from "lucide-react";
 import { supabase } from "./supabase";
 import "./staff-documents.css";
 
@@ -140,12 +140,6 @@ export default function StaffDocuments({ schoolId, membershipId, staffName, onCl
     if (!window.confirm(`Delete "${document.document_name}"? This cannot be undone.`)) return;
     setSaving(true);
     setError("");
-    const { error: storageError } = await supabase.storage.from(bucket).remove([document.storage_path]);
-    if (storageError) {
-      setError(storageError.message || "The document could not be removed from private storage.");
-      setSaving(false);
-      return;
-    }
     const { error: deleteError } = await supabase.rpc("delete_school_staff_document", {
       p_school_id: schoolId,
       p_document_id: document.document_id,
@@ -153,10 +147,15 @@ export default function StaffDocuments({ schoolId, membershipId, staffName, onCl
     if (deleteError) {
       setError(deleteError.message || "The document record could not be deleted.");
       setSaving(false);
+      return;
+    }
+    const { error: storageError } = await supabase.storage.from(bucket).remove([document.storage_path]);
+    setSaving(false);
+    if (storageError) {
+      setError("The document record was removed, but private-file cleanup failed. Contact support before retrying.");
       await load();
       return;
     }
-    setSaving(false);
     onNotify("Staff document deleted.");
     await load();
   };
