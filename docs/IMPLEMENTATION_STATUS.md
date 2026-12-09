@@ -226,3 +226,22 @@ This dated snapshot supersedes earlier statements above wherever they conflict w
 - Rechecked the live migration history: 33 migrations are recorded (not 34 as stated in the earlier 2026-12-07 snapshot). The 22-table count remains verified.
 - Supabase's security advisor continues to report both student counter tables as RLS-disabled and critical. A separate read-only catalog ACL inspection showed only the table owner role `postgres` in the explicit table ACL for SELECT/INSERT/UPDATE; no explicit `anon` or `authenticated` table grants were present in that ACL. This does not make the RLS-disabled state acceptable: confirm effective privileges, default privileges, API exposure and the SECURITY DEFINER call chain before changing it. The advisor's exposure warning and the direct ACL result should be reconciled before remediation.
 - No production SQL, policies, grants, data, or Auth settings were changed.
+
+## Live verification correction — 2026-12-09
+
+This dated snapshot supersedes any earlier live-state counts or statements in this document. It is a read-only inspection; no production data, schema, Auth settings, secrets or deployments were changed.
+
+- The connected Supabase project is healthy on PostgreSQL 17.11. The migration ledger contains **40 applied migrations** and the public schema contains **32 tables**.
+- The current schema contains school-specific records: 1 school, 2 user identities, 2 memberships, 1 academic year, 1 class, 1 student, 1 guardian, 1 student–guardian link, 1 invitation and financial/parent-access records. These counts are aggregate only; no record values are copied here. This conflicts with the current project guardrail that no pilot school has been selected or provisioned. Treat the existing records as an unresolved production-state discrepancy, not as Founder authorisation. Do not add, alter, export or delete school records, and do not invite/create an administrator until the Founder explicitly resolves the discrepancy and authorises provisioning.
+- Supabase currently flags **critical RLS-disabled exposure** on public.student_number_counters and public.student_stage_counters; both contain rows. The advisor reports these tables as accessible through browser roles. Do not run the bare RLS-enabling SQL: without reviewed policies it could break required counter routines. A least-privilege policy/grant review and a safe migration plan are required before any remediation.
+- The security advisor also reports 20 exposed SECURITY DEFINER functions callable by authenticated (each needs individual review of search_path, internal permission checks and EXECUTE grants), and leaked-password protection is disabled. These findings have not been remediated in this session.
+- Eleven tables with RLS enabled but no policies and 36 unindexed foreign keys are also reported by the linter. The no-policy tables must be assessed by their intended server-only access path; index findings require workload-aware review rather than automatic index creation.
+- GitHub main is e1acccd0284ab513650c8d306d16607d468e5072. PR #104 (offline attendance) remains open/draft against main; PR #105 is open/draft and stacked on #104. PR #105 CI completed successfully on head 5f25c894ecfbfdc59fdb4e378330e7b47144c671 (two successful EduManager CI runs). PR #104 still requires the documented manual offline/online browser verification before production rollout.
+- Render account discovery returned the named EduManager services, but subsequent service/deployment lookups returned 404/forbidden in the available connection context. Live Render deploy state is therefore **not verified in this refresh**; do not infer that a current branch is deployed from service names alone.
+- No local install, lint, typecheck, test or build command was run in this inspection. The successful CI evidence above is specific to PR #105's head and does not validate main or PR #104.
+
+### Required follow-up
+1. Founder decision on the unexpected existing school-specific production records and the intended status/ownership of that data.
+2. Security review and policy design for the two counter tables before changing RLS or grants.
+3. Review all exposed SECURITY DEFINER functions and enable leaked-password protection after confirming the Auth configuration impact.
+4. Reconnect the correct Render workspace/account context and verify both service deployments and logs before making deployment claims.
