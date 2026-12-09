@@ -388,3 +388,9 @@
  .workspace-page-heading>div:last-child,.workspace-page-heading .workspace-heading-actions{width:100%}
  .workspace-stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+
+/* Modal backdrops must cover the mobile navigation as well as the page content */
+@media(max-width:760px){
+ .workspace-sidebar{z-index:5}
+}
