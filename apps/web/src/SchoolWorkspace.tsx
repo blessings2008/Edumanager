@@ -429,7 +429,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
             {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
           </select>
         </label>
-        {["WORKSPACE", "ACADEMICS", "FINANCE", "ADMINISTRATION", "ACCOUNT"].map((group) => {
+        {["WORKSPACE", "ACADEMICS", "FINANCE", "STAFF", "COMMUNICATION", "ADMINISTRATION", "ACCOUNT"].map((group) => {
           const items = visibleNav.filter((item) => item.group === group && (group === "ACCOUNT" || group === "ADMINISTRATION" || setupComplete || item.label === "Overview" || item.label === "Finance"));
           return items.length ? <div className="workspace-nav-group" key={group}><span>{group}</span>{items.map(({ label, icon: Icon }) => <button key={label} className={page === label ? "active" : ""} onClick={() => { setPage(label); setQuery(""); setSelectedStudentId(null); }}><Icon size={18} /><span>{label}</span></button>)}</div> : null;
         })}
