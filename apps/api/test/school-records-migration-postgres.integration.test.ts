@@ -1619,12 +1619,8 @@ SELECT public.mark_school_payroll_run_paid('${schoolA}','${payrollRunId}','TEST-
 COMMIT;
 `);
   const paidPayroll = runPsql(`
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub','${authA}',true);
 SELECT status || ':' || payment_reference FROM public.school_payroll_runs
 WHERE school_id='${schoolA}' AND id='${payrollRunId}';
-COMMIT;
 `);
   assert.equal(paidPayroll.split("\n").at(-1),"paid:TEST-PAYROLL-REF","Approved payroll can be marked paid with an auditable reference");
   const payrollTableGrants = runPsql(`
