@@ -1507,6 +1507,22 @@ COMMIT;
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT count(*) FROM public.get_school_staff_documents('${schoolA}','${teacherMembership}');
+COMMIT;
+`, true);
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+INSERT INTO storage.objects(bucket_id,name)
+VALUES ('staff-hr-documents','${schoolA}/${teacherMembership}/88000000-0000-4000-8000-000000000003.pdf');
+COMMIT;
+`, true);
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
 SELECT public.delete_school_staff_document('${schoolA}','${staffDocumentId}');
 DELETE FROM storage.objects WHERE bucket_id='staff-hr-documents' AND name='${staffDocumentPath}';
