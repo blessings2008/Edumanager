@@ -300,7 +300,7 @@ export default function AuthApp() {
   }
 
   if (session && identity.status === "ready" && platformAdmin === true) {
-    return <PlatformBillingWorkspace session={session} onSignOut={handleSignOut} signingOut={busy} />;
+    return <PlatformBillingWorkspace session={session} currentUserId={identity.userId} onSignOut={handleSignOut} signingOut={busy} />;
   }
 
   if (session && identity.status === "ready" && platformAdmin === false) {
