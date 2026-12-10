@@ -301,14 +301,14 @@ WHERE event_type='subscription.test.created';
     "false:false:true", "Only the trusted server role can run subscription expiry.");
   runPsql("UPDATE public.school_subscriptions SET status='active',cancelled_at=null,ends_at=now()-interval '1 day' WHERE id='" + assignedId + "';");
   runPsql("UPDATE public.school_subscription_addons SET status='active' WHERE subscription_id='" + assignedId + "';");
-  assert.equal(runPsql("SELECT public.platform_expire_due_school_subscriptions();").split("\\n").at(-1), "1",
+  assert.equal(runPsql("SELECT public.platform_expire_due_school_subscriptions();").split("\n").at(-1), "1",
     "The expiry processor moves due subscriptions to expired.");
-  assert.equal(runPsql("SELECT status FROM public.school_subscriptions WHERE id='" + assignedId + "';").split("\\n").at(-1), "expired");
-  assert.equal(runPsql("SELECT bool_and(status='expired')::text FROM public.school_subscription_addons WHERE subscription_id='" + assignedId + "';").split("\\n").at(-1), "true",
+  assert.equal(runPsql("SELECT status FROM public.school_subscriptions WHERE id='" + assignedId + "';").split("\n").at(-1), "expired");
+  assert.equal(runPsql("SELECT bool_and(status='expired')::text FROM public.school_subscription_addons WHERE subscription_id='" + assignedId + "';").split("\n").at(-1), "true",
     "Expiry closes active add-ons with the parent subscription.");
-  assert.equal(runPsql("SELECT event_type || ':' || actor_user_id::text FROM public.school_subscription_events WHERE subscription_id='" + assignedId + "' AND event_type='subscription.expired';").split("\\n").at(-1), "subscription.expired:",
+  assert.equal(runPsql("SELECT event_type || ':' || actor_user_id::text FROM public.school_subscription_events WHERE subscription_id='" + assignedId + "' AND event_type='subscription.expired';").split("\n").at(-1), "subscription.expired:",
     "System expiry is recorded with a null human actor.");
-  assert.equal(runPsql("SELECT public.platform_expire_due_school_subscriptions();").split("\\n").at(-1), "0",
+  assert.equal(runPsql("SELECT public.platform_expire_due_school_subscriptions();").split("\n").at(-1), "0",
     "Expiry processing is idempotent.");
 
   runPsql(`
