@@ -237,3 +237,14 @@ The first pilot school and first administrator remain Founder-controlled decisio
 ### Latest Finance validation
 - CI run #1035 passed on the current Finance implementation snapshot: 201 tests passed, TypeScript type-check passed, and production build passed.
 - The migration and UI work remain in the draft PR branch only. No production migration or deployment was performed.
+
+
+## Verified production review — 2026-12-10
+
+- The live Supabase project reports 68 applied migrations and 52 public tables. All 52 tables reported by the table inventory have RLS enabled; 32 currently have no RLS policies and are therefore closed to browser-role access unless a separately authorised server-side path is used. These informational findings must not be treated as permission to add broad policies.
+- The two internal student counter tables (`student_number_counters` and `student_stage_counters`) now report RLS enabled. This supersedes the 2026-12-09 finding that RLS was disabled on those tables. Their intended allocator/function access paths still require review before any policy or grant changes.
+- The current security advisor reports 66 SECURITY DEFINER functions executable by `authenticated` and leaked-password protection disabled. Review each function's intended caller, input validation, ownership, `search_path`, and execution grants; do not bulk-revoke or change function security mode without regression tests.
+- The production inventory contains school-specific records (including a school, memberships, student/guardian links and finance/onboarding records). This conflicts with the standing no-pilot-school provisioning guardrail. No records were read individually, changed, or deleted during this review. Treat production provisioning as frozen until the Founder reconciles the existing state.
+- The latest open product PR discovered is #119 (launch pricing and add-ons), still draft and not merged. Its description states that entitlement resolution is not yet wired to live module routes and no payment integration or production migration/deployment is included. Review its frontend/API coverage and CI before considering it complete.
+- The current repository docs and roadmap contain older snapshots that materially understate the live migration/table count; this update records the verified database inventory without changing production.
+- The Render account listing exposes an EduManager web and API service pair, but the available service-detail action could not be safely routed to that same connected account in this review. No deployment state is asserted and no deployment was triggered.
