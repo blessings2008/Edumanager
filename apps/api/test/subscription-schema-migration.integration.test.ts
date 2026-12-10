@@ -1,0 +1,131 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readFile } from "node:fs/promises";
+import test from "node:test";
+
+const databaseUrl = process.env.EDUMANAGER_MIGRATION_TEST_DATABASE_URL;
+const skipReason = databaseUrl
+  ? false
+  : "Set EDUMANAGER_MIGRATION_TEST_DATABASE_URL to run disposable PostgreSQL subscription migration tests.";
+
+const foundationMigration = await readFile(
+  new URL("../../../supabase/migrations/20261111174756_initial_school_tenancy_foundation.sql", import.meta.url), "utf8",
+);
+const subscriptionMigration = await readFile(
+  new URL("../../../supabase/migrations/20261211090000_subscription_catalogue_and_school_subscriptions.sql", import.meta.url), "utf8",
+);
+
+function runPsql(sql: string, expectFailure = false): string {
+  assert.ok(databaseUrl);
+  const result = spawnSync("psql", [
+    "--no-psqlrc", "--quiet", "--tuples-only", "--no-align",
+    "--set", "ON_ERROR_STOP=1", "--file", "-", "--dbname", databaseUrl,
+  ], { input: sql, encoding: "utf8", maxBuffer: 1024 * 1024 });
+  if (result.error) throw result.error;
+  if (expectFailure) assert.notEqual(result.status, 0, "Expected PostgreSQL to reject the operation.");
+  else assert.equal(result.status, 0, `psql failed: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+test("subscription catalogue is seeded, versioned and inaccessible to browser roles", {
+  skip: skipReason,
+  timeout: 20_000,
+}, () => {
+  if (!databaseUrl) return;
+  runPsql(`
+DO $roles$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN; END IF;
+END
+$roles$;
+DROP SCHEMA IF EXISTS public CASCADE;
+CREATE SCHEMA public AUTHORIZATION CURRENT_USER;
+GRANT ALL ON SCHEMA public TO PUBLIC;
+`);
+  runPsql(foundationMigration);
+  runPsql(subscriptionMigration);
+
+  assert.equal(runPsql("SELECT count(*) FROM public.billing_plans;").split("\n").at(-1), "3");
+  assert.equal(runPsql("SELECT count(*) FROM public.billing_plan_prices;").split("\n").at(-1), "9");
+  assert.equal(runPsql("SELECT count(*) FROM public.billing_features;").split("\n").at(-1), "12");
+  assert.equal(runPsql("SELECT count(*) FROM public.billing_addons;").split("\n").at(-1), "5");
+  assert.equal(runPsql("SELECT count(*) FROM public.school_subscriptions;").split("\n").at(-1), "0",
+    "The migration must not create a subscription for an existing school.");
+
+  const parentPortal = runPsql(`
+SELECT p.code || ':' || a.availability
+FROM public.billing_plan_addons a
+JOIN public.billing_plans p ON p.id=a.plan_id
+WHERE a.addon_code='parent_portal'
+ORDER BY p.code;
+`);
+  assert.equal(parentPortal, "basic:optional\npremium:included\nstandard:included");
+
+  const mobileMoney = runPsql(`
+SELECT p.code || ':' || a.availability
+FROM public.billing_plan_addons a
+JOIN public.billing_plans p ON p.id=a.plan_id
+WHERE a.addon_code='mobile_money_collection'
+ORDER BY p.code;
+`);
+  assert.equal(mobileMoney, "basic:optional\npremium:included\nstandard:optional");
+
+  const browserGrants = runPsql(`
+SELECT
+  has_table_privilege('anon','public.billing_plans','SELECT')::text || ':' ||
+  has_table_privilege('authenticated','public.billing_plans','SELECT')::text || ':' ||
+  has_table_privilege('authenticated','public.school_subscriptions','SELECT')::text || ':' ||
+  has_table_privilege('authenticated','public.school_subscriptions','INSERT')::text;
+`);
+  assert.equal(browserGrants, "false:false:false:false",
+    "Browser roles must not read or mutate billing tables directly.");
+
+  const serviceGrants = runPsql(`
+SELECT
+  has_table_privilege('service_role','public.billing_plans','SELECT')::text || ':' ||
+  has_table_privilege('service_role','public.school_subscriptions','SELECT')::text || ':' ||
+  has_table_privilege('service_role','public.school_subscriptions','INSERT')::text;
+`);
+  assert.equal(serviceGrants, "true:true:true",
+    "Only the trusted server role receives subscription table access.");
+
+  const rls = runPsql(`
+SELECT bool_and(c.relrowsecurity)::text
+FROM pg_class c
+JOIN pg_namespace n ON n.oid=c.relnamespace
+WHERE n.nspname='public'
+  AND c.relname IN (
+    'billing_student_bands','billing_plans','billing_plan_prices','billing_features',
+    'billing_plan_features','billing_addons','billing_plan_addons',
+    'school_subscriptions','school_subscription_addons','school_subscription_events'
+  );
+`);
+  assert.equal(rls, "true", "Every billing table must have RLS enabled.");
+
+  runPsql(`
+INSERT INTO public.schools(id,name,slug,status)
+VALUES ('20000000-0000-4000-8000-000000000001','Test School','test-school','active');
+INSERT INTO public.school_subscriptions(
+  school_id,plan_id,plan_code,plan_version,student_band_code,student_count_snapshot,
+  base_amount,status,starts_at
+)
+VALUES (
+  '20000000-0000-4000-8000-000000000001',
+  'a1000000-0000-4000-8000-000000000001',
+  'basic',1,'up_to_200',120,150000,'active',now()
+);
+`);
+  runPsql(`
+INSERT INTO public.school_subscriptions(
+  school_id,plan_id,plan_code,plan_version,student_band_code,student_count_snapshot,
+  base_amount,status,starts_at
+)
+VALUES (
+  '20000000-0000-4000-8000-000000000001',
+  'a1000000-0000-4000-8000-000000000002',
+  'standard',1,'up_to_200',120,220000,'trialing',now()
+);
+`, true);
+});
