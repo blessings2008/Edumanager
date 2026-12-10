@@ -142,11 +142,11 @@ VALUES (
   'standard',1,'up_to_200',120,220000,'annual',10,'pending'
 )
 RETURNING id;
-`).split("\\n").at(-1);
+`).split("\n").at(-1);
   assert.equal(runPsql(`
 SELECT subtotal_amount::text || ':' || discount_amount::text || ':' || total_amount::text
 FROM public.school_subscriptions WHERE id='${annualSubscriptionId}';
-`).split("\\n").at(-1), "660000.00:66000.00:594000.00",
+`).split("\n").at(-1), "660000.00:66000.00:594000.00",
     "Annual subscription snapshots calculate three terms and the approved 10 percent discount.");
 
   runPsql(`
@@ -159,7 +159,7 @@ VALUES ('${annualSubscriptionId}','mobile_money_collection',50000,'annual',10,'p
 SELECT subtotal_amount::text || ':' || discount_amount::text || ':' || total_amount::text
 FROM public.school_subscription_addons
 WHERE subscription_id='${annualSubscriptionId}' AND addon_code='mobile_money_collection';
-`).split("\\n").at(-1), "150000.00:15000.00:135000.00",
+`).split("\n").at(-1), "150000.00:15000.00:135000.00",
     "Annual recurring add-ons receive the same 10 percent prepayment discount.");
 
   runPsql(`
