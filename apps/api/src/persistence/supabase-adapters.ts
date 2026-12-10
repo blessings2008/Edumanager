@@ -769,3 +769,86 @@ export function createSupabaseFinanceAdjustmentReviewer(config: SupabaseAdapterC
     return result === true;
   };
 }
+
+
+export type PlatformBillingSubscriptionReader = (input: { limit: number; offset: number }) => Promise<unknown[]>;
+export type PlatformBillingSubscriptionAssigner = (input: {
+  schoolId: string; planCode: string; billingPeriod: "term" | "annual";
+  status: "pending" | "active" | "trialing"; startsAt: string; endsAt: string | null;
+  trialEndsAt: string | null; implementationFee: number; waiveImplementationFee: boolean;
+  waiverReason: string; reason: string; actorUserId: string;
+}) => Promise<string | null>;
+export type PlatformBillingAddonAssigner = (input: {
+  subscriptionId: string; addonCode: string; quantity: number; status: "pending" | "active";
+  startsAt: string; endsAt: string | null; providerCost: number | null;
+  reason: string; actorUserId: string;
+}) => Promise<string | null>;
+
+function createPlatformBillingRpc(config: SupabaseAdapterConfig, functionName: string) {
+  if (!config.secretKey) throw new Error("Platform billing requires a server-only Supabase secret key.");
+  const fetcher = config.fetcher ?? fetch;
+  return async (body: Record<string, unknown>): Promise<string | null> => {
+    const response = await fetcher(new URL(`/rest/v1/rpc/${functionName}`, config.url), {
+      method: "POST",
+      headers: {
+        apikey: config.secretKey!,
+        Authorization: `Bearer ${config.secretKey!}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error("Platform billing operation failed.");
+    const result: unknown = await response.json();
+    return isUuid(result) ? result : null;
+  };
+}
+
+export function createSupabasePlatformBillingSubscriptionReader(config: SupabaseAdapterConfig): PlatformBillingSubscriptionReader {
+  if (!config.secretKey) throw new Error("Platform billing reads require a server-only Supabase secret key.");
+  const fetcher = config.fetcher ?? fetch;
+  return async ({ limit, offset }) => {
+    const params = new URLSearchParams({
+      select: "id,school_id,plan_code,plan_version,student_band_code,student_count_snapshot,base_amount,billing_period,subtotal_amount,discount_amount,total_amount,implementation_fee,implementation_fee_due,status,starts_at,ends_at,trial_ends_at,created_at,schools(name),school_subscription_addons(id,addon_code,quantity,unit_amount,provider_cost,markup_percent,billing_period,total_amount,status,starts_at,ends_at)",
+      order: "created_at.desc",
+      limit: String(limit),
+      offset: String(offset),
+    });
+    const response = await fetcher(new URL(`/rest/v1/school_subscriptions?${params.toString()}`, config.url), {
+      method: "GET",
+      headers: { apikey: config.secretKey!, Authorization: `Bearer ${config.secretKey!}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error("Platform billing subscriptions could not be loaded.");
+    const rows: unknown = await response.json();
+    return Array.isArray(rows) ? rows : [];
+  };
+}
+
+export function createSupabasePlatformBillingSubscriptionAssigner(config: SupabaseAdapterConfig): PlatformBillingSubscriptionAssigner {
+  const rpc = createPlatformBillingRpc(config, "platform_assign_school_subscription");
+  return async (input) => {
+    if (!isUuid(input.schoolId) || !isUuid(input.actorUserId)) return null;
+    return rpc({
+      p_school_id: input.schoolId, p_plan_code: input.planCode, p_billing_period: input.billingPeriod,
+      p_status: input.status, p_starts_at: input.startsAt, p_ends_at: input.endsAt,
+      p_trial_ends_at: input.trialEndsAt, p_implementation_fee: input.implementationFee,
+      p_waive_implementation_fee: input.waiveImplementationFee, p_waiver_reason: input.waiverReason,
+      p_reason: input.reason, p_actor_user_id: input.actorUserId,
+    });
+  };
+}
+
+export function createSupabasePlatformBillingAddonAssigner(config: SupabaseAdapterConfig): PlatformBillingAddonAssigner {
+  const rpc = createPlatformBillingRpc(config, "platform_set_subscription_addon");
+  return async (input) => {
+    if (!isUuid(input.subscriptionId) || !isUuid(input.actorUserId)) return null;
+    return rpc({
+      p_subscription_id: input.subscriptionId, p_addon_code: input.addonCode,
+      p_quantity: input.quantity, p_status: input.status, p_starts_at: input.startsAt,
+      p_ends_at: input.endsAt, p_provider_cost: input.providerCost,
+      p_reason: input.reason, p_actor_user_id: input.actorUserId,
+    });
+  };
+}
