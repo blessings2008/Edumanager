@@ -70,6 +70,14 @@ export type AddonCode =
   | "staff_training"
   | "sms_bundle";
 
+export const ADDON_FEATURES: Readonly<Record<AddonCode, readonly string[]>> = {
+  parent_portal: ["parent.portal"],
+  mobile_money_collection: ["payments.mobile_money"],
+  additional_campus: ["campuses.multiple"],
+  staff_training: [],
+  sms_bundle: ["communications.sms"],
+} as const;
+
 export type AddonPricing =
   | { model: "fixed_per_term"; amountMwk: number }
   | { model: "fixed_once"; amountMwk: number }
