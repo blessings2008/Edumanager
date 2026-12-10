@@ -25,7 +25,7 @@ test("subscription feature resolver grants only features in a current active pla
     },
   });
   assert.equal(await resolver(schoolId, "finance.fee_management"), true);
-  assert.equal(await resolver(schoolId, "payments.mobile_money"), true === false);
+  assert.equal(await resolver(schoolId, "payments.mobile_money"), false);
   assert.match(requestUrl, /school_subscriptions/);
   assert.match(requestUrl, /school_id=eq/);
   assert.equal(requestHeaders?.get("apikey"), "sb_secret_server_only_test_key");
