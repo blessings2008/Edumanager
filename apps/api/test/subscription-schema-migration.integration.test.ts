@@ -14,6 +14,9 @@ const foundationMigration = await readFile(
 const subscriptionMigration = await readFile(
   new URL("../../../supabase/migrations/20261210070000_subscription_catalogue_and_school_subscriptions.sql", import.meta.url), "utf8",
 );
+const platformAdministratorMigration = await readFile(
+  new URL("../../../supabase/migrations/20261210080000_platform_administrator_access.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -46,6 +49,7 @@ GRANT ALL ON SCHEMA public TO PUBLIC;
 `);
   runPsql(foundationMigration);
   runPsql(subscriptionMigration);
+  runPsql(platformAdministratorMigration);
 
   assert.equal(runPsql("SELECT count(*) FROM public.billing_plans;").split("\n").at(-1), "3");
   assert.equal(runPsql("SELECT count(*) FROM public.billing_plan_prices;").split("\n").at(-1), "9");
@@ -104,6 +108,12 @@ WHERE n.nspname='public'
   );
 `);
   assert.equal(rls, "true", "Every billing table must have RLS enabled.");
+  assert.equal(runPsql("SELECT count(*) FROM public.platform_administrators;"), "0",
+    "The platform administrator migration must not appoint anyone automatically.");
+  assert.equal(runPsql("SELECT has_table_privilege('anon','public.platform_administrators','SELECT')::text || ':' || has_table_privilege('authenticated','public.platform_administrators','SELECT')::text || ':' || has_table_privilege('service_role','public.platform_administrators','SELECT')::text;"),
+    "false:false:true", "Only the trusted server role may inspect global administrator assignments.");
+  assert.equal(runPsql("SELECT bool_and(relrowsecurity)::text FROM pg_class WHERE relname IN ('platform_administrators','platform_administrator_events');"),
+    "true", "Global platform administrator tables must have RLS enabled.");
 
   runPsql(`
 INSERT INTO public.schools(id,name,slug,status)
@@ -200,6 +210,20 @@ VALUES (
 INSERT INTO public.school_subscription_events(school_id,event_type,metadata)
 VALUES ('20000000-0000-4000-8000-000000000001','subscription.test.created','{"source":"integration_test"}');
 `);
+  runPsql(`
+INSERT INTO public.platform_administrators(user_id,granted_by,reason)
+VALUES ('b2000000-0000-4000-8000-000000000001','b2000000-0000-4000-8000-000000000001','Approved global platform administrator grant');
+`);
+  assert.equal(runPsql("SELECT event_type FROM public.platform_administrator_events;"), "granted",
+    "Platform administrator grants must be audited automatically.");
+  runPsql(`
+UPDATE public.platform_administrators
+SET status='revoked', revoked_by='b2000000-0000-4000-8000-000000000001', revoked_at=now()
+WHERE user_id='b2000000-0000-4000-8000-000000000001';
+`);
+  assert.equal(runPsql("SELECT string_agg(event_type, ',' ORDER BY created_at) FROM public.platform_administrator_events;"), "granted,revoked",
+    "Platform administrator revocations must be audited automatically.");
+  runPsql("UPDATE public.platform_administrator_events SET reason='tampered' WHERE event_type='granted';", true);
   runPsql(`
 UPDATE public.school_subscription_events
 SET metadata='{"tampered":true}'
