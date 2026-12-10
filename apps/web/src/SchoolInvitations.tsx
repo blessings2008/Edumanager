@@ -4,7 +4,7 @@ import type { Session } from "@supabase/supabase-js";
 import { Mail, ShieldCheck, Users, Check, X, RefreshCw, UserRound, Clock3, Ban, ChevronDown, Save } from "lucide-react";
 import { supabase } from "./supabase";
 
-type IncomingInvitation = { id: string; school_id: string; school_name: string; school_number: string; email: string; role: string; status: string; expires_at: string; created_at: string };
+type IncomingInvitation = { id: string; school_id: string; school_name: string; school_id_number: string; email: string; role: string; status: string; expires_at: string; created_at: string };
 type Person = {
   record_type: "member" | "invitation";
   id: string;
@@ -157,7 +157,7 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
       {message && <div className="invitation-message">{message}</div>}
       {!incoming.some(item => item.status === "pending") && !error && <p className="school-invitations-empty">No pending school invitations were found for this account. You can still register your own school below.</p>}
       {incoming.filter(item => item.status === "pending").map(item => <div className="school-invitation-row" key={item.id}>
-        <div><strong>{item.school_name}</strong><small>School No. {item.school_number} · {roleName(item.role)} · Expires {new Date(item.expires_at).toLocaleDateString()}</small></div>
+        <div><strong>{item.school_name}</strong><small>School ID {item.school_id_number} · {roleName(item.role)} · Expires {new Date(item.expires_at).toLocaleDateString()}</small></div>
         <button type="button" disabled={busy} onClick={() => respond(item.id, true)}><Check size={15} /> Accept</button>
         <button type="button" className="invitation-decline" disabled={busy} onClick={() => respond(item.id, false)}><X size={15} /> Decline</button>
       </div>)}
