@@ -3,6 +3,7 @@ import cors from "@fastify/cors";
 import type { ApiConfig } from "./config.js";
 import { createHash } from "node:crypto";
 import { parseAuthenticatedPrincipal, type AuthenticationAdapter } from "./domain/authentication.js";
+import { isPlatformAdministrator } from "./domain/platform-authorization.js";
 import { parseTenantRequestContext, type TenantContextResolver } from "./domain/tenant-authorization.js";
 import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } from "./domain/school-profile.js";
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
@@ -20,6 +21,7 @@ export type ParentPinSetter = (input: { studentIdNumber: string; activationHash:
 
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
+  isPlatformAdministrator?: (userId: string) => Promise<boolean>;
   resolveTenantContext?: TenantContextResolver;
   readSchoolProfile?: SchoolProfileReader;
   readSchoolRecords?: SchoolRecordsReader;
@@ -78,6 +80,30 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return;
     }
     request.authenticatedPrincipal = principal;
+  };
+
+  const requirePlatformAdministrator = async (request: FastifyRequest, reply: FastifyReply) => {
+    const principal = request.authenticatedPrincipal;
+    if (!principal) {
+      reply.code(401).send({ error: "Unauthorized", message: "Authentication is required." });
+      return;
+    }
+    const resolver = dependencies.isPlatformAdministrator;
+    if (!resolver) {
+      reply.code(503).send({ error: "Service Unavailable", message: "Platform administration is not configured." });
+      return;
+    }
+    let result: unknown;
+    try {
+      result = await resolver(principal.userId);
+    } catch (error) {
+      request.log.error({ err: error }, "Platform administrator lookup failed");
+      reply.code(503).send({ error: "Service Unavailable", message: "Platform access is temporarily unavailable." });
+      return;
+    }
+    if (!isPlatformAdministrator(result)) {
+      reply.code(403).send({ error: "Forbidden", message: "Platform administrator access is required." });
+    }
   };
 
   const requireTenantContext = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -358,6 +384,13 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   app.get("/api/v1/me", { preHandler: requireAuthentication }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     return { userId: request.authenticatedPrincipal!.userId };
+  });
+
+  app.get("/api/v1/platform/access", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (_request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return { data: { isPlatformAdministrator: true } };
   });
 
   app.get("/api/v1/me/schools", { preHandler: requireAuthentication }, async (request, reply) => {
