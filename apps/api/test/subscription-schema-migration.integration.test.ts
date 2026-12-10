@@ -229,66 +229,25 @@ UPDATE public.school_subscription_events
 SET metadata='{"tampered":true}'
 WHERE event_type='subscription.test.created';
 `, true);
-});
-
-
+  
   assert.equal(runPsql("SELECT has_function_privilege('anon','public.platform_assign_school_subscription(uuid,text,text,text,timestamp with time zone,timestamp with time zone,timestamp with time zone,numeric,boolean,text,text,uuid)','EXECUTE')::text || ':' || has_function_privilege('authenticated','public.platform_assign_school_subscription(uuid,text,text,text,timestamp with time zone,timestamp with time zone,timestamp with time zone,numeric,boolean,text,text,uuid)','EXECUTE')::text || ':' || has_function_privilege('service_role','public.platform_assign_school_subscription(uuid,text,text,text,timestamp with time zone,timestamp with time zone,timestamp with time zone,numeric,boolean,text,text,uuid)','EXECUTE')::text;"),
     "false:false:true", "Only the trusted server role can assign subscriptions.");
 
-  runPsql(\`
-CREATE TABLE public.students (
-  id uuid primary key default gen_random_uuid(),
-  school_id uuid not null references public.schools(id),
-  status text not null default 'active'
-);
-INSERT INTO public.students(school_id,status)
-VALUES
-  ('20000000-0000-4000-8000-000000000001','active'),
-  ('20000000-0000-4000-8000-000000000001','active');
-\`);
+  runPsql("CREATE TABLE public.students (id uuid primary key default gen_random_uuid(), school_id uuid not null references public.schools(id), status text not null default 'active'); INSERT INTO public.students(school_id,status) VALUES ('20000000-0000-4000-8000-000000000001','active'),('20000000-0000-4000-8000-000000000001','active');");
 
-  const assignedId = runPsql(\`
-SELECT public.platform_assign_school_subscription(
-  '20000000-0000-4000-8000-000000000001',
-  'basic','term','pending',now(),null,null,200000,false,null,
-  'Integration test: approved subscription assignment',
-  'b2000000-0000-4000-8000-000000000001'
-);
-\`).split("\\n").at(-1);
+  const assignedId = runPsql("SELECT public.platform_assign_school_subscription('20000000-0000-4000-8000-000000000001','basic','term','pending',now(),null,null,200000,false,null,'Integration test: approved subscription assignment','b2000000-0000-4000-8000-000000000001');").split("\n").at(-1);
   assert.ok(assignedId && /^[0-9a-f-]{36}$/i.test(assignedId));
-  assert.equal(runPsql(\`
-SELECT plan_code || ':' || student_count_snapshot::text || ':' || base_amount::text || ':' || status
-FROM public.school_subscriptions WHERE id='\${assignedId}';
-\`).split("\\n").at(-1), "basic:2:150000.00:pending",
+  assert.equal(runPsql("SELECT plan_code || ':' || student_count_snapshot::text || ':' || base_amount::text || ':' || status FROM public.school_subscriptions WHERE id='" + assignedId + "';").split("\n").at(-1), "basic:2:150000.00:pending",
     "Platform assignment snapshots the current active student count and correct band price.");
-  assert.equal(runPsql(\`
-SELECT event_type FROM public.school_subscription_events
-WHERE subscription_id='\${assignedId}' ORDER BY created_at DESC LIMIT 1;
-\`).split("\\n").at(-1), "subscription.assigned",
+  assert.equal(runPsql("SELECT event_type FROM public.school_subscription_events WHERE subscription_id='" + assignedId + "' ORDER BY created_at DESC LIMIT 1;").split("\n").at(-1), "subscription.assigned",
     "Subscription assignment records an immutable audit event.");
 
-  const addonId = runPsql(\`
-SELECT public.platform_set_subscription_addon(
-  '\${assignedId}','parent_portal',1,'pending',now(),null,null,
-  'Integration test: optional parent portal add-on',
-  'b2000000-0000-4000-8000-000000000001'
-);
-\`).split("\\n").at(-1);
+  const addonId = runPsql("SELECT public.platform_set_subscription_addon('" + assignedId + "','parent_portal',1,'pending',now(),null,null,'Integration test: optional parent portal add-on','b2000000-0000-4000-8000-000000000001');").split("\n").at(-1);
   assert.ok(addonId && /^[0-9a-f-]{36}$/i.test(addonId));
-  assert.equal(runPsql(\`
-SELECT addon_code || ':' || unit_amount::text || ':' || billing_period || ':' || status
-FROM public.school_subscription_addons WHERE id='\${addonId}';
-\`).split("\\n").at(-1), "parent_portal:50000.00:term:pending");
+  assert.equal(runPsql("SELECT addon_code || ':' || unit_amount::text || ':' || billing_period || ':' || status FROM public.school_subscription_addons WHERE id='" + addonId + "';").split("\n").at(-1), "parent_portal:50000.00:term:pending");
 
-  const smsAddonId = runPsql(\`
-SELECT public.platform_set_subscription_addon(
-  '\${assignedId}','sms_bundle',1,'pending',now(),null,10000,
-  'Integration test: provider cost snapshot',
-  'b2000000-0000-4000-8000-000000000001'
-);
-\`).split("\\n").at(-1);
-  assert.equal(runPsql(\`
-SELECT unit_amount::text || ':' || provider_cost::text || ':' || markup_percent::text
-FROM public.school_subscription_addons WHERE id='\${smsAddonId}';
-\`).split("\\n").at(-1), "12000.00:10000.00:20.00",
+  const smsAddonId = runPsql("SELECT public.platform_set_subscription_addon('" + assignedId + "','sms_bundle',1,'pending',now(),null,10000,'Integration test: provider cost snapshot','b2000000-0000-4000-8000-000000000001');").split("\n").at(-1);
+  assert.equal(runPsql("SELECT unit_amount::text || ':' || provider_cost::text || ':' || markup_percent::text FROM public.school_subscription_addons WHERE id='" + smsAddonId + "';").split("\n").at(-1), "12000.00:10000.00:20.00",
     "SMS add-ons snapshot verified provider cost, final rate and markup.");
+
+});
