@@ -180,7 +180,7 @@ Admissions, online exams/CBT, timetables, assignments, library, payroll, transpo
 
 ## Verification refresh — 2026-12-10
 
-- [x] Reconcile the production migration/table inventory: 64 applied migrations and 52 public tables were observed on 2026-12-10.
+- [x] Reconcile the production migration/table inventory: 68 applied migrations and 52 public tables were observed on 2026-12-10.
 - [x] Confirm both internal student counter tables now have RLS enabled; the earlier RLS-disabled finding from 2026-12-09 is superseded.
 - [ ] Review 66 authenticated-executable SECURITY DEFINER functions individually, including caller intent, `search_path`, validation, ownership and least-privilege grants.
 - [ ] Review 32 RLS-enabled tables with no policies; preserve the default-deny posture and add only relationship- and role-scoped policies backed by cross-tenant tests.
