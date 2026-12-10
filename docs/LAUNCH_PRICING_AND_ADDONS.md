@@ -79,3 +79,16 @@ The contract includes:
 - three-term annual prepayment discount calculation.
 
 This contract is not, by itself, subscription enforcement. The next engineering phase must add versioned plan records, school subscription lifecycle, add-on assignment, audited platform administration and server-side entitlement checks before the plans are used to gate production modules.
+
+
+## 7. Subscription database foundation
+
+Migration `20261211090000_subscription_catalogue_and_school_subscriptions.sql` adds:
+- Versioned global plans and term price bands.
+- A feature catalogue and plan-to-feature mapping.
+- Add-on catalogue and plan-specific included/optional availability.
+- School subscription snapshots with plan version, student count, agreed price, dates, status, trial, discount and implementation-fee details.
+- Add-on assignments with price/markup snapshots and lifecycle status.
+- School-scoped subscription lifecycle audit events.
+
+The migration seeds only the global catalogue. It creates **zero** school subscriptions. All billing tables have RLS enabled; browser roles receive no direct table privileges. The trusted server role is the only application role granted subscription data access. No subscription mutation API or payment integration is enabled by this schema migration.
