@@ -1,0 +1,166 @@
+import { useEffect, useMemo, useState } from "react";
+import type { Session } from "@supabase/supabase-js";
+import { ArrowLeft, Building2, CircleDollarSign, RefreshCw, ShieldCheck, LogOut } from "lucide-react";
+import "./platform-billing.css";
+
+const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
+type School = { id: string; name: string; status: string; students?: Array<{ count: number }> };
+type Subscription = {
+  id: string; school_id: string; plan_code: string; plan_version: number;
+  student_band_code: string; student_count_snapshot: number; base_amount: number;
+  billing_period: string; total_amount: number; implementation_fee_due: number;
+  status: string; starts_at: string | null; ends_at: string | null; trial_ends_at: string | null;
+  schools?: { name?: string } | Array<{ name?: string }>;
+  school_subscription_addons?: Array<{ id: string; addon_code: string; status: string; total_amount: number | null }>;
+};
+type Props = { session: Session; onSignOut: () => void; signingOut: boolean };
+const money = (value: number | null | undefined) => value == null ? "Usage-priced" : new Intl.NumberFormat("en-MW", { style: "currency", currency: "MWK", maximumFractionDigits: 0 }).format(value);
+const today = () => new Date().toISOString().slice(0, 10);
+const isoDate = (value: string) => new Date(value + "T00:00:00.000Z").toISOString();
+const schoolName = (row: Subscription) => Array.isArray(row.schools) ? row.schools[0]?.name || row.school_id : row.schools?.name || row.school_id;
+
+export default function PlatformBillingWorkspace({ session, onSignOut, signingOut }: Props) {
+  const [schools, setSchools] = useState<School[]>([]);
+  const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [schoolId, setSchoolId] = useState("");
+  const [planCode, setPlanCode] = useState("basic");
+  const [billingPeriod, setBillingPeriod] = useState("term");
+  const [status, setStatus] = useState("pending");
+  const [startsAt, setStartsAt] = useState(today());
+  const [trialEndsAt, setTrialEndsAt] = useState("");
+  const [implementationFee, setImplementationFee] = useState("200000");
+  const [waiveFee, setWaiveFee] = useState(false);
+  const [waiverReason, setWaiverReason] = useState("");
+  const [reason, setReason] = useState("");
+  const [addonSubscriptionId, setAddonSubscriptionId] = useState("");
+  const [addonCode, setAddonCode] = useState("parent_portal");
+  const [addonQuantity, setAddonQuantity] = useState("1");
+  const [addonStatus, setAddonStatus] = useState("pending");
+  const [addonStartsAt, setAddonStartsAt] = useState(today());
+  const [providerCost, setProviderCost] = useState("");
+  const [addonReason, setAddonReason] = useState("");
+
+  const activeSchools = useMemo(() => schools.filter((school) => school.status === "active"), [schools]);
+
+  async function loadData() {
+    setLoading(true); setError("");
+    try {
+      const headers = { Authorization: `Bearer ${session.access_token}` };
+      const [schoolResponse, subscriptionResponse] = await Promise.all([
+        fetch(`${API_URL}/api/v1/platform/billing/schools`, { headers, cache: "no-store" }),
+        fetch(`${API_URL}/api/v1/platform/billing/subscriptions?limit=100&offset=0`, { headers, cache: "no-store" }),
+      ]);
+      if (!schoolResponse.ok || !subscriptionResponse.ok) throw new Error("The billing workspace could not load its school or subscription records.");
+      const schoolBody = await schoolResponse.json() as { data?: School[] };
+      const subscriptionBody = await subscriptionResponse.json() as { data?: Subscription[] };
+      if (!Array.isArray(schoolBody.data) || !Array.isArray(subscriptionBody.data)) throw new Error("The billing API returned an incomplete response.");
+      setSchools(schoolBody.data); setSubscriptions(subscriptionBody.data);
+      if (!schoolId && schoolBody.data.length) setSchoolId(schoolBody.data[0].id);
+      if (!addonSubscriptionId && subscriptionBody.data.length) setAddonSubscriptionId(subscriptionBody.data[0].id);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Unable to load billing records.");
+    } finally { setLoading(false); }
+  }
+
+  useEffect(() => { void loadData(); }, [session.access_token]);
+
+  async function submitSubscription(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/platform/billing/subscriptions`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          schoolId, planCode, billingPeriod, status, startsAt: isoDate(startsAt), endsAt: null,
+          trialEndsAt: status === "trialing" && trialEndsAt ? isoDate(trialEndsAt) : null,
+          implementationFee: Number(implementationFee), waiveImplementationFee: waiveFee,
+          waiverReason: waiveFee ? waiverReason : "", reason,
+        }),
+      });
+      const body = await response.json() as { data?: { subscriptionId: string }; message?: string };
+      if (!response.ok) throw new Error(body.message || "Subscription assignment was rejected.");
+      setNotice(`Subscription assigned: ${body.data?.subscriptionId}`);
+      setReason(""); setTrialEndsAt(""); setWaiverReason(""); await loadData();
+    } catch (e) { setError(e instanceof Error ? e.message : "Subscription assignment failed."); }
+    finally { setBusy(false); }
+  }
+
+  async function submitAddon(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/platform/billing/subscriptions/${addonSubscriptionId}/addons`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.access_token}`, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          addonCode, quantity: Number(addonQuantity), status: addonStatus,
+          startsAt: isoDate(addonStartsAt), endsAt: null,
+          providerCost: addonCode === "sms_bundle" ? Number(providerCost) : null,
+          reason: addonReason,
+        }),
+      });
+      const body = await response.json() as { data?: { addonId: string }; message?: string };
+      if (!response.ok) throw new Error(body.message || "Add-on assignment was rejected.");
+      setNotice(`Add-on assigned: ${body.data?.addonId}`);
+      setAddonReason(""); setProviderCost(""); await loadData();
+    } catch (e) { setError(e instanceof Error ? e.message : "Add-on assignment failed."); }
+    finally { setBusy(false); }
+  }
+
+  return <main className="platform-billing-page">
+    <header className="platform-billing-header">
+      <div className="platform-brand"><span><GraduationCapIcon /></span><div><strong>EduManager</strong><small>Platform administration</small></div></div>
+      <div className="platform-header-actions"><span><ShieldCheck size={15}/> Restricted administrator workspace</span><button onClick={onSignOut} disabled={signingOut}><LogOut size={15}/> {signingOut ? "Signing out…" : "Sign out"}</button></div>
+    </header>
+    <section className="platform-billing-intro">
+      <div><span className="platform-eyebrow">COMMERCIAL OPERATIONS</span><h1>Subscriptions & billing</h1><p>Review school subscriptions, assign approved plans and manage optional add-ons. All changes are recorded against your administrator account.</p></div>
+      <button className="platform-refresh" onClick={() => void loadData()} disabled={loading || busy}><RefreshCw size={15}/> Refresh records</button>
+    </section>
+    {error && <div className="platform-alert error" role="alert">{error}</div>}
+    {notice && <div className="platform-alert success" role="status">{notice}</div>}
+    <section className="platform-summary-grid">
+      <article><span>Active schools</span><strong>{activeSchools.length}</strong><small>Available for plan assignment</small></article>
+      <article><span>Subscription records</span><strong>{subscriptions.length}</strong><small>Current and historical records</small></article>
+      <article><span>Active subscriptions</span><strong>{subscriptions.filter((row) => row.status === "active").length}</strong><small>Not a payment or settlement count</small></article>
+    </section>
+    <section className="platform-billing-grid">
+      <article className="platform-panel">
+        <div className="platform-panel-heading"><span className="platform-panel-icon"><Building2 size={18}/></span><div><h2>Assign a school plan</h2><p>Use only after an approved agreement or trial decision.</p></div></div>
+        <form onSubmit={submitSubscription} className="platform-form">
+          <label>School<select required value={schoolId} onChange={(e) => setSchoolId(e.target.value)}><option value="">Select an active school</option>{activeSchools.map((school) => <option key={school.id} value={school.id}>{school.name} · {school.students?.[0]?.count ?? 0} active students</option>)}</select></label>
+          <div className="platform-form-row"><label>Plan<select value={planCode} onChange={(e) => setPlanCode(e.target.value)}><option value="basic">Basic</option><option value="standard">Standard</option><option value="premium">Premium</option></select></label><label>Billing period<select value={billingPeriod} onChange={(e) => setBillingPeriod(e.target.value)}><option value="term">Per term</option><option value="annual">Annual · 10% discount</option></select></label></div>
+          <div className="platform-form-row"><label>Initial status<select value={status} onChange={(e) => setStatus(e.target.value)}><option value="pending">Pending · not entitled</option><option value="active">Active · approved</option><option value="trialing">Trial · temporary access</option></select></label><label>Start date<input type="date" required value={startsAt} onChange={(e) => setStartsAt(e.target.value)}/></label></div>
+          {status === "trialing" && <label>Trial end date<input type="date" required value={trialEndsAt} onChange={(e) => setTrialEndsAt(e.target.value)}/></label>}
+          <label>Implementation fee (MWK)<input type="number" min="0" max="250000" step="1000" required value={implementationFee} onChange={(e) => setImplementationFee(e.target.value)}/></label>
+          <label className="platform-checkbox"><input type="checkbox" checked={waiveFee} onChange={(e) => setWaiveFee(e.target.checked)}/> Waive implementation fee (requires recorded approval)</label>
+          {waiveFee && <label>Waiver reason<input required value={waiverReason} onChange={(e) => setWaiverReason(e.target.value)} maxLength={500}/></label>}
+          <label>Assignment reason<textarea required value={reason} onChange={(e) => setReason(e.target.value)} minLength={3} maxLength={500} placeholder="Agreement reference, trial approval or commercial decision"/></label>
+          <button className="platform-primary-button" type="submit" disabled={busy || loading || !schoolId}>{busy ? "Saving…" : "Assign plan"}</button>
+        </form>
+        <p className="platform-caution">Assignment records a contract snapshot. It does not issue an invoice, collect money or connect a payment provider.</p>
+      </article>
+      <article className="platform-panel">
+        <div className="platform-panel-heading"><span className="platform-panel-icon"><CircleDollarSign size={18}/></span><div><h2>Assign an add-on</h2><p>Included features cannot be charged again.</p></div></div>
+        <form onSubmit={submitAddon} className="platform-form">
+          <label>Subscription<select required value={addonSubscriptionId} onChange={(e) => setAddonSubscriptionId(e.target.value)}><option value="">Select a subscription</option>{subscriptions.filter((row) => ["pending", "active", "trialing"].includes(row.status)).map((row) => <option key={row.id} value={row.id}>{schoolName(row)} · {row.plan_code} · {row.status}</option>)}</select></label>
+          <div className="platform-form-row"><label>Add-on<select value={addonCode} onChange={(e) => setAddonCode(e.target.value)}><option value="parent_portal">Parent portal</option><option value="mobile_money_collection">Mobile money collection</option><option value="additional_campus">Additional campus</option><option value="staff_training">Additional staff training</option><option value="sms_bundle">SMS bundle</option></select></label><label>Quantity<input type="number" min="1" max="100" value={addonQuantity} onChange={(e) => setAddonQuantity(e.target.value)} required/></label></div>
+          <div className="platform-form-row"><label>Status<select value={addonStatus} onChange={(e) => setAddonStatus(e.target.value)}><option value="pending">Pending</option><option value="active">Active</option></select></label><label>Start date<input type="date" required value={addonStartsAt} onChange={(e) => setAddonStartsAt(e.target.value)}/></label></div>
+          {addonCode === "sms_bundle" && <label>Verified provider cost per unit (MWK)<input type="number" min="0.01" step="0.01" required value={providerCost} onChange={(e) => setProviderCost(e.target.value)}/></label>}
+          <label>Assignment reason<textarea required value={addonReason} onChange={(e) => setAddonReason(e.target.value)} minLength={3} maxLength={500} placeholder="Verified quote or approved add-on request"/></label>
+          <button className="platform-primary-button" type="submit" disabled={busy || loading || !addonSubscriptionId}>{busy ? "Saving…" : "Assign add-on"}</button>
+        </form>
+        <p className="platform-caution">SMS price is calculated from verified provider cost plus the configured 20% markup. Fixed recurring add-ons follow annual discount rules.</p>
+      </article>
+    </section>
+    <section className="platform-panel platform-subscriptions-panel">
+      <div className="platform-panel-heading"><span className="platform-panel-icon"><CircleDollarSign size={18}/></span><div><h2>Subscription register</h2><p>Server-loaded contract and add-on snapshots. Select refresh after a change.</p></div></div>
+      {loading ? <div className="platform-empty">Loading subscription records…</div> : subscriptions.length === 0 ? <div className="platform-empty">No school subscriptions have been created.</div> : <div className="platform-table-wrap"><table><thead><tr><th>SCHOOL</th><th>PLAN</th><th>STUDENTS</th><th>PERIOD</th><th>SUBSCRIPTION TOTAL</th><th>STATUS</th><th>ADD-ONS</th></tr></thead><tbody>{subscriptions.map((row) => <tr key={row.id}><td><strong>{schoolName(row)}</strong><small>{row.id}</small></td><td>{row.plan_code} · v{row.plan_version}<small>{row.student_band_code}</small></td><td>{row.student_count_snapshot}</td><td>{row.billing_period}</td><td>{money(row.total_amount)}<small>Setup due: {money(row.implementation_fee_due)}</small></td><td><span className={`platform-status ${row.status}`}>{row.status}</span></td><td>{row.school_subscription_addons?.length ? row.school_subscription_addons.map((addon) => <small key={addon.id}>{addon.addon_code} · {addon.status} · {money(addon.total_amount)}</small>) : "—"}</td></tr>)}</tbody></table></div>}
+    </section>
+    <footer className="platform-billing-footer">Signed in as {session.user.email || session.user.id}. Access is controlled by the server-side platform administrator assignment.</footer>
+  </main>;
+}
+
+function GraduationCapIcon() { return <span className="platform-cap">ED</span>; }
