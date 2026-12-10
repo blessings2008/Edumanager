@@ -45,7 +45,7 @@ begin
     or (p_ends_at is not null and p_ends_at <= p_starts_at)
     or (p_status = 'trialing' and (p_trial_ends_at is null or p_trial_ends_at <= now()))
     or (p_status <> 'trialing' and p_trial_ends_at is not null)
-    or p_implementation_fee < 0
+    or p_implementation_fee < 150000
     or p_implementation_fee > 250000
     or nullif(btrim(p_reason),'') is null
     or length(p_reason) > 500
