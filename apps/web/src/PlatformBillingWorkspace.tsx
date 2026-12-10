@@ -17,6 +17,7 @@ type Subscription = {
 type Props = { session: Session; currentUserId: string; onSignOut: () => void; signingOut: boolean };
 type AdminUser = { userId: string; email: string; displayName: string; accountStatus: string; platformStatus: string; grantedAt: string | null; reason: string | null };
 type AdminEvent = { id: string; subject_user_id: string; actor_user_id: string | null; event_type: string; reason: string; created_at: string };
+type BillingEvent = { id: string; school_id: string; subscription_id: string | null; actor_user_id: string | null; event_type: string; metadata: Record<string, unknown>; created_at: string };
 const money = (value: number | null | undefined) => value == null ? "Usage-priced" : new Intl.NumberFormat("en-MW", { style: "currency", currency: "MWK", maximumFractionDigits: 0 }).format(value);
 const today = () => new Date().toISOString().slice(0, 10);
 const isoDate = (value: string) => new Date(value + "T00:00:00.000Z").toISOString();
@@ -53,6 +54,12 @@ export default function PlatformBillingWorkspace({ session, currentUserId, onSig
   const [adminReason, setAdminReason] = useState("");
   const [adminBusy, setAdminBusy] = useState(false);
   const [lifecycleReason, setLifecycleReason] = useState("");
+  const [historySchoolId, setHistorySchoolId] = useState("");
+  const [billingEvents, setBillingEvents] = useState<BillingEvent[]>([]);
+  const [historyOffset, setHistoryOffset] = useState(0);
+  const [historyHasMore, setHistoryHasMore] = useState(false);
+  const [historyLoading, setHistoryLoading] = useState(false);
+  const [expiryBusy, setExpiryBusy] = useState(false);
 
   const activeSchools = useMemo(() => schools.filter((school) => school.status === "active"), [schools]);
 
@@ -70,6 +77,7 @@ export default function PlatformBillingWorkspace({ session, currentUserId, onSig
       if (!Array.isArray(schoolBody.data) || !Array.isArray(subscriptionBody.data)) throw new Error("The billing API returned an incomplete response.");
       setSchools(schoolBody.data); setSubscriptions(subscriptionBody.data);
       if (!schoolId && schoolBody.data.length) setSchoolId(schoolBody.data[0].id);
+      if (!historySchoolId && schoolBody.data.length) setHistorySchoolId(schoolBody.data[0].id);
       if (!addonSubscriptionId && subscriptionBody.data.length) setAddonSubscriptionId(subscriptionBody.data[0].id);
     } catch (e) {
       setError(e instanceof Error ? e.message : "Unable to load billing records.");
@@ -77,6 +85,45 @@ export default function PlatformBillingWorkspace({ session, currentUserId, onSig
   }
 
   useEffect(() => { void loadData(); void loadAdministrators("").catch((e) => setError(e instanceof Error ? e.message : "Administrator directory unavailable.")); }, [session.access_token]);
+
+  async function loadBillingHistory(school = historySchoolId, offset = 0, append = false) {
+    if (!school) { setBillingEvents([]); setHistoryHasMore(false); return; }
+    setHistoryLoading(true);
+    try {
+      const params = new URLSearchParams({ schoolId: school, limit: "50", offset: String(offset) });
+      const response = await fetch(API_URL + "/api/v1/platform/billing/history?" + params.toString(), {
+        headers: { Authorization: "Bearer " + session.access_token }, cache: "no-store",
+      });
+      if (!response.ok) throw new Error("Billing history could not be loaded.");
+      const body = await response.json() as { data?: BillingEvent[]; pagination?: { count?: number } };
+      if (!Array.isArray(body.data)) throw new Error("Billing history response was incomplete.");
+      setBillingEvents((current) => append ? [...current, ...body.data!] : body.data!);
+      setHistoryOffset(offset + body.data.length);
+      setHistoryHasMore(body.data.length === 50);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Billing history could not be loaded.");
+    } finally { setHistoryLoading(false); }
+  }
+
+  useEffect(() => {
+    if (historySchoolId) { setBillingEvents([]); setHistoryOffset(0); void loadBillingHistory(historySchoolId, 0, false); }
+  }, [historySchoolId, session.access_token]);
+
+  async function processDueSubscriptions() {
+    if (!window.confirm("Process all subscriptions whose paid or trial periods have ended? This changes subscription status and records system expiry events. It does not collect or refund payments.")) return;
+    setExpiryBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(API_URL + "/api/v1/platform/billing/subscriptions/expire-due", {
+        method: "POST", headers: { Authorization: "Bearer " + session.access_token },
+      });
+      const body = await response.json() as { data?: { expiredCount?: number }; message?: string };
+      if (!response.ok) throw new Error(body.message || "Expiry processing failed.");
+      setNotice((body.data?.expiredCount ?? 0) + " subscription(s) moved to expired status.");
+      await loadData();
+      await loadBillingHistory(historySchoolId, 0, false);
+    } catch (e) { setError(e instanceof Error ? e.message : "Expiry processing failed."); }
+    finally { setExpiryBusy(false); }
+  }
 
   async function loadAdministrators(search = adminSearch) {
     const response = await fetch(API_URL + "/api/v1/platform/administrators?search=" + encodeURIComponent(search), { headers: { Authorization: "Bearer " + session.access_token }, cache: "no-store" });
@@ -180,7 +227,7 @@ export default function PlatformBillingWorkspace({ session, currentUserId, onSig
     </header>
     <section className="platform-billing-intro">
       <div><span className="platform-eyebrow">COMMERCIAL OPERATIONS</span><h1>Subscriptions & billing</h1><p>Review school subscriptions, assign approved plans and manage optional add-ons. All changes are recorded against your administrator account.</p></div>
-      <button className="platform-refresh" onClick={() => void loadData()} disabled={loading || busy}><RefreshCw size={15}/> Refresh records</button>
+      <button className="platform-refresh" onClick={() => void loadData()} disabled={loading || busy}><RefreshCw size={15}/> Refresh records</button>\n      <button className="platform-refresh" onClick={() => void processDueSubscriptions()} disabled={expiryBusy || loading || busy}>{expiryBusy ? "Processing expiries…" : "Process due expiries"}</button>
     </section>
     {error && <div className="platform-alert error" role="alert">{error}</div>}
     {notice && <div className="platform-alert success" role="status">{notice}</div>}
@@ -241,6 +288,21 @@ export default function PlatformBillingWorkspace({ session, currentUserId, onSig
       <div className="platform-panel-heading"><span className="platform-panel-icon"><CircleDollarSign size={18}/></span><div><h2>Subscription register</h2><p>Server-loaded contract and add-on snapshots. Select refresh after a change.</p></div></div>
       <label className="platform-lifecycle-reason">Reason for lifecycle change<input value={lifecycleReason} onChange={(e) => setLifecycleReason(e.target.value)} minLength={3} maxLength={500} placeholder="Reason for suspension, renewal, cancellation or restoration"/></label>
       {loading ? <div className="platform-empty">Loading subscription records…</div> : subscriptions.length === 0 ? <div className="platform-empty">No school subscriptions have been created.</div> : <div className="platform-table-wrap"><table><thead><tr><th>SCHOOL</th><th>PLAN</th><th>STUDENTS</th><th>PERIOD</th><th>SUBSCRIPTION TOTAL</th><th>STATUS</th><th>ADD-ONS</th><th>LIFECYCLE</th></tr></thead><tbody>{subscriptions.map((row) => <tr key={row.id}><td><strong>{schoolName(row)}</strong><small>{row.id}</small></td><td>{row.plan_code} · v{row.plan_version}<small>{row.student_band_code}</small></td><td>{row.student_count_snapshot}</td><td>{row.billing_period}</td><td>{money(row.total_amount)}<small>Setup due: {money(row.implementation_fee_due)}</small></td><td><span className={`platform-status ${row.status}`}>{row.status}</span></td><td>{row.school_subscription_addons?.length ? row.school_subscription_addons.map((addon) => <small key={addon.id}>{addon.addon_code} · {addon.status} · {money(addon.total_amount)}</small>) : "—"}</td><td><div className="platform-lifecycle-actions">{["active","trialing","past_due"].includes(row.status) && <button type="button" disabled={busy || lifecycleReason.trim().length < 3} onClick={() => void transitionSubscription(row,"suspend")}>Suspend</button>}{row.status === "suspended" && <button type="button" disabled={busy || lifecycleReason.trim().length < 3} onClick={() => void transitionSubscription(row,"resume")}>Resume</button>}{["pending","trialing","active","past_due","suspended"].includes(row.status) && <button type="button" className="platform-danger-button" disabled={busy || lifecycleReason.trim().length < 3} onClick={() => void transitionSubscription(row,"cancel")}>Cancel</button>}{(["past_due","expired"].includes(row.status) || (["active","suspended"].includes(row.status) && !!row.ends_at && Date.parse(row.ends_at) <= Date.now())) && <button type="button" disabled={busy || lifecycleReason.trim().length < 3} onClick={() => void transitionSubscription(row,"renew")}>Renew</button>}</div></td></tr>)}</tbody></table></div>}
+    </section>
+    <section className="platform-panel platform-history-panel">
+      <div className="platform-panel-heading"><span className="platform-panel-icon"><RefreshCw size={18}/></span><div><h2>School billing history</h2><p>Immutable record of contract changes. These events do not confirm payment settlement.</p></div></div>
+      <label className="platform-history-filter">School<select value={historySchoolId} onChange={(e) => setHistorySchoolId(e.target.value)}><option value="">Select a school</option>{schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}</select></label>
+      {historyLoading && billingEvents.length === 0 ? <div className="platform-empty">Loading billing history…</div>
+        : billingEvents.length === 0 ? <div className="platform-empty">No billing events have been recorded for this school.</div>
+        : <div className="platform-history-list">{billingEvents.map((event) => {
+          const metadata = event.metadata || {};
+          const label = event.event_type.replace(/^subscription\./,"").replaceAll("_"," ").replace(/\b\w/g,(letter) => letter.toUpperCase());
+          const reason = typeof metadata.reason === "string" ? metadata.reason : "No reason recorded";
+          const previous = typeof metadata.previous_status === "string" ? metadata.previous_status : "";
+          const next = typeof metadata.new_status === "string" ? metadata.new_status : "";
+          return <article key={event.id}><div className="platform-history-event"><strong>{label}</strong><small>{event.subscription_id ? "Subscription " + event.subscription_id : "School event"} · Actor {event.actor_user_id || "System"}</small><p>{reason}</p>{(previous || next) && <span className="platform-history-transition">{previous || "—"} → {next || "—"}</span>}</div><time>{new Date(event.created_at).toLocaleString()}</time></article>;
+        })}</div>}
+      {historyHasMore && <button type="button" className="platform-history-more" disabled={historyLoading} onClick={() => void loadBillingHistory(historySchoolId, historyOffset, true)}>{historyLoading ? "Loading…" : "Load older events"}</button>}
     </section>
     <footer className="platform-billing-footer">Signed in as {session.user.email || session.user.id}. Access is controlled by the server-side platform administrator assignment.</footer>
   </main>;
