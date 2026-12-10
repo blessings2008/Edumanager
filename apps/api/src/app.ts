@@ -9,7 +9,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, PlatformBillingSubscriptionReader, PlatformBillingSubscriptionAssigner, PlatformBillingAddonAssigner } from "./persistence/supabase-adapters.js";
+import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, PlatformBillingSubscriptionReader, PlatformBillingSubscriptionAssigner, PlatformBillingAddonAssigner, PlatformBillingSchoolReader } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
@@ -27,6 +27,7 @@ export interface ApiDependencies {
   readPlatformBillingSubscriptions?: PlatformBillingSubscriptionReader;
   assignPlatformBillingSubscription?: PlatformBillingSubscriptionAssigner;
   assignPlatformBillingAddon?: PlatformBillingAddonAssigner;
+  readPlatformBillingSchools?: PlatformBillingSchoolReader;
   resolveTenantContext?: TenantContextResolver;
   hasSubscriptionFeature?: (schoolId: string, featureKey: string) => Promise<boolean>;
   readSchoolProfile?: SchoolProfileReader;
@@ -457,6 +458,20 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Platform administrator revocation failed");
       return reply.code(503).send({ error: "Service Unavailable", message: "Platform administrator access could not be revoked." });
+    }
+  });
+
+  app.get("/api/v1/platform/billing/schools", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (_request, reply) => {
+    const reader = dependencies.readPlatformBillingSchools;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing school directory is not configured." });
+    reply.header("Cache-Control", "no-store");
+    try {
+      return { data: await reader() };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform billing school directory failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "The active school directory is temporarily unavailable." });
     }
   });
 
