@@ -884,33 +884,27 @@ export function createSupabasePlatformAdministratorDirectoryReader(config: Supab
   return async (search = "") => {
     const base = config.url.replace(/\/$/, "");
     const headers = { apikey: config.secretKey!, Authorization: `Bearer ${config.secretKey!}`, Accept: "application/json" };
-    const [appUsersResponse, adminsResponse, eventsResponse, authUsersResponse] = await Promise.all([
-      fetcher(new URL("/rest/v1/users?select=id,auth_user_id,status&status=eq.active&order=id.asc&limit=1000", base), { headers, signal: AbortSignal.timeout(8000) }),
+    const [appUsersResponse, adminsResponse, eventsResponse] = await Promise.all([
+      fetcher(new URL("/rest/v1/users?select=id,email,full_name,status&status=eq.active&order=id.asc&limit=1000", base), { headers, signal: AbortSignal.timeout(8000) }),
       fetcher(new URL("/rest/v1/platform_administrators?select=user_id,status,granted_by,granted_at,revoked_by,revoked_at,reason&order=granted_at.desc&limit=500", base), { headers, signal: AbortSignal.timeout(8000) }),
       fetcher(new URL("/rest/v1/platform_administrator_events?select=id,subject_user_id,actor_user_id,event_type,reason,created_at&order=created_at.desc&limit=100", base), { headers, signal: AbortSignal.timeout(8000) }),
-      fetcher(new URL("/auth/v1/admin/users?page=1&per_page=1000", base), { headers, signal: AbortSignal.timeout(8000) }),
     ]);
-    if (!appUsersResponse.ok || !adminsResponse.ok || !eventsResponse.ok || !authUsersResponse.ok) {
+    if (!appUsersResponse.ok || !adminsResponse.ok || !eventsResponse.ok) {
       throw new Error("Platform administrator directory could not be loaded.");
     }
-    const [appUsers, admins, events, authBody]: [unknown, unknown, unknown, unknown] = await Promise.all([
-      appUsersResponse.json(), adminsResponse.json(), eventsResponse.json(), authUsersResponse.json(),
+    const [appUsers, admins, events]: [unknown, unknown, unknown] = await Promise.all([
+      appUsersResponse.json(), adminsResponse.json(), eventsResponse.json(),
     ]);
-    if (!Array.isArray(appUsers) || !Array.isArray(admins) || !Array.isArray(events) || !isRecord(authBody) || !Array.isArray(authBody.users)) {
+    if (!Array.isArray(appUsers) || !Array.isArray(admins) || !Array.isArray(events)) {
       throw new Error("Platform administrator directory returned an invalid response.");
     }
-    const authById = new Map<string, Record<string, unknown>>();
-    for (const user of authBody.users) if (isRecord(user) && typeof user.id === "string") authById.set(user.id, user);
     const adminByUser = new Map<string, Record<string, unknown>>();
     for (const admin of admins) if (isRecord(admin) && typeof admin.user_id === "string") adminByUser.set(admin.user_id, admin);
     const needle = search.trim().toLowerCase();
     const users = appUsers.flatMap((appUser) => {
-      if (!isRecord(appUser) || typeof appUser.id !== "string" || typeof appUser.auth_user_id !== "string") return [];
-      const authUser = authById.get(appUser.auth_user_id);
-      if (!authUser) return [];
-      const metadata = isRecord(authUser.user_metadata) ? authUser.user_metadata : {};
-      const email = typeof authUser.email === "string" ? authUser.email : "";
-      const displayName = typeof metadata.full_name === "string" ? metadata.full_name : typeof metadata.name === "string" ? metadata.name : "";
+      if (!isRecord(appUser) || typeof appUser.id !== "string") return [];
+      const email = typeof appUser.email === "string" ? appUser.email : "";
+      const displayName = typeof appUser.full_name === "string" ? appUser.full_name : "";
       const admin = adminByUser.get(appUser.id);
       const row = { userId: appUser.id, email, displayName, accountStatus: appUser.status, platformStatus: admin?.status ?? "not_assigned", grantedAt: admin?.granted_at ?? null, reason: admin?.reason ?? null };
       return !needle || email.toLowerCase().includes(needle) || displayName.toLowerCase().includes(needle) || appUser.id.toLowerCase() === needle ? [row] : [];
