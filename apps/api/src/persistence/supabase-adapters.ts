@@ -145,7 +145,7 @@ function platformAdminRequest(config: SupabaseAdapterConfig, path: string, metho
         Authorization: `Bearer ${config.secretKey!}`,
         Accept: "application/json",
         "Content-Type": "application/json",
-        Prefer: "return=representation",
+        Prefer: method === "POST" ? "resolution=merge-duplicates,return=representation" : "return=representation",
       },
       body: JSON.stringify(body),
       signal: AbortSignal.timeout(8000),
