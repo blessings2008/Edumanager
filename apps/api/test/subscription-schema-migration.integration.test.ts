@@ -254,4 +254,30 @@ WHERE event_type='subscription.test.created';
   assert.equal(runPsql("SELECT unit_amount::text || ':' || provider_cost::text || ':' || markup_percent::text FROM public.school_subscription_addons WHERE id='" + smsAddonId + "';").split("\n").at(-1), "12000.00:10000.00:20.00",
     "SMS add-ons snapshot verified provider cost, final rate and markup.");
 
+  runPsql(`
+INSERT INTO public.schools(id,name,slug,status) VALUES
+  ('20000000-0000-4000-8000-000000000002','Waiver School 2','waiver-school-2','active'),
+  ('20000000-0000-4000-8000-000000000003','Waiver School 3','waiver-school-3','active'),
+  ('20000000-0000-4000-8000-000000000004','Waiver School 4','waiver-school-4','active'),
+  ('20000000-0000-4000-8000-000000000005','Waiver School 5','waiver-school-5','active'),
+  ('20000000-0000-4000-8000-000000000006','Waiver School 6','waiver-school-6','active');
+INSERT INTO public.school_subscriptions(
+  school_id,plan_id,plan_code,plan_version,student_band_code,student_count_snapshot,
+  base_amount,implementation_fee,implementation_fee_waived,
+  implementation_fee_waiver_reason,implementation_fee_waived_by,implementation_fee_waived_at
+)
+SELECT s.id,'a1000000-0000-4000-8000-000000000001','basic',1,'up_to_200',1,150000,200000,true,
+  'Approved launch waiver', 'b2000000-0000-4000-8000-000000000001',now()
+FROM public.schools s
+WHERE s.id IN (
+  '20000000-0000-4000-8000-000000000002',
+  '20000000-0000-4000-8000-000000000003',
+  '20000000-0000-4000-8000-000000000004',
+  '20000000-0000-4000-8000-000000000005'
+);
+INSERT INTO public.students(school_id,status)
+VALUES ('20000000-0000-4000-8000-000000000006','active');
+`);
+  runPsql("SELECT public.platform_assign_school_subscription('20000000-0000-4000-8000-000000000006','basic','term','pending',now(),null,null,200000,true,'Approved launch waiver','Sixth waiver must be rejected','b2000000-0000-4000-8000-000000000001');", true);
+
 });
