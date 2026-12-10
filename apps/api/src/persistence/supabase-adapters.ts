@@ -854,6 +854,26 @@ export function createSupabasePlatformBillingAddonAssigner(config: SupabaseAdapt
 }
 
 
+export type PlatformBillingSubscriptionLifecycleAction = (input: {
+  subscriptionId: string; action: "suspend" | "resume" | "cancel" | "renew";
+  reason: string; actorUserId: string;
+}) => Promise<string | null>;
+
+export function createSupabasePlatformBillingSubscriptionLifecycleAction(config: SupabaseAdapterConfig): PlatformBillingSubscriptionLifecycleAction {
+  const rpc = createPlatformBillingRpc(config, "platform_transition_school_subscription");
+  return async (input) => {
+    if (!isUuid(input.subscriptionId) || !isUuid(input.actorUserId)
+      || !["suspend","resume","cancel","renew"].includes(input.action)
+      || input.reason.trim().length < 3 || input.reason.length > 500) return null;
+    return rpc({
+      p_subscription_id: input.subscriptionId,
+      p_action: input.action,
+      p_reason: input.reason.trim(),
+      p_actor_user_id: input.actorUserId,
+    });
+  };
+}
+
 export type PlatformBillingSchoolReader = () => Promise<unknown[]>;
 export function createSupabasePlatformBillingSchoolReader(config: SupabaseAdapterConfig): PlatformBillingSchoolReader {
   if (!config.secretKey) throw new Error("Platform billing school reads require a server-only Supabase secret key.");
