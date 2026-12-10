@@ -255,7 +255,7 @@ test("Supabase user-school reader lists only the caller's RLS-visible active mem
           id: "d0000000-0000-4000-8000-000000000004",
           name: "Day Star Academy",
           slug: "day-star-academy",
-          school_number: "001",
+          school_id_number: "SCH-12345678",
           country_code: "MW",
           timezone: "Africa/Blantyre",
           status: "active",
@@ -268,7 +268,7 @@ test("Supabase user-school reader lists only the caller's RLS-visible active mem
     id: "d0000000-0000-4000-8000-000000000004",
     name: "Day Star Academy",
     slug: "day-star-academy",
-    schoolNumber: "001",
+    schoolIdNumber: "SCH-12345678",
     role: "school_admin",
     countryCode: "MW",
     timezone: "Africa/Blantyre",
@@ -297,19 +297,19 @@ test("Supabase user-school reader rejects a missing access token without network
 });
 
 
-test("Supabase user school reader returns the permanent school number", async () => {
+test("Supabase user school reader returns the public School ID", async () => {
   const reader = createSupabaseUserSchoolsReader({
     ...config,
     fetcher: async (input) => {
       const url = new URL(String(input));
-      assert.ok(url.searchParams.get("select")?.includes("school_number"));
+      assert.ok(url.searchParams.get("select")?.includes("school_id_number"));
       return jsonResponse([{
         role: "school_owner",
         school: {
           id: "d0000000-0000-4000-8000-000000000004",
           name: "Day Star Academy",
           slug: "day-star-academy",
-          school_number: "001",
+          school_id_number: "SCH-12345678",
           country_code: "MW",
           timezone: "Africa/Blantyre",
           status: "active",
@@ -322,7 +322,7 @@ test("Supabase user school reader returns the permanent school number", async ()
     id: "d0000000-0000-4000-8000-000000000004",
     name: "Day Star Academy",
     slug: "day-star-academy",
-    schoolNumber: "001",
+    schoolIdNumber: "SCH-12345678",
     role: "school_owner",
     countryCode: "MW",
     timezone: "Africa/Blantyre",
@@ -331,19 +331,19 @@ test("Supabase user school reader returns the permanent school number", async ()
 });
 
 
-test("user school parsing requires the permanent numeric school number", () => {
+test("user school parsing requires a valid public School ID", () => {
   const valid = [{
     id: "d0000000-0000-4000-8000-000000000004",
     name: "Day Star Academy",
     slug: "day-star-academy",
-    schoolNumber: "001",
+    schoolIdNumber: "SCH-12345678",
     role: "school_owner",
     countryCode: "MW",
     timezone: "Africa/Blantyre",
     status: "active",
   }];
   assert.deepEqual(parseUserSchools(valid), valid);
-  assert.equal(parseUserSchools([{ ...valid[0], schoolNumber: "ABC" }]), null);
+  assert.equal(parseUserSchools([{ ...valid[0], schoolIdNumber: "INVALID" }]), null);
 });
 
 test("parent access-code issuer sends only the code hash through the caller's authenticated Supabase session", async () => {
