@@ -91,7 +91,7 @@ begin
     v_new_end := greatest(coalesce(v_subscription.ends_at, now()), now())
       + case when v_subscription.billing_period='annual' then interval '1 year' else interval '4 months' end;
     update public.school_subscriptions
-      set status='active', starts_at=coalesce(ends_at,now()), ends_at=v_new_end,
+      set status='active', starts_at=least(coalesce(ends_at,now()),now()), ends_at=v_new_end,
           trial_ends_at=null, cancelled_at=null, suspended_from_status=null
       where id=p_subscription_id;
     v_event_type := 'subscription.renewed';
