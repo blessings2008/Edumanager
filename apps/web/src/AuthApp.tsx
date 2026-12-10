@@ -9,7 +9,7 @@ import { getAuthCallbackMode } from "./authCallback";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
-type SchoolMembership = { id: string; name: string; slug: string; schoolNumber: string; role: string; countryCode: string; timezone: string; status: string };
+type SchoolMembership = { id: string; name: string; slug: string; schoolIdNumber: string; role: string; countryCode: string; timezone: string; status: string };
 type IdentityState =
   | { status: "checking" }
   | { status: "ready"; userId: string; schools: SchoolMembership[] }

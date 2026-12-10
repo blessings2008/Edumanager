@@ -4,7 +4,7 @@ export interface UserSchool {
   id: string;
   name: string;
   slug: string;
-  schoolNumber: string;
+  schoolIdNumber: string;
   role: TenantSchoolRole;
   countryCode: string;
   timezone: string;
@@ -30,16 +30,16 @@ export function parseUserSchools(value: unknown): UserSchool[] | null {
   for (const entry of value) {
     if (!isRecord(entry)) return null;
     const id = entry.id, name = entry.name, slug = entry.slug;
-    const schoolNumber = entry.schoolNumber;
+    const schoolIdNumber = entry.schoolIdNumber;
     const role = entry.role, countryCode = entry.countryCode;
     const timezone = entry.timezone, status = entry.status;
     if (!canonicalText(id, 128) || !canonicalText(name, 160)
       || !canonicalText(slug, 63) || !/^[a-z0-9](?:[a-z0-9-]{1,61}[a-z0-9])?$/.test(slug)
-      || !canonicalText(schoolNumber, 12) || !/^\d{3,12}$/.test(schoolNumber)
+      || !canonicalText(schoolIdNumber, 12) || !/^SCH-\d{8}$/.test(schoolIdNumber)
       || typeof role !== "string" || !ROLES.includes(role)
       || typeof countryCode !== "string" || !/^[A-Z]{2}$/.test(countryCode)
       || !canonicalText(timezone, 64) || typeof status !== "string" || !STATUSES.includes(status)) return null;
-    schools.push({ id, name, slug, schoolNumber, role: role as TenantSchoolRole, countryCode, timezone, status: status as UserSchool["status"] });
+    schools.push({ id, name, slug, schoolIdNumber, role: role as TenantSchoolRole, countryCode, timezone, status: status as UserSchool["status"] });
   }
   return schools;
 }

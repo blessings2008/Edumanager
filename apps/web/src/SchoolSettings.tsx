@@ -6,7 +6,7 @@ import "./school-settings.css";
 
 type SchoolSettingsRecord = {
   school_id: string;
-  school_number: string;
+  school_id_number: string;
   school_name: string;
   school_slug: string;
   school_type: string;
@@ -145,7 +145,7 @@ export default function SchoolSettings({ schoolId, onNotify }: {
     <section className="school-settings-card">
       <div className="school-settings-heading"><span className="school-settings-icon"><Building2 size={19}/></span><div><h2>School profile</h2><p>Maintain the official details used across your EduManager workspace.</p></div></div>
       <div className="school-settings-identifiers">
-        <div><span>School number</span><strong>{record.school_number}</strong></div>
+        <div><span>School ID</span><strong>{record.school_id_number}</strong></div>
         <div><span>Workspace address</span><strong>{record.school_slug}</strong></div>
         <div><span>Configured currency</span><strong>{record.currency_code}</strong></div>
         <div><span>Time zone</span><strong>{record.timezone}</strong></div>

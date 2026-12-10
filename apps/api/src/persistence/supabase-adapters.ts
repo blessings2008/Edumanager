@@ -233,7 +233,7 @@ export function createSupabaseUserSchoolsReader(config: SupabaseAdapterConfig): 
   return async (userId, accessToken) => {
     if (!isUuid(userId) || typeof accessToken !== "string" || accessToken.length < 20) return null;
     const params = new URLSearchParams({
-      select: "role,school:schools!school_memberships_school_id_fkey(id,name,slug,school_number,country_code,timezone,status)",
+      select: "role,school:schools!school_memberships_school_id_fkey(id,name,slug,school_id_number,country_code,timezone,status)",
       user_id: `eq.${userId}`,
       status: "eq.active",
       order: "created_at.asc",
@@ -248,7 +248,7 @@ export function createSupabaseUserSchoolsReader(config: SupabaseAdapterConfig): 
         id: school.id,
         name: school.name,
         slug: school.slug,
-        schoolNumber: school.school_number,
+        schoolIdNumber: school.school_id_number,
         role: row.role === "staff" ? "school_staff" : row.role,
         countryCode: school.country_code,
         timezone: school.timezone,
