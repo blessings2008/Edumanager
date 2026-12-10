@@ -106,7 +106,7 @@ Migration `20261210080000_platform_administrator_access.sql` adds a global platf
 - Platform administrators can grant or revoke other users through protected server-side API actions; each action requires an actor, reason, and is automatically recorded. Self-revocation is blocked to reduce accidental lockout.
 - Missing configuration or lookup errors fail closed. User-editable metadata and school roles are not accepted as proof of global access.
 
-This establishes the authorization boundary. Audited plan and add-on assignment APIs and the restricted platform billing console are implemented in the subsequent billing-controls section. A dedicated grant/revoke management screen and live module entitlement enforcement remain subsequent work. The migration does not appoint the founder or any other user and is not applied to production.
+This establishes the authorization boundary. Audited plan and add-on assignment APIs, the restricted platform billing console, and the administrator grant/revoke screen are implemented in the subsequent sections. The migration does not appoint the founder or any other user and is not applied to production.
 
 
 ## 9. Controlled subscription feature enforcement
@@ -130,3 +130,13 @@ Migration `20261210090000_platform_billing_controls.sql` adds server-only, trans
 - Every assignment requires an authenticated platform administrator actor and a reason. Database functions are executable only by `service_role`; browser roles have no direct billing-table access.
 - The API supports pending, active and trialing subscription states. A trial requires an explicit future end date. A plan assignment requires an active school and at least one active student; student bands above the published price table require a custom quote.
 - These endpoints do not issue invoices, process payments, connect to OneKhusa or charge a school. The restricted platform billing web console is available to verified platform administrators. Subscription cancellation/renewal workflows, invoicing, reconciliation and payment-provider integration remain follow-up work.
+
+
+## 11. Platform administrator management and first-admin bootstrap
+
+- `GET /api/v1/platform/administrators?search=` returns active EduManager application accounts matched by email, display name or exact application user UUID, alongside current platform access state and the latest 100 immutable grant/revoke events. It is restricted to verified platform administrators and uses server-only Supabase Auth Admin and database APIs.
+- The platform billing workspace now includes an administrator directory, explicit grant/revoke actions, reason capture, confirmation prompts and a recent audit history. The API prevents self-revocation.
+- Granting or revoking access is immediately effective because the API checks the active assignment on each protected request. Changes are recorded by the database audit trigger.
+- The first administrator cannot use the normal console because no administrator exists yet. The one-time script `scripts/bootstrap-platform-admin.mjs` invokes the serialized database function `platform_bootstrap_first_administrator`. The function takes a transaction-level advisory lock, requires an active application user, refuses to run if any active platform administrator exists, and relies on the audit trigger to record the bootstrap event.
+- Run the script manually only after the Founder explicitly approves the exact target account and reason. It requires `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `EDUMANAGER_BOOTSTRAP_PLATFORM_ADMIN_USER_ID` and `EDUMANAGER_BOOTSTRAP_PLATFORM_ADMIN_REASON`. Do not put the secret in source control, frontend environment variables or chat. The script has not been run and no administrator has been appointed.
+- The script is a one-time bootstrap path, not an API endpoint. Once the first administrator exists, all subsequent appointments and revocations must use the authenticated, audited administrator console.
