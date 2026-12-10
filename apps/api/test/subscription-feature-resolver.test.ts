@@ -6,14 +6,14 @@ const schoolId = "d0000000-0000-4000-8000-000000000004";
 
 test("subscription feature resolver grants only features in a current active plan", async () => {
   let requestUrl = "";
-  let requestHeaders: Headers | null = null;
+  const captured = { requestHeaders: new Headers() };
   const resolver = createSupabaseSubscriptionFeatureResolver({
     url: "https://project.supabase.co",
     publishableKey: "sb_publishable_test_key",
     secretKey: "sb_secret_server_only_test_key",
     fetcher: async (input, init) => {
       requestUrl = String(input);
-      requestHeaders = new Headers(init?.headers);
+      captured.requestHeaders = new Headers(init?.headers);
       return new Response(JSON.stringify([{
         status: "active",
         starts_at: "2026-01-01T00:00:00.000Z",
@@ -28,7 +28,7 @@ test("subscription feature resolver grants only features in a current active pla
   assert.equal(await resolver(schoolId, "payments.mobile_money"), false);
   assert.match(requestUrl, /school_subscriptions/);
   assert.match(requestUrl, /school_id=eq/);
-  assert.equal(requestHeaders?.get("apikey"), "sb_secret_server_only_test_key");
+  assert.equal(captured.requestHeaders.get("apikey"), "sb_secret_server_only_test_key");
 });
 
 test("subscription feature resolver denies inactive subscriptions and unknown add-on codes", async () => {
