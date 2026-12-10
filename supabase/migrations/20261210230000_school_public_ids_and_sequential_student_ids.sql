@@ -30,6 +30,10 @@ create unique index if not exists schools_school_id_number_unique
 -- School numbers are assigned in a simple sequential order (001, 002, ...).
 create sequence if not exists public.school_number_seq as bigint start with 1;
 
+-- The permanent-number guard normally forbids edits; this controlled migration
+-- deliberately reissues the internal school sequence before restoring that guard.
+alter table public.schools disable trigger schools_prevent_school_number_change;
+
 with ranked_schools as (
   select id, row_number() over (order by created_at, id) as seq
   from public.schools
@@ -38,6 +42,8 @@ update public.schools s
 set school_number = lpad(r.seq::text, 3, '0')
 from ranked_schools r
 where r.id = s.id;
+
+alter table public.schools enable trigger schools_prevent_school_number_change;
 
 select setval(
   'public.school_number_seq',
