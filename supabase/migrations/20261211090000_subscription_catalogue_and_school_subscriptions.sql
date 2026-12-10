@@ -113,7 +113,7 @@ create table public.school_subscriptions (
   constraint school_subscriptions_trial_range check (trial_ends_at is null or starts_at is null or trial_ends_at >= starts_at),
   constraint school_subscriptions_annual_discount_period check (
     (billing_period = 'term' and annual_discount_percent = 0)
-    or billing_period = 'annual'
+    or (billing_period = 'annual' and annual_discount_percent = 10)
   ),
   constraint school_subscriptions_waiver_amount check (
     implementation_fee_waived = false or implementation_fee = 0
@@ -163,7 +163,7 @@ create table public.school_subscription_addons (
     or (unit_amount is null and markup_percent is not null)
   ),
   constraint school_subscription_addons_discount_period check (
-    billing_period = 'annual' or annual_discount_percent = 0
+    (billing_period = 'annual' and annual_discount_percent = 10) or (billing_period <> 'annual' and annual_discount_percent = 0)
   )
 );
 
