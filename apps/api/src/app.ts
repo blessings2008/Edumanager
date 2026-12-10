@@ -25,6 +25,7 @@ export interface ApiDependencies {
   grantPlatformAdministrator?: (input: { userId: string; actorUserId: string; reason: string }) => Promise<boolean>;
   revokePlatformAdministrator?: (input: { userId: string; actorUserId: string; reason: string }) => Promise<boolean>;
   resolveTenantContext?: TenantContextResolver;
+  hasSubscriptionFeature?: (schoolId: string, featureKey: string) => Promise<boolean>;
   readSchoolProfile?: SchoolProfileReader;
   readSchoolRecords?: SchoolRecordsReader;
   listUserSchools?: UserSchoolsReader;
@@ -142,6 +143,29 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return;
     }
     request.tenantContext = context;
+  };
+
+  const requireSubscriptionFeature = (featureKey: string) => async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!config.subscriptionEnforcementEnabled) return;
+    const context = request.tenantContext;
+    if (!context) {
+      reply.code(401).send({ error: "Unauthorized", message: "School access is required." });
+      return;
+    }
+    const resolver = dependencies.hasSubscriptionFeature;
+    if (!resolver) {
+      reply.code(503).send({ error: "Service Unavailable", message: "Subscription access checks are not configured." });
+      return;
+    }
+    try {
+      const allowed = await resolver(context.schoolId, featureKey);
+      if (allowed !== true) {
+        reply.code(402).send({ error: "Subscription Required", message: "This feature is not included in the school's active EduManager plan or add-ons." });
+      }
+    } catch (error) {
+      request.log.error({ err: error, featureKey }, "Subscription entitlement lookup failed");
+      reply.code(503).send({ error: "Service Unavailable", message: "Subscription access could not be verified." });
+    }
   };
 
   const requireSchoolProfileRead = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -535,7 +559,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 
   app.get("/api/v1/schools/:schoolId/finance/invoices", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     reply.header("Cache-Control", "no-store");
@@ -560,7 +584,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/invoices", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -617,7 +641,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/invoices/:invoiceId/issue", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -642,7 +666,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/payments", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -687,7 +711,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
 
 
   app.get("/api/v1/schools/:schoolId/finance/adjustments", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     reply.header("Cache-Control", "no-store");
@@ -710,7 +734,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/invoices/:invoiceId/adjustments", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -746,7 +770,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/adjustments/:adjustmentId/review", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -779,7 +803,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.get("/api/v1/schools/:schoolId/finance/catalog", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     reply.header("Cache-Control", "no-store");
@@ -800,7 +824,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/categories", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -830,7 +854,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/structures", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
