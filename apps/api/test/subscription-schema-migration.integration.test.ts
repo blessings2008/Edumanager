@@ -299,7 +299,7 @@ WHERE event_type='subscription.test.created';
 
   assert.equal(runPsql("SELECT has_function_privilege('anon','public.platform_expire_due_school_subscriptions()','EXECUTE')::text || ':' || has_function_privilege('authenticated','public.platform_expire_due_school_subscriptions()','EXECUTE')::text || ':' || has_function_privilege('service_role','public.platform_expire_due_school_subscriptions()','EXECUTE')::text;"),
     "false:false:true", "Only the trusted server role can run subscription expiry.");
-  runPsql("UPDATE public.school_subscriptions SET status='active',cancelled_at=null,ends_at=now()-interval '1 day' WHERE id='" + assignedId + "';");
+  runPsql("UPDATE public.school_subscriptions SET status='active',cancelled_at=null,starts_at=now()-interval '5 months',ends_at=now()-interval '1 day' WHERE id='" + assignedId + "';");
   runPsql("UPDATE public.school_subscription_addons SET status='active' WHERE subscription_id='" + assignedId + "';");
   assert.equal(runPsql("SELECT public.platform_expire_due_school_subscriptions();").split("\n").at(-1), "1",
     "The expiry processor moves due subscriptions to expired.");
