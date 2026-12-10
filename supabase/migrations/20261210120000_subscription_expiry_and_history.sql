@@ -13,7 +13,12 @@ begin
     from public.school_subscriptions
     where (status='trialing' and coalesce(trial_ends_at,ends_at) is not null
       and coalesce(trial_ends_at,ends_at) <= now())
-      or (status in ('active','past_due','suspended') and ends_at is not null and ends_at <= now())
+      or (status in ('active','past_due') and ends_at is not null and ends_at <= now())
+      or (status='suspended' and (
+        (suspended_from_status='trialing' and coalesce(trial_ends_at,ends_at) is not null
+          and coalesce(trial_ends_at,ends_at) <= now())
+        or (suspended_from_status is distinct from 'trialing' and ends_at is not null and ends_at <= now())
+      ))
     order by ends_at asc nulls last
     for update skip locked
   loop
