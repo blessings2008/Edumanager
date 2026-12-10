@@ -100,6 +100,12 @@ create table public.school_subscriptions (
   ) stored,
   implementation_fee numeric(14,2) not null default 0 check (implementation_fee >= 0),
   implementation_fee_waived boolean not null default false,
+  implementation_fee_waiver_reason text,
+  implementation_fee_waived_by uuid references public.users(id) on delete set null,
+  implementation_fee_waived_at timestamptz,
+  implementation_fee_due numeric(14,2) generated always as (
+    case when implementation_fee_waived then 0 else implementation_fee end
+  ) stored,
   status text not null default 'pending'
     check (status in ('pending','trialing','active','past_due','suspended','cancelled','expired')),
   starts_at timestamptz,
@@ -115,8 +121,16 @@ create table public.school_subscriptions (
     (billing_period = 'term' and annual_discount_percent = 0)
     or (billing_period = 'annual' and annual_discount_percent = 10)
   ),
-  constraint school_subscriptions_waiver_amount check (
-    implementation_fee_waived = false or implementation_fee = 0
+  constraint school_subscriptions_waiver_audit check (
+    (implementation_fee_waived = true
+      and nullif(btrim(implementation_fee_waiver_reason), '') is not null
+      and implementation_fee_waived_by is not null
+      and implementation_fee_waived_at is not null)
+    or
+    (implementation_fee_waived = false
+      and implementation_fee_waiver_reason is null
+      and implementation_fee_waived_by is null
+      and implementation_fee_waived_at is null)
   )
 );
 
