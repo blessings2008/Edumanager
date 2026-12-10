@@ -1,4 +1,4 @@
-type AddonCode = "parent_portal" | "mobile_money_collection" | "additional_campus" | "staff_training" | "sms_bundle";
+export type AddonCode = "parent_portal" | "mobile_money_collection" | "additional_campus" | "staff_training" | "sms_bundle";
 
 export const ADDON_FEATURE_KEYS: Readonly<Record<AddonCode, readonly string[]>> = {
   parent_portal: ["parent.portal"],
