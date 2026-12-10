@@ -102,7 +102,8 @@ begin
       'reason',btrim(p_reason),
       'previous_status',v_subscription.status,
       'new_status',case when p_action in ('suspend') then 'suspended'
-        when p_action in ('resume','renew') then 'active'
+        when p_action='resume' then coalesce(v_subscription.suspended_from_status,'active')
+        when p_action='renew' then 'active'
         when p_action='cancel' then 'cancelled' end,
       'previous_ends_at',v_subscription.ends_at,
       'new_ends_at',case when p_action='renew' then v_new_end else v_subscription.ends_at end,
