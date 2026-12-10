@@ -134,6 +134,57 @@ export function createSupabasePlatformAdministratorResolver(config: SupabaseAdap
   };
 }
 
+function platformAdminRequest(config: SupabaseAdapterConfig, path: string, method: "POST" | "PATCH", body: Record<string, unknown>): Promise<boolean> {
+  if (!config.secretKey) throw new Error("Platform administrator management requires a server-only Supabase secret key.");
+  const fetcher = config.fetcher ?? fetch;
+  return (async () => {
+    const response = await fetcher(new URL(path, config.url), {
+      method,
+      headers: {
+        apikey: config.secretKey!,
+        Authorization: `Bearer ${config.secretKey!}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Prefer: "return=representation",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error("Platform administrator management request failed.");
+    const rows: unknown = await response.json();
+    return Array.isArray(rows) && rows.length === 1 && isRecord(rows[0]);
+  })();
+}
+
+export function createSupabasePlatformAdministratorGrant(config: SupabaseAdapterConfig) {
+  return async (input: { userId: string; actorUserId: string; reason: string }): Promise<boolean> => {
+    if (!isUuid(input.userId) || !isUuid(input.actorUserId) || input.reason.trim().length < 3 || input.reason.length > 500) return false;
+    const params = new URLSearchParams({ on_conflict: "user_id" });
+    return platformAdminRequest(config, `/rest/v1/platform_administrators?${params.toString()}`, "POST", {
+      user_id: input.userId,
+      status: "active",
+      granted_by: input.actorUserId,
+      granted_at: new Date().toISOString(),
+      revoked_by: null,
+      revoked_at: null,
+      reason: input.reason.trim(),
+    });
+  };
+}
+
+export function createSupabasePlatformAdministratorRevoker(config: SupabaseAdapterConfig) {
+  return async (input: { userId: string; actorUserId: string; reason: string }): Promise<boolean> => {
+    if (!isUuid(input.userId) || !isUuid(input.actorUserId) || input.reason.trim().length < 3 || input.reason.length > 500) return false;
+    const params = new URLSearchParams({ user_id: `eq.${input.userId}`, status: "eq.active" });
+    return platformAdminRequest(config, `/rest/v1/platform_administrators?${params.toString()}`, "PATCH", {
+      status: "revoked",
+      revoked_by: input.actorUserId,
+      revoked_at: new Date().toISOString(),
+      reason: input.reason.trim(),
+    });
+  };
+}
+
 /** Membership and school state are resolved from persisted rows, under RLS. */
 export function createSupabaseTenantContextResolver(config: SupabaseAdapterConfig): TenantContextResolver {
   const api = createDataApi(config);
