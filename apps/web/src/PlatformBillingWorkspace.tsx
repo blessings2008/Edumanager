@@ -14,7 +14,7 @@ type Subscription = {
   schools?: { name?: string } | Array<{ name?: string }>;
   school_subscription_addons?: Array<{ id: string; addon_code: string; status: string; total_amount: number | null }>;
 };
-type Props = { session: Session; onSignOut: () => void; signingOut: boolean };
+type Props = { session: Session; currentUserId: string; onSignOut: () => void; signingOut: boolean };
 type AdminUser = { userId: string; email: string; displayName: string; accountStatus: string; platformStatus: string; grantedAt: string | null; reason: string | null };
 type AdminEvent = { id: string; subject_user_id: string; actor_user_id: string | null; event_type: string; reason: string; created_at: string };
 const money = (value: number | null | undefined) => value == null ? "Usage-priced" : new Intl.NumberFormat("en-MW", { style: "currency", currency: "MWK", maximumFractionDigits: 0 }).format(value);
@@ -22,7 +22,7 @@ const today = () => new Date().toISOString().slice(0, 10);
 const isoDate = (value: string) => new Date(value + "T00:00:00.000Z").toISOString();
 const schoolName = (row: Subscription) => Array.isArray(row.schools) ? row.schools[0]?.name || row.school_id : row.schools?.name || row.school_id;
 
-export default function PlatformBillingWorkspace({ session, onSignOut, signingOut }: Props) {
+export default function PlatformBillingWorkspace({ session, currentUserId, onSignOut, signingOut }: Props) {
   const [schools, setSchools] = useState<School[]>([]);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [loading, setLoading] = useState(true);
@@ -207,7 +207,7 @@ export default function PlatformBillingWorkspace({ session, onSignOut, signingOu
         <label>Reason for access change<input value={adminReason} onChange={(e) => setAdminReason(e.target.value)} minLength={3} maxLength={500} placeholder="Approval reference and business reason"/></label>
         <div className="platform-admin-buttons">
           <button type="button" disabled={adminBusy || !adminTarget || adminReason.trim().length < 3 || adminUsers.find((u) => u.userId === adminTarget)?.platformStatus === "active"} onClick={() => void changeAdministratorAccess("grant", adminTarget)}>Grant administrator</button>
-          <button type="button" className="platform-danger-button" disabled={adminBusy || !adminTarget || adminReason.trim().length < 3 || adminUsers.find((u) => u.userId === adminTarget)?.platformStatus !== "active" || adminTarget === session.user.id} onClick={() => void changeAdministratorAccess("revoke", adminTarget)}>Revoke administrator</button>
+          <button type="button" className="platform-danger-button" disabled={adminBusy || !adminTarget || adminReason.trim().length < 3 || adminUsers.find((u) => u.userId === adminTarget)?.platformStatus !== "active" || adminTarget === currentUserId} onClick={() => void changeAdministratorAccess("revoke", adminTarget)}>Revoke administrator</button>
         </div>
       </div>
       <div className="platform-table-wrap"><table><thead><tr><th>ACCOUNT</th><th>USER ID</th><th>PLATFORM ACCESS</th><th>GRANTED</th></tr></thead><tbody>{adminUsers.map((user) => <tr key={user.userId}><td><strong>{user.displayName || "Unnamed account"}</strong><small>{user.email || "No email returned"}</small></td><td><small>{user.userId}</small></td><td><span className={"platform-status " + (user.platformStatus === "active" ? "active" : user.platformStatus === "revoked" ? "suspended" : "")}>{user.platformStatus.replace("_", " ")}</span></td><td>{user.grantedAt ? new Date(user.grantedAt).toLocaleDateString() : "—"}</td></tr>)}</tbody></table></div>
