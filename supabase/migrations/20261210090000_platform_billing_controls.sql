@@ -100,9 +100,19 @@ begin
     update public.school_subscriptions
       set status = 'cancelled', cancelled_at = now()
       where id = v_old_id;
+    update public.school_subscription_addons
+      set status = 'cancelled'
+      where subscription_id = v_old_id and status in ('pending','active');
     insert into public.school_subscription_events(school_id,subscription_id,actor_user_id,event_type,metadata)
       values (p_school_id,v_old_id,p_actor_user_id,'subscription.replaced',
-        jsonb_build_object('reason',p_reason,'replacement_plan',p_plan_code));
+        jsonb_build_object(
+          'reason',p_reason,
+          'replacement_plan',p_plan_code,
+          'closed_addons',(
+            select count(*) from public.school_subscription_addons
+            where subscription_id=v_old_id and status='cancelled'
+          )
+        ));
   end if;
 
   insert into public.school_subscriptions(
