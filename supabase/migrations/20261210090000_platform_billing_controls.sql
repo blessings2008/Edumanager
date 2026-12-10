@@ -57,18 +57,22 @@ begin
     raise exception 'An active school is required for subscription assignment';
   end if;
 
-  if coalesce(p_waive_implementation_fee,false)
-    and not exists (
+  if coalesce(p_waive_implementation_fee,false) then
+    -- Serialize the first-five-school allowance check to prevent concurrent
+    -- assignments from granting more than five waivers.
+    perform pg_advisory_xact_lock(734921860126);
+    if not exists (
       select 1 from public.school_subscriptions prior
       where prior.school_id = p_school_id and prior.implementation_fee_waived = true
     )
-    and (
-      select count(distinct waived.school_id)
-      from public.school_subscriptions waived
-      where waived.implementation_fee_waived = true
-    ) >= 5
-  then
-    raise exception 'The first-five-school implementation-fee waiver allowance has been used';
+      and (
+        select count(distinct waived.school_id)
+        from public.school_subscriptions waived
+        where waived.implementation_fee_waived = true
+      ) >= 5
+    then
+      raise exception 'The first-five-school implementation-fee waiver allowance has been used';
+    end if;
   end if;
   select count(*)::integer into v_student_count
   from public.students st
