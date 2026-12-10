@@ -510,7 +510,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || (body.endsAt !== null && body.endsAt !== undefined && !validDate(body.endsAt))
       || (body.trialEndsAt !== null && body.trialEndsAt !== undefined && !validDate(body.trialEndsAt))
       || typeof body.implementationFee !== "number" || !Number.isFinite(body.implementationFee)
-      || body.implementationFee < 0 || body.implementationFee > 250000
+      || body.implementationFee < 150000 || body.implementationFee > 250000
       || typeof body.waiveImplementationFee !== "boolean"
       || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500
       || (body.waiveImplementationFee && (typeof body.waiverReason !== "string" || body.waiverReason.trim().length < 3 || body.waiverReason.trim().length > 500))
