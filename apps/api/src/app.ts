@@ -3,12 +3,13 @@ import cors from "@fastify/cors";
 import type { ApiConfig } from "./config.js";
 import { createHash } from "node:crypto";
 import { parseAuthenticatedPrincipal, type AuthenticationAdapter } from "./domain/authentication.js";
+import { isPlatformAdministrator } from "./domain/platform-authorization.js";
 import { parseTenantRequestContext, type TenantContextResolver } from "./domain/tenant-authorization.js";
 import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } from "./domain/school-profile.js";
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer } from "./persistence/supabase-adapters.js";
+import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, PlatformBillingSubscriptionReader, PlatformBillingSubscriptionAssigner, PlatformBillingAddonAssigner, PlatformBillingSchoolReader, PlatformAdministratorDirectoryReader, PlatformBillingSubscriptionLifecycleAction, PlatformBillingHistoryReader, PlatformBillingExpiryProcessor } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
@@ -20,7 +21,19 @@ export type ParentPinSetter = (input: { studentIdNumber: string; activationHash:
 
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
+  isPlatformAdministrator?: (userId: string) => Promise<boolean>;
+  grantPlatformAdministrator?: (input: { userId: string; actorUserId: string; reason: string }) => Promise<boolean>;
+  revokePlatformAdministrator?: (input: { userId: string; actorUserId: string; reason: string }) => Promise<boolean>;
+  readPlatformAdministratorDirectory?: PlatformAdministratorDirectoryReader;
+  readPlatformBillingSubscriptions?: PlatformBillingSubscriptionReader;
+  assignPlatformBillingSubscription?: PlatformBillingSubscriptionAssigner;
+  assignPlatformBillingAddon?: PlatformBillingAddonAssigner;
+  transitionPlatformBillingSubscription?: PlatformBillingSubscriptionLifecycleAction;
+  readPlatformBillingHistory?: PlatformBillingHistoryReader;
+  processPlatformBillingExpiry?: PlatformBillingExpiryProcessor;
+  readPlatformBillingSchools?: PlatformBillingSchoolReader;
   resolveTenantContext?: TenantContextResolver;
+  hasSubscriptionFeature?: (schoolId: string, featureKey: string) => Promise<boolean>;
   readSchoolProfile?: SchoolProfileReader;
   readSchoolRecords?: SchoolRecordsReader;
   listUserSchools?: UserSchoolsReader;
@@ -80,6 +93,30 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     request.authenticatedPrincipal = principal;
   };
 
+  const requirePlatformAdministrator = async (request: FastifyRequest, reply: FastifyReply) => {
+    const principal = request.authenticatedPrincipal;
+    if (!principal) {
+      reply.code(401).send({ error: "Unauthorized", message: "Authentication is required." });
+      return;
+    }
+    const resolver = dependencies.isPlatformAdministrator;
+    if (!resolver) {
+      reply.code(503).send({ error: "Service Unavailable", message: "Platform administration is not configured." });
+      return;
+    }
+    let result: unknown;
+    try {
+      result = await resolver(principal.userId);
+    } catch (error) {
+      request.log.error({ err: error }, "Platform administrator lookup failed");
+      reply.code(503).send({ error: "Service Unavailable", message: "Platform access is temporarily unavailable." });
+      return;
+    }
+    if (!isPlatformAdministrator(result)) {
+      reply.code(403).send({ error: "Forbidden", message: "Platform administrator access is required." });
+    }
+  };
+
   const requireTenantContext = async (request: FastifyRequest, reply: FastifyReply) => {
     const principal = request.authenticatedPrincipal;
     if (!principal) {
@@ -114,6 +151,29 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return;
     }
     request.tenantContext = context;
+  };
+
+  const requireSubscriptionFeature = (featureKey: string) => async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!config.subscriptionEnforcementEnabled) return;
+    const context = request.tenantContext;
+    if (!context) {
+      reply.code(401).send({ error: "Unauthorized", message: "School access is required." });
+      return;
+    }
+    const resolver = dependencies.hasSubscriptionFeature;
+    if (!resolver) {
+      reply.code(503).send({ error: "Service Unavailable", message: "Subscription access checks are not configured." });
+      return;
+    }
+    try {
+      const allowed = await resolver(context.schoolId, featureKey);
+      if (allowed !== true) {
+        reply.code(402).send({ error: "Subscription Required", message: "This feature is not included in the school's active EduManager plan or add-ons." });
+      }
+    } catch (error) {
+      request.log.error({ err: error, featureKey }, "Subscription entitlement lookup failed");
+      reply.code(503).send({ error: "Service Unavailable", message: "Subscription access could not be verified." });
+    }
   };
 
   const requireSchoolProfileRead = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -360,6 +420,267 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     return { userId: request.authenticatedPrincipal!.userId };
   });
 
+  app.get("/api/v1/platform/administrators", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const query = request.query as Record<string, unknown>;
+    const search = query.search === undefined ? "" : query.search;
+    if (typeof search !== "string" || search.length > 120) {
+      return reply.code(400).send({ error: "Bad Request", message: "Search must be 120 characters or fewer." });
+    }
+    const reader = dependencies.readPlatformAdministratorDirectory;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform administrator directory is not configured." });
+    reply.header("Cache-Control", "no-store");
+    try {
+      return { data: await reader(search) };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform administrator directory failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Platform administrator records are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/platform/administrators/grant", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const body: unknown = request.body;
+    if (!isRecord(body) || typeof body.userId !== "string" || typeof body.reason !== "string"
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.userId)
+      || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid user ID and a reason between 3 and 500 characters." });
+    }
+    const grant = dependencies.grantPlatformAdministrator;
+    if (!grant) return reply.code(503).send({ error: "Service Unavailable", message: "Platform administrator management is not configured." });
+    try {
+      const granted = await grant({ userId: body.userId, actorUserId: request.authenticatedPrincipal!.userId, reason: body.reason.trim() });
+      if (!granted) return reply.code(404).send({ error: "Not Found", message: "The user could not be granted platform administrator access." });
+      return reply.code(200).send({ data: { granted: true } });
+    } catch (error) {
+      request.log.error({ err: error }, "Platform administrator grant failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Platform administrator access could not be granted." });
+    }
+  });
+
+  app.post("/api/v1/platform/administrators/revoke", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const body: unknown = request.body;
+    if (!isRecord(body) || typeof body.userId !== "string" || typeof body.reason !== "string"
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.userId)
+      || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid user ID and a reason between 3 and 500 characters." });
+    }
+    if (body.userId === request.authenticatedPrincipal!.userId) {
+      return reply.code(409).send({ error: "Conflict", message: "You cannot revoke your own platform administrator access." });
+    }
+    const revoke = dependencies.revokePlatformAdministrator;
+    if (!revoke) return reply.code(503).send({ error: "Service Unavailable", message: "Platform administrator management is not configured." });
+    try {
+      const revoked = await revoke({ userId: body.userId, actorUserId: request.authenticatedPrincipal!.userId, reason: body.reason.trim() });
+      if (!revoked) return reply.code(404).send({ error: "Not Found", message: "No active platform administrator assignment was found for that user." });
+      return reply.code(200).send({ data: { revoked: true } });
+    } catch (error) {
+      request.log.error({ err: error }, "Platform administrator revocation failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Platform administrator access could not be revoked." });
+    }
+  });
+
+  app.get("/api/v1/platform/billing/schools", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const reader = dependencies.readPlatformBillingSchools;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing school directory is not configured." });
+    reply.header("Cache-Control", "no-store");
+    try {
+      return { data: await reader() };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform billing school directory failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "The active school directory is temporarily unavailable." });
+    }
+  });
+
+  app.get("/api/v1/platform/billing/subscriptions", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const query = request.query as Record<string, unknown>;
+    const limit = query.limit === undefined ? 25 : Number(query.limit);
+    const offset = query.offset === undefined ? 0 : Number(query.offset);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0) {
+      return reply.code(400).send({ error: "Bad Request", message: "Limit must be 1–100 and offset must be zero or greater." });
+    }
+    const reader = dependencies.readPlatformBillingSubscriptions;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing reads are not configured." });
+    reply.header("Cache-Control", "no-store");
+    try {
+      const rows = await reader({ limit, offset });
+      return { data: rows, pagination: { limit, offset, count: rows.length } };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform billing subscription list failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Subscription records are temporarily unavailable." });
+    }
+  });
+
+  app.get("/api/v1/platform/billing/history", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const query = request.query as Record<string, unknown>;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const schoolId = typeof query.schoolId === "string" ? query.schoolId : "";
+    const subscriptionId = typeof query.subscriptionId === "string" ? query.subscriptionId : undefined;
+    const limit = query.limit === undefined ? 50 : Number(query.limit);
+    const offset = query.offset === undefined ? 0 : Number(query.offset);
+    if (!uuid.test(schoolId) || (subscriptionId !== undefined && !uuid.test(subscriptionId))
+      || !Number.isInteger(limit) || limit < 1 || limit > 100
+      || !Number.isInteger(offset) || offset < 0) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid school ID, optional subscription ID, and valid pagination are required." });
+    }
+    const reader = dependencies.readPlatformBillingHistory;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing history is not configured." });
+    reply.header("Cache-Control", "no-store");
+    try {
+      const data = await reader({ schoolId, ...(subscriptionId ? { subscriptionId } : {}), limit, offset });
+      return { data, pagination: { limit, offset, count: data.length } };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform billing history read failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Billing history is temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/platform/billing/subscriptions/expire-due", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const processor = dependencies.processPlatformBillingExpiry;
+    if (!processor) return reply.code(503).send({ error: "Service Unavailable", message: "Subscription expiry processing is not configured." });
+    reply.header("Cache-Control", "no-store");
+    try {
+      const expiredCount = await processor();
+      return { data: { expiredCount } };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription expiry processing failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Due subscriptions could not be processed." });
+    }
+  });
+
+  app.post("/api/v1/platform/billing/subscriptions", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const body: unknown = request.body;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const validDate = (value: unknown): value is string => typeof value === "string" && Number.isFinite(Date.parse(value));
+    if (!isRecord(body) || typeof body.schoolId !== "string" || !uuid.test(body.schoolId)
+      || !["basic", "standard", "premium"].includes(String(body.planCode))
+      || !["term", "annual"].includes(String(body.billingPeriod))
+      || !["pending", "active", "trialing"].includes(String(body.status))
+      || !validDate(body.startsAt)
+      || (body.endsAt !== null && body.endsAt !== undefined && !validDate(body.endsAt))
+      || (body.trialEndsAt !== null && body.trialEndsAt !== undefined && !validDate(body.trialEndsAt))
+      || typeof body.implementationFee !== "number" || !Number.isFinite(body.implementationFee)
+      || body.implementationFee < 150000 || body.implementationFee > 250000
+      || typeof body.waiveImplementationFee !== "boolean"
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500
+      || (body.waiveImplementationFee && (typeof body.waiverReason !== "string" || body.waiverReason.trim().length < 3 || body.waiverReason.trim().length > 500))
+      || (body.status === "trialing" && !validDate(body.trialEndsAt))
+      || (body.status !== "trialing" && body.trialEndsAt !== null && body.trialEndsAt !== undefined)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid school, plan, billing period, lifecycle dates, implementation fee and audit reason. Trials require a trial end date." });
+    }
+    const assign = dependencies.assignPlatformBillingSubscription;
+    if (!assign) return reply.code(503).send({ error: "Service Unavailable", message: "Platform subscription assignment is not configured." });
+    try {
+      const subscriptionId = await assign({
+        schoolId: body.schoolId,
+        planCode: body.planCode as "basic" | "standard" | "premium",
+        billingPeriod: body.billingPeriod as "term" | "annual",
+        status: body.status as "pending" | "active" | "trialing",
+        startsAt: body.startsAt,
+        endsAt: validDate(body.endsAt) ? body.endsAt : null,
+        trialEndsAt: validDate(body.trialEndsAt) ? body.trialEndsAt : null,
+        implementationFee: body.implementationFee,
+        waiveImplementationFee: body.waiveImplementationFee,
+        waiverReason: typeof body.waiverReason === "string" ? body.waiverReason.trim() : "",
+        reason: body.reason.trim(),
+        actorUserId: request.authenticatedPrincipal!.userId,
+      });
+      if (!subscriptionId) return reply.code(422).send({ error: "Unprocessable Entity", message: "The subscription could not be assigned. Check the school's active student count and available plan price." });
+      return reply.code(201).send({ data: { subscriptionId, status: body.status } });
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription assignment failed");
+      return reply.code(422).send({ error: "Unprocessable Entity", message: "The subscription assignment was rejected. Check the school, plan and audit details." });
+    }
+  });
+
+  app.post("/api/v1/platform/billing/subscriptions/:subscriptionId/lifecycle", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const params = request.params as Record<string, unknown>;
+    const body: unknown = request.body;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (typeof params.subscriptionId !== "string" || !uuid.test(params.subscriptionId)
+      || !isRecord(body) || !["suspend","resume","cancel","renew"].includes(String(body.action))
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid lifecycle action and an audit reason of 3–500 characters." });
+    }
+    const transition = dependencies.transitionPlatformBillingSubscription;
+    if (!transition) return reply.code(503).send({ error: "Service Unavailable", message: "Subscription lifecycle controls are not configured." });
+    try {
+      const subscriptionId = await transition({
+        subscriptionId: params.subscriptionId,
+        action: body.action as "suspend" | "resume" | "cancel" | "renew",
+        reason: body.reason.trim(),
+        actorUserId: request.authenticatedPrincipal!.userId,
+      });
+      if (!subscriptionId) return reply.code(422).send({ error: "Unprocessable Entity", message: "The requested subscription transition was rejected." });
+      return { data: { subscriptionId, action: body.action } };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription lifecycle transition failed");
+      return reply.code(422).send({ error: "Unprocessable Entity", message: "The subscription cannot make that transition. Check its current status and period dates." });
+    }
+  });
+
+  app.post("/api/v1/platform/billing/subscriptions/:subscriptionId/addons", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const params = request.params as Record<string, unknown>;
+    const body: unknown = request.body;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const validDate = (value: unknown): value is string => typeof value === "string" && Number.isFinite(Date.parse(value));
+    if (typeof params.subscriptionId !== "string" || !uuid.test(params.subscriptionId)
+      || !isRecord(body) || !["parent_portal", "mobile_money_collection", "additional_campus", "staff_training", "sms_bundle"].includes(String(body.addonCode))
+      || !Number.isInteger(body.quantity) || Number(body.quantity) < 1 || Number(body.quantity) > 100
+      || !["pending", "active"].includes(String(body.status)) || !validDate(body.startsAt)
+      || (body.endsAt !== null && body.endsAt !== undefined && !validDate(body.endsAt))
+      || (body.providerCost !== null && body.providerCost !== undefined && (typeof body.providerCost !== "number" || !Number.isFinite(body.providerCost) || body.providerCost <= 0))
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500
+      || (body.addonCode === "sms_bundle" && (typeof body.providerCost !== "number" || body.providerCost <= 0))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid add-on, quantity, lifecycle dates and audit reason. SMS bundles require verified provider cost." });
+    }
+    const assign = dependencies.assignPlatformBillingAddon;
+    if (!assign) return reply.code(503).send({ error: "Service Unavailable", message: "Platform add-on assignment is not configured." });
+    try {
+      const addonId = await assign({
+        subscriptionId: params.subscriptionId,
+        addonCode: body.addonCode as "parent_portal" | "mobile_money_collection" | "additional_campus" | "staff_training" | "sms_bundle",
+        quantity: Number(body.quantity),
+        status: body.status as "pending" | "active",
+        startsAt: body.startsAt,
+        endsAt: validDate(body.endsAt) ? body.endsAt : null,
+        providerCost: typeof body.providerCost === "number" ? body.providerCost : null,
+        reason: body.reason.trim(),
+        actorUserId: request.authenticatedPrincipal!.userId,
+      });
+      if (!addonId) return reply.code(422).send({ error: "Unprocessable Entity", message: "The add-on could not be assigned to this subscription." });
+      return reply.code(201).send({ data: { addonId, status: body.status } });
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription add-on assignment failed");
+      return reply.code(422).send({ error: "Unprocessable Entity", message: "The add-on assignment was rejected. Check plan availability and audit details." });
+    }
+  });
+
+  app.get("/api/v1/platform/access", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (_request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    return { data: { isPlatformAdministrator: true } };
+  });
+
   app.get("/api/v1/me/schools", { preHandler: requireAuthentication }, async (request, reply) => {
     const principal = request.authenticatedPrincipal!;
     const reader = dependencies.listUserSchools;
@@ -455,7 +776,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 
   app.get("/api/v1/schools/:schoolId/finance/invoices", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     reply.header("Cache-Control", "no-store");
@@ -480,7 +801,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/invoices", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -537,7 +858,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/invoices/:invoiceId/issue", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -562,7 +883,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/payments", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -607,7 +928,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
 
 
   app.get("/api/v1/schools/:schoolId/finance/adjustments", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     reply.header("Cache-Control", "no-store");
@@ -630,7 +951,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/invoices/:invoiceId/adjustments", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -666,7 +987,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/adjustments/:adjustmentId/review", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -699,7 +1020,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.get("/api/v1/schools/:schoolId/finance/catalog", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     reply.header("Cache-Control", "no-store");
@@ -720,7 +1041,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/categories", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -750,7 +1071,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/structures", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSubscriptionFeature("finance.fee_management")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;

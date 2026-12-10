@@ -1,3 +1,51 @@
+test("subscription enforcement denies finance access when the active plan lacks the finance feature", async () => {
+  const schoolId = "d0000000-0000-4000-8000-000000000004";
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  let financeReaderCalled = false;
+  const app = buildApp({ ...config, subscriptionEnforcementEnabled: true }, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    resolveTenantContext: async () => ({
+      userId, schoolId, membershipId: "c0000000-0000-4000-8000-000000000003",
+      role: "school_admin", permissions: ["finance:read"],
+    }),
+    hasSubscriptionFeature: async (requestedSchoolId, featureKey) => {
+      assert.equal(requestedSchoolId, schoolId);
+      assert.equal(featureKey, "finance.fee_management");
+      return false;
+    },
+    readFinanceBalances: async () => { financeReaderCalled = true; return []; },
+  });
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/schools/${schoolId}/finance/invoices`,
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 402);
+    assert.equal(financeReaderCalled, false);
+  } finally { await app.close(); }
+});
+
+test("subscription enforcement fails closed when the entitlement resolver is unavailable", async () => {
+  const schoolId = "d0000000-0000-4000-8000-000000000004";
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  const app = buildApp({ ...config, subscriptionEnforcementEnabled: true }, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    resolveTenantContext: async () => ({
+      userId, schoolId, membershipId: "c0000000-0000-4000-8000-000000000003",
+      role: "school_admin", permissions: ["finance:read"],
+    }),
+  });
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/schools/${schoolId}/finance/invoices`,
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 503);
+  } finally { await app.close(); }
+});
+
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildApp, type ApiDependencies } from "../src/app.js";
@@ -1417,4 +1465,268 @@ test("POST finance structures rejects invalid amounts before persistence", async
   } finally {
     await app.close();
   }
+});
+
+
+test("platform billing subscription list is restricted to platform administrators", async () => {
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  let reads = 0;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => false,
+    readPlatformBillingSubscriptions: async () => { reads += 1; return []; },
+  });
+  try {
+    const response = await app.inject({
+      method: "GET", url: "/api/v1/platform/billing/subscriptions",
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(reads, 0);
+  } finally { await app.close(); }
+});
+
+test("platform administrator can read subscription snapshots without caching", async () => {
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  const rows = [{ id: "sub-1", plan_code: "standard", status: "active" }];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    readPlatformBillingSubscriptions: async ({ limit, offset }) => {
+      assert.equal(limit, 10);
+      assert.equal(offset, 5);
+      return rows;
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "GET", url: "/api/v1/platform/billing/subscriptions?limit=10&offset=5",
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(response.json().data, rows);
+  } finally { await app.close(); }
+});
+
+test("platform administrator assigns a school subscription with an audit reason", async () => {
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  const schoolId = "d0000000-0000-4000-8000-000000000004";
+  let assigned: unknown = null;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    assignPlatformBillingSubscription: async (input) => { assigned = input; return "e0000000-0000-4000-8000-000000000005"; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST", url: "/api/v1/platform/billing/subscriptions",
+      headers: { authorization: "Bearer valid.access.token.value" },
+      payload: {
+        schoolId, planCode: "standard", billingPeriod: "annual", status: "trialing",
+        startsAt: "2026-12-10T00:00:00.000Z", endsAt: null,
+        trialEndsAt: "2027-01-09T00:00:00.000Z", implementationFee: 200000,
+        waiveImplementationFee: true, waiverReason: "Approved launch-school waiver",
+        reason: "Signed agreement and approved 30-day trial",
+      },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().data.subscriptionId, "e0000000-0000-4000-8000-000000000005");
+    assert.deepEqual(assigned, {
+      schoolId, planCode: "standard", billingPeriod: "annual", status: "trialing",
+      startsAt: "2026-12-10T00:00:00.000Z", endsAt: null,
+      trialEndsAt: "2027-01-09T00:00:00.000Z", implementationFee: 200000,
+      waiveImplementationFee: true, waiverReason: "Approved launch-school waiver",
+      reason: "Signed agreement and approved 30-day trial", actorUserId: userId,
+    });
+  } finally { await app.close(); }
+});
+
+test("platform add-on assignment validates SMS provider cost and records actor context", async () => {
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  const subscriptionId = "e0000000-0000-4000-8000-000000000005";
+  let assigned: unknown = null;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    assignPlatformBillingAddon: async (input) => { assigned = input; return "f0000000-0000-4000-8000-000000000006"; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/platform/billing/subscriptions/${subscriptionId}/addons`,
+      headers: { authorization: "Bearer valid.access.token.value" },
+      payload: {
+        addonCode: "sms_bundle", quantity: 2, status: "pending",
+        startsAt: "2026-12-10T00:00:00.000Z", endsAt: null,
+        providerCost: 10000, reason: "Verified provider invoice",
+      },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().data.addonId, "f0000000-0000-4000-8000-000000000006");
+    assert.deepEqual(assigned, {
+      subscriptionId, addonCode: "sms_bundle", quantity: 2, status: "pending",
+      startsAt: "2026-12-10T00:00:00.000Z", endsAt: null,
+      providerCost: 10000, reason: "Verified provider invoice", actorUserId: userId,
+    });
+  } finally { await app.close(); }
+});
+
+
+test("platform administrator can load active schools for subscription assignment", async () => {
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  const schools = [{ id: "d0000000-0000-4000-8000-000000000004", name: "Day Star Academy", status: "active", students: [{ count: 120 }] }];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    readPlatformBillingSchools: async () => schools,
+  });
+  try {
+    const response = await app.inject({
+      method: "GET", url: "/api/v1/platform/billing/schools",
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(response.json().data, schools);
+  } finally { await app.close(); }
+});
+
+
+test("platform administrator directory is restricted, filtered and not cached", async () => {
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  const directory = {
+    users: [{ userId, email: "admin@example.test", displayName: "Example Admin", platformStatus: "active" }],
+    events: [{ id: "a0000000-0000-4000-8000-000000000001", subject_user_id: userId, actor_user_id: userId, event_type: "granted", reason: "Approved", created_at: "2026-12-10T00:00:00.000Z" }],
+  };
+  let searched = "";
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    readPlatformAdministratorDirectory: async (search) => { searched = search || ""; return directory; },
+  });
+  try {
+    const response = await app.inject({
+      method: "GET", url: "/api/v1/platform/administrators?search=example",
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.equal(searched, "example");
+    assert.deepEqual(response.json().data, directory);
+  } finally { await app.close(); }
+});
+
+test("platform administrator cannot revoke their own global access", async () => {
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  let revokerCalled = false;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    revokePlatformAdministrator: async () => { revokerCalled = true; return true; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST", url: "/api/v1/platform/administrators/revoke",
+      headers: { authorization: "Bearer valid.access.token.value" },
+      payload: { userId, reason: "Self revocation test" },
+    });
+    assert.equal(response.statusCode, 409);
+    assert.equal(revokerCalled, false);
+  } finally { await app.close(); }
+});
+
+
+test("platform administrator can transition a subscription with an audited reason", async () => {
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  const subscriptionId = "f0000000-0000-4000-8000-000000000009";
+  let received: unknown;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    transitionPlatformBillingSubscription: async (input) => { received = input; return subscriptionId; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST", url: "/api/v1/platform/billing/subscriptions/" + subscriptionId + "/lifecycle",
+      headers: { authorization: "Bearer valid.access.token.value" },
+      payload: { action: "suspend", reason: "Temporary account review" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().data, { subscriptionId, action: "suspend" });
+    assert.deepEqual(received, { subscriptionId, action: "suspend", reason: "Temporary account review", actorUserId: userId });
+  } finally { await app.close(); }
+});
+
+test("subscription lifecycle endpoint rejects invalid actions and missing audit reasons", async () => {
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  let called = false;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    transitionPlatformBillingSubscription: async () => { called = true; return null; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST", url: "/api/v1/platform/billing/subscriptions/f0000000-0000-4000-8000-000000000009/lifecycle",
+      headers: { authorization: "Bearer valid.access.token.value" },
+      payload: { action: "delete", reason: "" },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(called, false);
+  } finally { await app.close(); }
+});
+
+
+test("platform billing history is restricted, filtered by school and never cached", async () => {
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  const schoolId = "d0000000-0000-4000-8000-000000000004";
+  let received: unknown;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    readPlatformBillingHistory: async (input) => { received = input; return [{ id: "event-1", event_type: "subscription.expired" }]; },
+  });
+  try {
+    const response = await app.inject({
+      method: "GET", url: "/api/v1/platform/billing/history?schoolId=" + schoolId + "&limit=25&offset=0",
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(received, { schoolId, limit: 25, offset: 0 });
+    assert.equal(response.json().data[0].event_type, "subscription.expired");
+  } finally { await app.close(); }
+});
+
+test("platform billing history rejects missing or malformed school filters", async () => {
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId: "b0000000-0000-4000-8000-000000000002", userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    readPlatformBillingHistory: async () => [],
+  });
+  try {
+    const response = await app.inject({
+      method: "GET", url: "/api/v1/platform/billing/history?schoolId=not-a-uuid",
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 400);
+  } finally { await app.close(); }
+});
+
+test("platform administrator can process due subscription expiries", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId: "b0000000-0000-4000-8000-000000000002", userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    processPlatformBillingExpiry: async () => { calls += 1; return 3; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST", url: "/api/v1/platform/billing/subscriptions/expire-due",
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().data, { expiredCount: 3 });
+    assert.equal(calls, 1);
+  } finally { await app.close(); }
 });

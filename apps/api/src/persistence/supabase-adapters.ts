@@ -4,6 +4,7 @@ import type { TenantContextResolver } from "../domain/tenant-authorization.js";
 import type { SchoolProfileReader } from "../domain/school-profile.js";
 import type { SchoolRecordResource, SchoolRecordsReader } from "../domain/school-records.js";
 import type { UserSchoolsReader } from "../domain/user-schools.js";
+import { resolveSubscriptionEntitlements, type AddonCode } from "../domain/subscription-entitlements.js";
 
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
@@ -96,6 +97,148 @@ export function createSupabaseAuthenticationAdapter(config: SupabaseAdapterConfi
     if (!isUuid(userId) || status !== "active") return null;
 
     return { userId, userStatus: "active", accessToken };
+  };
+}
+
+/**
+ * Global platform administrator lookup uses the server-only secret key.
+ * The caller's Supabase Auth identity is verified before this resolver runs.
+ * School roles and user-editable JWT metadata are never consulted.
+ */
+export function createSupabasePlatformAdministratorResolver(config: SupabaseAdapterConfig): (userId: string) => Promise<boolean> {
+  if (!config.secretKey) {
+    return async () => { throw new Error("Platform administrator lookup requires a server-only Supabase secret key."); };
+  }
+  const base = config.url.replace(/\/$/, "");
+  const fetcher = config.fetcher ?? fetch;
+  return async (userId) => {
+    if (!isUuid(userId)) return false;
+    const params = new URLSearchParams({
+      select: "user_id,status",
+      user_id: `eq.${userId}`,
+      status: "eq.active",
+      limit: "2",
+    });
+    const response = await fetcher(new URL(`/rest/v1/platform_administrators?${params.toString()}`, base), {
+      method: "GET",
+      headers: {
+        apikey: config.secretKey!,
+        Authorization: `Bearer ${config.secretKey!}`,
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error("Platform administrator lookup failed.");
+    const rows: unknown = await response.json();
+    return Array.isArray(rows) && rows.length === 1 && isRecord(rows[0])
+      && rows[0].user_id === userId && rows[0].status === "active";
+  };
+}
+
+function platformAdminRequest(config: SupabaseAdapterConfig, path: string, method: "POST" | "PATCH", body: Record<string, unknown>): Promise<boolean> {
+  if (!config.secretKey) throw new Error("Platform administrator management requires a server-only Supabase secret key.");
+  const fetcher = config.fetcher ?? fetch;
+  return (async () => {
+    const response = await fetcher(new URL(path, config.url), {
+      method,
+      headers: {
+        apikey: config.secretKey!,
+        Authorization: `Bearer ${config.secretKey!}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Prefer: method === "POST" ? "resolution=merge-duplicates,return=representation" : "return=representation",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error("Platform administrator management request failed.");
+    const rows: unknown = await response.json();
+    return Array.isArray(rows) && rows.length === 1 && isRecord(rows[0]);
+  })();
+}
+
+export function createSupabasePlatformAdministratorGrant(config: SupabaseAdapterConfig) {
+  return async (input: { userId: string; actorUserId: string; reason: string }): Promise<boolean> => {
+    if (!isUuid(input.userId) || !isUuid(input.actorUserId) || input.reason.trim().length < 3 || input.reason.length > 500) return false;
+    const params = new URLSearchParams({ on_conflict: "user_id" });
+    return platformAdminRequest(config, `/rest/v1/platform_administrators?${params.toString()}`, "POST", {
+      user_id: input.userId,
+      status: "active",
+      granted_by: input.actorUserId,
+      granted_at: new Date().toISOString(),
+      revoked_by: null,
+      revoked_at: null,
+      reason: input.reason.trim(),
+    });
+  };
+}
+
+export function createSupabasePlatformAdministratorRevoker(config: SupabaseAdapterConfig) {
+  return async (input: { userId: string; actorUserId: string; reason: string }): Promise<boolean> => {
+    if (!isUuid(input.userId) || !isUuid(input.actorUserId) || input.reason.trim().length < 3 || input.reason.length > 500) return false;
+    const params = new URLSearchParams({ user_id: `eq.${input.userId}`, status: "eq.active" });
+    return platformAdminRequest(config, `/rest/v1/platform_administrators?${params.toString()}`, "PATCH", {
+      status: "revoked",
+      revoked_by: input.actorUserId,
+      revoked_at: new Date().toISOString(),
+      reason: input.reason.trim(),
+    });
+  };
+}
+
+export function createSupabaseSubscriptionFeatureResolver(config: SupabaseAdapterConfig): (schoolId: string, featureKey: string) => Promise<boolean> {
+  if (!config.secretKey) {
+    return async () => { throw new Error("Subscription feature checks require a server-only Supabase secret key."); };
+  }
+  const base = config.url.replace(/\/$/, "");
+  const fetcher = config.fetcher ?? fetch;
+  return async (schoolId, featureKey) => {
+    if (!isUuid(schoolId) || typeof featureKey !== "string" || featureKey.length < 3 || featureKey.length > 120) return false;
+    const params = new URLSearchParams({
+      select: "status,starts_at,ends_at,trial_ends_at,billing_plans(billing_plan_features(feature_key)),school_subscription_addons(addon_code,status,starts_at,ends_at)",
+      school_id: `eq.${schoolId}`,
+      status: "in.(active,trialing,past_due,suspended)",
+      order: "created_at.desc",
+      limit: "1",
+    });
+    const response = await fetcher(new URL(`/rest/v1/school_subscriptions?${params.toString()}`, base), {
+      method: "GET",
+      headers: { apikey: config.secretKey!, Authorization: `Bearer ${config.secretKey!}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error("Subscription entitlement lookup failed.");
+    const rows: unknown = await response.json();
+    if (!Array.isArray(rows) || rows.length !== 1 || !isRecord(rows[0])) return false;
+    const row = rows[0];
+    const plan = Array.isArray(row.billing_plans) ? row.billing_plans[0] : row.billing_plans;
+    if (!isRecord(plan) || !Array.isArray(plan.billing_plan_features) || !Array.isArray(row.school_subscription_addons)) return false;
+    const planFeatures: string[] = [];
+    for (const item of plan.billing_plan_features) {
+      if (!isRecord(item) || typeof item.feature_key !== "string") return false;
+      planFeatures.push(item.feature_key);
+    }
+    const addons: Array<{ code: AddonCode; status: "pending" | "active" | "cancelled" | "expired"; startsAt?: string | null; endsAt?: string | null }> = [];
+    const validAddonCodes = new Set<AddonCode>(["parent_portal","mobile_money_collection","additional_campus","staff_training","sms_bundle"]);
+    for (const item of row.school_subscription_addons) {
+      if (!isRecord(item) || typeof item.addon_code !== "string" || !validAddonCodes.has(item.addon_code as AddonCode)
+        || !["pending","active","cancelled","expired"].includes(String(item.status))) return false;
+      addons.push({
+        code: item.addon_code as AddonCode,
+        status: item.status as "pending" | "active" | "cancelled" | "expired",
+        startsAt: typeof item.starts_at === "string" ? item.starts_at : null,
+        endsAt: typeof item.ends_at === "string" ? item.ends_at : null,
+      });
+    }
+    if (typeof row.status !== "string") return false;
+    const decision = resolveSubscriptionEntitlements({
+      status: row.status as "pending" | "trialing" | "active" | "past_due" | "suspended" | "cancelled" | "expired",
+      startsAt: typeof row.starts_at === "string" ? row.starts_at : null,
+      endsAt: typeof row.ends_at === "string" ? row.ends_at : null,
+      trialEndsAt: typeof row.trial_ends_at === "string" ? row.trial_ends_at : null,
+      planFeatures,
+      addons,
+    }, new Date().toISOString());
+    return decision.active && decision.featureKeys.includes(featureKey);
   };
 }
 
@@ -624,5 +767,211 @@ export function createSupabaseFinanceAdjustmentReviewer(config: SupabaseAdapterC
       }),
     });
     return result === true;
+  };
+}
+
+
+export type PlatformBillingHistoryReader = (input: { schoolId: string; subscriptionId?: string; limit: number; offset: number }) => Promise<unknown[]>;
+export type PlatformBillingExpiryProcessor = () => Promise<number>;
+
+export function createSupabasePlatformBillingHistoryReader(config: SupabaseAdapterConfig): PlatformBillingHistoryReader {
+  if (!config.secretKey) throw new Error("Platform billing history requires a server-only Supabase secret key.");
+  const fetcher = config.fetcher ?? fetch;
+  return async ({ schoolId, subscriptionId, limit, offset }) => {
+    const params = new URLSearchParams({
+      select: "id,school_id,subscription_id,actor_user_id,event_type,metadata,created_at",
+      school_id: `eq.${schoolId}`,
+      order: "created_at.desc",
+      limit: String(limit),
+      offset: String(offset),
+    });
+    if (subscriptionId) params.set("subscription_id", `eq.${subscriptionId}`);
+    const response = await fetcher(new URL(`/rest/v1/school_subscription_events?${params.toString()}`, config.url), {
+      method: "GET",
+      headers: { apikey: config.secretKey!, Authorization: `Bearer ${config.secretKey!}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error("Platform billing history could not be loaded.");
+    const rows: unknown = await response.json();
+    return Array.isArray(rows) ? rows : [];
+  };
+}
+
+export function createSupabasePlatformBillingExpiryProcessor(config: SupabaseAdapterConfig): PlatformBillingExpiryProcessor {
+  if (!config.secretKey) throw new Error("Subscription expiry processing requires a server-only Supabase secret key.");
+  const fetcher = config.fetcher ?? fetch;
+  return async () => {
+    const response = await fetcher(new URL("/rest/v1/rpc/platform_expire_due_school_subscriptions", config.url), {
+      method: "POST",
+      headers: { apikey: config.secretKey!, Authorization: `Bearer ${config.secretKey!}`, Accept: "application/json", "Content-Type": "application/json" },
+      body: "{}",
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) throw new Error("Subscription expiry processing failed.");
+    const result: unknown = await response.json();
+    if (typeof result !== "number" || !Number.isInteger(result) || result < 0) throw new Error("Subscription expiry processor returned an invalid count.");
+    return result;
+  };
+}
+
+export type PlatformBillingSubscriptionReader = (input: { limit: number; offset: number }) => Promise<unknown[]>;
+export type PlatformBillingSubscriptionAssigner = (input: {
+  schoolId: string; planCode: string; billingPeriod: "term" | "annual";
+  status: "pending" | "active" | "trialing"; startsAt: string; endsAt: string | null;
+  trialEndsAt: string | null; implementationFee: number; waiveImplementationFee: boolean;
+  waiverReason: string; reason: string; actorUserId: string;
+}) => Promise<string | null>;
+export type PlatformBillingAddonAssigner = (input: {
+  subscriptionId: string; addonCode: string; quantity: number; status: "pending" | "active";
+  startsAt: string; endsAt: string | null; providerCost: number | null;
+  reason: string; actorUserId: string;
+}) => Promise<string | null>;
+
+function createPlatformBillingRpc(config: SupabaseAdapterConfig, functionName: string) {
+  if (!config.secretKey) throw new Error("Platform billing requires a server-only Supabase secret key.");
+  const fetcher = config.fetcher ?? fetch;
+  return async (body: Record<string, unknown>): Promise<string | null> => {
+    const response = await fetcher(new URL(`/rest/v1/rpc/${functionName}`, config.url), {
+      method: "POST",
+      headers: {
+        apikey: config.secretKey!,
+        Authorization: `Bearer ${config.secretKey!}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error("Platform billing operation failed.");
+    const result: unknown = await response.json();
+    return isUuid(result) ? result : null;
+  };
+}
+
+export function createSupabasePlatformBillingSubscriptionReader(config: SupabaseAdapterConfig): PlatformBillingSubscriptionReader {
+  if (!config.secretKey) throw new Error("Platform billing reads require a server-only Supabase secret key.");
+  const fetcher = config.fetcher ?? fetch;
+  return async ({ limit, offset }) => {
+    const params = new URLSearchParams({
+      select: "id,school_id,plan_code,plan_version,student_band_code,student_count_snapshot,base_amount,billing_period,subtotal_amount,discount_amount,total_amount,implementation_fee,implementation_fee_due,status,starts_at,ends_at,trial_ends_at,created_at,schools(name),school_subscription_addons(id,addon_code,quantity,unit_amount,provider_cost,markup_percent,billing_period,total_amount,status,starts_at,ends_at)",
+      order: "created_at.desc",
+      limit: String(limit),
+      offset: String(offset),
+    });
+    const response = await fetcher(new URL(`/rest/v1/school_subscriptions?${params.toString()}`, config.url), {
+      method: "GET",
+      headers: { apikey: config.secretKey!, Authorization: `Bearer ${config.secretKey!}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error("Platform billing subscriptions could not be loaded.");
+    const rows: unknown = await response.json();
+    return Array.isArray(rows) ? rows : [];
+  };
+}
+
+export function createSupabasePlatformBillingSubscriptionAssigner(config: SupabaseAdapterConfig): PlatformBillingSubscriptionAssigner {
+  const rpc = createPlatformBillingRpc(config, "platform_assign_school_subscription");
+  return async (input) => {
+    if (!isUuid(input.schoolId) || !isUuid(input.actorUserId)) return null;
+    return rpc({
+      p_school_id: input.schoolId, p_plan_code: input.planCode, p_billing_period: input.billingPeriod,
+      p_status: input.status, p_starts_at: input.startsAt, p_ends_at: input.endsAt,
+      p_trial_ends_at: input.trialEndsAt, p_implementation_fee: input.implementationFee,
+      p_waive_implementation_fee: input.waiveImplementationFee, p_waiver_reason: input.waiverReason,
+      p_reason: input.reason, p_actor_user_id: input.actorUserId,
+    });
+  };
+}
+
+export function createSupabasePlatformBillingAddonAssigner(config: SupabaseAdapterConfig): PlatformBillingAddonAssigner {
+  const rpc = createPlatformBillingRpc(config, "platform_set_subscription_addon");
+  return async (input) => {
+    if (!isUuid(input.subscriptionId) || !isUuid(input.actorUserId)) return null;
+    return rpc({
+      p_subscription_id: input.subscriptionId, p_addon_code: input.addonCode,
+      p_quantity: input.quantity, p_status: input.status, p_starts_at: input.startsAt,
+      p_ends_at: input.endsAt, p_provider_cost: input.providerCost,
+      p_reason: input.reason, p_actor_user_id: input.actorUserId,
+    });
+  };
+}
+
+
+export type PlatformBillingSubscriptionLifecycleAction = (input: {
+  subscriptionId: string; action: "suspend" | "resume" | "cancel" | "renew";
+  reason: string; actorUserId: string;
+}) => Promise<string | null>;
+
+export function createSupabasePlatformBillingSubscriptionLifecycleAction(config: SupabaseAdapterConfig): PlatformBillingSubscriptionLifecycleAction {
+  const rpc = createPlatformBillingRpc(config, "platform_transition_school_subscription");
+  return async (input) => {
+    if (!isUuid(input.subscriptionId) || !isUuid(input.actorUserId)
+      || !["suspend","resume","cancel","renew"].includes(input.action)
+      || input.reason.trim().length < 3 || input.reason.length > 500) return null;
+    return rpc({
+      p_subscription_id: input.subscriptionId,
+      p_action: input.action,
+      p_reason: input.reason.trim(),
+      p_actor_user_id: input.actorUserId,
+    });
+  };
+}
+
+export type PlatformBillingSchoolReader = () => Promise<unknown[]>;
+export function createSupabasePlatformBillingSchoolReader(config: SupabaseAdapterConfig): PlatformBillingSchoolReader {
+  if (!config.secretKey) throw new Error("Platform billing school reads require a server-only Supabase secret key.");
+  const fetcher = config.fetcher ?? fetch;
+  return async () => {
+    const params = new URLSearchParams({
+      select: "id,name,status,students(count)",
+      status: "eq.active",
+      order: "name.asc",
+      limit: "200",
+    });
+    const response = await fetcher(new URL(`/rest/v1/schools?${params.toString()}`, config.url), {
+      method: "GET",
+      headers: { apikey: config.secretKey!, Authorization: `Bearer ${config.secretKey!}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error("Platform billing school list could not be loaded.");
+    const rows: unknown = await response.json();
+    return Array.isArray(rows) ? rows : [];
+  };
+}
+
+
+export type PlatformAdministratorDirectoryReader = (search?: string) => Promise<{ users: unknown[]; events: unknown[] }>;
+export function createSupabasePlatformAdministratorDirectoryReader(config: SupabaseAdapterConfig): PlatformAdministratorDirectoryReader {
+  if (!config.secretKey) throw new Error("Platform administrator directory requires a server-only Supabase secret key.");
+  const fetcher = config.fetcher ?? fetch;
+  return async (search = "") => {
+    const base = config.url.replace(/\/$/, "");
+    const headers = { apikey: config.secretKey!, Authorization: `Bearer ${config.secretKey!}`, Accept: "application/json" };
+    const [appUsersResponse, adminsResponse, eventsResponse] = await Promise.all([
+      fetcher(new URL("/rest/v1/users?select=id,email,full_name,status&status=eq.active&order=id.asc&limit=1000", base), { headers, signal: AbortSignal.timeout(8000) }),
+      fetcher(new URL("/rest/v1/platform_administrators?select=user_id,status,granted_by,granted_at,revoked_by,revoked_at,reason&order=granted_at.desc&limit=500", base), { headers, signal: AbortSignal.timeout(8000) }),
+      fetcher(new URL("/rest/v1/platform_administrator_events?select=id,subject_user_id,actor_user_id,event_type,reason,created_at&order=created_at.desc&limit=100", base), { headers, signal: AbortSignal.timeout(8000) }),
+    ]);
+    if (!appUsersResponse.ok || !adminsResponse.ok || !eventsResponse.ok) {
+      throw new Error("Platform administrator directory could not be loaded.");
+    }
+    const [appUsers, admins, events]: [unknown, unknown, unknown] = await Promise.all([
+      appUsersResponse.json(), adminsResponse.json(), eventsResponse.json(),
+    ]);
+    if (!Array.isArray(appUsers) || !Array.isArray(admins) || !Array.isArray(events)) {
+      throw new Error("Platform administrator directory returned an invalid response.");
+    }
+    const adminByUser = new Map<string, Record<string, unknown>>();
+    for (const admin of admins) if (isRecord(admin) && typeof admin.user_id === "string") adminByUser.set(admin.user_id, admin);
+    const needle = search.trim().toLowerCase();
+    const users = appUsers.flatMap((appUser) => {
+      if (!isRecord(appUser) || typeof appUser.id !== "string") return [];
+      const email = typeof appUser.email === "string" ? appUser.email : "";
+      const displayName = typeof appUser.full_name === "string" ? appUser.full_name : "";
+      const admin = adminByUser.get(appUser.id);
+      const row = { userId: appUser.id, email, displayName, accountStatus: appUser.status, platformStatus: admin?.status ?? "not_assigned", grantedAt: admin?.granted_at ?? null, reason: admin?.reason ?? null };
+      return !needle || email.toLowerCase().includes(needle) || displayName.toLowerCase().includes(needle) || appUser.id.toLowerCase() === needle ? [row] : [];
+    });
+    return { users, events };
   };
 }

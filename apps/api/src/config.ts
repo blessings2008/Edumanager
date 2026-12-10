@@ -5,6 +5,7 @@ export type ApiConfig = {
   host: string;
   webOrigins: string[];
   trustedProxies: string[];
+  subscriptionEnforcementEnabled?: boolean;
   supabaseUrl?: string;
   supabasePublishableKey?: string;
   supabaseSecretKey?: string;
@@ -82,6 +83,7 @@ export function readConfig(env: Environment = process.env): ApiConfig {
     host: env.API_HOST ?? "0.0.0.0",
     webOrigins,
     trustedProxies,
+    subscriptionEnforcementEnabled: env.EDUMANAGER_SUBSCRIPTION_ENFORCEMENT === "true",
     ...(supabaseUrl && supabasePublishableKey ? { supabaseUrl, supabasePublishableKey } : {}),
     ...(supabaseSecretKey ? { supabaseSecretKey } : {}),
   };
