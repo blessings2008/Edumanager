@@ -17,6 +17,9 @@ const subscriptionMigration = await readFile(
 const platformAdministratorMigration = await readFile(
   new URL("../../../supabase/migrations/20261210080000_platform_administrator_access.sql", import.meta.url), "utf8",
 );
+const platformBillingMigration = await readFile(
+  new URL("../../../supabase/migrations/20261210090000_platform_billing_controls.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -49,7 +52,8 @@ GRANT ALL ON SCHEMA public TO PUBLIC;
 `);
   runPsql(foundationMigration);
   runPsql(subscriptionMigration);
-  runPsql(platformAdministratorMigration);\n  runPsql(platformBillingMigration);
+  runPsql(platformAdministratorMigration);
+  runPsql(platformBillingMigration);
 
   assert.equal(runPsql("SELECT count(*) FROM public.billing_plans;").split("\n").at(-1), "3");
   assert.equal(runPsql("SELECT count(*) FROM public.billing_plan_prices;").split("\n").at(-1), "9");
