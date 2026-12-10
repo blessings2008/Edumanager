@@ -5,6 +5,7 @@ import { ArrowRight, BookOpen, Eye, EyeOff, GraduationCap, LockKeyhole, Mail, Sh
 import { supabase } from "./supabase";
 import "./auth.css";
 import SchoolWorkspace from "./SchoolWorkspace";
+import PlatformBillingWorkspace from "./PlatformBillingWorkspace";
 import { getAuthCallbackMode } from "./authCallback";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
@@ -31,6 +32,7 @@ export default function AuthApp() {
   const [message, setMessage] = useState("");
   const [messageType, setMessageType] = useState<"error" | "success">("error");
   const [identity, setIdentity] = useState<IdentityState>({ status: "checking" });
+  const [platformAdmin, setPlatformAdmin] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (!supabase) {
@@ -100,6 +102,24 @@ export default function AuthApp() {
 
     return () => { active = false; };
   }, [session?.access_token, credentialMode]);
+  useEffect(() => {
+    if (!session?.access_token || identity.status !== "ready") {
+      setPlatformAdmin(null);
+      return;
+    }
+    let active = true;
+    setPlatformAdmin(null);
+    void fetch(`${API_URL}/api/v1/platform/access`, {
+      headers: { Authorization: `Bearer ${session.access_token}` },
+      cache: "no-store",
+    }).then((response) => {
+      if (active) setPlatformAdmin(response.ok);
+    }).catch(() => {
+      if (active) setPlatformAdmin(false);
+    });
+    return () => { active = false; };
+  }, [session?.access_token, identity.status]);
+
   function showError(value: string) {
     setMessage(value);
     setMessageType("error");
@@ -275,7 +295,15 @@ export default function AuthApp() {
     );
   }
 
-  if (session && identity.status === "ready") {
+  if (session && identity.status === "ready" && platformAdmin === null) {
+    return <div className="auth-loading">Checking platform permissions…</div>;
+  }
+
+  if (session && identity.status === "ready" && platformAdmin === true) {
+    return <PlatformBillingWorkspace session={session} onSignOut={handleSignOut} signingOut={busy} />;
+  }
+
+  if (session && identity.status === "ready" && platformAdmin === false) {
     return <SchoolWorkspace session={session} schools={identity.schools} onSignOut={handleSignOut} signingOut={busy} />;
   }
 
