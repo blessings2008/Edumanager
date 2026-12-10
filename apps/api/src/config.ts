@@ -5,7 +5,7 @@ export type ApiConfig = {
   host: string;
   webOrigins: string[];
   trustedProxies: string[];
-  subscriptionEnforcementEnabled: boolean;
+  subscriptionEnforcementEnabled?: boolean;
   supabaseUrl?: string;
   supabasePublishableKey?: string;
   supabaseSecretKey?: string;
