@@ -24,7 +24,9 @@ export interface ApiDependencies {
   isPlatformAdministrator?: (userId: string) => Promise<boolean>;
   grantPlatformAdministrator?: (input: { userId: string; actorUserId: string; reason: string }) => Promise<boolean>;
   revokePlatformAdministrator?: (input: { userId: string; actorUserId: string; reason: string }) => Promise<boolean>;
-  readPlatformBillingSubscriptions?: PlatformBillingSubscriptionReader;\n  assignPlatformBillingSubscription?: PlatformBillingSubscriptionAssigner;\n  assignPlatformBillingAddon?: PlatformBillingAddonAssigner;
+  readPlatformBillingSubscriptions?: PlatformBillingSubscriptionReader;
+  assignPlatformBillingSubscription?: PlatformBillingSubscriptionAssigner;
+  assignPlatformBillingAddon?: PlatformBillingAddonAssigner;
   resolveTenantContext?: TenantContextResolver;
   hasSubscriptionFeature?: (schoolId: string, featureKey: string) => Promise<boolean>;
   readSchoolProfile?: SchoolProfileReader;
