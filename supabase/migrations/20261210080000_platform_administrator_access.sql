@@ -71,9 +71,14 @@ begin
   if TG_OP = 'INSERT' then
     insert into public.platform_administrator_events(subject_user_id, actor_user_id, event_type, reason)
     values (NEW.user_id, NEW.granted_by, 'granted', NEW.reason);
-  elsif OLD.status is distinct from NEW.status and NEW.status = 'revoked' then
+  elsif OLD.status is distinct from NEW.status then
     insert into public.platform_administrator_events(subject_user_id, actor_user_id, event_type, reason)
-    values (NEW.user_id, NEW.revoked_by, 'revoked', NEW.reason);
+    values (
+      NEW.user_id,
+      case when NEW.status = 'revoked' then NEW.revoked_by else NEW.granted_by end,
+      case when NEW.status = 'revoked' then 'revoked' else 'granted' end,
+      NEW.reason
+    );
   end if;
   return NEW;
 end;
