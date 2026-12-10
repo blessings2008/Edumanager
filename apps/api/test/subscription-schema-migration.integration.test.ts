@@ -49,7 +49,7 @@ GRANT ALL ON SCHEMA public TO PUBLIC;
 
   assert.equal(runPsql("SELECT count(*) FROM public.billing_plans;").split("\n").at(-1), "3");
   assert.equal(runPsql("SELECT count(*) FROM public.billing_plan_prices;").split("\n").at(-1), "9");
-  assert.equal(runPsql("SELECT count(*) FROM public.billing_features;").split("\n").at(-1), "12");
+  assert.equal(runPsql("SELECT count(*) FROM public.billing_features;").split("\n").at(-1), "13");
   assert.equal(runPsql("SELECT count(*) FROM public.billing_addons;").split("\n").at(-1), "5");
   assert.equal(runPsql("SELECT count(*) FROM public.school_subscriptions;").split("\n").at(-1), "0",
     "The migration must not create a subscription for an existing school.");
