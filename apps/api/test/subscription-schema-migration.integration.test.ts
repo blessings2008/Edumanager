@@ -56,8 +56,8 @@ GRANT ALL ON SCHEMA public TO PUBLIC;
   runPsql(foundationMigration);
   runPsql(subscriptionMigration);
   runPsql(platformAdministratorMigration);
-  runPsql(platformAdminBootstrapMigration);
   runPsql(platformBillingMigration);
+  runPsql(platformAdminBootstrapMigration);
 
   assert.equal(runPsql("SELECT count(*) FROM public.billing_plans;").split("\n").at(-1), "3");
   assert.equal(runPsql("SELECT count(*) FROM public.billing_plan_prices;").split("\n").at(-1), "9");
