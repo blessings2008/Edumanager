@@ -9,7 +9,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, PlatformBillingSubscriptionReader, PlatformBillingSubscriptionAssigner, PlatformBillingAddonAssigner, PlatformBillingSchoolReader, PlatformAdministratorDirectoryReader } from "./persistence/supabase-adapters.js";
+import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, PlatformBillingSubscriptionReader, PlatformBillingSubscriptionAssigner, PlatformBillingAddonAssigner, PlatformBillingSchoolReader, PlatformAdministratorDirectoryReader, PlatformBillingSubscriptionLifecycleAction } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
@@ -28,6 +28,7 @@ export interface ApiDependencies {
   readPlatformBillingSubscriptions?: PlatformBillingSubscriptionReader;
   assignPlatformBillingSubscription?: PlatformBillingSubscriptionAssigner;
   assignPlatformBillingAddon?: PlatformBillingAddonAssigner;
+  transitionPlatformBillingSubscription?: PlatformBillingSubscriptionLifecycleAction;
   readPlatformBillingSchools?: PlatformBillingSchoolReader;
   resolveTenantContext?: TenantContextResolver;
   hasSubscriptionFeature?: (schoolId: string, featureKey: string) => Promise<boolean>;
@@ -560,6 +561,34 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Platform subscription assignment failed");
       return reply.code(422).send({ error: "Unprocessable Entity", message: "The subscription assignment was rejected. Check the school, plan and audit details." });
+    }
+  });
+
+  app.post("/api/v1/platform/billing/subscriptions/:subscriptionId/lifecycle", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const params = request.params as Record<string, unknown>;
+    const body: unknown = request.body;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (typeof params.subscriptionId !== "string" || !uuid.test(params.subscriptionId)
+      || !isRecord(body) || !["suspend","resume","cancel","renew"].includes(String(body.action))
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid lifecycle action and an audit reason of 3–500 characters." });
+    }
+    const transition = dependencies.transitionPlatformBillingSubscription;
+    if (!transition) return reply.code(503).send({ error: "Service Unavailable", message: "Subscription lifecycle controls are not configured." });
+    try {
+      const subscriptionId = await transition({
+        subscriptionId: params.subscriptionId,
+        action: body.action as "suspend" | "resume" | "cancel" | "renew",
+        reason: body.reason.trim(),
+        actorUserId: request.authenticatedPrincipal!.userId,
+      });
+      if (!subscriptionId) return reply.code(422).send({ error: "Unprocessable Entity", message: "The requested subscription transition was rejected." });
+      return { data: { subscriptionId, action: body.action } };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription lifecycle transition failed");
+      return reply.code(422).send({ error: "Unprocessable Entity", message: "The subscription cannot make that transition. Check its current status and period dates." });
     }
   });
 
