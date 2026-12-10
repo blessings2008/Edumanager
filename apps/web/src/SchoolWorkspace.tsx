@@ -340,7 +340,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
     <span className="workspace-eyebrow">SCHOOL REGISTERED SUCCESSFULLY</span>
     <h1>{schoolCreated.name} is ready.</h1>
     <p>Your school has been registered and assigned a unique School ID. Keep it for official school identification; student IDs are simple sequential numbers.</p>
-    <div className="school-number-display"><span>YOUR SCHOOL ID</span><strong>{schoolCreated.schoolIdNumber}</strong><small>Student IDs are assigned in a simple sequence, for example STU-000001, STU-000002 and STU-000003.</small></div>
+    <div className="school-number-display"><span>YOUR SCHOOL ID</span><strong>{schoolCreated.schoolIdNumber}</strong><small>Student IDs follow the format P/001/001: stage code, school code and student sequence.</small></div>
     <button className="workspace-primary onboarding-submit" onClick={() => window.location.reload()}>Continue to school workspace</button>
     <button className="workspace-secondary onboarding-signout" onClick={onSignOut} disabled={signingOut}>Sign out</button>
   </section></main>;
@@ -350,7 +350,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
     <span className="workspace-eyebrow">FIRST-TIME SCHOOL SETUP</span><h1>Let’s register your school.</h1>
     <p>Create a school workspace, or accept an invitation from an existing school. Your account only gets school access after an invitation is accepted or a school is registered.</p>
     <SchoolInvitations session={session} />
-    <div className="school-access-explainer"><strong>Your account is ready — connect it to a school</strong><p>Signed in as {session.user.email}. An EduManager account is not the same as a school membership, so your school records stay private until you join an active school.</p><ul><li>Accept an invitation to join an existing school with the role assigned to you.</li><li>Or register a school below. You will become its school owner.</li><li>Every registered school receives a random School ID. Student IDs are simple sequential numbers and do not contain the School ID.</li></ul></div>
+    <div className="school-access-explainer"><strong>Your account is ready — connect it to a school</strong><p>Signed in as {session.user.email}. An EduManager account is not the same as a school membership, so your school records stay private until you join an active school.</p><ul><li>Accept an invitation to join an existing school with the role assigned to you.</li><li>Or register a school below. You will become its school owner.</li><li>Every registered school receives a random public School ID. Student IDs use the school’s sequential code in the format P/001/001.</li></ul></div>
     {schoolSetupError && <div className="workspace-form-error" role="alert">{schoolSetupError}</div>}
     <form onSubmit={completeInitialSetup}>
       <div className="workspace-form-section"><strong>1. School identity</strong><span>Official details used to identify your institution.</span></div>
