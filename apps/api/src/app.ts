@@ -418,6 +418,9 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid user ID and a reason between 3 and 500 characters." });
     }
+    if (body.userId === request.authenticatedPrincipal!.userId) {
+      return reply.code(409).send({ error: "Conflict", message: "You cannot revoke your own platform administrator access." });
+    }
     const revoke = dependencies.revokePlatformAdministrator;
     if (!revoke) return reply.code(503).send({ error: "Service Unavailable", message: "Platform administrator management is not configured." });
     try {
