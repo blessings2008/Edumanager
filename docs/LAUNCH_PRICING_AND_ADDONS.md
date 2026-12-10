@@ -106,7 +106,7 @@ Migration `20261210080000_platform_administrator_access.sql` adds a global platf
 - Platform administrators can grant or revoke other users through protected server-side API actions; each action requires an actor, reason, and is automatically recorded. Self-revocation is blocked to reduce accidental lockout.
 - Missing configuration or lookup errors fail closed. User-editable metadata and school roles are not accepted as proof of global access.
 
-This establishes the authorization boundary; the platform billing console, audited grant/revoke management workflow, school plan assignment, and live module entitlement enforcement remain subsequent work. The migration does not appoint the founder or any other user and is not applied to production.
+This establishes the authorization boundary. Audited plan and add-on assignment APIs and the restricted platform billing console are implemented in the subsequent billing-controls section. A dedicated grant/revoke management screen and live module entitlement enforcement remain subsequent work. The migration does not appoint the founder or any other user and is not applied to production.
 
 
 ## 9. Controlled subscription feature enforcement
