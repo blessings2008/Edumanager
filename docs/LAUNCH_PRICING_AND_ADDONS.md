@@ -140,3 +140,18 @@ Migration `20261210090000_platform_billing_controls.sql` adds server-only, trans
 - The first administrator cannot use the normal console because no administrator exists yet. The one-time script `scripts/bootstrap-platform-admin.mjs` invokes the serialized database function `platform_bootstrap_first_administrator`. The function takes a transaction-level advisory lock, requires an active application user, refuses to run if any active platform administrator exists, and relies on the audit trigger to record the bootstrap event.
 - Run the script manually only after the Founder explicitly approves the exact target account and reason. It requires `SUPABASE_URL`, `SUPABASE_SECRET_KEY`, `EDUMANAGER_BOOTSTRAP_PLATFORM_ADMIN_USER_ID` and `EDUMANAGER_BOOTSTRAP_PLATFORM_ADMIN_REASON`. Do not put the secret in source control, frontend environment variables or chat. The script has not been run and no administrator has been appointed.
 - The script is a one-time bootstrap path, not an API endpoint. Once the first administrator exists, all subsequent appointments and revocations must use the authenticated, audited administrator console.
+
+
+## Subscription lifecycle controls
+
+Platform administrators can suspend, resume, cancel and renew subscriptions through the protected billing workspace. Each transition is executed by the server-only `platform_transition_school_subscription` RPC, locks the subscription row, validates the current status and appends an immutable `school_subscription_events` record with the actor, reason, prior status and date snapshot.
+
+- Suspension immediately blocks entitlements while preserving the contract and add-on snapshots.
+- Resumption is allowed only for a suspended subscription whose paid/trial period has not elapsed.
+- Cancellation immediately revokes entitlements, stamps `cancelled_at`, and cancels pending/active add-ons.
+- Renewal is allowed for past-due or expired subscriptions, or an active subscription whose recorded period has ended. It extends one term by four months or one annual period by twelve months and records the old/new end dates.
+- Invalid transitions are rejected; browser roles cannot execute the lifecycle RPC.
+- Renewal is a contract-record operation only. It does not create an invoice, collect payment, or confirm settlement.
+- No scheduled job currently marks subscriptions expired automatically; the lifecycle API accepts an explicit expired status only when another trusted process has set it.
+
+Migration: `20261210110000_platform_subscription_lifecycle.sql`.
