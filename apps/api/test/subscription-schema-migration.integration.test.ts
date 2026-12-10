@@ -126,6 +126,9 @@ WHERE n.nspname='public'
   runPsql("SELECT public.platform_bootstrap_first_administrator('b3000000-0000-4000-8000-000000000003','Duplicate first administrator appointment');", true);
   runPsql("INSERT INTO public.users(id,email,full_name,status) VALUES ('b4000000-0000-4000-8000-000000000004','second-bootstrap@example.test','Second User','active');");
   runPsql("SELECT public.platform_bootstrap_first_administrator('b4000000-0000-4000-8000-000000000004','Concurrent second appointment must fail');", true);
+  assert.equal(runPsql("SELECT has_function_privilege('anon','public.platform_bootstrap_first_administrator(uuid,text)','EXECUTE')::text || ':' || has_function_privilege('authenticated','public.platform_bootstrap_first_administrator(uuid,text)','EXECUTE')::text || ':' || has_function_privilege('service_role','public.platform_bootstrap_first_administrator(uuid,text)','EXECUTE')::text;"), "false:false:true",
+    "Only the trusted server role may run the first-admin bootstrap.");
+
   assert.equal(runPsql("SELECT has_table_privilege('anon','public.platform_administrators','SELECT')::text || ':' || has_table_privilege('authenticated','public.platform_administrators','SELECT')::text || ':' || has_table_privilege('service_role','public.platform_administrators','SELECT')::text;"),
     "false:false:true", "Only the trusted server role may inspect global administrator assignments.");
   assert.equal(runPsql("SELECT bool_and(relrowsecurity)::text FROM pg_class WHERE relname IN ('platform_administrators','platform_administrator_events');"),
