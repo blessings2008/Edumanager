@@ -129,3 +129,13 @@ VALUES (
 );
 `, true);
 });
+
+  runPsql(`
+INSERT INTO public.school_subscription_events(school_id,event_type,metadata)
+VALUES ('20000000-0000-4000-8000-000000000001','subscription.test.created','{"source":"integration_test"}');
+`);
+  runPsql(`
+UPDATE public.school_subscription_events
+SET metadata='{"tampered":true}'
+WHERE event_type='subscription.test.created';
+`, true);
