@@ -1,3 +1,51 @@
+test("subscription enforcement denies finance access when the active plan lacks the finance feature", async () => {
+  const schoolId = "d0000000-0000-4000-8000-000000000004";
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  let financeReaderCalled = false;
+  const app = buildApp({ ...config, subscriptionEnforcementEnabled: true }, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    resolveTenantContext: async () => ({
+      userId, schoolId, membershipId: "c0000000-0000-4000-8000-000000000003",
+      role: "school_admin", permissions: ["finance:read"],
+    }),
+    hasSubscriptionFeature: async (requestedSchoolId, featureKey) => {
+      assert.equal(requestedSchoolId, schoolId);
+      assert.equal(featureKey, "finance.fee_management");
+      return false;
+    },
+    readFinanceBalances: async () => { financeReaderCalled = true; return []; },
+  });
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/schools/${schoolId}/finance/invoices`,
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 402);
+    assert.equal(financeReaderCalled, false);
+  } finally { await app.close(); }
+});
+
+test("subscription enforcement fails closed when the entitlement resolver is unavailable", async () => {
+  const schoolId = "d0000000-0000-4000-8000-000000000004";
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  const app = buildApp({ ...config, subscriptionEnforcementEnabled: true }, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    resolveTenantContext: async () => ({
+      userId, schoolId, membershipId: "c0000000-0000-4000-8000-000000000003",
+      role: "school_admin", permissions: ["finance:read"],
+    }),
+  });
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/schools/${schoolId}/finance/invoices`,
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 503);
+  } finally { await app.close(); }
+});
+
 import assert from "node:assert/strict";
 import test from "node:test";
 import { buildApp, type ApiDependencies } from "../src/app.js";
