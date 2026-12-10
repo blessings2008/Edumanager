@@ -118,3 +118,15 @@ The API now has a server-side subscription feature resolver that reads the schoo
 - Entitlement lookup failures fail closed with a service-unavailable response.
 - Enforcement is opt-in through `EDUMANAGER_SUBSCRIPTION_ENFORCEMENT=true`; it remains disabled unless explicitly enabled after production migration and a school-by-school subscription assignment/transition plan.
 - Existing school access is therefore not changed by this code deployment alone.
+
+
+## 10. Platform billing controls API
+
+Migration `20261210090000_platform_billing_controls.sql` adds server-only, transactional procedures for assigning a school plan and assigning an optional add-on.
+
+- `GET /api/v1/platform/billing/subscriptions` lists subscription snapshots and add-ons. Access requires verified authentication and an active global platform-administrator assignment.
+- `POST /api/v1/platform/billing/subscriptions` assigns a plan using the school's current active-student count, the effective plan version and the matching price band. It snapshots the price, billing period, annual discount, implementation fee and any approved waiver. Replacing a current subscription cancels the old record and writes an audit event in the same transaction.
+- `POST /api/v1/platform/billing/subscriptions/:subscriptionId/addons` assigns an available optional add-on. Included add-ons are rejected to prevent double charging. Fixed recurring add-ons follow the subscription's annual or term billing period; annual recurring add-ons receive the 10% discount. SMS assignments require verified provider cost and snapshot provider cost, 20% markup and final unit price.
+- Every assignment requires an authenticated platform administrator actor and a reason. Database functions are executable only by `service_role`; browser roles have no direct billing-table access.
+- The API supports pending, active and trialing subscription states. A trial requires an explicit future end date. A plan assignment requires an active school and at least one active student; student bands above the published price table require a custom quote.
+- These endpoints do not issue invoices, process payments, connect to OneKhusa or charge a school. The platform billing web console and subscription cancellation/renewal workflows remain follow-up work.
