@@ -42,21 +42,21 @@ test("platform access fails closed when global administrator lookup is unavailab
 });
 
 test("platform administrator resolver uses the server-only secret key", async () => {
-  let headers: Headers | null = null;
+  const capturedHeaders: Headers[] = [];
   const resolver = createSupabasePlatformAdministratorResolver({
     url: "https://project.supabase.co",
     publishableKey: "sb_publishable_test_key",
     secretKey: "sb_secret_server_only_test_key",
     fetcher: async (_input, init) => {
-      headers = new Headers(init?.headers);
+      capturedHeaders.push(new Headers(init?.headers));
       return new Response(JSON.stringify([
         { user_id: "a0000000-0000-4000-8000-000000000001", status: "active" },
       ]), { status: 200, headers: { "Content-Type": "application/json" } });
     },
   });
   assert.equal(await resolver("a0000000-0000-4000-8000-000000000001"), true);
-  assert.equal(headers?.get("apikey"), "sb_secret_server_only_test_key");
-  assert.equal(headers?.get("authorization"), "Bearer sb_secret_server_only_test_key");
+  assert.equal(capturedHeaders[0]?.get("apikey"), "sb_secret_server_only_test_key");
+  assert.equal(capturedHeaders[0]?.get("authorization"), "Bearer sb_secret_server_only_test_key");
 });
 
 test("platform administrator resolver refuses to run without a server secret", async () => {
