@@ -271,7 +271,7 @@ revoke all on table
   public.school_subscriptions,
   public.school_subscription_addons,
   public.school_subscription_events
-from public, anon, authenticated;
+from public, anon, authenticated, service_role;
 
 grant select on table
   public.billing_student_bands,
