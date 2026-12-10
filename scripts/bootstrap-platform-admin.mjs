@@ -24,30 +24,12 @@ if (!supabaseUrl || !secretKey || !userId || !reason) {
   };
 
   try {
-    const targetRows = await request("/rest/v1/users?select=id,status,auth_user_id&id=eq." + encodeURIComponent(userId) + "&limit=2");
-    if (!Array.isArray(targetRows) || targetRows.length !== 1 || targetRows[0].status !== "active" || typeof targetRows[0].auth_user_id !== "string") {
-      throw new Error("Target must be one existing, active EduManager application user linked to Supabase Auth.");
-    }
-
-    const activeAdmins = await request("/rest/v1/platform_administrators?select=user_id&status=eq.active&limit=2");
-    if (!Array.isArray(activeAdmins) || activeAdmins.length !== 0) {
-      throw new Error("Bootstrap refused: an active platform administrator already exists. Use the audited administrator console instead.");
-    }
-
-    const inserted = await request("/rest/v1/platform_administrators", {
+    const provisionedUserId = await request("/rest/v1/rpc/platform_bootstrap_first_administrator", {
       method: "POST",
-      headers: { "Content-Type": "application/json", Prefer: "return=representation" },
-      body: JSON.stringify({
-        user_id: userId,
-        status: "active",
-        granted_by: null,
-        granted_at: new Date().toISOString(),
-        revoked_by: null,
-        revoked_at: null,
-        reason: reason.trim(),
-      }),
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ p_user_id: userId, p_reason: reason.trim() }),
     });
-    if (!Array.isArray(inserted) || inserted.length !== 1 || inserted[0].user_id !== userId || inserted[0].status !== "active") {
+    if (provisionedUserId !== userId) {
       throw new Error("Supabase did not confirm the platform administrator assignment.");
     }
     console.log("Initial platform administrator provisioned. The database audit trigger recorded the bootstrap event.");
