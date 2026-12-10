@@ -9,7 +9,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, PlatformBillingSubscriptionReader, PlatformBillingSubscriptionAssigner, PlatformBillingAddonAssigner, PlatformBillingSchoolReader } from "./persistence/supabase-adapters.js";
+import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, PlatformBillingSubscriptionReader, PlatformBillingSubscriptionAssigner, PlatformBillingAddonAssigner, PlatformBillingSchoolReader, PlatformAdministratorDirectoryReader } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
@@ -24,6 +24,7 @@ export interface ApiDependencies {
   isPlatformAdministrator?: (userId: string) => Promise<boolean>;
   grantPlatformAdministrator?: (input: { userId: string; actorUserId: string; reason: string }) => Promise<boolean>;
   revokePlatformAdministrator?: (input: { userId: string; actorUserId: string; reason: string }) => Promise<boolean>;
+  readPlatformAdministratorDirectory?: PlatformAdministratorDirectoryReader;
   readPlatformBillingSubscriptions?: PlatformBillingSubscriptionReader;
   assignPlatformBillingSubscription?: PlatformBillingSubscriptionAssigner;
   assignPlatformBillingAddon?: PlatformBillingAddonAssigner;
@@ -414,6 +415,25 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   app.get("/api/v1/me", { preHandler: requireAuthentication }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     return { userId: request.authenticatedPrincipal!.userId };
+  });
+
+  app.get("/api/v1/platform/administrators", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const query = request.query as Record<string, unknown>;
+    const search = query.search === undefined ? "" : query.search;
+    if (typeof search !== "string" || search.length > 120) {
+      return reply.code(400).send({ error: "Bad Request", message: "Search must be 120 characters or fewer." });
+    }
+    const reader = dependencies.readPlatformAdministratorDirectory;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform administrator directory is not configured." });
+    reply.header("Cache-Control", "no-store");
+    try {
+      return { data: await reader(search) };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform administrator directory failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Platform administrator records are temporarily unavailable." });
+    }
   });
 
   app.post("/api/v1/platform/administrators/grant", {
