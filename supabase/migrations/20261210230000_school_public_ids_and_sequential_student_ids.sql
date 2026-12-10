@@ -329,3 +329,9 @@ revoke all on function private.list_my_school_invitations() from public, anon;
 revoke all on function public.list_my_school_invitations() from public, anon;
 grant execute on function private.list_my_school_invitations() to authenticated;
 grant execute on function public.list_my_school_invitations() to authenticated;
+
+
+-- Remove legacy internal school numbers from historical onboarding audit payloads.
+update public.audit_events
+set metadata = metadata - 'school_number'
+where metadata ? 'school_number';
