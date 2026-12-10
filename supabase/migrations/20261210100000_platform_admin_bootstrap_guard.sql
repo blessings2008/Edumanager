@@ -22,9 +22,9 @@ begin
 
   if not exists (
     select 1 from public.users
-    where id = p_user_id and status = 'active' and auth_user_id is not null
+    where id = p_user_id and status = 'active'
   ) then
-    raise exception 'Target must be an active EduManager user linked to Supabase Auth';
+    raise exception 'Target must be an active EduManager application user';
   end if;
 
   insert into public.platform_administrators (
