@@ -1570,3 +1570,23 @@ test("platform add-on assignment validates SMS provider cost and records actor c
     });
   } finally { await app.close(); }
 });
+
+
+test("platform administrator can load active schools for subscription assignment", async () => {
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  const schools = [{ id: "d0000000-0000-4000-8000-000000000004", name: "Day Star Academy", status: "active", students: [{ count: 120 }] }];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    readPlatformBillingSchools: async () => schools,
+  });
+  try {
+    const response = await app.inject({
+      method: "GET", url: "/api/v1/platform/billing/schools",
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(response.json().data, schools);
+  } finally { await app.close(); }
+});
