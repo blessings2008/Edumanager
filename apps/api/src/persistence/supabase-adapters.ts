@@ -882,7 +882,7 @@ export function createSupabasePlatformAdministratorDirectoryReader(config: Supab
   if (!config.secretKey) throw new Error("Platform administrator directory requires a server-only Supabase secret key.");
   const fetcher = config.fetcher ?? fetch;
   return async (search = "") => {
-    const base = config.url.replace(/\\/$/, "");
+    const base = config.url.replace(/\/$/, "");
     const headers = { apikey: config.secretKey!, Authorization: `Bearer ${config.secretKey!}`, Accept: "application/json" };
     const [appUsersResponse, adminsResponse, eventsResponse, authUsersResponse] = await Promise.all([
       fetcher(new URL("/rest/v1/users?select=id,auth_user_id,status&status=eq.active&order=id.asc&limit=1000", base), { headers, signal: AbortSignal.timeout(8000) }),
