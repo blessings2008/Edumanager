@@ -70,7 +70,15 @@ export default function PlatformBillingWorkspace({ session, onSignOut, signingOu
   useEffect(() => { void loadData(); }, [session.access_token]);
 
   async function submitSubscription(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault(); setBusy(true); setError(""); setNotice("");
+    event.preventDefault();
+    const existing = subscriptions.find((row) => row.school_id === schoolId && ["active", "trialing", "past_due", "suspended"].includes(row.status));
+    const actionText = existing
+      ? `This will cancel the current ${existing.plan_code} subscription for ${schoolName(existing)} and replace it with the selected plan.`
+      : status === "active"
+        ? "This will activate the selected plan immediately and grant its included feature entitlements."
+        : "This will create the selected subscription record with the chosen initial status.";
+    if (!window.confirm(`${actionText} Continue only if the agreement or trial has been approved.`)) return;
+    setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch(`${API_URL}/api/v1/platform/billing/subscriptions`, {
         method: "POST",
