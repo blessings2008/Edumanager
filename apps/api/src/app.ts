@@ -22,6 +22,8 @@ export type ParentPinSetter = (input: { studentIdNumber: string; activationHash:
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
   isPlatformAdministrator?: (userId: string) => Promise<boolean>;
+  grantPlatformAdministrator?: (input: { userId: string; actorUserId: string; reason: string }) => Promise<boolean>;
+  revokePlatformAdministrator?: (input: { userId: string; actorUserId: string; reason: string }) => Promise<boolean>;
   resolveTenantContext?: TenantContextResolver;
   readSchoolProfile?: SchoolProfileReader;
   readSchoolRecords?: SchoolRecordsReader;
@@ -384,6 +386,48 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   app.get("/api/v1/me", { preHandler: requireAuthentication }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     return { userId: request.authenticatedPrincipal!.userId };
+  });
+
+  app.post("/api/v1/platform/administrators/grant", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const body: unknown = request.body;
+    if (!isRecord(body) || typeof body.userId !== "string" || typeof body.reason !== "string"
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.userId)
+      || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid user ID and a reason between 3 and 500 characters." });
+    }
+    const grant = dependencies.grantPlatformAdministrator;
+    if (!grant) return reply.code(503).send({ error: "Service Unavailable", message: "Platform administrator management is not configured." });
+    try {
+      const granted = await grant({ userId: body.userId, actorUserId: request.authenticatedPrincipal!.userId, reason: body.reason.trim() });
+      if (!granted) return reply.code(404).send({ error: "Not Found", message: "The user could not be granted platform administrator access." });
+      return reply.code(200).send({ data: { granted: true } });
+    } catch (error) {
+      request.log.error({ err: error }, "Platform administrator grant failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Platform administrator access could not be granted." });
+    }
+  });
+
+  app.post("/api/v1/platform/administrators/revoke", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const body: unknown = request.body;
+    if (!isRecord(body) || typeof body.userId !== "string" || typeof body.reason !== "string"
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.userId)
+      || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid user ID and a reason between 3 and 500 characters." });
+    }
+    const revoke = dependencies.revokePlatformAdministrator;
+    if (!revoke) return reply.code(503).send({ error: "Service Unavailable", message: "Platform administrator management is not configured." });
+    try {
+      const revoked = await revoke({ userId: body.userId, actorUserId: request.authenticatedPrincipal!.userId, reason: body.reason.trim() });
+      if (!revoked) return reply.code(404).send({ error: "Not Found", message: "No active platform administrator assignment was found for that user." });
+      return reply.code(200).send({ data: { revoked: true } });
+    } catch (error) {
+      request.log.error({ err: error }, "Platform administrator revocation failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Platform administrator access could not be revoked." });
+    }
   });
 
   app.get("/api/v1/platform/access", {
