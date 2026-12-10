@@ -262,6 +262,8 @@ WHERE event_type='subscription.test.created';
   assert.ok(assignedId && /^[0-9a-f-]{36}$/i.test(assignedId));
   assert.equal(runPsql("SELECT plan_code || ':' || student_count_snapshot::text || ':' || base_amount::text || ':' || status FROM public.school_subscriptions WHERE id='" + assignedId + "';").split("\n").at(-1), "basic:2:150000.00:pending",
     "Platform assignment snapshots the current active student count and correct band price.");
+  assert.equal(runPsql("SELECT (ends_at > starts_at)::text FROM public.school_subscriptions WHERE id='" + assignedId + "';").split("\n").at(-1), "true",
+    "Term and annual subscriptions receive a default billing period end date when one is not supplied.");
   assert.equal(runPsql("SELECT event_type FROM public.school_subscription_events WHERE subscription_id='" + assignedId + "' ORDER BY created_at DESC LIMIT 1;").split("\n").at(-1), "subscription.assigned",
     "Subscription assignment records an immutable audit event.");
 
