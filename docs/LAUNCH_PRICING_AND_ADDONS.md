@@ -107,3 +107,14 @@ Migration `20261210080000_platform_administrator_access.sql` adds a global platf
 - Missing configuration or lookup errors fail closed. User-editable metadata and school roles are not accepted as proof of global access.
 
 This establishes the authorization boundary; the platform billing console, audited grant/revoke management workflow, school plan assignment, and live module entitlement enforcement remain subsequent work. The migration does not appoint the founder or any other user and is not applied to production.
+
+
+## 9. Controlled subscription feature enforcement
+
+The API now has a server-side subscription feature resolver that reads the school's current subscription, plan-feature catalogue and active add-ons using the server-only Supabase secret. It evaluates lifecycle dates and trial expiry through the shared entitlement resolver.
+
+- Finance API endpoints require `finance.fee_management` when enforcement is enabled.
+- Schools without an active entitled plan are denied before finance handlers run.
+- Entitlement lookup failures fail closed with a service-unavailable response.
+- Enforcement is opt-in through `EDUMANAGER_SUBSCRIPTION_ENFORCEMENT=true`; it remains disabled unless explicitly enabled after production migration and a school-by-school subscription assignment/transition plan.
+- Existing school access is therefore not changed by this code deployment alone.
