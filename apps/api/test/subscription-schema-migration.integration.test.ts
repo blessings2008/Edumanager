@@ -23,6 +23,9 @@ const platformAdminBootstrapMigration = await readFile(
 const platformBillingMigration = await readFile(
   new URL("../../../supabase/migrations/20261210090000_platform_billing_controls.sql", import.meta.url), "utf8",
 );
+const subscriptionLifecycleMigration = await readFile(
+  new URL("../../../supabase/migrations/20261210110000_platform_subscription_lifecycle.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -58,6 +61,7 @@ GRANT ALL ON SCHEMA public TO PUBLIC;
   runPsql(platformAdministratorMigration);
   runPsql(platformBillingMigration);
   runPsql(platformAdminBootstrapMigration);
+  runPsql(subscriptionLifecycleMigration);
 
   assert.equal(runPsql("SELECT count(*) FROM public.billing_plans;").split("\n").at(-1), "3");
   assert.equal(runPsql("SELECT count(*) FROM public.billing_plan_prices;").split("\n").at(-1), "9");
@@ -268,6 +272,24 @@ WHERE event_type='subscription.test.created';
   const smsAddonId = runPsql("SELECT public.platform_set_subscription_addon('" + assignedId + "','sms_bundle',1,'pending',now(),null,10000,'Integration test: provider cost snapshot','b2000000-0000-4000-8000-000000000001');").split("\n").at(-1);
   assert.equal(runPsql("SELECT unit_amount::text || ':' || provider_cost::text || ':' || markup_percent::text FROM public.school_subscription_addons WHERE id='" + smsAddonId + "';").split("\n").at(-1), "12000.00:10000.00:20.00",
     "SMS add-ons snapshot verified provider cost, final rate and markup.");
+
+  assert.equal(runPsql("SELECT has_function_privilege('anon','public.platform_transition_school_subscription(uuid,text,text,uuid)','EXECUTE')::text || ':' || has_function_privilege('authenticated','public.platform_transition_school_subscription(uuid,text,text,uuid)','EXECUTE')::text || ':' || has_function_privilege('service_role','public.platform_transition_school_subscription(uuid,text,text,uuid)','EXECUTE')::text;"),
+    "false:false:true", "Only the trusted server role can transition subscriptions.");
+
+  runPsql("UPDATE public.school_subscriptions SET status='active',ends_at=now()-interval '1 day' WHERE id='" + assignedId + "';");
+  assert.equal(runPsql("SELECT public.platform_transition_school_subscription('" + assignedId + "','renew','Approved renewal after term end','b2000000-0000-4000-8000-000000000001');").split("\n").at(-1), assignedId,
+    "An ended subscription can be renewed by an authorized server operation.");
+  assert.equal(runPsql("SELECT status || ':' || (ends_at > now())::text FROM public.school_subscriptions WHERE id='" + assignedId + "';").split("\n").at(-1), "active:true",
+    "Renewal activates the subscription and extends its period.");
+  runPsql("SELECT public.platform_transition_school_subscription('" + assignedId + "','suspend','Temporary account review','b2000000-0000-4000-8000-000000000001');");
+  assert.equal(runPsql("SELECT status FROM public.school_subscriptions WHERE id='" + assignedId + "';").split("\n").at(-1), "suspended");
+  runPsql("SELECT public.platform_transition_school_subscription('" + assignedId + "','resume','Review completed','b2000000-0000-4000-8000-000000000001');");
+  assert.equal(runPsql("SELECT status FROM public.school_subscriptions WHERE id='" + assignedId + "';").split("\n").at(-1), "active");
+  runPsql("SELECT public.platform_transition_school_subscription('" + assignedId + "','cancel','School agreement ended','b2000000-0000-4000-8000-000000000001');");
+  assert.equal(runPsql("SELECT status || ':' || (cancelled_at is not null)::text FROM public.school_subscriptions WHERE id='" + assignedId + "';").split("\n").at(-1), "cancelled:true");
+  assert.equal(runPsql("SELECT string_agg(event_type, ',' ORDER BY created_at) FROM public.school_subscription_events WHERE subscription_id='" + assignedId + "' AND event_type like 'subscription.%';").split("\n").at(-1), "subscription.assigned,subscription.addon_assigned,subscription.addon_assigned,subscription.renewed,subscription.suspended,subscription.resumed,subscription.cancelled",
+    "Renewal, suspension, restoration and cancellation are each audited in order.");
+  runPsql("SELECT public.platform_transition_school_subscription('" + assignedId + "','resume','Must reject cancelled subscription','b2000000-0000-4000-8000-000000000001');", true);
 
   runPsql(`
 INSERT INTO public.schools(id,name,slug,status) VALUES
