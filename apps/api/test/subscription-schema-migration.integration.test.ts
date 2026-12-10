@@ -282,7 +282,7 @@ WHERE event_type='subscription.test.created';
   assert.equal(runPsql("SELECT has_function_privilege('anon','public.platform_transition_school_subscription(uuid,text,text,uuid)','EXECUTE')::text || ':' || has_function_privilege('authenticated','public.platform_transition_school_subscription(uuid,text,text,uuid)','EXECUTE')::text || ':' || has_function_privilege('service_role','public.platform_transition_school_subscription(uuid,text,text,uuid)','EXECUTE')::text;"),
     "false:false:true", "Only the trusted server role can transition subscriptions.");
 
-  runPsql("UPDATE public.school_subscriptions SET status='active',ends_at=now()-interval '1 day' WHERE id='" + assignedId + "';");
+  runPsql("UPDATE public.school_subscriptions SET status='active',starts_at=now()-interval '5 months',ends_at=now()-interval '1 day' WHERE id='" + assignedId + "';");
   assert.equal(runPsql("SELECT public.platform_transition_school_subscription('" + assignedId + "','renew','Approved renewal after term end','b2000000-0000-4000-8000-000000000001');").split("\n").at(-1), assignedId,
     "An ended subscription can be renewed by an authorized server operation.");
   assert.equal(runPsql("SELECT status || ':' || (ends_at > now())::text FROM public.school_subscriptions WHERE id='" + assignedId + "';").split("\n").at(-1), "active:true",
