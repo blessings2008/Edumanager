@@ -12,7 +12,7 @@ const foundationMigration = await readFile(
   new URL("../../../supabase/migrations/20261111174756_initial_school_tenancy_foundation.sql", import.meta.url), "utf8",
 );
 const subscriptionMigration = await readFile(
-  new URL("../../../supabase/migrations/20261211090000_subscription_catalogue_and_school_subscriptions.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261210070000_subscription_catalogue_and_school_subscriptions.sql", import.meta.url), "utf8",
 );
 
 function runPsql(sql: string, expectFailure = false): string {
