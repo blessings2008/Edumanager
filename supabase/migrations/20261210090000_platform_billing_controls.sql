@@ -1,0 +1,190 @@
+-- Audited platform billing controls. No school is subscribed by this migration.
+create or replace function public.platform_assign_school_subscription(
+  p_school_id uuid,
+  p_plan_code text,
+  p_billing_period text,
+  p_status text,
+  p_starts_at timestamptz,
+  p_ends_at timestamptz,
+  p_trial_ends_at timestamptz,
+  p_implementation_fee numeric,
+  p_waive_implementation_fee boolean,
+  p_waiver_reason text,
+  p_reason text,
+  p_actor_user_id uuid
+)
+returns uuid
+language plpgsql
+set search_path = ''
+as $function$
+declare
+  v_student_count integer;
+  v_band_code text;
+  v_plan_id uuid;
+  v_plan_version integer;
+  v_amount numeric(14,2);
+  v_subscription_id uuid;
+  v_old_id uuid;
+begin
+  if p_school_id is null or p_actor_user_id is null
+    or p_plan_code not in ('basic','standard','premium')
+    or p_billing_period not in ('term','annual')
+    or p_status not in ('pending','active','trialing')
+    or p_starts_at is null
+    or (p_ends_at is not null and p_ends_at <= p_starts_at)
+    or (p_status = 'trialing' and (p_trial_ends_at is null or p_trial_ends_at <= now()))
+    or (p_status <> 'trialing' and p_trial_ends_at is not null)
+    or p_implementation_fee < 0
+    or p_implementation_fee > 250000
+    or nullif(btrim(p_reason),'') is null
+    or length(p_reason) > 500
+  then
+    raise exception 'Invalid subscription assignment details';
+  end if;
+  if not exists (select 1 from public.schools s where s.id = p_school_id) then
+    raise exception 'School not found';
+  end if;
+  select count(*)::integer into v_student_count
+  from public.students st
+  where st.school_id = p_school_id and st.status = 'active';
+  if v_student_count < 1 then
+    raise exception 'A school must have at least one active student before subscription assignment';
+  end if;
+  select b.code into v_band_code
+  from public.billing_student_bands b
+  where v_student_count >= b.min_students
+    and (b.max_students is null or v_student_count <= b.max_students)
+  limit 1;
+  select p.id, p.version into v_plan_id, v_plan_version
+  from public.billing_plans p
+  where p.code = p_plan_code and p.is_active = true
+    and p.effective_from <= current_date
+    and (p.effective_to is null or p.effective_to >= current_date)
+  order by p.version desc limit 1;
+  if v_plan_id is null then raise exception 'Active plan version not found'; end if;
+  select pp.amount into v_amount
+  from public.billing_plan_prices pp
+  where pp.plan_id = v_plan_id and pp.student_band_code = v_band_code;
+  if v_amount is null then raise exception 'This student band requires a custom quote'; end if;
+
+  select ss.id into v_old_id
+  from public.school_subscriptions ss
+  where ss.school_id = p_school_id and ss.status in ('trialing','active','past_due','suspended')
+  for update;
+  if v_old_id is not null then
+    update public.school_subscriptions
+      set status = 'cancelled', cancelled_at = now()
+      where id = v_old_id;
+    insert into public.school_subscription_events(school_id,subscription_id,actor_user_id,event_type,metadata)
+      values (p_school_id,v_old_id,p_actor_user_id,'subscription.replaced',
+        jsonb_build_object('reason',p_reason,'replacement_plan',p_plan_code));
+  end if;
+
+  insert into public.school_subscriptions(
+    school_id,plan_id,plan_code,plan_version,student_band_code,student_count_snapshot,
+    base_amount,billing_period,annual_discount_percent,implementation_fee,
+    implementation_fee_waived,implementation_fee_waiver_reason,
+    implementation_fee_waived_by,implementation_fee_waived_at,
+    status,starts_at,ends_at,trial_ends_at,created_by
+  ) values (
+    p_school_id,v_plan_id,p_plan_code,v_plan_version,v_band_code,v_student_count,
+    v_amount,p_billing_period,case when p_billing_period='annual' then 10 else 0 end,p_implementation_fee,
+    coalesce(p_waive_implementation_fee,false),
+    case when coalesce(p_waive_implementation_fee,false) then nullif(btrim(p_waiver_reason),'') else null end,
+    case when coalesce(p_waive_implementation_fee,false) then p_actor_user_id else null end,
+    case when coalesce(p_waive_implementation_fee,false) then now() else null end,
+    p_status,p_starts_at,p_ends_at,p_trial_ends_at,p_actor_user_id
+  ) returning id into v_subscription_id;
+
+  insert into public.school_subscription_events(school_id,subscription_id,actor_user_id,event_type,metadata)
+    values (p_school_id,v_subscription_id,p_actor_user_id,'subscription.assigned',
+      jsonb_build_object(
+        'reason',p_reason,'plan_code',p_plan_code,'plan_version',v_plan_version,
+        'student_count',v_student_count,'student_band',v_band_code,
+        'billing_period',p_billing_period,'base_amount',v_amount,
+        'implementation_fee',p_implementation_fee,
+        'implementation_fee_waived',coalesce(p_waive_implementation_fee,false)
+      ));
+  return v_subscription_id;
+end;
+$function$;
+
+create or replace function public.platform_set_subscription_addon(
+  p_subscription_id uuid,
+  p_addon_code text,
+  p_quantity integer,
+  p_status text,
+  p_starts_at timestamptz,
+  p_ends_at timestamptz,
+  p_provider_cost numeric,
+  p_reason text,
+  p_actor_user_id uuid
+)
+returns uuid
+language plpgsql
+set search_path = ''
+as $function$
+declare
+  v_school_id uuid;
+  v_plan_id uuid;
+  v_pricing_model text;
+  v_amount numeric(14,2);
+  v_markup numeric(5,2);
+  v_period text;
+  v_available text;
+  v_addon_id uuid;
+begin
+  if p_subscription_id is null or p_actor_user_id is null
+    or p_addon_code is null or p_quantity < 1 or p_quantity > 100
+    or p_status not in ('pending','active')
+    or p_starts_at is null or (p_ends_at is not null and p_ends_at <= p_starts_at)
+    or nullif(btrim(p_reason),'') is null or length(p_reason) > 500
+  then raise exception 'Invalid add-on assignment details'; end if;
+
+  select ss.school_id,ss.plan_id into v_school_id,v_plan_id
+  from public.school_subscriptions ss
+  where ss.id=p_subscription_id and ss.status in ('pending','active','trialing')
+  for update;
+  if v_school_id is null then raise exception 'Current subscription not found'; end if;
+
+  select a.pricing_model,a.fixed_amount,a.markup_percent,pa.availability
+    into v_pricing_model,v_amount,v_markup,v_available
+  from public.billing_addons a
+  join public.billing_plan_addons pa on pa.addon_code=a.code and pa.plan_id=v_plan_id
+  where a.code=p_addon_code and a.is_active=true;
+  if v_available is null then raise exception 'Add-on is not available for this plan'; end if;
+  if v_available='included' then raise exception 'This add-on is already included in the selected plan'; end if;
+
+  if v_pricing_model='provider_cost_plus_markup' then
+    if p_provider_cost is null or p_provider_cost <= 0 then raise exception 'Verified provider cost is required'; end if;
+    v_amount := null;
+    v_period := 'usage';
+  elsif v_pricing_model='fixed_once' then
+    v_period := 'once';
+  else
+    v_period := 'term';
+  end if;
+
+  insert into public.school_subscription_addons(
+    subscription_id,addon_code,quantity,unit_amount,billing_period,markup_percent,
+    status,starts_at,ends_at
+  ) values (
+    p_subscription_id,p_addon_code,p_quantity,
+    case when v_pricing_model='provider_cost_plus_markup' then null else v_amount end,
+    v_period,case when v_pricing_model='provider_cost_plus_markup' then v_markup else null end,
+    p_status,p_starts_at,p_ends_at
+  ) returning id into v_addon_id;
+
+  insert into public.school_subscription_events(school_id,subscription_id,actor_user_id,event_type,metadata)
+  values (v_school_id,p_subscription_id,p_actor_user_id,'subscription.addon_assigned',
+    jsonb_build_object('addon_id',v_addon_id,'addon_code',p_addon_code,'quantity',p_quantity,
+      'unit_amount',v_amount,'provider_cost',p_provider_cost,'markup_percent',v_markup,
+      'status',p_status,'reason',p_reason));
+  return v_addon_id;
+end;
+$function$;
+
+revoke all on function public.platform_assign_school_subscription(uuid,text,text,text,timestamptz,timestamptz,timestamptz,numeric,boolean,text,text,uuid) from public,anon,authenticated;
+revoke all on function public.platform_set_subscription_addon(uuid,text,integer,text,timestamptz,timestamptz,numeric,text,uuid) from public,anon,authenticated;
+grant execute on function public.platform_assign_school_subscription(uuid,text,text,text,timestamptz,timestamptz,timestamptz,numeric,boolean,text,text,uuid) to service_role;
+grant execute on function public.platform_set_subscription_addon(uuid,text,integer,text,timestamptz,timestamptz,numeric,text,uuid) to service_role;
