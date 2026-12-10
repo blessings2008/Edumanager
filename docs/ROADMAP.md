@@ -176,3 +176,17 @@ Admissions, online exams/CBT, timetables, assignments, library, payroll, transpo
 - [x] Verify the 10,000-record safety ceiling with a one-row probe, accepting exactly 10,000 records and rejecting overflow rather than reporting incomplete totals as complete.
 - [ ] Add a dedicated frontend component-test setup and cover multi-page responses, malformed pages, membership switching and session expiry.
 - [ ] Complete controlled authenticated end-to-end verification; this remains blocked on an authorised test tenant/account and is not a reason to provision production school data.
+
+
+## Verification refresh — 2026-12-10
+
+- [x] Reconcile the production migration/table inventory: 68 applied migrations and 52 public tables were observed on 2026-12-10.
+- [x] Confirm both internal student counter tables now have RLS enabled; the earlier RLS-disabled finding from 2026-12-09 is superseded.
+- [ ] Review 66 authenticated-executable SECURITY DEFINER functions individually, including caller intent, `search_path`, validation, ownership and least-privilege grants.
+- [ ] Review 32 RLS-enabled tables with no policies; preserve the default-deny posture and add only relationship- and role-scoped policies backed by cross-tenant tests.
+- [ ] Reconcile the existing school-specific production records with the Founder-controlled no-provisioning rule before any further production data work.
+- [ ] Complete PR #119 review, including actual frontend entitlement/plan journeys and CI; its own description says the entitlement resolver is not yet connected to live module routes.
+- [ ] Add frontend component and browser-level verification for authentication, school switching, parent portal and finance workflows using a controlled non-production tenant.
+- [ ] Verify the exact Render web/API service deployments and health checks through the correct connected Render account before asserting deployment readiness.
+
+**Release gate:** do not provision a first school or administrator, expose new school data, add broad RLS policies, alter function grants, apply production migrations, or deploy until the relevant security and Founder-approval gates are satisfied.
