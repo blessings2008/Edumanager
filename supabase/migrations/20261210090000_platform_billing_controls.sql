@@ -52,8 +52,8 @@ begin
   then
     raise exception 'Invalid subscription assignment details';
   end if;
-  if not exists (select 1 from public.schools s where s.id = p_school_id) then
-    raise exception 'School not found';
+  if not exists (select 1 from public.schools s where s.id = p_school_id and s.status = 'active') then
+    raise exception 'An active school is required for subscription assignment';
   end if;
   select count(*)::integer into v_student_count
   from public.students st
@@ -139,6 +139,8 @@ declare
   v_school_id uuid;
   v_plan_id uuid;
   v_pricing_model text;
+  v_subscription_period text;
+  v_annual_discount numeric(5,2) := 0;
   v_amount numeric(14,2);
   v_markup numeric(5,2);
   v_period text;
@@ -152,7 +154,7 @@ begin
     or nullif(btrim(p_reason),'') is null or length(p_reason) > 500
   then raise exception 'Invalid add-on assignment details'; end if;
 
-  select ss.school_id,ss.plan_id into v_school_id,v_plan_id
+  select ss.school_id,ss.plan_id,ss.billing_period into v_school_id,v_plan_id,v_subscription_period
   from public.school_subscriptions ss
   where ss.id=p_subscription_id and ss.status in ('pending','active','trialing')
   for update;
@@ -172,16 +174,19 @@ begin
     v_period := 'usage';
   elsif v_pricing_model='fixed_once' then
     v_period := 'once';
+  elsif v_subscription_period='annual' then
+    v_period := 'annual';
+    v_annual_discount := 10;
   else
     v_period := 'term';
   end if;
 
   insert into public.school_subscription_addons(
-    subscription_id,addon_code,quantity,unit_amount,billing_period,markup_percent,provider_cost,
+    subscription_id,addon_code,quantity,unit_amount,billing_period,annual_discount_percent,markup_percent,provider_cost,
     status,starts_at,ends_at
   ) values (
     p_subscription_id,p_addon_code,p_quantity,v_amount,
-    v_period,case when v_pricing_model='provider_cost_plus_markup' then v_markup else null end,
+    v_period,v_annual_discount,case when v_pricing_model='provider_cost_plus_markup' then v_markup else null end,
     case when v_pricing_model='provider_cost_plus_markup' then p_provider_cost else null end,
     p_status,p_starts_at,p_ends_at
   ) returning id into v_addon_id;
