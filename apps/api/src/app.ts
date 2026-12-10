@@ -9,7 +9,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, PlatformBillingSubscriptionReader, PlatformBillingSubscriptionAssigner, PlatformBillingAddonAssigner, PlatformBillingSchoolReader, PlatformAdministratorDirectoryReader, PlatformBillingSubscriptionLifecycleAction } from "./persistence/supabase-adapters.js";
+import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, PlatformBillingSubscriptionReader, PlatformBillingSubscriptionAssigner, PlatformBillingAddonAssigner, PlatformBillingSchoolReader, PlatformAdministratorDirectoryReader, PlatformBillingSubscriptionLifecycleAction, PlatformBillingHistoryReader, PlatformBillingExpiryProcessor } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
@@ -29,6 +29,8 @@ export interface ApiDependencies {
   assignPlatformBillingSubscription?: PlatformBillingSubscriptionAssigner;
   assignPlatformBillingAddon?: PlatformBillingAddonAssigner;
   transitionPlatformBillingSubscription?: PlatformBillingSubscriptionLifecycleAction;
+  readPlatformBillingHistory?: PlatformBillingHistoryReader;
+  processPlatformBillingExpiry?: PlatformBillingExpiryProcessor;
   readPlatformBillingSchools?: PlatformBillingSchoolReader;
   resolveTenantContext?: TenantContextResolver;
   hasSubscriptionFeature?: (schoolId: string, featureKey: string) => Promise<boolean>;
@@ -514,6 +516,47 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Platform billing subscription list failed");
       return reply.code(503).send({ error: "Service Unavailable", message: "Subscription records are temporarily unavailable." });
+    }
+  });
+
+  app.get("/api/v1/platform/billing/history", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const query = request.query as Record<string, unknown>;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const schoolId = typeof query.schoolId === "string" ? query.schoolId : "";
+    const subscriptionId = typeof query.subscriptionId === "string" ? query.subscriptionId : undefined;
+    const limit = query.limit === undefined ? 50 : Number(query.limit);
+    const offset = query.offset === undefined ? 0 : Number(query.offset);
+    if (!uuid.test(schoolId) || (subscriptionId !== undefined && !uuid.test(subscriptionId))
+      || !Number.isInteger(limit) || limit < 1 || limit > 100
+      || !Number.isInteger(offset) || offset < 0) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid school ID, optional subscription ID, and valid pagination are required." });
+    }
+    const reader = dependencies.readPlatformBillingHistory;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing history is not configured." });
+    reply.header("Cache-Control", "no-store");
+    try {
+      const data = await reader({ schoolId, ...(subscriptionId ? { subscriptionId } : {}), limit, offset });
+      return { data, pagination: { limit, offset, count: data.length } };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform billing history read failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Billing history is temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/platform/billing/subscriptions/expire-due", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const processor = dependencies.processPlatformBillingExpiry;
+    if (!processor) return reply.code(503).send({ error: "Service Unavailable", message: "Subscription expiry processing is not configured." });
+    reply.header("Cache-Control", "no-store");
+    try {
+      const expiredCount = await processor();
+      return { data: { expiredCount } };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription expiry processing failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Due subscriptions could not be processed." });
     }
   });
 
