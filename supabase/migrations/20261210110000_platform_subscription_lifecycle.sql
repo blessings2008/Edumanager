@@ -35,9 +35,6 @@ begin
       raise exception 'Only active, trialing or past-due subscriptions can be suspended';
     end if;
     update public.school_subscriptions set status='suspended' where id=p_subscription_id;
-    update public.school_subscription_addons
-      set status='pending'
-      where subscription_id=p_subscription_id and status='active';
     v_event_type := 'subscription.suspended';
 
   elsif p_action = 'resume' then
@@ -50,10 +47,6 @@ begin
     update public.school_subscriptions
       set status='active'
       where id=p_subscription_id;
-    update public.school_subscription_addons
-      set status='active'
-      where subscription_id=p_subscription_id and status='pending'
-        and starts_at <= now() and (ends_at is null or ends_at > now());
     v_event_type := 'subscription.resumed';
 
   elsif p_action = 'cancel' then
