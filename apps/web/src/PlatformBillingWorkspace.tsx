@@ -15,6 +15,8 @@ type Subscription = {
   school_subscription_addons?: Array<{ id: string; addon_code: string; status: string; total_amount: number | null }>;
 };
 type Props = { session: Session; onSignOut: () => void; signingOut: boolean };
+type AdminUser = { userId: string; email: string; displayName: string; accountStatus: string; platformStatus: string; grantedAt: string | null; reason: string | null };
+type AdminEvent = { id: string; subject_user_id: string; actor_user_id: string | null; event_type: string; reason: string; created_at: string };
 const money = (value: number | null | undefined) => value == null ? "Usage-priced" : new Intl.NumberFormat("en-MW", { style: "currency", currency: "MWK", maximumFractionDigits: 0 }).format(value);
 const today = () => new Date().toISOString().slice(0, 10);
 const isoDate = (value: string) => new Date(value + "T00:00:00.000Z").toISOString();
@@ -44,6 +46,12 @@ export default function PlatformBillingWorkspace({ session, onSignOut, signingOu
   const [addonStartsAt, setAddonStartsAt] = useState(today());
   const [providerCost, setProviderCost] = useState("");
   const [addonReason, setAddonReason] = useState("");
+  const [adminUsers, setAdminUsers] = useState<AdminUser[]>([]);
+  const [adminEvents, setAdminEvents] = useState<AdminEvent[]>([]);
+  const [adminSearch, setAdminSearch] = useState("");
+  const [adminTarget, setAdminTarget] = useState("");
+  const [adminReason, setAdminReason] = useState("");
+  const [adminBusy, setAdminBusy] = useState(false);
 
   const activeSchools = useMemo(() => schools.filter((school) => school.status === "active"), [schools]);
 
@@ -67,8 +75,32 @@ export default function PlatformBillingWorkspace({ session, onSignOut, signingOu
     } finally { setLoading(false); }
   }
 
-  useEffect(() => { void loadData(); }, [session.access_token]);
+  useEffect(() => { void loadData(); void loadAdministrators("").catch((e) => setError(e instanceof Error ? e.message : "Administrator directory unavailable.")); }, [session.access_token]);
 
+  async function loadAdministrators(search = adminSearch) {
+    const response = await fetch(API_URL + "/api/v1/platform/administrators?search=" + encodeURIComponent(search), { headers: { Authorization: "Bearer " + session.access_token }, cache: "no-store" });
+    if (!response.ok) throw new Error("Platform administrator records could not be loaded.");
+    const body = await response.json() as { data?: { users?: AdminUser[]; events?: AdminEvent[] } };
+    if (!Array.isArray(body.data?.users) || !Array.isArray(body.data?.events)) throw new Error("The administrator directory response was incomplete.");
+    setAdminUsers(body.data.users); setAdminEvents(body.data.events);
+  }
+
+  async function changeAdministratorAccess(action: "grant" | "revoke", userId: string) {
+    const target = adminUsers.find((user) => user.userId === userId);
+    if (!target) return;
+    const label = target.email || target.userId;
+    const prompt = action === "grant" ? "Grant global platform administrator access to " + label + "?" : "Revoke global platform administrator access from " + label + "? Access will be removed immediately."; 
+    if (!window.confirm(prompt)) return;
+    setAdminBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(API_URL + "/api/v1/platform/administrators/" + action, { method: "POST", headers: { Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" }, body: JSON.stringify({ userId, reason: adminReason }) });
+      const body = await response.json() as { message?: string };
+      if (!response.ok) throw new Error(body.message || "Administrator access update failed.");
+      setNotice("Platform administrator access " + (action === "grant" ? "granted" : "revoked") + " for " + label + ".");
+      setAdminReason(""); setAdminTarget(""); await loadAdministrators();
+    } catch (e) { setError(e instanceof Error ? e.message : "Administrator access update failed."); }
+    finally { setAdminBusy(false); }
+  }
   async function submitSubscription(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const existing = subscriptions.find((row) => row.school_id === schoolId && ["active", "trialing", "past_due", "suspended"].includes(row.status));
@@ -163,6 +195,25 @@ export default function PlatformBillingWorkspace({ session, onSignOut, signingOu
         </form>
         <p className="platform-caution">SMS price is calculated from verified provider cost plus the configured 20% markup. Fixed recurring add-ons follow annual discount rules.</p>
       </article>
+    </section>
+    <section className="platform-panel platform-admin-panel">
+      <div className="platform-panel-heading"><span className="platform-panel-icon"><ShieldCheck size={18}/></span><div><h2>Platform administrator access</h2><p>Grant or revoke global access for verified EduManager accounts. Changes are audited.</p></div></div>
+      <form className="platform-admin-search" onSubmit={(event) => { event.preventDefault(); void loadAdministrators().catch((e) => setError(e instanceof Error ? e.message : "Search failed.")); }}>
+        <input aria-label="Search accounts" value={adminSearch} onChange={(e) => setAdminSearch(e.target.value)} placeholder="Search by name, email or exact user ID"/>
+        <button type="submit" disabled={adminBusy}>Search accounts</button>
+      </form>
+      <div className="platform-admin-action">
+        <label>Selected account<select value={adminTarget} onChange={(e) => setAdminTarget(e.target.value)}><option value="">Choose an account</option>{adminUsers.map((user) => <option key={user.userId} value={user.userId}>{user.email || user.userId} · {user.platformStatus}</option>)}</select></label>
+        <label>Reason for access change<input value={adminReason} onChange={(e) => setAdminReason(e.target.value)} minLength={3} maxLength={500} placeholder="Approval reference and business reason"/></label>
+        <div className="platform-admin-buttons">
+          <button type="button" disabled={adminBusy || !adminTarget || adminReason.trim().length < 3 || adminUsers.find((u) => u.userId === adminTarget)?.platformStatus === "active"} onClick={() => void changeAdministratorAccess("grant", adminTarget)}>Grant administrator</button>
+          <button type="button" className="platform-danger-button" disabled={adminBusy || !adminTarget || adminReason.trim().length < 3 || adminUsers.find((u) => u.userId === adminTarget)?.platformStatus !== "active" || adminTarget === session.user.id} onClick={() => void changeAdministratorAccess("revoke", adminTarget)}>Revoke administrator</button>
+        </div>
+      </div>
+      <div className="platform-table-wrap"><table><thead><tr><th>ACCOUNT</th><th>USER ID</th><th>PLATFORM ACCESS</th><th>GRANTED</th></tr></thead><tbody>{adminUsers.map((user) => <tr key={user.userId}><td><strong>{user.displayName || "Unnamed account"}</strong><small>{user.email || "No email returned"}</small></td><td><small>{user.userId}</small></td><td><span className={"platform-status " + (user.platformStatus === "active" ? "active" : user.platformStatus === "revoked" ? "suspended" : "")}>{user.platformStatus.replace("_", " ")}</span></td><td>{user.grantedAt ? new Date(user.grantedAt).toLocaleDateString() : "—"}</td></tr>)}</tbody></table></div>
+      <div className="platform-audit-heading"><h3>Recent administrator audit events</h3><span>Latest 100</span></div>
+      {adminEvents.length ? <div className="platform-audit-list">{adminEvents.slice(0, 30).map((event) => <article key={event.id}><span className={"platform-audit-dot " + event.event_type}/><div><strong>{event.event_type === "granted" ? "Administrator access granted" : "Administrator access revoked"}</strong><small>Account {event.subject_user_id} · Actor {event.actor_user_id || "system/bootstrap"}</small><p>{event.reason}</p></div><time>{new Date(event.created_at).toLocaleString()}</time></article>)}</div> : <div className="platform-empty">No administrator access changes have been recorded.</div>}
+      <p className="platform-caution">For safety, this screen cannot revoke your own administrator access. The first platform administrator must be provisioned separately through the documented one-time bootstrap procedure.</p>
     </section>
     <section className="platform-panel platform-subscriptions-panel">
       <div className="platform-panel-heading"><span className="platform-panel-icon"><CircleDollarSign size={18}/></span><div><h2>Subscription register</h2><p>Server-loaded contract and add-on snapshots. Select refresh after a change.</p></div></div>
