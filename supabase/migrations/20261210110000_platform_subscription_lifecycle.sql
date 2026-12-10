@@ -73,9 +73,13 @@ begin
     if v_subscription.status not in ('active','past_due','expired','suspended') then
       raise exception 'Only active, past-due, expired or period-ended suspended subscriptions can be renewed';
     end if;
-    if v_subscription.status='suspended'
-      and (v_subscription.ends_at is null or v_subscription.ends_at > now()) then
-      raise exception 'A suspended subscription can only be renewed after its period ends';
+    if v_subscription.status='suspended' and (
+      (v_subscription.suspended_from_status='trialing'
+        and (v_subscription.trial_ends_at is null or v_subscription.trial_ends_at > now()))
+      or (v_subscription.suspended_from_status is distinct from 'trialing'
+        and (v_subscription.ends_at is null or v_subscription.ends_at > now()))
+    ) then
+      raise exception 'A suspended subscription can only be renewed after its paid or trial period ends';
     end if;
     if v_subscription.status='active'
       and v_subscription.ends_at is not null
