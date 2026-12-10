@@ -1,4 +1,14 @@
 -- Audited platform billing controls. No school is subscribed by this migration.
+alter table public.school_subscription_addons
+  add column provider_cost numeric(14,2) check (provider_cost is null or provider_cost >= 0);
+alter table public.school_subscription_addons
+  drop constraint school_subscription_addons_price_shape;
+alter table public.school_subscription_addons
+  add constraint school_subscription_addons_price_shape check (
+    (unit_amount is not null and markup_percent is null and provider_cost is null)
+    or (unit_amount is not null and markup_percent is not null and provider_cost is not null)
+  );
+
 create or replace function public.platform_assign_school_subscription(
   p_school_id uuid,
   p_plan_code text,
@@ -26,8 +36,9 @@ declare
   v_subscription_id uuid;
   v_old_id uuid;
 begin
-  if p_school_id is null or p_actor_user_id is null
-    or p_plan_code not in ('basic','standard','premium')
+  if p_school_id is null or p_actor_user_id is null or p_plan_code is null
+    or p_billing_period is null or p_status is null or p_implementation_fee is null
+    or p_reason is null or p_plan_code not in ('basic','standard','premium')
     or p_billing_period not in ('term','annual')
     or p_status not in ('pending','active','trialing')
     or p_starts_at is null
@@ -135,8 +146,8 @@ declare
   v_addon_id uuid;
 begin
   if p_subscription_id is null or p_actor_user_id is null
-    or p_addon_code is null or p_quantity < 1 or p_quantity > 100
-    or p_status not in ('pending','active')
+    or p_addon_code is null or p_quantity is null or p_quantity < 1 or p_quantity > 100
+    or p_status is null or p_status not in ('pending','active')
     or p_starts_at is null or (p_ends_at is not null and p_ends_at <= p_starts_at)
     or nullif(btrim(p_reason),'') is null or length(p_reason) > 500
   then raise exception 'Invalid add-on assignment details'; end if;
@@ -157,7 +168,7 @@ begin
 
   if v_pricing_model='provider_cost_plus_markup' then
     if p_provider_cost is null or p_provider_cost <= 0 then raise exception 'Verified provider cost is required'; end if;
-    v_amount := null;
+    v_amount := round(p_provider_cost * (1 + v_markup / 100), 2);
     v_period := 'usage';
   elsif v_pricing_model='fixed_once' then
     v_period := 'once';
@@ -166,12 +177,12 @@ begin
   end if;
 
   insert into public.school_subscription_addons(
-    subscription_id,addon_code,quantity,unit_amount,billing_period,markup_percent,
+    subscription_id,addon_code,quantity,unit_amount,billing_period,markup_percent,provider_cost,
     status,starts_at,ends_at
   ) values (
-    p_subscription_id,p_addon_code,p_quantity,
-    case when v_pricing_model='provider_cost_plus_markup' then null else v_amount end,
+    p_subscription_id,p_addon_code,p_quantity,v_amount,
     v_period,case when v_pricing_model='provider_cost_plus_markup' then v_markup else null end,
+    case when v_pricing_model='provider_cost_plus_markup' then p_provider_cost else null end,
     p_status,p_starts_at,p_ends_at
   ) returning id into v_addon_id;
 
