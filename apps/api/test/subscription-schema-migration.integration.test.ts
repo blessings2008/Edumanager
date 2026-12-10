@@ -129,7 +129,6 @@ VALUES (
   'standard',1,'up_to_200',120,220000,'trialing',now()
 );
 `, true);
-});
 
   runPsql(`
 INSERT INTO public.school_subscription_events(school_id,event_type,metadata)
@@ -140,3 +139,4 @@ UPDATE public.school_subscription_events
 SET metadata='{"tampered":true}'
 WHERE event_type='subscription.test.created';
 `, true);
+});
