@@ -17,6 +17,9 @@ const subscriptionMigration = await readFile(
 const platformAdministratorMigration = await readFile(
   new URL("../../../supabase/migrations/20261210080000_platform_administrator_access.sql", import.meta.url), "utf8",
 );
+const platformAdminBootstrapMigration = await readFile(
+  new URL("../../../supabase/migrations/20261210100000_platform_admin_bootstrap_guard.sql", import.meta.url), "utf8",
+);
 const platformBillingMigration = await readFile(
   new URL("../../../supabase/migrations/20261210090000_platform_billing_controls.sql", import.meta.url), "utf8",
 );
@@ -53,6 +56,7 @@ GRANT ALL ON SCHEMA public TO PUBLIC;
   runPsql(foundationMigration);
   runPsql(subscriptionMigration);
   runPsql(platformAdministratorMigration);
+  runPsql(platformAdminBootstrapMigration);
   runPsql(platformBillingMigration);
 
   assert.equal(runPsql("SELECT count(*) FROM public.billing_plans;").split("\n").at(-1), "3");
@@ -61,6 +65,14 @@ GRANT ALL ON SCHEMA public TO PUBLIC;
   assert.equal(runPsql("SELECT count(*) FROM public.billing_addons;").split("\n").at(-1), "5");
   assert.equal(runPsql("SELECT count(*) FROM public.school_subscriptions;").split("\n").at(-1), "0",
     "The migration must not create a subscription for an existing school.");
+
+  runPsql("INSERT INTO public.users(id,email,full_name,status) VALUES ('b3000000-0000-4000-8000-000000000003','bootstrap@example.test','Bootstrap User','active');");
+  assert.equal(runPsql("SELECT public.platform_bootstrap_first_administrator('b3000000-0000-4000-8000-000000000003','Approved first administrator appointment');").split("\n").at(-1), "b3000000-0000-4000-8000-000000000003");
+  assert.equal(runPsql("SELECT count(*) FROM public.platform_administrator_events WHERE subject_user_id='b3000000-0000-4000-8000-000000000003' AND event_type='granted' AND actor_user_id IS NULL;").split("\n").at(-1), "1",
+    "The first-admin bootstrap must create an immutable audit event with a bootstrap actor.");
+  runPsql("SELECT public.platform_bootstrap_first_administrator('b3000000-0000-4000-8000-000000000003','Duplicate first administrator appointment');", true);
+  runPsql("INSERT INTO public.users(id,email,full_name,status) VALUES ('b4000000-0000-4000-8000-000000000004','second-bootstrap@example.test','Second User','active');");
+  runPsql("SELECT public.platform_bootstrap_first_administrator('b4000000-0000-4000-8000-000000000004','Concurrent second appointment must fail');", true);
 
   const parentPortal = runPsql(`
 SELECT p.code || ':' || a.availability
