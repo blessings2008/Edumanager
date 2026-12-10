@@ -311,6 +311,11 @@ WHERE event_type='subscription.test.created';
   assert.equal(runPsql("SELECT public.platform_expire_due_school_subscriptions();").split("\n").at(-1), "0",
     "Expiry processing is idempotent.");
 
+  runPsql("UPDATE public.school_subscriptions SET status='suspended',suspended_from_status='trialing',ends_at=null,trial_ends_at=now()-interval '1 day' WHERE id='" + assignedId + "';");
+  assert.equal(runPsql("SELECT public.platform_expire_due_school_subscriptions();").split("\n").at(-1), "1",
+    "A suspended trial expires at its trial end date even when its paid-period end date is null.");
+  assert.equal(runPsql("SELECT status FROM public.school_subscriptions WHERE id='" + assignedId + "';").split("\n").at(-1), "expired");
+
   runPsql(`
 INSERT INTO public.schools(id,name,slug,status) VALUES
   ('20000000-0000-4000-8000-000000000002','Waiver School 2','waiver-school-2','active'),
