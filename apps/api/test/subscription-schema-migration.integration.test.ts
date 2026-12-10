@@ -26,6 +26,9 @@ const platformBillingMigration = await readFile(
 const subscriptionLifecycleMigration = await readFile(
   new URL("../../../supabase/migrations/20261210110000_platform_subscription_lifecycle.sql", import.meta.url), "utf8",
 );
+const subscriptionExpiryMigration = await readFile(
+  new URL("../../../supabase/migrations/20261210120000_subscription_expiry_and_history.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -62,6 +65,7 @@ GRANT ALL ON SCHEMA public TO PUBLIC;
   runPsql(platformBillingMigration);
   runPsql(platformAdminBootstrapMigration);
   runPsql(subscriptionLifecycleMigration);
+  runPsql(subscriptionExpiryMigration);
 
   assert.equal(runPsql("SELECT count(*) FROM public.billing_plans;").split("\n").at(-1), "3");
   assert.equal(runPsql("SELECT count(*) FROM public.billing_plan_prices;").split("\n").at(-1), "9");
@@ -292,6 +296,20 @@ WHERE event_type='subscription.test.created';
   assert.equal(runPsql("SELECT string_agg(event_type, ',' ORDER BY created_at) FROM public.school_subscription_events WHERE subscription_id='" + assignedId + "' AND event_type like 'subscription.%';").split("\n").at(-1), "subscription.assigned,subscription.addon_assigned,subscription.addon_assigned,subscription.renewed,subscription.suspended,subscription.resumed,subscription.cancelled",
     "Renewal, suspension, restoration and cancellation are each audited in order.");
   runPsql("SELECT public.platform_transition_school_subscription('" + assignedId + "','resume','Must reject cancelled subscription','b2000000-0000-4000-8000-000000000001');", true);
+
+  assert.equal(runPsql("SELECT has_function_privilege('anon','public.platform_expire_due_school_subscriptions()','EXECUTE')::text || ':' || has_function_privilege('authenticated','public.platform_expire_due_school_subscriptions()','EXECUTE')::text || ':' || has_function_privilege('service_role','public.platform_expire_due_school_subscriptions()','EXECUTE')::text;"),
+    "false:false:true", "Only the trusted server role can run subscription expiry.");
+  runPsql("UPDATE public.school_subscriptions SET status='active',cancelled_at=null,ends_at=now()-interval '1 day' WHERE id='" + assignedId + "';");
+  runPsql("UPDATE public.school_subscription_addons SET status='active' WHERE subscription_id='" + assignedId + "';");
+  assert.equal(runPsql("SELECT public.platform_expire_due_school_subscriptions();").split("\\n").at(-1), "1",
+    "The expiry processor moves due subscriptions to expired.");
+  assert.equal(runPsql("SELECT status FROM public.school_subscriptions WHERE id='" + assignedId + "';").split("\\n").at(-1), "expired");
+  assert.equal(runPsql("SELECT bool_and(status='expired')::text FROM public.school_subscription_addons WHERE subscription_id='" + assignedId + "';").split("\\n").at(-1), "true",
+    "Expiry closes active add-ons with the parent subscription.");
+  assert.equal(runPsql("SELECT event_type || ':' || actor_user_id::text FROM public.school_subscription_events WHERE subscription_id='" + assignedId + "' AND event_type='subscription.expired';").split("\\n").at(-1), "subscription.expired:",
+    "System expiry is recorded with a null human actor.");
+  assert.equal(runPsql("SELECT public.platform_expire_due_school_subscriptions();").split("\\n").at(-1), "0",
+    "Expiry processing is idempotent.");
 
   runPsql(`
 INSERT INTO public.schools(id,name,slug,status) VALUES
