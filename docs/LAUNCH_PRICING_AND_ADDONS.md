@@ -92,3 +92,16 @@ Migration `20261210070000_subscription_catalogue_and_school_subscriptions.sql` a
 - School-scoped subscription lifecycle audit events.
 
 The migration seeds only the global catalogue. It creates **zero** school subscriptions. All billing tables have RLS enabled; browser roles receive no direct table privileges. The trusted server role can read the catalogue and manage subscription records, but cannot modify the catalogue. Subscription audit events are immutable. No subscription mutation API or payment integration is enabled by this schema migration.\n\nThe API also contains a fail-closed entitlement resolver at `apps/api/src/domain/subscription-entitlements.ts`. It grants feature keys only for an in-date active subscription or unexpired trial, then adds features from active add-ons. It deliberately does not replace school membership or staff-permission checks, and it is not yet wired into live module routes.
+
+
+## 8. Global platform administrator boundary
+
+Migration `20261210080000_platform_administrator_access.sql` adds a global platform-administrator assignment table and append-only grant/revocation audit events. This permission is independent of school membership and school roles.
+
+- No administrator is automatically seeded. A verified user must be explicitly granted the role through an approved provisioning process.
+- The assignment and audit tables have RLS enabled and no browser-role grants.
+- Only the server-side Supabase secret key can resolve active platform-administrator assignments.
+- The API exposes `GET /api/v1/platform/access`, which requires a verified authenticated identity and an active global assignment. School owners and staff receive a denial unless separately appointed.
+- Missing configuration or lookup errors fail closed. User-editable metadata and school roles are not accepted as proof of global access.
+
+This establishes the authorization boundary; the platform billing console, audited grant/revoke management workflow, school plan assignment, and live module entitlement enforcement remain subsequent work. The migration does not appoint the founder or any other user and is not applied to production.
