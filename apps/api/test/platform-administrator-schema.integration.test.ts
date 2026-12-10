@@ -52,8 +52,17 @@ GRANT ALL ON SCHEMA public TO PUBLIC;
   runPsql(`
 INSERT INTO public.users(id,email,full_name)
 VALUES ('b2000000-0000-4000-8000-000000000001','platform-admin-test@example.test','Platform Admin Test');
-INSERT INTO public.platform_administrator_events(subject_user_id,event_type,reason)
-VALUES ('b2000000-0000-4000-8000-000000000001','granted','Approved global platform administrator grant');
+INSERT INTO public.platform_administrators(user_id,granted_by,reason)
+VALUES ('b2000000-0000-4000-8000-000000000001','b2000000-0000-4000-8000-000000000001','Approved global platform administrator grant');
 `);
+  assert.equal(runPsql("SELECT event_type FROM public.platform_administrator_events;"), "granted",
+    "Administrator grants must automatically create an audit event.");
+  runPsql(`
+UPDATE public.platform_administrators
+SET status='revoked', revoked_by='b2000000-0000-4000-8000-000000000001', revoked_at=now()
+WHERE user_id='b2000000-0000-4000-8000-000000000001';
+`);
+  assert.equal(runPsql("SELECT string_agg(event_type, ',' ORDER BY created_at) FROM public.platform_administrator_events;"), "granted,revoked",
+    "Administrator revocations must automatically create an audit event.");
   runPsql("UPDATE public.platform_administrator_events SET reason='tampered' WHERE event_type='granted';", true);
 });
