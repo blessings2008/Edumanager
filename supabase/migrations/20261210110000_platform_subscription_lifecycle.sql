@@ -15,7 +15,7 @@ declare
   v_new_end timestamptz;
   v_event_type text;
 begin
-  if p_subscription_id is null or p_actor_user_id is null
+  if p_subscription_id is null or p_actor_user_id is null or p_action is null
     or p_action not in ('suspend','resume','cancel','renew')
     or nullif(btrim(p_reason),'') is null
     or length(p_reason) > 500
