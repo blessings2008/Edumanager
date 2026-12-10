@@ -99,6 +99,41 @@ export function createSupabaseAuthenticationAdapter(config: SupabaseAdapterConfi
   };
 }
 
+/**
+ * Global platform administrator lookup uses the server-only secret key.
+ * The caller's Supabase Auth identity is verified before this resolver runs.
+ * School roles and user-editable JWT metadata are never consulted.
+ */
+export function createSupabasePlatformAdministratorResolver(config: SupabaseAdapterConfig): (userId: string) => Promise<boolean> {
+  if (!config.secretKey) {
+    return async () => { throw new Error("Platform administrator lookup requires a server-only Supabase secret key."); };
+  }
+  const base = config.url.replace(/\/$/, "");
+  const fetcher = config.fetcher ?? fetch;
+  return async (userId) => {
+    if (!isUuid(userId)) return false;
+    const params = new URLSearchParams({
+      select: "user_id,status",
+      user_id: `eq.${userId}`,
+      status: "eq.active",
+      limit: "2",
+    });
+    const response = await fetcher(new URL(`/rest/v1/platform_administrators?${params.toString()}`, base), {
+      method: "GET",
+      headers: {
+        apikey: config.secretKey!,
+        Authorization: `Bearer ${config.secretKey!}`,
+        Accept: "application/json",
+      },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error("Platform administrator lookup failed.");
+    const rows: unknown = await response.json();
+    return Array.isArray(rows) && rows.length === 1 && isRecord(rows[0])
+      && rows[0].user_id === userId && rows[0].status === "active";
+  };
+}
+
 /** Membership and school state are resolved from persisted rows, under RLS. */
 export function createSupabaseTenantContextResolver(config: SupabaseAdapterConfig): TenantContextResolver {
   const api = createDataApi(config);
