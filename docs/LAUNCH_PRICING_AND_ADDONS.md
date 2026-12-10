@@ -153,6 +153,20 @@ Platform administrators can suspend, resume, cancel and renew subscriptions thro
 - Renewal is allowed for past-due or expired subscriptions, or an active subscription whose recorded period has ended. It extends one term by four months or one annual period by twelve months and records the old/new end dates.
 - Invalid transitions are rejected; browser roles cannot execute the lifecycle RPC.
 - Renewal is a contract-record operation only. It does not create an invoice, collect payment, or confirm settlement.
-- No scheduled job currently marks subscriptions expired automatically; the lifecycle API accepts an explicit expired status only when another trusted process has set it.
+- Migration `20261210120000_subscription_expiry_and_history.sql` adds a server-only, idempotent expiry processor. Supabase projects with `pg_cron` installed schedule it daily; platform administrators can also trigger a run from the billing workspace. Expiry events use a null actor to distinguish system automation from a human decision.
 
 Migration: `20261210110000_platform_subscription_lifecycle.sql`.
+
+
+## Billing history and expiry processing
+
+Migration `20261210120000_subscription_expiry_and_history.sql` adds a server-only expiry processor that:
+- Expires trials at their trial end date and active, past-due or suspended subscriptions at their paid period end date.
+- Marks pending/active add-ons expired when the parent subscription expires.
+- Appends an immutable `subscription.expired` event with the previous status, dates, timestamp and system source. The actor is null because expiry is automatic.
+- Uses row locks with `SKIP LOCKED` and only selects due, non-expired records, making concurrent and repeated runs safe.
+- Schedules a daily run when the Supabase `pg_cron` extension is installed. A protected platform administrator endpoint and billing-workspace action are available as a manual fallback.
+
+The billing workspace also exposes a paginated, school-filtered history view through `GET /api/v1/platform/billing/history?schoolId=...`. It reads the immutable event ledger, including actor ID, event type, metadata, reason and timestamp. History is not a payment ledger: payment receipts, settlements, refunds and reconciliation require the separate payment integration and must not be inferred from contract events.
+
+Expiry processing changes subscription entitlements but does not issue invoices, charge schools or alter payment records.
