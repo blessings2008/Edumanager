@@ -130,6 +130,38 @@ VALUES (
 );
 `, true);
 
+  const annualSubscriptionId = runPsql(`
+INSERT INTO public.school_subscriptions(
+  id,school_id,plan_id,plan_code,plan_version,student_band_code,student_count_snapshot,
+  base_amount,billing_period,annual_discount_percent,status
+)
+VALUES (
+  'a2000000-0000-4000-8000-000000000002',
+  '20000000-0000-4000-8000-000000000001',
+  'a1000000-0000-4000-8000-000000000002',
+  'standard',1,'up_to_200',120,220000,'annual',10,'pending'
+)
+RETURNING id;
+`).split("\\n").at(-1);
+  assert.equal(runPsql(`
+SELECT subtotal_amount::text || ':' || discount_amount::text || ':' || total_amount::text
+FROM public.school_subscriptions WHERE id='${annualSubscriptionId}';
+`).split("\\n").at(-1), "660000.00:66000.00:594000.00",
+    "Annual subscription snapshots calculate three terms and the approved 10 percent discount.");
+
+  runPsql(`
+INSERT INTO public.school_subscription_addons(
+  subscription_id,addon_code,unit_amount,billing_period,annual_discount_percent,status
+)
+VALUES ('${annualSubscriptionId}','mobile_money_collection',50000,'annual',10,'pending');
+`);
+  assert.equal(runPsql(`
+SELECT subtotal_amount::text || ':' || discount_amount::text || ':' || total_amount::text
+FROM public.school_subscription_addons
+WHERE subscription_id='${annualSubscriptionId}' AND addon_code='mobile_money_collection';
+`).split("\\n").at(-1), "150000.00:15000.00:135000.00",
+    "Annual recurring add-ons receive the same 10 percent prepayment discount.");
+
   runPsql(`
 INSERT INTO public.school_subscription_events(school_id,event_type,metadata)
 VALUES ('20000000-0000-4000-8000-000000000001','subscription.test.created','{"source":"integration_test"}');
