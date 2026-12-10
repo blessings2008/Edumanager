@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { resolveSubscriptionEntitlements, type SubscriptionEntitlementSnapshot } from "../src/domain/subscription-entitlements.js";
+import { ADDON_FEATURES } from "../../../packages/contracts/src/pricing.js";
+import { ADDON_FEATURE_KEYS, resolveSubscriptionEntitlements, type SubscriptionEntitlementSnapshot } from "../src/domain/subscription-entitlements.js";
 
 const now = "2026-12-10T12:00:00.000Z";
 const active: SubscriptionEntitlementSnapshot = {
@@ -10,6 +11,10 @@ const active: SubscriptionEntitlementSnapshot = {
   planFeatures: ["students.records", "attendance.registers"],
   addons: [],
 };
+
+test("API add-on entitlements stay aligned with the shared pricing catalogue", () => {
+  assert.deepEqual(ADDON_FEATURE_KEYS, ADDON_FEATURES);
+});
 
 test("no subscription and non-active lifecycle states fail closed", () => {
   assert.deepEqual(resolveSubscriptionEntitlements(null, now), {
