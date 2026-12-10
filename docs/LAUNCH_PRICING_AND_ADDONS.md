@@ -149,6 +149,7 @@ Platform administrators can suspend, resume, cancel and renew subscriptions thro
 - Suspension immediately blocks entitlements while preserving the contract and add-on snapshots.
 - Resumption is allowed only for a suspended subscription whose paid/trial period has not elapsed.
 - Cancellation immediately revokes entitlements, stamps `cancelled_at`, and cancels pending/active add-ons.
+- New term subscriptions default to a four-month period and annual subscriptions to twelve months when no explicit end date is supplied (trial records remain governed by their trial end date).
 - Renewal is allowed for past-due or expired subscriptions, or an active subscription whose recorded period has ended. It extends one term by four months or one annual period by twelve months and records the old/new end dates.
 - Invalid transitions are rejected; browser roles cannot execute the lifecycle RPC.
 - Renewal is a contract-record operation only. It does not create an invoice, collect payment, or confirm settlement.
