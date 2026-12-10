@@ -86,9 +86,10 @@ SELECT
 SELECT
   has_table_privilege('service_role','public.billing_plans','SELECT')::text || ':' ||
   has_table_privilege('service_role','public.school_subscriptions','SELECT')::text || ':' ||
-  has_table_privilege('service_role','public.school_subscriptions','INSERT')::text;
+  has_table_privilege('service_role','public.school_subscriptions','INSERT')::text || ':' ||
+  has_table_privilege('service_role','public.billing_plans','INSERT')::text;
 `);
-  assert.equal(serviceGrants, "true:true:true",
+  assert.equal(serviceGrants, "true:true:true:false",
     "Only the trusted server role receives subscription table access.");
 
   const rls = runPsql(`
