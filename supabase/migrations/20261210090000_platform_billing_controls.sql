@@ -118,7 +118,10 @@ begin
     case when coalesce(p_waive_implementation_fee,false) then nullif(btrim(p_waiver_reason),'') else null end,
     case when coalesce(p_waive_implementation_fee,false) then p_actor_user_id else null end,
     case when coalesce(p_waive_implementation_fee,false) then now() else null end,
-    p_status,p_starts_at,p_ends_at,p_trial_ends_at,p_actor_user_id
+    p_status,p_starts_at,
+    case when p_status='trialing' then p_ends_at
+      else coalesce(p_ends_at,p_starts_at + case when p_billing_period='annual' then interval '1 year' else interval '4 months' end) end,
+    p_trial_ends_at,p_actor_user_id
   ) returning id into v_subscription_id;
 
   insert into public.school_subscription_events(school_id,subscription_id,actor_user_id,event_type,metadata)
