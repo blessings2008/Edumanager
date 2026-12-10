@@ -9,7 +9,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer } from "./persistence/supabase-adapters.js";
+import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, PlatformBillingSubscriptionReader, PlatformBillingSubscriptionAssigner, PlatformBillingAddonAssigner } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
@@ -23,7 +23,7 @@ export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
   isPlatformAdministrator?: (userId: string) => Promise<boolean>;
   grantPlatformAdministrator?: (input: { userId: string; actorUserId: string; reason: string }) => Promise<boolean>;
-  revokePlatformAdministrator?: (input: { userId: string; actorUserId: string; reason: string }) => Promise<boolean>;
+  revokePlatformAdministrator?: (input: { userId: string; actorUserId: string; reason: string }) => Promise<boolean>;\n  readPlatformBillingSubscriptions?: PlatformBillingSubscriptionReader;\n  assignPlatformBillingSubscription?: PlatformBillingSubscriptionAssigner;\n  assignPlatformBillingAddon?: PlatformBillingAddonAssigner;
   resolveTenantContext?: TenantContextResolver;
   hasSubscriptionFeature?: (schoolId: string, featureKey: string) => Promise<boolean>;
   readSchoolProfile?: SchoolProfileReader;
@@ -454,6 +454,113 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Platform administrator revocation failed");
       return reply.code(503).send({ error: "Service Unavailable", message: "Platform administrator access could not be revoked." });
+    }
+  });
+
+  app.get("/api/v1/platform/billing/subscriptions", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const query = request.query as Record<string, unknown>;
+    const limit = query.limit === undefined ? 25 : Number(query.limit);
+    const offset = query.offset === undefined ? 0 : Number(query.offset);
+    if (!Number.isInteger(limit) || limit < 1 || limit > 100 || !Number.isInteger(offset) || offset < 0) {
+      return reply.code(400).send({ error: "Bad Request", message: "Limit must be 1–100 and offset must be zero or greater." });
+    }
+    const reader = dependencies.readPlatformBillingSubscriptions;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing reads are not configured." });
+    reply.header("Cache-Control", "no-store");
+    try {
+      const rows = await reader({ limit, offset });
+      return { data: rows, pagination: { limit, offset, count: rows.length } };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform billing subscription list failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Subscription records are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/platform/billing/subscriptions", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const body: unknown = request.body;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const validDate = (value: unknown): value is string => typeof value === "string" && Number.isFinite(Date.parse(value));
+    if (!isRecord(body) || typeof body.schoolId !== "string" || !uuid.test(body.schoolId)
+      || !["basic", "standard", "premium"].includes(String(body.planCode))
+      || !["term", "annual"].includes(String(body.billingPeriod))
+      || !["pending", "active", "trialing"].includes(String(body.status))
+      || !validDate(body.startsAt)
+      || (body.endsAt !== null && body.endsAt !== undefined && !validDate(body.endsAt))
+      || (body.trialEndsAt !== null && body.trialEndsAt !== undefined && !validDate(body.trialEndsAt))
+      || typeof body.implementationFee !== "number" || !Number.isFinite(body.implementationFee)
+      || body.implementationFee < 0 || body.implementationFee > 250000
+      || typeof body.waiveImplementationFee !== "boolean"
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500
+      || (body.waiveImplementationFee && (typeof body.waiverReason !== "string" || body.waiverReason.trim().length < 3 || body.waiverReason.trim().length > 500))
+      || (body.status === "trialing" && !validDate(body.trialEndsAt))
+      || (body.status !== "trialing" && body.trialEndsAt !== null && body.trialEndsAt !== undefined)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid school, plan, billing period, lifecycle dates, implementation fee and audit reason. Trials require a trial end date." });
+    }
+    const assign = dependencies.assignPlatformBillingSubscription;
+    if (!assign) return reply.code(503).send({ error: "Service Unavailable", message: "Platform subscription assignment is not configured." });
+    try {
+      const subscriptionId = await assign({
+        schoolId: body.schoolId,
+        planCode: body.planCode as "basic" | "standard" | "premium",
+        billingPeriod: body.billingPeriod as "term" | "annual",
+        status: body.status as "pending" | "active" | "trialing",
+        startsAt: body.startsAt,
+        endsAt: validDate(body.endsAt) ? body.endsAt : null,
+        trialEndsAt: validDate(body.trialEndsAt) ? body.trialEndsAt : null,
+        implementationFee: body.implementationFee,
+        waiveImplementationFee: body.waiveImplementationFee,
+        waiverReason: typeof body.waiverReason === "string" ? body.waiverReason.trim() : "",
+        reason: body.reason.trim(),
+        actorUserId: request.authenticatedPrincipal!.userId,
+      });
+      if (!subscriptionId) return reply.code(422).send({ error: "Unprocessable Entity", message: "The subscription could not be assigned. Check the school's active student count and available plan price." });
+      return reply.code(201).send({ data: { subscriptionId, status: body.status } });
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription assignment failed");
+      return reply.code(422).send({ error: "Unprocessable Entity", message: "The subscription assignment was rejected. Check the school, plan and audit details." });
+    }
+  });
+
+  app.post("/api/v1/platform/billing/subscriptions/:subscriptionId/addons", {
+    preHandler: [requireAuthentication, requirePlatformAdministrator],
+  }, async (request, reply) => {
+    const params = request.params as Record<string, unknown>;
+    const body: unknown = request.body;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const validDate = (value: unknown): value is string => typeof value === "string" && Number.isFinite(Date.parse(value));
+    if (typeof params.subscriptionId !== "string" || !uuid.test(params.subscriptionId)
+      || !isRecord(body) || !["parent_portal", "mobile_money_collection", "additional_campus", "staff_training", "sms_bundle"].includes(String(body.addonCode))
+      || !Number.isInteger(body.quantity) || Number(body.quantity) < 1 || Number(body.quantity) > 100
+      || !["pending", "active"].includes(String(body.status)) || !validDate(body.startsAt)
+      || (body.endsAt !== null && body.endsAt !== undefined && !validDate(body.endsAt))
+      || (body.providerCost !== null && body.providerCost !== undefined && (typeof body.providerCost !== "number" || !Number.isFinite(body.providerCost) || body.providerCost <= 0))
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500
+      || (body.addonCode === "sms_bundle" && (typeof body.providerCost !== "number" || body.providerCost <= 0))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid add-on, quantity, lifecycle dates and audit reason. SMS bundles require verified provider cost." });
+    }
+    const assign = dependencies.assignPlatformBillingAddon;
+    if (!assign) return reply.code(503).send({ error: "Service Unavailable", message: "Platform add-on assignment is not configured." });
+    try {
+      const addonId = await assign({
+        subscriptionId: params.subscriptionId,
+        addonCode: body.addonCode as "parent_portal" | "mobile_money_collection" | "additional_campus" | "staff_training" | "sms_bundle",
+        quantity: Number(body.quantity),
+        status: body.status as "pending" | "active",
+        startsAt: body.startsAt,
+        endsAt: validDate(body.endsAt) ? body.endsAt : null,
+        providerCost: typeof body.providerCost === "number" ? body.providerCost : null,
+        reason: body.reason.trim(),
+        actorUserId: request.authenticatedPrincipal!.userId,
+      });
+      if (!addonId) return reply.code(422).send({ error: "Unprocessable Entity", message: "The add-on could not be assigned to this subscription." });
+      return reply.code(201).send({ data: { addonId, status: body.status } });
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription add-on assignment failed");
+      return reply.code(422).send({ error: "Unprocessable Entity", message: "The add-on assignment was rejected. Check plan availability and audit details." });
     }
   });
 
