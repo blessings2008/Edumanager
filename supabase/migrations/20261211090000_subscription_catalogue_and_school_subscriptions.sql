@@ -201,7 +201,8 @@ insert into public.billing_features(feature_key,description) values
   ('communications.announcements','School announcements'),
   ('payments.mobile_money','Mobile money fee collection'),
   ('campuses.multiple','Multiple campus management'),
-  ('support.priority','Priority support');
+  ('support.priority','Priority support'),
+  ('communications.sms','SMS messaging bundles');
 
 insert into public.billing_plan_features(plan_id,feature_key)
 select p.id,f.feature_key
