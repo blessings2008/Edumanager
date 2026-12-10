@@ -771,6 +771,49 @@ export function createSupabaseFinanceAdjustmentReviewer(config: SupabaseAdapterC
 }
 
 
+export type PlatformBillingHistoryReader = (input: { schoolId: string; subscriptionId?: string; limit: number; offset: number }) => Promise<unknown[]>;
+export type PlatformBillingExpiryProcessor = () => Promise<number>;
+
+export function createSupabasePlatformBillingHistoryReader(config: SupabaseAdapterConfig): PlatformBillingHistoryReader {
+  if (!config.secretKey) throw new Error("Platform billing history requires a server-only Supabase secret key.");
+  const fetcher = config.fetcher ?? fetch;
+  return async ({ schoolId, subscriptionId, limit, offset }) => {
+    const params = new URLSearchParams({
+      select: "id,school_id,subscription_id,actor_user_id,event_type,metadata,created_at",
+      school_id: `eq.${schoolId}`,
+      order: "created_at.desc",
+      limit: String(limit),
+      offset: String(offset),
+    });
+    if (subscriptionId) params.set("subscription_id", `eq.${subscriptionId}`);
+    const response = await fetcher(new URL(`/rest/v1/school_subscription_events?${params.toString()}`, config.url), {
+      method: "GET",
+      headers: { apikey: config.secretKey!, Authorization: `Bearer ${config.secretKey!}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error("Platform billing history could not be loaded.");
+    const rows: unknown = await response.json();
+    return Array.isArray(rows) ? rows : [];
+  };
+}
+
+export function createSupabasePlatformBillingExpiryProcessor(config: SupabaseAdapterConfig): PlatformBillingExpiryProcessor {
+  if (!config.secretKey) throw new Error("Subscription expiry processing requires a server-only Supabase secret key.");
+  const fetcher = config.fetcher ?? fetch;
+  return async () => {
+    const response = await fetcher(new URL("/rest/v1/rpc/platform_expire_due_school_subscriptions", config.url), {
+      method: "POST",
+      headers: { apikey: config.secretKey!, Authorization: `Bearer ${config.secretKey!}`, Accept: "application/json", "Content-Type": "application/json" },
+      body: "{}",
+      signal: AbortSignal.timeout(12000),
+    });
+    if (!response.ok) throw new Error("Subscription expiry processing failed.");
+    const result: unknown = await response.json();
+    if (typeof result !== "number" || !Number.isInteger(result) || result < 0) throw new Error("Subscription expiry processor returned an invalid count.");
+    return result;
+  };
+}
+
 export type PlatformBillingSubscriptionReader = (input: { limit: number; offset: number }) => Promise<unknown[]>;
 export type PlatformBillingSubscriptionAssigner = (input: {
   schoolId: string; planCode: string; billingPeriod: "term" | "annual";
