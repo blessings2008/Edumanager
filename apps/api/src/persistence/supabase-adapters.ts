@@ -4,6 +4,7 @@ import type { TenantContextResolver } from "../domain/tenant-authorization.js";
 import type { SchoolProfileReader } from "../domain/school-profile.js";
 import type { SchoolRecordResource, SchoolRecordsReader } from "../domain/school-records.js";
 import type { UserSchoolsReader } from "../domain/user-schools.js";
+import { resolveSubscriptionEntitlements, type AddonCode } from "../domain/subscription-entitlements.js";
 
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
@@ -182,6 +183,62 @@ export function createSupabasePlatformAdministratorRevoker(config: SupabaseAdapt
       revoked_at: new Date().toISOString(),
       reason: input.reason.trim(),
     });
+  };
+}
+
+export function createSupabaseSubscriptionFeatureResolver(config: SupabaseAdapterConfig): (schoolId: string, featureKey: string) => Promise<boolean> {
+  if (!config.secretKey) {
+    return async () => { throw new Error("Subscription feature checks require a server-only Supabase secret key."); };
+  }
+  const base = config.url.replace(/\/$/, "");
+  const fetcher = config.fetcher ?? fetch;
+  return async (schoolId, featureKey) => {
+    if (!isUuid(schoolId) || typeof featureKey !== "string" || featureKey.length < 3 || featureKey.length > 120) return false;
+    const params = new URLSearchParams({
+      select: "status,starts_at,ends_at,trial_ends_at,billing_plans(billing_plan_features(feature_key)),school_subscription_addons(addon_code,status,starts_at,ends_at)",
+      school_id: `eq.${schoolId}`,
+      status: "in.(active,trialing,past_due,suspended)",
+      order: "created_at.desc",
+      limit: "1",
+    });
+    const response = await fetcher(new URL(`/rest/v1/school_subscriptions?${params.toString()}`, base), {
+      method: "GET",
+      headers: { apikey: config.secretKey!, Authorization: `Bearer ${config.secretKey!}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error("Subscription entitlement lookup failed.");
+    const rows: unknown = await response.json();
+    if (!Array.isArray(rows) || rows.length !== 1 || !isRecord(rows[0])) return false;
+    const row = rows[0];
+    const plan = Array.isArray(row.billing_plans) ? row.billing_plans[0] : row.billing_plans;
+    if (!isRecord(plan) || !Array.isArray(plan.billing_plan_features) || !Array.isArray(row.school_subscription_addons)) return false;
+    const planFeatures: string[] = [];
+    for (const item of plan.billing_plan_features) {
+      if (!isRecord(item) || typeof item.feature_key !== "string") return false;
+      planFeatures.push(item.feature_key);
+    }
+    const addons: Array<{ code: AddonCode; status: "pending" | "active" | "cancelled" | "expired"; startsAt?: string | null; endsAt?: string | null }> = [];
+    const validAddonCodes = new Set<AddonCode>(["parent_portal","mobile_money_collection","additional_campus","staff_training","sms_bundle"]);
+    for (const item of row.school_subscription_addons) {
+      if (!isRecord(item) || typeof item.addon_code !== "string" || !validAddonCodes.has(item.addon_code as AddonCode)
+        || !["pending","active","cancelled","expired"].includes(String(item.status))) return false;
+      addons.push({
+        code: item.addon_code as AddonCode,
+        status: item.status as "pending" | "active" | "cancelled" | "expired",
+        startsAt: typeof item.starts_at === "string" ? item.starts_at : null,
+        endsAt: typeof item.ends_at === "string" ? item.ends_at : null,
+      });
+    }
+    if (typeof row.status !== "string") return false;
+    const decision = resolveSubscriptionEntitlements({
+      status: row.status as "pending" | "trialing" | "active" | "past_due" | "suspended" | "cancelled" | "expired",
+      startsAt: typeof row.starts_at === "string" ? row.starts_at : null,
+      endsAt: typeof row.ends_at === "string" ? row.ends_at : null,
+      trialEndsAt: typeof row.trial_ends_at === "string" ? row.trial_ends_at : null,
+      planFeatures,
+      addons,
+    }, new Date().toISOString());
+    return decision.active && decision.featureKeys.includes(featureKey);
   };
 }
 
