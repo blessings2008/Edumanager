@@ -163,6 +163,40 @@ WHERE subscription_id='${annualSubscriptionId}' AND addon_code='mobile_money_col
     "Annual recurring add-ons receive the same 10 percent prepayment discount.");
 
   runPsql(`
+INSERT INTO public.users(id,email,full_name)
+VALUES ('b2000000-0000-4000-8000-000000000001','founder@example.test','Founder');
+`);
+  assert.equal(runPsql(`
+INSERT INTO public.school_subscriptions(
+  id,school_id,plan_id,plan_code,plan_version,student_band_code,student_count_snapshot,
+  base_amount,implementation_fee,implementation_fee_waived,
+  implementation_fee_waiver_reason,implementation_fee_waived_by,implementation_fee_waived_at
+)
+VALUES (
+  'a2000000-0000-4000-8000-000000000003',
+  '20000000-0000-4000-8000-000000000001',
+  'a1000000-0000-4000-8000-000000000001',
+  'basic',1,'up_to_200',120,150000,200000,true,
+  'Approved first-five-school launch waiver','b2000000-0000-4000-8000-000000000001',now()
+)
+RETURNING implementation_fee_due::text;
+`).split("\n").at(-1), "0.00",
+    "An approved implementation-fee waiver preserves the quoted amount but sets the amount due to zero.");
+
+  runPsql(`
+INSERT INTO public.school_subscriptions(
+  id,school_id,plan_id,plan_code,plan_version,student_band_code,student_count_snapshot,
+  base_amount,implementation_fee,implementation_fee_waived
+)
+VALUES (
+  'a2000000-0000-4000-8000-000000000004',
+  '20000000-0000-4000-8000-000000000001',
+  'a1000000-0000-4000-8000-000000000001',
+  'basic',1,'up_to_200',120,150000,200000,true
+);
+`, true);
+
+  runPsql(`
 INSERT INTO public.school_subscription_events(school_id,event_type,metadata)
 VALUES ('20000000-0000-4000-8000-000000000001','subscription.test.created','{"source":"integration_test"}');
 `);
