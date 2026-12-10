@@ -316,16 +316,16 @@ WHERE event_type='subscription.test.created';
     "A suspended trial expires at its trial end date even when its paid-period end date is null.");
   assert.equal(runPsql("SELECT status FROM public.school_subscriptions WHERE id='" + assignedId + "';").split("\n").at(-1), "expired");
 
-  const replacedSubscriptionId = runPsql("SELECT public.platform_assign_school_subscription('20000000-0000-4000-8000-000000000001','basic','term','active',now(),null,null,200000,false,null,'Integration test: source subscription for replacement','b2000000-0000-4000-8000-000000000001');").split("\\n").at(-1);
-  const replacedAddonId = runPsql("SELECT public.platform_set_subscription_addon('" + replacedSubscriptionId + "','parent_portal',1,'active',now(),null,null,'Integration test: active add-on before replacement','b2000000-0000-4000-8000-000000000001');").split("\\n").at(-1);
+  const replacedSubscriptionId = runPsql("SELECT public.platform_assign_school_subscription('20000000-0000-4000-8000-000000000001','basic','term','active',now(),null,null,200000,false,null,'Integration test: source subscription for replacement','b2000000-0000-4000-8000-000000000001');").split("\n").at(-1);
+  const replacedAddonId = runPsql("SELECT public.platform_set_subscription_addon('" + replacedSubscriptionId + "','parent_portal',1,'active',now(),null,null,'Integration test: active add-on before replacement','b2000000-0000-4000-8000-000000000001');").split("\n").at(-1);
   assert.ok(replacedAddonId && /^[0-9a-f-]{36}$/i.test(replacedAddonId));
-  const replacementSubscriptionId = runPsql("SELECT public.platform_assign_school_subscription('20000000-0000-4000-8000-000000000001','standard','term','pending',now(),null,null,200000,false,null,'Integration test: replace active subscription','b2000000-0000-4000-8000-000000000001');").split("\\n").at(-1);
+  const replacementSubscriptionId = runPsql("SELECT public.platform_assign_school_subscription('20000000-0000-4000-8000-000000000001','standard','term','pending',now(),null,null,200000,false,null,'Integration test: replace active subscription','b2000000-0000-4000-8000-000000000001');").split("\n").at(-1);
   assert.ok(replacementSubscriptionId && /^[0-9a-f-]{36}$/i.test(replacementSubscriptionId));
-  assert.equal(runPsql("SELECT status FROM public.school_subscriptions WHERE id='" + replacedSubscriptionId + "';").split("\\n").at(-1), "cancelled",
+  assert.equal(runPsql("SELECT status FROM public.school_subscriptions WHERE id='" + replacedSubscriptionId + "';").split("\n").at(-1), "cancelled",
     "Replacing a subscription cancels the previous subscription.");
-  assert.equal(runPsql("SELECT status FROM public.school_subscription_addons WHERE id='" + replacedAddonId + "';").split("\\n").at(-1), "cancelled",
+  assert.equal(runPsql("SELECT status FROM public.school_subscription_addons WHERE id='" + replacedAddonId + "';").split("\n").at(-1), "cancelled",
     "Replacing a subscription also closes its pending or active add-ons.");
-  assert.equal(runPsql("SELECT count(*) FROM public.school_subscription_events WHERE subscription_id='" + replacedSubscriptionId + "' AND event_type='subscription.replaced' AND (metadata->>'closed_addons')::integer=1;").split("\\n").at(-1), "1",
+  assert.equal(runPsql("SELECT count(*) FROM public.school_subscription_events WHERE subscription_id='" + replacedSubscriptionId + "' AND event_type='subscription.replaced' AND (metadata->>'closed_addons')::integer=1;").split("\n").at(-1), "1",
     "Replacement history records how many add-ons were closed.");
 
   runPsql(`
