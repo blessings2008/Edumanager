@@ -4,7 +4,7 @@ import {
   createSupabaseAuthenticationAdapter,
   createSupabasePlatformAdministratorResolver,
   createSupabasePlatformAdministratorGrant,
-  createSupabasePlatformAdministratorRevoker,
+  createSupabasePlatformAdministratorRevoker,\n  createSupabasePlatformBillingSubscriptionReader,\n  createSupabasePlatformBillingSubscriptionAssigner,\n  createSupabasePlatformBillingAddonAssigner,
   createSupabaseSchoolProfileReader,
   createSupabaseSchoolRecordsReader,
   createSupabaseUserSchoolsReader,
@@ -42,7 +42,7 @@ const app = buildApp(config, true, supabase ? {
   ...(supabase.secretKey ? {
     isPlatformAdministrator: createSupabasePlatformAdministratorResolver(supabase),
     grantPlatformAdministrator: createSupabasePlatformAdministratorGrant(supabase),
-    revokePlatformAdministrator: createSupabasePlatformAdministratorRevoker(supabase),
+    revokePlatformAdministrator: createSupabasePlatformAdministratorRevoker(supabase),\n    readPlatformBillingSubscriptions: createSupabasePlatformBillingSubscriptionReader(supabase),\n    assignPlatformBillingSubscription: createSupabasePlatformBillingSubscriptionAssigner(supabase),\n    assignPlatformBillingAddon: createSupabasePlatformBillingAddonAssigner(supabase),
   } : {}),
   resolveTenantContext: createSupabaseTenantContextResolver(supabase),
   ...(supabase.secretKey ? { hasSubscriptionFeature: createSupabaseSubscriptionFeatureResolver(supabase) } : {}),
