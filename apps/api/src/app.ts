@@ -463,7 +463,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
 
   app.get("/api/v1/platform/billing/schools", {
     preHandler: [requireAuthentication, requirePlatformAdministrator],
-  }, async (_request, reply) => {
+  }, async (request, reply) => {
     const reader = dependencies.readPlatformBillingSchools;
     if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing school directory is not configured." });
     reply.header("Cache-Control", "no-store");
