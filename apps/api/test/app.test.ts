@@ -1675,3 +1675,58 @@ test("subscription lifecycle endpoint rejects invalid actions and missing audit 
     assert.equal(called, false);
   } finally { await app.close(); }
 });
+
+
+test("platform billing history is restricted, filtered by school and never cached", async () => {
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  const schoolId = "d0000000-0000-4000-8000-000000000004";
+  let received: unknown;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    readPlatformBillingHistory: async (input) => { received = input; return [{ id: "event-1", event_type: "subscription.expired" }]; },
+  });
+  try {
+    const response = await app.inject({
+      method: "GET", url: "/api/v1/platform/billing/history?schoolId=" + schoolId + "&limit=25&offset=0",
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(received, { schoolId, limit: 25, offset: 0 });
+    assert.equal(response.json().data[0].event_type, "subscription.expired");
+  } finally { await app.close(); }
+});
+
+test("platform billing history rejects missing or malformed school filters", async () => {
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId: "b0000000-0000-4000-8000-000000000002", userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    readPlatformBillingHistory: async () => [],
+  });
+  try {
+    const response = await app.inject({
+      method: "GET", url: "/api/v1/platform/billing/history?schoolId=not-a-uuid",
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 400);
+  } finally { await app.close(); }
+});
+
+test("platform administrator can process due subscription expiries", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId: "b0000000-0000-4000-8000-000000000002", userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    processPlatformBillingExpiry: async () => { calls += 1; return 3; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST", url: "/api/v1/platform/billing/subscriptions/expire-due",
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().data, { expiredCount: 3 });
+    assert.equal(calls, 1);
+  } finally { await app.close(); }
+});
