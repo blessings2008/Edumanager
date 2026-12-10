@@ -1,4 +1,12 @@
-import { ADDON_FEATURES, type AddonCode } from "../../../packages/contracts/src/pricing.js";
+type AddonCode = "parent_portal" | "mobile_money_collection" | "additional_campus" | "staff_training" | "sms_bundle";
+
+const ADDON_FEATURE_KEYS: Readonly<Record<AddonCode, readonly string[]>> = {
+  parent_portal: ["parent.portal"],
+  mobile_money_collection: ["payments.mobile_money"],
+  additional_campus: ["campuses.multiple"],
+  staff_training: [],
+  sms_bundle: ["communications.sms"],
+};
 
 export type SubscriptionLifecycleStatus =
   | "pending" | "trialing" | "active" | "past_due" | "suspended" | "cancelled" | "expired";
@@ -73,7 +81,7 @@ export function resolveSubscriptionEntitlements(
   const features = new Set(subscription.planFeatures);
   for (const addon of subscription.addons) {
     if (addon.status !== "active" || !withinWindow(addon.startsAt, addon.endsAt, now)) continue;
-    for (const feature of ADDON_FEATURES[addon.code]) features.add(feature);
+    for (const feature of ADDON_FEATURE_KEYS[addon.code]) features.add(feature);
   }
 
   return {
