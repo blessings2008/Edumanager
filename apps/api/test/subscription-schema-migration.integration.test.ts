@@ -230,14 +230,14 @@ VALUES ('20000000-0000-4000-8000-000000000001','subscription.test.created','{"so
 INSERT INTO public.platform_administrators(user_id,granted_by,reason)
 VALUES ('b2000000-0000-4000-8000-000000000001','b2000000-0000-4000-8000-000000000001','Approved global platform administrator grant');
 `);
-  assert.equal(runPsql("SELECT event_type FROM public.platform_administrator_events;"), "granted",
+  assert.equal(runPsql("SELECT event_type FROM public.platform_administrator_events WHERE subject_user_id='b2000000-0000-4000-8000-000000000001';"), "granted",
     "Platform administrator grants must be audited automatically.");
   runPsql(`
 UPDATE public.platform_administrators
 SET status='revoked', revoked_by='b2000000-0000-4000-8000-000000000001', revoked_at=now()
 WHERE user_id='b2000000-0000-4000-8000-000000000001';
 `);
-  assert.equal(runPsql("SELECT string_agg(event_type, ',' ORDER BY created_at) FROM public.platform_administrator_events;"), "granted,revoked",
+  assert.equal(runPsql("SELECT string_agg(event_type, ',' ORDER BY created_at) FROM public.platform_administrator_events WHERE subject_user_id='b2000000-0000-4000-8000-000000000001';"), "granted,revoked",
     "Platform administrator revocations must be audited automatically.");
   runPsql("UPDATE public.platform_administrator_events SET reason='tampered' WHERE event_type='granted';", true);
   runPsql(`
