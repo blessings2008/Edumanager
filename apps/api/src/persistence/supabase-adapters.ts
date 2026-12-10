@@ -852,3 +852,26 @@ export function createSupabasePlatformBillingAddonAssigner(config: SupabaseAdapt
     });
   };
 }
+
+
+export type PlatformBillingSchoolReader = () => Promise<unknown[]>;
+export function createSupabasePlatformBillingSchoolReader(config: SupabaseAdapterConfig): PlatformBillingSchoolReader {
+  if (!config.secretKey) throw new Error("Platform billing school reads require a server-only Supabase secret key.");
+  const fetcher = config.fetcher ?? fetch;
+  return async () => {
+    const params = new URLSearchParams({
+      select: "id,name,status,students(count)",
+      status: "eq.active",
+      order: "name.asc",
+      limit: "200",
+    });
+    const response = await fetcher(new URL(`/rest/v1/schools?${params.toString()}`, config.url), {
+      method: "GET",
+      headers: { apikey: config.secretKey!, Authorization: `Bearer ${config.secretKey!}`, Accept: "application/json" },
+      signal: AbortSignal.timeout(8000),
+    });
+    if (!response.ok) throw new Error("Platform billing school list could not be loaded.");
+    const rows: unknown = await response.json();
+    return Array.isArray(rows) ? rows : [];
+  };
+}
