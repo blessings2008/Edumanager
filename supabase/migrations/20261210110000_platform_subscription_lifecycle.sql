@@ -62,7 +62,7 @@ begin
       raise exception 'This subscription cannot be cancelled from its current status';
     end if;
     update public.school_subscriptions
-      set status='cancelled', cancelled_at=now()
+      set status='cancelled', cancelled_at=now(), suspended_from_status=null
       where id=p_subscription_id;
     update public.school_subscription_addons
       set status='cancelled'
@@ -70,8 +70,12 @@ begin
     v_event_type := 'subscription.cancelled';
 
   else
-    if v_subscription.status not in ('active','past_due','expired') then
-      raise exception 'Only active, past-due or expired subscriptions can be renewed';
+    if v_subscription.status not in ('active','past_due','expired','suspended') then
+      raise exception 'Only active, past-due, expired or period-ended suspended subscriptions can be renewed';
+    end if;
+    if v_subscription.status='suspended'
+      and (v_subscription.ends_at is null or v_subscription.ends_at > now()) then
+      raise exception 'A suspended subscription can only be renewed after its period ends';
     end if;
     if v_subscription.status='active'
       and v_subscription.ends_at is not null
