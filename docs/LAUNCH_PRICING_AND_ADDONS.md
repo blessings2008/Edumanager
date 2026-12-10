@@ -99,7 +99,7 @@ The migration seeds only the global catalogue. It creates **zero** school subscr
 Migration `20261210080000_platform_administrator_access.sql` adds a global platform-administrator assignment table and append-only grant/revocation audit events. This permission is independent of school membership and school roles.
 
 - No administrator is automatically seeded. A verified user must be explicitly granted the role through an approved provisioning process.
-- The assignment and audit tables have RLS enabled and no browser-role grants.
+- The assignment and audit tables have RLS enabled and no browser-role grants. Grant and revocation events are generated automatically by database triggers and the event log is immutable.
 - Only the server-side Supabase secret key can resolve active platform-administrator assignments.
 - The API exposes `GET /api/v1/platform/access`, which requires a verified authenticated identity and an active global assignment. School owners and staff receive a denial unless separately appointed.
 - Missing configuration or lookup errors fail closed. User-editable metadata and school roles are not accepted as proof of global access.
