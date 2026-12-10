@@ -52,6 +52,7 @@ export default function PlatformBillingWorkspace({ session, currentUserId, onSig
   const [adminTarget, setAdminTarget] = useState("");
   const [adminReason, setAdminReason] = useState("");
   const [adminBusy, setAdminBusy] = useState(false);
+  const [lifecycleReason, setLifecycleReason] = useState("");
 
   const activeSchools = useMemo(() => schools.filter((school) => school.status === "active"), [schools]);
 
@@ -130,6 +131,27 @@ export default function PlatformBillingWorkspace({ session, currentUserId, onSig
     finally { setBusy(false); }
   }
 
+  async function transitionSubscription(subscription: Subscription, action: "suspend" | "resume" | "cancel" | "renew") {
+    if (lifecycleReason.trim().length < 3) { setError("Enter a reason of at least 3 characters before changing a subscription."); return; }
+    const warning = action === "cancel" ? "This will cancel the subscription immediately and remove its feature access."
+      : action === "suspend" ? "This will suspend access to the school subscription features."
+      : action === "resume" ? "This will restore access if the subscription period has not expired."
+      : "This records a renewal and extends the period; it does not collect payment.";
+    if (!window.confirm(warning + " Continue?")) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(API_URL + "/api/v1/platform/billing/subscriptions/" + subscription.id + "/lifecycle", {
+        method: "POST",
+        headers: { Authorization: "Bearer " + session.access_token, "Content-Type": "application/json" },
+        body: JSON.stringify({ action, reason: lifecycleReason.trim() }),
+      });
+      const body = await response.json() as { message?: string };
+      if (!response.ok) throw new Error(body.message || "Subscription lifecycle update failed.");
+      setNotice("Subscription " + action + " action recorded for " + schoolName(subscription) + ".");
+      setLifecycleReason(""); await loadData();
+    } catch (e) { setError(e instanceof Error ? e.message : "Subscription lifecycle update failed."); }
+    finally { setBusy(false); }
+  }
   async function submitAddon(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
     try {
@@ -217,7 +239,8 @@ export default function PlatformBillingWorkspace({ session, currentUserId, onSig
     </section>
     <section className="platform-panel platform-subscriptions-panel">
       <div className="platform-panel-heading"><span className="platform-panel-icon"><CircleDollarSign size={18}/></span><div><h2>Subscription register</h2><p>Server-loaded contract and add-on snapshots. Select refresh after a change.</p></div></div>
-      {loading ? <div className="platform-empty">Loading subscription records…</div> : subscriptions.length === 0 ? <div className="platform-empty">No school subscriptions have been created.</div> : <div className="platform-table-wrap"><table><thead><tr><th>SCHOOL</th><th>PLAN</th><th>STUDENTS</th><th>PERIOD</th><th>SUBSCRIPTION TOTAL</th><th>STATUS</th><th>ADD-ONS</th></tr></thead><tbody>{subscriptions.map((row) => <tr key={row.id}><td><strong>{schoolName(row)}</strong><small>{row.id}</small></td><td>{row.plan_code} · v{row.plan_version}<small>{row.student_band_code}</small></td><td>{row.student_count_snapshot}</td><td>{row.billing_period}</td><td>{money(row.total_amount)}<small>Setup due: {money(row.implementation_fee_due)}</small></td><td><span className={`platform-status ${row.status}`}>{row.status}</span></td><td>{row.school_subscription_addons?.length ? row.school_subscription_addons.map((addon) => <small key={addon.id}>{addon.addon_code} · {addon.status} · {money(addon.total_amount)}</small>) : "—"}</td></tr>)}</tbody></table></div>}
+      <label className="platform-lifecycle-reason">Reason for lifecycle change<input value={lifecycleReason} onChange={(e) => setLifecycleReason(e.target.value)} minLength={3} maxLength={500} placeholder="Reason for suspension, renewal, cancellation or restoration"/></label>
+      {loading ? <div className="platform-empty">Loading subscription records…</div> : subscriptions.length === 0 ? <div className="platform-empty">No school subscriptions have been created.</div> : <div className="platform-table-wrap"><table><thead><tr><th>SCHOOL</th><th>PLAN</th><th>STUDENTS</th><th>PERIOD</th><th>SUBSCRIPTION TOTAL</th><th>STATUS</th><th>ADD-ONS</th><th>LIFECYCLE</th></tr></thead><tbody>{subscriptions.map((row) => <tr key={row.id}><td><strong>{schoolName(row)}</strong><small>{row.id}</small></td><td>{row.plan_code} · v{row.plan_version}<small>{row.student_band_code}</small></td><td>{row.student_count_snapshot}</td><td>{row.billing_period}</td><td>{money(row.total_amount)}<small>Setup due: {money(row.implementation_fee_due)}</small></td><td><span className={`platform-status ${row.status}`}>{row.status}</span></td><td>{row.school_subscription_addons?.length ? row.school_subscription_addons.map((addon) => <small key={addon.id}>{addon.addon_code} · {addon.status} · {money(addon.total_amount)}</small>) : "—"}</td><td><div className="platform-lifecycle-actions">{["active","trialing","past_due"].includes(row.status) && <button type="button" disabled={busy || lifecycleReason.trim().length < 3} onClick={() => void transitionSubscription(row,"suspend")}>Suspend</button>}{row.status === "suspended" && <button type="button" disabled={busy || lifecycleReason.trim().length < 3} onClick={() => void transitionSubscription(row,"resume")}>Resume</button>}{["pending","trialing","active","past_due","suspended"].includes(row.status) && <button type="button" className="platform-danger-button" disabled={busy || lifecycleReason.trim().length < 3} onClick={() => void transitionSubscription(row,"cancel")}>Cancel</button>}{(["past_due","expired"].includes(row.status) || (row.status === "active" && !!row.ends_at && Date.parse(row.ends_at) <= Date.now())) && <button type="button" disabled={busy || lifecycleReason.trim().length < 3} onClick={() => void transitionSubscription(row,"renew")}>Renew</button>}</div></td></tr>)}</tbody></table></div>}
     </section>
     <footer className="platform-billing-footer">Signed in as {session.user.email || session.user.id}. Access is controlled by the server-side platform administrator assignment.</footer>
   </main>;
