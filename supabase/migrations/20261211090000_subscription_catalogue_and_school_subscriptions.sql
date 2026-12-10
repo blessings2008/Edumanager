@@ -288,6 +288,24 @@ grant all on table
   public.school_subscription_events
 to service_role;
 
+
+-- Subscription lifecycle events are immutable, including for the trusted runtime role.
+create or replace function public.prevent_school_subscription_event_mutation()
+returns trigger
+language plpgsql
+set search_path = ''
+as $function$
+begin
+  raise exception 'Subscription audit events are immutable';
+end;
+$function$;
+
+revoke all on function public.prevent_school_subscription_event_mutation() from public, anon, authenticated, service_role;
+
+create trigger school_subscription_events_immutable
+before update or delete on public.school_subscription_events
+for each row execute function public.prevent_school_subscription_event_mutation();
+
 comment on table public.school_subscriptions is
   'Versioned school subscription snapshots. Access is restricted to audited server-side billing operations.';
 comment on table public.school_subscription_addons is
