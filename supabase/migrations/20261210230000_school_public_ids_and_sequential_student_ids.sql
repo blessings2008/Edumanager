@@ -60,7 +60,9 @@ revoke all on function public.assign_school_number() from public, anon, authenti
 -- The global sequence keeps IDs unique for account-free parent lookup.
 create sequence if not exists public.student_global_id_seq as bigint start with 1;
 
-do $$
+-- Controlled re-numbering of existing records; restore immutability immediately after.
+drop trigger if exists students_prevent_final_id_change on public.students;
+do $
 declare
   student_row record;
   next_id bigint := 0;
@@ -75,7 +77,11 @@ begin
   end loop;
   perform setval('public.student_global_id_seq', greatest(next_id, 1), next_id > 0);
 end;
-$$;
+$;
+
+create trigger students_prevent_final_id_change
+before update of student_id_number, original_stage_code on public.students
+for each row execute function public.prevent_final_student_id_change();
 
 create or replace function public.set_student_original_stage_from_first_class()
 returns trigger
