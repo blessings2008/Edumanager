@@ -171,7 +171,7 @@ insert into public.billing_student_bands(code,label,min_students,max_students) v
   ('up_to_200','Up to 200',1,200),
   ('201_to_500','201–500',201,500),
   ('501_to_1000','501–1,000',501,1000),
-  ('over_1000','1,001+',1001,null);
+  ('over_1000','1,000+',1001,null);
 
 insert into public.billing_plans(id,code,name,version,effective_from) values
   ('a1000000-0000-4000-8000-000000000001','basic','Basic',1,'2026-12-10'),
