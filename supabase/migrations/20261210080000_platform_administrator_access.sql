@@ -61,3 +61,27 @@ comment on table public.platform_administrators is
   'Global Tambala platform administrators. Independent of all school memberships and roles; server-only access.';
 comment on table public.platform_administrator_events is
   'Append-only audit history for platform administrator grants and revocations.';
+
+create or replace function public.log_platform_administrator_change()
+returns trigger
+language plpgsql
+set search_path = ''
+as $function$
+begin
+  if TG_OP = 'INSERT' then
+    insert into public.platform_administrator_events(subject_user_id, actor_user_id, event_type, reason)
+    values (NEW.user_id, NEW.granted_by, 'granted', NEW.reason);
+  elsif OLD.status is distinct from NEW.status and NEW.status = 'revoked' then
+    insert into public.platform_administrator_events(subject_user_id, actor_user_id, event_type, reason)
+    values (NEW.user_id, NEW.revoked_by, 'revoked', NEW.reason);
+  end if;
+  return NEW;
+end;
+$function$;
+
+revoke all on function public.log_platform_administrator_change()
+  from public, anon, authenticated, service_role;
+
+create trigger platform_administrators_audit
+after insert or update of status on public.platform_administrators
+for each row execute function public.log_platform_administrator_change();
