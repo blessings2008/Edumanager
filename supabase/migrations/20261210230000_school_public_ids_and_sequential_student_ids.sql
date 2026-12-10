@@ -1,5 +1,5 @@
--- Public school IDs are separate from internal school numbers.
--- Student IDs are simple, globally unique sequential references (STU-000001).
+-- Public School IDs are separate from the sequential internal school number.
+-- Student IDs retain the established stage/school/student format, e.g. P/001/001.
 
 alter table public.schools
   add column if not exists school_id_number text;
@@ -27,61 +27,73 @@ alter table public.schools
 create unique index if not exists schools_school_id_number_unique
   on public.schools (school_id_number);
 
+-- School numbers are assigned in a simple sequential order (001, 002, ...).
+create sequence if not exists public.school_number_seq as bigint start with 1;
+
+with ranked_schools as (
+  select id, row_number() over (order by created_at, id) as seq
+  from public.schools
+)
+update public.schools s
+set school_number = lpad(r.seq::text, 3, '0')
+from ranked_schools r
+where r.id = s.id;
+
+select setval(
+  'public.school_number_seq',
+  greatest(coalesce((select max(school_number::bigint) from public.schools), 0), 1),
+  coalesce((select max(school_number::bigint) from public.schools), 0) > 0
+);
+
 create or replace function public.assign_school_number()
 returns trigger
 language plpgsql
 security definer
 set search_path = public, extensions, private, pg_temp
 as $function$
-declare
-  candidate text;
 begin
   if new.school_number is null or btrim(new.school_number) = '' then
-    loop
-      candidate := private.random_numeric_code(8);
-      exit when not exists (select 1 from public.schools s where s.school_number = candidate);
-    end loop;
-    new.school_number := candidate;
+    new.school_number := lpad(nextval('public.school_number_seq')::text, 3, '0');
   end if;
-
   if new.school_id_number is null or btrim(new.school_id_number) = '' then
     loop
-      candidate := 'SCH-' || private.random_numeric_code(8);
-      exit when not exists (select 1 from public.schools s where s.school_id_number = candidate);
+      new.school_id_number := 'SCH-' || private.random_numeric_code(8);
+      exit when not exists (select 1 from public.schools s where s.school_id_number = new.school_id_number);
     end loop;
-    new.school_id_number := candidate;
   end if;
   return new;
 end;
 $function$;
 revoke all on function public.assign_school_number() from public, anon, authenticated, service_role;
 
--- Replace the former stage/school-number student code with a simple sequence.
--- The global sequence keeps IDs unique for account-free parent lookup.
-create sequence if not exists public.student_global_id_seq as bigint start with 1;
-
--- Controlled re-numbering of existing records; restore immutability immediately after.
+-- Restore the established per-school, per-stage student sequence.
+-- IDs remain short and memorable: P/001/001, E/002/001, S/003/001.
 drop trigger if exists students_prevent_final_id_change on public.students;
-do $$
-declare
-  student_row record;
-  next_id bigint := 0;
-begin
-  for student_row in
-    select id from public.students order by created_at, id
-  loop
-    next_id := next_id + 1;
-    update public.students
-      set student_id_number = 'STU-' || lpad(next_id::text, 6, '0')
-      where id = student_row.id;
-  end loop;
-  perform setval('public.student_global_id_seq', greatest(next_id, 1), next_id > 0);
-end;
-$$;
+
+with ranked_students as (
+  select st.id, st.original_stage_code, sc.school_number,
+    row_number() over (
+      partition by st.school_id, st.original_stage_code
+      order by st.created_at, st.id
+    ) as stage_number
+  from public.students st
+  join public.schools sc on sc.id = st.school_id
+)
+update public.students st
+set student_id_number = ranked.original_stage_code || '/' || ranked.school_number || '/' || lpad(ranked.stage_number::text, 3, '0')
+from ranked_students ranked
+where ranked.id = st.id;
 
 create trigger students_prevent_final_id_change
 before update of student_id_number, original_stage_code on public.students
 for each row execute function public.prevent_final_student_id_change();
+
+insert into public.student_stage_counters(school_id, stage_code, last_value)
+select school_id, original_stage_code, count(*)::bigint
+from public.students
+group by school_id, original_stage_code
+on conflict (school_id, stage_code) do update
+set last_value = excluded.last_value;
 
 create or replace function public.set_student_original_stage_from_first_class()
 returns trigger
@@ -93,13 +105,14 @@ declare
   class_label text;
   detected_stage text;
   student_row public.students%rowtype;
-  next_global_id bigint;
+  school_code text;
+  next_stage_number bigint;
 begin
   if (select count(*) from public.class_enrolments ce where ce.student_id = new.student_id) <> 1 then
     return new;
   end if;
 
-  select lower(coalesce(sc.level_code,'') || ' ' || sc.name)
+  select lower(coalesce(sc.level_code, '') || ' ' || sc.name)
     into class_label
   from public.school_classes sc
   where sc.id = new.class_id and sc.school_id = new.school_id;
@@ -119,11 +132,17 @@ begin
     return new;
   end if;
 
-  next_global_id := nextval('public.student_global_id_seq');
+  select school_number into school_code from public.schools where id = new.school_id;
+
+  insert into public.student_stage_counters(school_id, stage_code, last_value)
+  values (new.school_id, detected_stage, 1)
+  on conflict (school_id, stage_code) do update
+    set last_value = public.student_stage_counters.last_value + 1
+  returning last_value into next_stage_number;
 
   update public.students
   set original_stage_code = detected_stage,
-      student_id_number = 'STU-' || lpad(next_global_id::text, 6, '0')
+      student_id_number = detected_stage || '/' || school_code || '/' || lpad(next_stage_number::text, 3, '0')
   where id = new.student_id;
 
   return new;
@@ -247,6 +266,10 @@ begin
 
   if p_initial_class_level not in ('early_childhood','primary','secondary') then
     raise exception 'Select the first class education stage';
+  end if;
+
+  if not (p_initial_class_level = any(p_education_levels)) then
+    raise exception 'The first class must belong to an education level offered by the school';
   end if;
 
   if normalized_email is not null and normalized_email !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' then
