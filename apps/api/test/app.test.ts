@@ -1590,3 +1590,47 @@ test("platform administrator can load active schools for subscription assignment
     assert.deepEqual(response.json().data, schools);
   } finally { await app.close(); }
 });
+
+
+test("platform administrator directory is restricted, filtered and not cached", async () => {
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  const directory = {
+    users: [{ userId, email: "admin@example.test", displayName: "Example Admin", platformStatus: "active" }],
+    events: [{ id: "a0000000-0000-4000-8000-000000000001", subject_user_id: userId, actor_user_id: userId, event_type: "granted", reason: "Approved", created_at: "2026-12-10T00:00:00.000Z" }],
+  };
+  let searched = "";
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    readPlatformAdministratorDirectory: async (search) => { searched = search || ""; return directory; },
+  });
+  try {
+    const response = await app.inject({
+      method: "GET", url: "/api/v1/platform/administrators?search=example",
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.equal(searched, "example");
+    assert.deepEqual(response.json().data, directory);
+  } finally { await app.close(); }
+});
+
+test("platform administrator cannot revoke their own global access", async () => {
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  let revokerCalled = false;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    revokePlatformAdministrator: async () => { revokerCalled = true; return true; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST", url: "/api/v1/platform/administrators/revoke",
+      headers: { authorization: "Bearer valid.access.token.value" },
+      payload: { userId, reason: "Self revocation test" },
+    });
+    assert.equal(response.statusCode, 409);
+    assert.equal(revokerCalled, false);
+  } finally { await app.close(); }
+});
