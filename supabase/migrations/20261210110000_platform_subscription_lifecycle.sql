@@ -90,7 +90,7 @@ begin
     if exists (
       select 1 from public.school_subscriptions other
       where other.school_id=v_subscription.school_id and other.id<>p_subscription_id
-        and other.status in ('pending','trialing','active','past_due','suspended')
+        and other.status in ('trialing','active','past_due','suspended')
     ) then raise exception 'Another current subscription already exists for this school'; end if;
     v_new_end := greatest(coalesce(v_subscription.ends_at, now()), now())
       + case when v_subscription.billing_period='annual' then interval '1 year' else interval '4 months' end;
