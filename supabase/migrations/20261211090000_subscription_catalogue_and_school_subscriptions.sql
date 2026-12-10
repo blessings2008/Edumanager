@@ -86,6 +86,18 @@ create table public.school_subscriptions (
   billing_period text not null default 'term' check (billing_period in ('term','annual')),
   annual_discount_percent numeric(5,2) not null default 0
     check (annual_discount_percent >= 0 and annual_discount_percent <= 100),
+  subtotal_amount numeric(14,2) generated always as (
+    base_amount * case when billing_period = 'annual' then 3 else 1 end
+  ) stored,
+  discount_amount numeric(14,2) generated always as (
+    round((base_amount * case when billing_period = 'annual' then 3 else 1 end)
+      * annual_discount_percent / 100, 2)
+  ) stored,
+  total_amount numeric(14,2) generated always as (
+    (base_amount * case when billing_period = 'annual' then 3 else 1 end)
+    - round((base_amount * case when billing_period = 'annual' then 3 else 1 end)
+      * annual_discount_percent / 100, 2)
+  ) stored,
   implementation_fee numeric(14,2) not null default 0 check (implementation_fee >= 0),
   implementation_fee_waived boolean not null default false,
   status text not null default 'pending'
@@ -122,7 +134,23 @@ create table public.school_subscription_addons (
   quantity integer not null default 1 check (quantity >= 1),
   unit_amount numeric(14,2) check (unit_amount is null or unit_amount >= 0),
   currency_code char(3) not null default 'MWK' check (currency_code = 'MWK'),
-  billing_period text not null check (billing_period in ('term','once','usage')),
+  billing_period text not null check (billing_period in ('term','annual','once','usage')),
+  annual_discount_percent numeric(5,2) not null default 0 check (annual_discount_percent >= 0 and annual_discount_percent <= 100),
+  subtotal_amount numeric(14,2) generated always as (
+    case when unit_amount is null then null
+      else unit_amount * quantity * case when billing_period = 'annual' then 3 else 1 end end
+  ) stored,
+  discount_amount numeric(14,2) generated always as (
+    case when unit_amount is null then null
+      else round((unit_amount * quantity * case when billing_period = 'annual' then 3 else 1 end)
+        * annual_discount_percent / 100, 2) end
+  ) stored,
+  total_amount numeric(14,2) generated always as (
+    case when unit_amount is null then null
+      else (unit_amount * quantity * case when billing_period = 'annual' then 3 else 1 end)
+        - round((unit_amount * quantity * case when billing_period = 'annual' then 3 else 1 end)
+          * annual_discount_percent / 100, 2) end
+  ) stored,
   markup_percent numeric(5,2) check (markup_percent is null or markup_percent >= 0),
   status text not null default 'pending' check (status in ('pending','active','cancelled','expired')),
   starts_at timestamptz,
@@ -133,6 +161,9 @@ create table public.school_subscription_addons (
   constraint school_subscription_addons_price_shape check (
     (unit_amount is not null and markup_percent is null)
     or (unit_amount is null and markup_percent is not null)
+  ),
+  constraint school_subscription_addons_discount_period check (
+    billing_period = 'annual' or annual_discount_percent = 0
   )
 );
 
