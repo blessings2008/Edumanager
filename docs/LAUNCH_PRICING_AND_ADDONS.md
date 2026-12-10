@@ -83,7 +83,7 @@ This contract is not, by itself, subscription enforcement. The next engineering 
 
 ## 7. Subscription database foundation
 
-Migration `20261211090000_subscription_catalogue_and_school_subscriptions.sql` adds:
+Migration `20261210070000_subscription_catalogue_and_school_subscriptions.sql` adds:
 - Versioned global plans and term price bands.
 - A feature catalogue and plan-to-feature mapping.
 - Add-on catalogue and plan-specific included/optional availability.
