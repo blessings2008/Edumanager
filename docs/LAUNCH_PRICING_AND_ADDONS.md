@@ -87,8 +87,8 @@ Migration `20261211090000_subscription_catalogue_and_school_subscriptions.sql` a
 - Versioned global plans and term price bands.
 - A feature catalogue and plan-to-feature mapping.
 - Add-on catalogue and plan-specific included/optional availability.
-- School subscription snapshots with plan version, student count, agreed price, dates, status, trial, discount and implementation-fee details.
-- Add-on assignments with price/markup snapshots and lifecycle status.
+- School subscription snapshots with plan version, student count, agreed per-term price, dates, status, trial, discount and implementation-fee details. Annual billing automatically snapshots three terms, the 10% discount and the resulting payable total.
+- Add-on assignments with price/markup snapshots, annual prepayment discount totals for fixed recurring add-ons, and lifecycle status.
 - School-scoped subscription lifecycle audit events.
 
 The migration seeds only the global catalogue. It creates **zero** school subscriptions. All billing tables have RLS enabled; browser roles receive no direct table privileges. The trusted server role can read the catalogue and manage subscription records, but cannot modify the catalogue. Subscription audit events are immutable. No subscription mutation API or payment integration is enabled by this schema migration.\n\nThe API also contains a fail-closed entitlement resolver at `apps/api/src/domain/subscription-entitlements.ts`. It grants feature keys only for an in-date active subscription or unexpired trial, then adds features from active add-ons. It deliberately does not replace school membership or staff-permission checks, and it is not yet wired into live module routes.
