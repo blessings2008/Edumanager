@@ -3,6 +3,8 @@ import { readConfig } from "./config.js";
 import {
   createSupabaseAuthenticationAdapter,
   createSupabasePlatformAdministratorResolver,
+  createSupabasePlatformAdministratorGrant,
+  createSupabasePlatformAdministratorRevoker,
   createSupabaseSchoolProfileReader,
   createSupabaseSchoolRecordsReader,
   createSupabaseUserSchoolsReader,
@@ -36,7 +38,11 @@ const supabase = config.supabaseUrl && config.supabasePublishableKey
 
 const app = buildApp(config, true, supabase ? {
   authenticateRequest: createSupabaseAuthenticationAdapter(supabase),
-  ...(supabase.secretKey ? { isPlatformAdministrator: createSupabasePlatformAdministratorResolver(supabase) } : {}),
+  ...(supabase.secretKey ? {
+    isPlatformAdministrator: createSupabasePlatformAdministratorResolver(supabase),
+    grantPlatformAdministrator: createSupabasePlatformAdministratorGrant(supabase),
+    revokePlatformAdministrator: createSupabasePlatformAdministratorRevoker(supabase),
+  } : {}),
   resolveTenantContext: createSupabaseTenantContextResolver(supabase),
   readSchoolProfile: createSupabaseSchoolProfileReader(supabase),
   readSchoolRecords: createSupabaseSchoolRecordsReader(supabase),
