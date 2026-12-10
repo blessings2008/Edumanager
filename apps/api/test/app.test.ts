@@ -1634,3 +1634,44 @@ test("platform administrator cannot revoke their own global access", async () =>
     assert.equal(revokerCalled, false);
   } finally { await app.close(); }
 });
+
+
+test("platform administrator can transition a subscription with an audited reason", async () => {
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  const subscriptionId = "f0000000-0000-4000-8000-000000000009";
+  let received: unknown;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    transitionPlatformBillingSubscription: async (input) => { received = input; return subscriptionId; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST", url: "/api/v1/platform/billing/subscriptions/" + subscriptionId + "/lifecycle",
+      headers: { authorization: "Bearer valid.access.token.value" },
+      payload: { action: "suspend", reason: "Temporary account review" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().data, { subscriptionId, action: "suspend" });
+    assert.deepEqual(received, { subscriptionId, action: "suspend", reason: "Temporary account review", actorUserId: userId });
+  } finally { await app.close(); }
+});
+
+test("subscription lifecycle endpoint rejects invalid actions and missing audit reasons", async () => {
+  const userId = "b0000000-0000-4000-8000-000000000002";
+  let called = false;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active", accessToken: "valid.access.token.value" }),
+    isPlatformAdministrator: async () => true,
+    transitionPlatformBillingSubscription: async () => { called = true; return null; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST", url: "/api/v1/platform/billing/subscriptions/f0000000-0000-4000-8000-000000000009/lifecycle",
+      headers: { authorization: "Bearer valid.access.token.value" },
+      payload: { action: "delete", reason: "" },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(called, false);
+  } finally { await app.close(); }
+});
