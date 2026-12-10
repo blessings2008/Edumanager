@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
-import { ArrowLeft, Building2, CircleDollarSign, RefreshCw, ShieldCheck, LogOut } from "lucide-react";
+import { Building2, CircleDollarSign, RefreshCw, ShieldCheck, LogOut } from "lucide-react";
 import "./platform-billing.css";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
@@ -68,7 +69,7 @@ export default function PlatformBillingWorkspace({ session, onSignOut, signingOu
 
   useEffect(() => { void loadData(); }, [session.access_token]);
 
-  async function submitSubscription(event: React.FormEvent<HTMLFormElement>) {
+  async function submitSubscription(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch(`${API_URL}/api/v1/platform/billing/subscriptions`, {
