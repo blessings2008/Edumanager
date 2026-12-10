@@ -1,0 +1,81 @@
+# EduManager launch pricing and add-on catalogue
+
+**Status:** Founder-approved launch pricing direction  
+**Currency:** Malawi Kwacha (MWK)  
+**Subscription billing period:** Per academic term  
+**Implementation status:** Commercial catalogue and pure pricing rules are implemented in shared contracts. Subscription activation, invoices, payment collection and entitlement enforcement are separate follow-up work.
+
+This document supersedes the older proposed tier names and feature matrix in the initial product specification for launch pricing. It does not change school records or activate subscriptions.
+
+## 1. Launch subscription prices
+
+| Active students | Basic | Standard | Premium |
+|---|---:|---:|---:|
+| Up to 200 | K150,000 | K220,000 | K300,000 |
+| 201–500 | K280,000 | K400,000 | K550,000 |
+| 501–1,000 | K450,000 | K650,000 | K900,000 |
+| 1,001+ | Custom quote | Custom quote | Custom quote |
+
+Student count determines the subscription band. Staff accounts and parent portal users do not increase the student count. The school must not be encouraged to restrict staff or parent access to avoid a seat charge.
+
+## 2. Included features
+
+| Capability | Basic | Standard | Premium |
+|---|:---:|:---:|:---:|
+| Student records | Yes | Yes | Yes |
+| Classes | Yes | Yes | Yes |
+| Attendance | Yes | Yes | Yes |
+| Exams and report cards | Yes | Yes | Yes |
+| Parent portal | Add-on | Included | Included |
+| Fee management | — | Included | Included |
+| Timetables | — | Included | Included |
+| Announcements | — | Included | Included |
+| Mobile money collection | Add-on | Add-on | Included |
+| Multi-campus capability | Add-on | Add-on | Included |
+| Priority support | — | — | Included |
+
+A plan entitlement and a user's permission are separate checks. Purchasing a tier or add-on never grants an individual staff member permission to view or change a record.
+
+## 3. Add-on catalogue
+
+| Add-on | Launch price | Availability and rules |
+|---|---:|---|
+| Parent portal | K50,000 per term | Basic only; included in Standard and Premium. |
+| Mobile money fee collection | K50,000 per term | Basic and Standard; included in Premium. Provider transaction, settlement and withdrawal fees are separate. |
+| Additional campus | K100,000 per campus per term | Basic and Standard; multi-campus capability is included in Premium. Complex campus groups may require a custom quote. |
+| Additional staff training | K50,000 per session | One-off charge; travel or venue costs, if applicable, quoted separately. |
+| SMS bundles | Verified provider cost + 20% markup | Prepaid; final bundle price must not be published until a provider and its current rates are verified. |
+
+Do not charge for a feature already included in the school's active plan. Add-on purchases must have a start date, end date, price snapshot and audit event once subscription management is implemented.
+
+## 4. Implementation and payment terms
+
+- Initial implementation fee: K150,000–K250,000, quoted according to data migration complexity and training scope.
+- Waiver: first five schools, only after an authorised approval is recorded. The waiver is not automatic and does not imply that every future school receives free setup.
+- Annual prepayment: 10% discount when all three terms are paid upfront.
+- The annual discount applies to recurring EduManager subscription and fixed recurring add-on charges. It does not apply to provider pass-through charges, SMS usage, one-off implementation, or additional training.
+- Trial: up to 30 days, controlled and explicitly provisioned. Trial access is not a paid subscription and must not trigger payment collection.
+- All prices are launch prices and may be revised for new contracts. Existing paid terms must retain their agreed price snapshot.
+
+## 5. Commercial and product safeguards
+
+1. Preserve school data if a school changes plan, downgrades, expires or cancels.
+2. Never silently delete records or detach financial, academic or student records because a paid module becomes unavailable.
+3. After any agreed grace period, restrict new writes to unavailable paid modules while retaining safe read/export access to existing school data.
+4. Do not activate a subscription, charge a school, or change an existing school's entitlements without an authorised commercial action.
+5. Record the plan version, student band, price, billing period, add-ons, discount, waiver and approval actor for every contract.
+6. Payment-provider fees and settlement timing must be disclosed separately from EduManager's own charges.
+7. No live payment-provider credentials, provider integration or recurring charge behaviour is introduced by the pricing catalogue.
+
+## 6. Shared pricing contract
+
+The canonical pure pricing rules live in `packages/contracts/src/pricing.ts`. API and web code should consume this shared source rather than duplicating tier names, prices or feature keys.
+
+The contract includes:
+- student-band selection and term price quotes;
+- tier feature keys;
+- add-on availability and included-in-plan checks;
+- SMS cost-plus-markup calculation; and
+- three-term annual prepayment discount calculation.
+
+This contract is not, by itself, subscription enforcement. The next engineering phase must add versioned plan records, school subscription lifecycle, add-on assignment, audited platform administration and server-side entitlement checks before the plans are used to gate production modules.
