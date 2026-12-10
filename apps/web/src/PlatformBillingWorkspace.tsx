@@ -227,7 +227,8 @@ export default function PlatformBillingWorkspace({ session, currentUserId, onSig
     </header>
     <section className="platform-billing-intro">
       <div><span className="platform-eyebrow">COMMERCIAL OPERATIONS</span><h1>Subscriptions & billing</h1><p>Review school subscriptions, assign approved plans and manage optional add-ons. All changes are recorded against your administrator account.</p></div>
-      <button className="platform-refresh" onClick={() => void loadData()} disabled={loading || busy}><RefreshCw size={15}/> Refresh records</button>\n      <button className="platform-refresh" onClick={() => void processDueSubscriptions()} disabled={expiryBusy || loading || busy}>{expiryBusy ? "Processing expiries…" : "Process due expiries"}</button>
+      <button className="platform-refresh" onClick={() => void loadData()} disabled={loading || busy}><RefreshCw size={15}/> Refresh records</button>
+      <button className="platform-refresh" onClick={() => void processDueSubscriptions()} disabled={expiryBusy || loading || busy}>{expiryBusy ? "Processing expiries…" : "Process due expiries"}</button>
     </section>
     {error && <div className="platform-alert error" role="alert">{error}</div>}
     {notice && <div className="platform-alert success" role="status">{notice}</div>}
