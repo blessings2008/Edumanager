@@ -1,5 +1,8 @@
 -- Audited school subscription lifecycle operations. This migration changes no existing school subscription.
 -- All operations are server-only and append immutable lifecycle events.
+alter table public.school_subscriptions
+  add column suspended_from_status text
+  check (suspended_from_status is null or suspended_from_status in ('active','trialing','past_due'));
 create or replace function public.platform_transition_school_subscription(
   p_subscription_id uuid,
   p_action text,
@@ -14,6 +17,7 @@ declare
   v_subscription public.school_subscriptions%rowtype;
   v_new_end timestamptz;
   v_event_type text;
+  v_restore_status text;
 begin
   if p_subscription_id is null or p_actor_user_id is null or p_action is null
     or p_action not in ('suspend','resume','cancel','renew')
@@ -34,18 +38,22 @@ begin
     if v_subscription.status not in ('active','trialing','past_due') then
       raise exception 'Only active, trialing or past-due subscriptions can be suspended';
     end if;
-    update public.school_subscriptions set status='suspended' where id=p_subscription_id;
+    update public.school_subscriptions
+      set suspended_from_status=v_subscription.status, status='suspended'
+      where id=p_subscription_id;
     v_event_type := 'subscription.suspended';
 
   elsif p_action = 'resume' then
     if v_subscription.status <> 'suspended' then
       raise exception 'Only suspended subscriptions can be resumed';
     end if;
-    if v_subscription.ends_at is not null and v_subscription.ends_at <= now() then
-      raise exception 'An expired subscription must be renewed, not resumed';
+    v_restore_status := coalesce(v_subscription.suspended_from_status,'active');
+    if (v_subscription.ends_at is not null and v_subscription.ends_at <= now())
+      or (v_restore_status='trialing' and v_subscription.trial_ends_at is not null and v_subscription.trial_ends_at <= now()) then
+      raise exception 'An expired subscription must be renewed or reassigned, not resumed';
     end if;
     update public.school_subscriptions
-      set status='active'
+      set status=v_restore_status, suspended_from_status=null
       where id=p_subscription_id;
     v_event_type := 'subscription.resumed';
 
@@ -71,11 +79,16 @@ begin
     then
       raise exception 'The current subscription period has not ended';
     end if;
+    if exists (
+      select 1 from public.school_subscriptions other
+      where other.school_id=v_subscription.school_id and other.id<>p_subscription_id
+        and other.status in ('pending','trialing','active','past_due','suspended')
+    ) then raise exception 'Another current subscription already exists for this school'; end if;
     v_new_end := greatest(coalesce(v_subscription.ends_at, now()), now())
       + case when v_subscription.billing_period='annual' then interval '1 year' else interval '4 months' end;
     update public.school_subscriptions
       set status='active', starts_at=coalesce(ends_at,now()), ends_at=v_new_end,
-          trial_ends_at=null, cancelled_at=null
+          trial_ends_at=null, cancelled_at=null, suspended_from_status=null
       where id=p_subscription_id;
     v_event_type := 'subscription.renewed';
   end if;
