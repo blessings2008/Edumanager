@@ -9,8 +9,7 @@ export const ONEKHUSA_WEBHOOK_HEADERS = {
 export type OneKhusaWebhookEvent =
   | "payrequest.success"
   | "payrequest.reversed"
-  | "payment.success"
-  | "payment.reversed";
+;
 
 export interface OneKhusaWebhookHeaders {
   eventCode: string;
@@ -77,8 +76,6 @@ export function parseOneKhusaCollectionWebhook(
 const supportedEvents = new Set<OneKhusaWebhookEvent>([
   "payrequest.success",
   "payrequest.reversed",
-  "payment.success",
-  "payment.reversed",
 ]);
 
 export function parseOneKhusaWebhookHeaders(
