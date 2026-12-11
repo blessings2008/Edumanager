@@ -4,6 +4,7 @@ import { createHmac } from "node:crypto";
 import {
   authenticateOneKhusaWebhook,
   parseOneKhusaWebhookHeaders,
+  parseOneKhusaCollectionWebhook,
   verifyOneKhusaWebhookSignature,
 } from "../src/integrations/onekhusa-webhook.js";
 
@@ -76,4 +77,52 @@ testCase("OneKhusa webhook rejects invalid headers before looking up secrets", a
   });
   assert.equal(authenticated, null);
   assert.equal(lookups, 0);
+});
+
+
+testCase("OneKhusa authenticated collection payload maps provider reference and exact amount", async () => {
+  const raw = Buffer.from(JSON.stringify({
+    transactionReferenceNumber: "250905SLFVXD",
+    transactionAmount: 320500.75,
+    transactionDate: "2026-12-11T10:15:00Z",
+    transactionStatusCode: "S",
+    metaData: { referenceNumber: "EDU20261200001" },
+  }));
+  const signed = createHmac("sha512", secret).update(raw).digest("hex");
+  const authenticated = await authenticateOneKhusaWebhook({
+    rawBody: raw,
+    headers: { ...headers, "x-onekhusa-webhook-signature": signed },
+    secrets: { resolve: async () => secret },
+  });
+  assert.ok(authenticated);
+  assert.deepEqual(parseOneKhusaCollectionWebhook(authenticated), {
+    eventCode: "payrequest.success",
+    merchantAccountNumber: 12345678,
+    transactionReferenceNumber: "250905SLFVXD",
+    merchantReferenceNumber: "EDU20261200001",
+    amount: 320500.75,
+    transactionStatusCode: "S",
+    transactionDate: "2026-12-11T10:15:00Z",
+  });
+});
+
+testCase("OneKhusa webhook rejects status/event mismatch and malformed transaction values", () => {
+  const makeAuthenticated = (payload: Record<string, unknown>, eventCode: "payrequest.success" | "payrequest.reversed" = "payrequest.success") => ({
+    eventCode,
+    merchantAccountNumber: 12345678,
+    rawBody: Buffer.from(JSON.stringify(payload)),
+  });
+  const base = {
+    transactionReferenceNumber: "250905SLFVXD",
+    transactionAmount: 320500.75,
+    transactionDate: "2026-12-11T10:15:00Z",
+    transactionStatusCode: "S",
+    metaData: { referenceNumber: "EDU20261200001" },
+  };
+  assert.equal(parseOneKhusaCollectionWebhook(makeAuthenticated(base))?.amount, 320500.75);
+  assert.equal(parseOneKhusaCollectionWebhook(makeAuthenticated({ ...base, transactionStatusCode: "S" }, "payrequest.reversed")), null);
+  assert.equal(parseOneKhusaCollectionWebhook(makeAuthenticated({ ...base, transactionAmount: -10 })), null);
+  assert.equal(parseOneKhusaCollectionWebhook(makeAuthenticated({ ...base, transactionAmount: 10.123 })), null);
+  assert.equal(parseOneKhusaCollectionWebhook(makeAuthenticated({ ...base, metaData: {} })), null);
+  assert.equal(parseOneKhusaCollectionWebhook(makeAuthenticated({ ...base, transactionReferenceNumber: "x" })), null);
 });
