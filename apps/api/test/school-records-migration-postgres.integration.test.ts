@@ -1083,8 +1083,8 @@ SELECT set_config('request.jwt.claim.sub', '${authFinanceReader}', true);
 SELECT count(*) FROM public.student_invoices;
 COMMIT;
 `);
-  assert.equal(financeReaderInvoices.split("\n").at(-1), "3",
-    "Finance-read staff can view their school's invoice records");
+  assert.equal(financeReaderInvoices.split("\n").at(-1), "4",
+    "Finance-read staff can view all four same-school invoice records, including the isolated OneKhusa test invoice");
 
   runPsql(`
 BEGIN;
