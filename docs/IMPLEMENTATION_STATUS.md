@@ -246,3 +246,10 @@ The first pilot school and first administrator remain Founder-controlled decisio
 - School registration and first-administrator provisioning remain pending explicit Founder selection and approval of the pilot school.
 - A frontend regression test asserts that the no-membership flow cannot self-provision a school. This UI restriction is not a substitute for server/database authorization; any future provisioning path must retain independent Founder-controlled authorization.
 - No production school records, memberships, Auth accounts, migrations, or settings were changed.
+
+
+### Additional provisioning security blocker discovered (2026-12-11)
+
+A read-only production SQL inspection confirmed that `public.complete_school_onboarding_v2(text,text,text[],text,text,text,text,text,text,text,date,date,text,text)` is a `SECURITY DEFINER` function and the `authenticated` role currently has `EXECUTE` permission. Its current body checks for an active application user and rejects users who already have an active or invited school membership, but it does not check for Founder approval. The function creates a school, an active `school_owner` membership, an academic year, and an initial class.
+
+The no-membership UI no longer invokes or exposes this function, but a signed-in user with no school membership could still attempt to call the RPC directly. Therefore the frontend gate is a partial mitigation, not a complete provisioning security boundary. A reviewed database migration must revoke direct authenticated execution (and a future provisioning workflow must use a separate Founder-authorized server-side path) before this guardrail can be considered enforced. No production grant or function was changed during this inspection.
