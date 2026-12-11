@@ -275,7 +275,7 @@ CREATE TABLE public.parent_portal_sessions (
     WHERE n.nspname='public' AND c.relname = ANY(ARRAY[
       'onekhusa_school_merchants','onekhusa_payment_intents','onekhusa_webhook_events'
     ]);
-  `).split("\\n").at(-1), "true", "OneKhusa tables must enforce RLS");
+  `).split("\n").at(-1), "true", "OneKhusa tables must enforce RLS");
   assert.equal(runPsql(`
     SELECT bool_and(
       NOT has_table_privilege('anon', format('public.%I', t.name), 'SELECT')
@@ -286,7 +286,7 @@ CREATE TABLE public.parent_portal_sessions (
     FROM unnest(ARRAY[
       'onekhusa_school_merchants','onekhusa_payment_intents','onekhusa_webhook_events'
     ]) AS t(name);
-  `).split("\\n").at(-1), "true", "Only the trusted service role may access OneKhusa records");
+  `).split("\n").at(-1), "true", "Only the trusted service role may access OneKhusa records");
   const guardianRpcSecurity = runPsql(`
 SELECT n.nspname || ':' || p.prosecdef::text
 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
@@ -923,7 +923,7 @@ SET LOCAL ROLE service_role;
 SELECT set_config('request.jwt.claim.role','service_role',true);
 SELECT private.process_onekhusa_webhook_event('${successEvent}');
 COMMIT;
-`).split("\\n").at(-1);
+`).split("\n").at(-1);
   assert.equal(settlementResult,"processed","A verified success event should settle the matched invoice");
   const duplicateResult = runPsql(`
 BEGIN;
@@ -931,12 +931,12 @@ SET LOCAL ROLE service_role;
 SELECT set_config('request.jwt.claim.role','service_role',true);
 SELECT private.process_onekhusa_webhook_event('${successEvent}');
 COMMIT;
-`).split("\\n").at(-1);
+`).split("\n").at(-1);
   assert.equal(duplicateResult,"duplicate","Replaying a processed event must not create a second payment");
   const oneKhusaPaidBalance = runPsql(`
 SELECT paid_total::text || ':' || outstanding_balance::text
 FROM public.student_invoice_balances WHERE school_id='${schoolA}' AND invoice_id='${invoiceB}';
-`).split("\\n").at(-1);
+`).split("\n").at(-1);
   assert.equal(oneKhusaPaidBalance,"5000.00:0.00","Settlement must allocate the exact amount to its invoice");
 
   runPsql(`
@@ -954,19 +954,19 @@ SET LOCAL ROLE service_role;
 SELECT set_config('request.jwt.claim.role','service_role',true);
 SELECT private.process_onekhusa_webhook_event('${reversalEvent}');
 COMMIT;
-`).split("\\n").at(-1);
+`).split("\n").at(-1);
   assert.equal(reversalResult,"processed","A matching provider reversal should reverse the fee payment");
   const reversedBalance = runPsql(`
 SELECT paid_total::text || ':' || outstanding_balance::text
 FROM public.student_invoice_balances WHERE school_id='${schoolA}' AND invoice_id='${invoiceB}';
-`).split("\\n").at(-1);
+`).split("\n").at(-1);
   assert.equal(reversedBalance,"0.00:5000.00","A provider reversal must restore the invoice balance");
   const ledgerCounts = runPsql(`
 SELECT count(*)::text || ':' ||
   (SELECT count(*) FROM public.fee_payments WHERE school_id='${schoolA}' AND reference='OKH-TXN-20261211' AND status='reversed')::text
 FROM public.onekhusa_transaction_ledger
 WHERE school_id='${schoolA}' AND payment_intent_id='${intentB}';
-`).split("\\n").at(-1);
+`).split("\n").at(-1);
   assert.equal(ledgerCounts,"2:1","Settlement and reversal must both be retained in the provider ledger");
 
   const financeWriteGrants = runPsql(`
