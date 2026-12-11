@@ -890,7 +890,7 @@ COMMIT;
   const reversalEvent = "83000000-0000-4000-8000-000000000100";
   runPsql(`
 INSERT INTO public.student_invoices(id,school_id,student_id,academic_year_id,invoice_number,created_by)
-VALUES ('${invoiceB}','${schoolA}','${studentA}','${yearA}','INV-ONEKHUSA-001','${userA}');
+VALUES ('${invoiceB}','${schoolA}','${studentB}','${yearA}','INV-ONEKHUSA-001','${userA}');
 INSERT INTO public.student_invoice_lines(school_id,invoice_id,description,quantity,unit_amount)
 VALUES ('${schoolA}','${invoiceB}','OneKhusa test fee',1,5000);
 UPDATE public.student_invoices SET status='issued',issued_by='${userA}',issued_at=now()
