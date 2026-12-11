@@ -189,6 +189,7 @@ Admissions, online exams/CBT, timetables, assignments, library, payroll, transpo
 
 - [x] Prepare a Supabase migration revoking direct `PUBLIC`, `anon`, and `authenticated` execution of current and legacy public/private school-provisioning RPCs; retain service-role access for a future approved server path.
 - [x] Add disposable PostgreSQL integration coverage for denied authenticated execution and retained service-role access.
-- [ ] Pass GitHub Actions validation and complete review of the migration and test.
+- [x] Pass GitHub Actions tests, TypeScript type-check, and production build for the migration and test.
+- [ ] Complete Founder review and approve the production migration separately.
 - [ ] Design a separate audited, Founder-authorized provisioning path before enabling pilot setup.
 - [ ] Apply the reviewed migration to production only after explicit approval.
