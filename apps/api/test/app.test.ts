@@ -136,6 +136,87 @@ test("OneKhusa webhook fails closed when inbox persistence is not configured", a
   }
 });
 
+test("OneKhusa invoice collection request is tenant-scoped and returns payment instructions without marking an invoice paid", async () => {
+  const schoolId = "d0000000-0000-4000-8000-000000000004";
+  const invoiceId = "e0000000-0000-4000-8000-000000000005";
+  const calls: Array<{ schoolId: string; invoiceId: string; idempotencyKey: string; accessToken: string }> = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: "b0000000-0000-4000-8000-000000000002",
+      userStatus: "active",
+      accessToken: "valid.access.token.value",
+    }),
+    resolveTenantContext: async () => ({
+      userId: "b0000000-0000-4000-8000-000000000002",
+      schoolId,
+      membershipId: "c0000000-0000-4000-8000-000000000003",
+      role: "school_admin",
+      permissions: ["finance:write"],
+    }),
+    requestOneKhusaInvoiceCollection: async (input) => {
+      calls.push(input);
+      return {
+        paymentIntentId: "f0000000-0000-4000-8000-000000000006",
+        merchantAccountNumber: 12345678,
+        timedAccountNumber: "123456789012",
+        expiryDate: "2026-12-11T10:30:00Z",
+        expiryInMinutes: 15,
+      };
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${schoolId}/finance/invoices/${invoiceId}/onekhusa-request`,
+      headers: { authorization: "Bearer valid.access.token.value" },
+      payload: { idempotencyKey: "EDU-ONEKHUSA-INV-001" },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(calls, [{
+      schoolId, invoiceId, idempotencyKey: "EDU-ONEKHUSA-INV-001",
+      accessToken: "valid.access.token.value",
+    }]);
+    assert.equal(response.json().data.merchantAccountNumber, 12345678);
+    assert.equal(response.json().data.timedAccountNumber, "123456789012");
+    assert.equal(response.json().data.status, undefined);
+  } finally {
+    await app.close();
+  }
+});
+
+test("OneKhusa invoice collection request requires finance:write permission", async () => {
+  const schoolId = "d0000000-0000-4000-8000-000000000004";
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: "b0000000-0000-4000-8000-000000000002",
+      userStatus: "active",
+      accessToken: "valid.access.token.value",
+    }),
+    resolveTenantContext: async () => ({
+      userId: "b0000000-0000-4000-8000-000000000002",
+      schoolId,
+      membershipId: "c0000000-0000-4000-8000-000000000003",
+      role: "teacher",
+      permissions: ["finance:read"],
+    }),
+    requestOneKhusaInvoiceCollection: async () => {
+      throw new Error("must not be called");
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${schoolId}/finance/invoices/e0000000-0000-4000-8000-000000000005/onekhusa-request`,
+      headers: { authorization: "Bearer valid.access.token.value" },
+      payload: { idempotencyKey: "EDU-ONEKHUSA-INV-001" },
+    });
+    assert.equal(response.statusCode, 403);
+  } finally {
+    await app.close();
+  }
+});
+
 test("GET /health returns a healthy API response", async () => {
   const app = buildApp(config, false);
   try {
