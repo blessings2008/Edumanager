@@ -187,7 +187,8 @@ Admissions, online exams/CBT, timetables, assignments, library, payroll, transpo
 
 ### Provisioning authorization blocker (2026-12-11)
 
-- [ ] Prepare and review a Supabase migration that removes direct `authenticated` execution of `public.complete_school_onboarding_v2` while the pilot school is unselected.
-- [ ] Add database-level tests proving a signed-in user without explicit Founder authorization cannot create a school or owner membership through direct RPC access.
+- [x] Prepare a Supabase migration revoking direct `PUBLIC`, `anon`, and `authenticated` execution of current and legacy public/private school-provisioning RPCs; retain service-role access for a future approved server path.
+- [x] Add disposable PostgreSQL integration coverage for denied authenticated execution and retained service-role access.
+- [ ] Pass GitHub Actions validation and complete review of the migration and test.
 - [ ] Design a separate audited, Founder-authorized provisioning path before enabling pilot setup.
 - [ ] Apply the reviewed migration to production only after explicit approval.
