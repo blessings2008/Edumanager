@@ -176,3 +176,10 @@ Admissions, online exams/CBT, timetables, assignments, library, payroll, transpo
 - [x] Verify the 10,000-record safety ceiling with a one-row probe, accepting exactly 10,000 records and rejecting overflow rather than reporting incomplete totals as complete.
 - [ ] Add a dedicated frontend component-test setup and cover multi-page responses, malformed pages, membership switching and session expiry.
 - [ ] Complete controlled authenticated end-to-end verification; this remains blocked on an authorised test tenant/account and is not a reason to provision production school data.
+
+
+## Founder-controlled pilot provisioning gate (2026-12-11)
+
+- [x] Keep the no-membership application journey invitation-only until the Founder selects and authorises the pilot school.
+- [ ] Implement the Founder-approved pilot provisioning workflow with server-side authorization, auditability, and an explicit first-administrator approval step.
+- [ ] Verify provisioning against an isolated test environment before any production school data is created.
