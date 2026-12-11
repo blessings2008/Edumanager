@@ -48,7 +48,7 @@ test("OneKhusa webhook verifies raw bytes and durably queues a collection event"
     assert.equal(response.statusCode, 200);
     assert.deepEqual(response.json(), { data: { accepted: true, duplicate: false } });
     assert.equal(queued.length, 1);
-    assert.equal((queued[0] as { transactionReferenceNumber?: string }).transactionReferenceNumber, undefined);
+    assert.equal((queued[0] as { transactionReferenceNumber: string }).transactionReferenceNumber, "250905SLFVXD");
     assert.equal((queued[0] as { eventCode: string }).eventCode, "payrequest.success");
     assert.equal((queued[0] as { payload: Record<string, unknown> }).payload.transactionReferenceNumber, "250905SLFVXD");
   } finally {
