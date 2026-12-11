@@ -14,10 +14,10 @@ The provider merchant account is the funds-holding source of truth. EduManager k
 
 The OneKhusa documentation describes:
 - Sandbox base URL: `https://api.onekhusa.com/sandbox/v1`; production base URL: `https://api.onekhusa.com/live/v1`.
-- OAuth 2.0/OIDC access tokens with a five-minute lifetime, generated using an active merchant account's API key and API secret.
+- OAuth 2.0/OIDC access tokens with a five-minute lifetime, generated using an active merchant account's API key and API secret. OneKhusa explicitly forbids sharing an access token between merchant accounts or organisations; token caches must be isolated per merchant account.
 - Organization ID and merchant account number are required identifiers.
 - Request-to-pay creates a timed account number (TAN) that expires after 15 minutes.
-- Collection notifications include `payrequest.success` and `payrequest.reversed`.
+- Collection notifications include `payrequest.success` and `payrequest.reversed`. The webhook headers include `X-OneKhusa-Webhook-Event`, `X-OneKhusa-Webhook-Signature`, and `X-OneKhusa-Merchant-Account-Number`.
 - Financial requests require `X-Idempotency-Key`; keys must be 15–80 alphanumeric/hyphen characters and are retained by OneKhusa for 24 hours.
 - Sandbox collections must be simulated only after the request-to-pay has been initiated.
 
@@ -34,7 +34,7 @@ Reference documentation:
 3. The school completes its OneKhusa merchant KYC and settlement-bank setup through the approved OneKhusa process.
 4. A platform operator verifies the merchant account belongs to that school and records the merchant account number and organization association.
 5. API key/secret pairs are stored only in a server-side secret store (prefer a dedicated per-school secret; never in browser code, ordinary school tables, logs, or Git).
-6. Enable the school only after sandbox verification and explicit approval for production activation.
+6. Enable the school only after sandbox verification and explicit approval for production activation. OneKhusa access tokens must be fetched and cached separately for each merchant account; never reuse a token across schools.
 
 No OneKhusa organization or merchant credentials should be shared between schools unless the provider explicitly confirms that the merchant-account-scoped key model safely isolates them. The default design is separate merchant credentials per school.
 
@@ -53,9 +53,9 @@ No OneKhusa organization or merchant credentials should be shared between school
 
 ## Webhook security and reconciliation
 
-- Verify the provider's documented HMAC-SHA512 signature over the exact raw request body using a server-side webhook secret, before parsing or trusting event fields. Use constant-time signature comparison.
+- Verify the provider's documented HMAC-SHA512 signature over the exact raw request body using the secret configured for that specific webhook event, before parsing or trusting event fields. Use constant-time signature comparison. Resolve the event code and merchant account from the documented headers, then select the corresponding event-specific secret.
 - Keep a unique provider event identifier (or a deterministic provider event fingerprint where the provider does not supply one) so webhook retries cannot post twice.
-- Acknowledge quickly only after the event is durably accepted; process the financial mutation transactionally and idempotently.
+- Acknowledge quickly only after the event is durably accepted into an internal inbox; process the financial mutation asynchronously, transactionally, and idempotently. OneKhusa recommends a lightweight receiver and a prompt HTTP 200 response.
 - Verify the provider's current transaction status when an event is missing, delayed, contradictory, or cannot be safely applied.
 - Never trust a browser redirect, screenshot, TAN entry, client callback, or unverified webhook as proof of payment.
 - Store raw webhook payloads only with strict access controls and retention limits; redact secrets and sensitive payer data from logs.
