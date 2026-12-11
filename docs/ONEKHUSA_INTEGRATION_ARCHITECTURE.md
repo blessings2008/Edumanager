@@ -72,6 +72,8 @@ No OneKhusa organization or merchant credentials should be shared between school
 
 The first server-only schema migration is now present in `20261211140000_onekhusa_school_payment_intents_and_webhook_inbox.sql`. It adds the school-to-merchant mapping, payment-intent records, and verified webhook inbox. It deliberately does not store raw API keys or webhook secrets; only server-side secret references are stored. The migration is repository-only and has not been applied to any hosted database.
 
+A public `POST /api/v1/webhooks/onekhusa` intake route now captures the raw request bytes, verifies the event-specific HMAC secret, validates the event payload, and delegates durable inbox insertion to an injected server-side writer. The route returns 503 until its secret resolver and inbox writer are configured. It never marks an invoice as paid.
+
 The schema includes:
 - Per-school provider merchant configuration references (never raw API secrets).
 - Payment intents with school, invoice, amount, currency, provider reference, merchant account, TAN, expiry, status, idempotency key, and timestamps.
