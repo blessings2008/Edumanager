@@ -183,3 +183,11 @@ Admissions, online exams/CBT, timetables, assignments, library, payroll, transpo
 - [x] Keep the no-membership application journey invitation-only until the Founder selects and authorises the pilot school.
 - [ ] Implement the Founder-approved pilot provisioning workflow with server-side authorization, auditability, and an explicit first-administrator approval step.
 - [ ] Verify provisioning against an isolated test environment before any production school data is created.
+
+
+### Provisioning authorization blocker (2026-12-11)
+
+- [ ] Prepare and review a Supabase migration that removes direct `authenticated` execution of `public.complete_school_onboarding_v2` while the pilot school is unselected.
+- [ ] Add database-level tests proving a signed-in user without explicit Founder authorization cannot create a school or owner membership through direct RPC access.
+- [ ] Design a separate audited, Founder-authorized provisioning path before enabling pilot setup.
+- [ ] Apply the reviewed migration to production only after explicit approval.
