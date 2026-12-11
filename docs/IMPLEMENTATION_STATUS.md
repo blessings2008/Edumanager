@@ -237,3 +237,12 @@ The first pilot school and first administrator remain Founder-controlled decisio
 ### Latest Finance validation
 - CI run #1035 passed on the current Finance implementation snapshot: 201 tests passed, TypeScript type-check passed, and production build passed.
 - The migration and UI work remain in the draft PR branch only. No production migration or deployment was performed.
+
+
+## Founder-controlled first-school provisioning gate (2026-12-11)
+
+- The authenticated no-membership workspace is invitation-only. It no longer exposes self-service school creation or calls the `complete_school_onboarding_v2` onboarding RPC.
+- Existing-school invitation acceptance remains available to users who have a valid invitation.
+- School registration and first-administrator provisioning remain pending explicit Founder selection and approval of the pilot school.
+- A frontend regression test asserts that the no-membership flow cannot self-provision a school. This UI restriction is not a substitute for server/database authorization; any future provisioning path must retain independent Founder-controlled authorization.
+- No production school records, memberships, Auth accounts, migrations, or settings were changed.
