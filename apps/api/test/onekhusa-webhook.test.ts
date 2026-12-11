@@ -30,6 +30,7 @@ testCase("OneKhusa webhook parser requires supported event, signature and mercha
     merchantAccountNumber: 12345678,
   });
   assert.equal(parseOneKhusaWebhookHeaders({ ...headers, "x-onekhusa-webhook-event": "unknown.event" }), null);
+  assert.equal(parseOneKhusaWebhookHeaders({ ...headers, "x-onekhusa-webhook-event": "payment.success" }), null);
   assert.equal(parseOneKhusaWebhookHeaders({ ...headers, "x-onekhusa-merchant-account-number": "1234" }), null);
   assert.equal(parseOneKhusaWebhookHeaders({ ...headers, "x-onekhusa-webhook-signature": "abc" }), null);
 });
