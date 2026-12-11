@@ -71,7 +71,7 @@ create table public.onekhusa_webhook_events (
   merchant_account_number bigint not null
     references public.onekhusa_school_merchants(merchant_account_number) on delete restrict,
   event_code text not null
-    check (event_code in ('payrequest.success','payrequest.reversed','payment.success','payment.reversed')),
+    check (event_code in ('payrequest.success','payrequest.reversed')),
   transaction_reference text not null
     check (length(btrim(transaction_reference)) between 5 and 128),
   payload jsonb not null check (jsonb_typeof(payload) = 'object'),
