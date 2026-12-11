@@ -78,20 +78,21 @@ The schema includes:
 - Per-school provider merchant configuration references (never raw API secrets).
 - Payment intents with school, invoice, amount, currency, provider reference, merchant account, TAN, expiry, status, idempotency key, and timestamps.
 - A provider-event inbox with a unique `(merchant_account_number, event_code, transaction_reference)` key, verified-event marker, processing status, and parsed payload metadata.
-- Append-only provider transaction and reversal ledger entries.
-- Payout requests and immutable payout lifecycle/audit records.
-- Strict tenant-aware RLS for school-visible records; provider secrets and webhook processing tables remain inaccessible to browser roles.
-- Unique constraints on (provider, merchant account, provider reference), local idempotency scope, and provider event identity.
-- Database functions for webhook settlement and reversal are still to be implemented; they must be callable only by the trusted server role and enforce all relationships and state transitions.
+- An append-only provider transaction ledger for successful collections and reversals. This is now implemented in migration `20261211160000_onekhusa_atomic_settlement_and_reversal.sql`.
+- Provider-only atomic settlement/reversal processing. It verifies the service role, active merchant, provider reference, exact amount, invoice state, and payment intent before inserting the existing fee payment/allocation records. Unmatched or inconsistent events are quarantined.
+- Duplicate replay protection: a processed event returns `duplicate` without creating another payment. A reversal creates a compensating ledger entry and reverses the original fee payment instead of deleting it.
+- The new settlement migration and disposable PostgreSQL integration test are repository-only and are not applied to production.
+- Payout requests and immutable payout lifecycle/audit records remain outstanding.
+- Strict RLS and service-role-only grants keep OneKhusa tables inaccessible to browser roles.
 
-Do not reuse the current manual `record_fee_payment` RPC for provider webhooks unless a code review proves it can safely accept a provider-verified event and preserve the webhook's idempotency boundary. A dedicated provider-settlement operation is safer.
+Provider webhooks do not call the manual `record_fee_payment` RPC. The dedicated private `process_onekhusa_webhook_event(uuid)` operation writes the fee payment, allocation, audit event, intent state, and append-only provider ledger atomically.
 
 ## Delivery sequence
 
 1. Finish and review the Founder-gated school-provisioning security change separately.
 2. Extend the sandbox-only OneKhusa client beyond token acquisition and Request To Pay to include documented transaction inquiry, typed provider errors, and mocked HTTP tests. The current client does not yet implement transaction inquiry.
-3. Add local payment-intent/event tables and PostgreSQL integration tests (initial tables and server-only grants are now drafted); then add provider-only settlement/reversal database functions.
-4. Add authenticated tenant-scoped API endpoints for starting a collection and viewing its status, then wire their persistence and per-school secret resolution adapters. The current webhook dependencies are injection points only and are not wired to Supabase in `server.ts`.
+3. Add local payment-intent/event tables, service-role-only atomic settlement/reversal functions, an append-only provider ledger, and PostgreSQL tests for success, duplicate replay, and reversal (now implemented in the repository; CI validation pending).
+4. Add authenticated tenant-scoped API endpoints for starting a collection and viewing its status, then wire their persistence and per-school secret resolution adapters. The current webhook dependencies remain injection points and are not wired to Supabase in `server.ts`.
 5. Add a raw-body webhook endpoint with signature verification, event deduplication, and replay tests.
 6. Add a sandbox test harness for request-to-pay, simulated collection, webhook success, duplicate webhook, reversal, expiry, and reconciliation.
 7. Only after all sandbox tests pass, request Founder approval for production credentials, KYC, merchant activation, and live deployment.
