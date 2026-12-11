@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import { Readable } from "node:stream";
 import cors from "@fastify/cors";
 import type { ApiConfig } from "./config.js";
 import { createHash } from "node:crypto";
@@ -10,6 +11,7 @@ import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.
 
 import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
+import { authenticateOneKhusaWebhook, parseOneKhusaCollectionWebhook, type OneKhusaWebhookEvent } from "./integrations/onekhusa-webhook.js";
 
 export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
 export type ParentPortalSessionReader = (sessionHash: string) => Promise<unknown | null>;
@@ -17,6 +19,16 @@ export type ParentPortalSessionRevoker = (sessionHash: string) => Promise<boolea
 export type ParentAccessCodeIssuer = (input: { schoolId: string; studentId: string; guardianId: string; codeHash: string; accessToken: string }) => Promise<string | null>;
 export type ParentAccessCodeRevoker = (input: { schoolId: string; codeId: string; accessToken: string }) => Promise<boolean>;
 export type ParentPinSetter = (input: { studentIdNumber: string; activationHash: string; pinHash: string; attemptKey: string }) => Promise<boolean>;
+export type OneKhusaWebhookSecretReader = (input: {
+  eventCode: OneKhusaWebhookEvent;
+  merchantAccountNumber: number;
+}) => Promise<string | null>;
+export type OneKhusaWebhookInboxWriter = (input: {
+  eventCode: OneKhusaWebhookEvent;
+  merchantAccountNumber: number;
+  transactionReferenceNumber: string;
+  payload: Record<string, unknown>;
+}) => Promise<"inserted" | "duplicate">;
 
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
@@ -40,6 +52,8 @@ export interface ApiDependencies {
   readFinanceAdjustments?: FinanceAdjustmentReader;
   createFinanceAdjustment?: FinanceAdjustmentCreator;
   reviewFinanceAdjustment?: FinanceAdjustmentReviewer;
+  resolveOneKhusaWebhookSecret?: OneKhusaWebhookSecretReader;
+  enqueueOneKhusaWebhook?: OneKhusaWebhookInboxWriter;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -137,6 +151,70 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       reply.code(403).send({ error: "Forbidden", message: "You do not have permission to read school records." });
     }
   };
+
+  app.post("/api/v1/webhooks/onekhusa", {
+    bodyLimit: 64 * 1024,
+    preParsing: async (request, _reply, payload) => {
+      const chunks: Buffer[] = [];
+      let totalBytes = 0;
+      for await (const chunk of payload) {
+        const part = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
+        totalBytes += part.length;
+        if (totalBytes > 64 * 1024) throw new Error("OneKhusa webhook payload exceeds the allowed size.");
+        chunks.push(part);
+      }
+      const rawBody = Buffer.concat(chunks);
+      (request as FastifyRequest & { oneKhusaRawBody?: Buffer }).oneKhusaRawBody = rawBody;
+      return Readable.from([rawBody]);
+    },
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const secretReader = dependencies.resolveOneKhusaWebhookSecret;
+    const inboxWriter = dependencies.enqueueOneKhusaWebhook;
+    const rawBody = (request as FastifyRequest & { oneKhusaRawBody?: Buffer }).oneKhusaRawBody;
+    if (!secretReader || !inboxWriter || !rawBody) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "OneKhusa webhook intake is not configured." });
+    }
+    let authenticated;
+    try {
+      authenticated = await authenticateOneKhusaWebhook({
+        rawBody,
+        headers: request.headers,
+        secrets: { resolve: secretReader },
+      });
+    } catch (error) {
+      request.log.error({ err: error }, "OneKhusa webhook secret resolution failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "OneKhusa webhook intake is temporarily unavailable." });
+    }
+    if (!authenticated) {
+      return reply.code(401).send({ error: "Unauthorized", message: "Webhook authentication failed." });
+    }
+    const event = parseOneKhusaCollectionWebhook(authenticated);
+    if (!event) {
+      return reply.code(400).send({ error: "Bad Request", message: "The authenticated OneKhusa event payload is invalid." });
+    }
+    let payload: unknown;
+    try {
+      payload = JSON.parse(rawBody.toString("utf8"));
+    } catch {
+      return reply.code(400).send({ error: "Bad Request", message: "The authenticated OneKhusa event payload is invalid." });
+    }
+    if (!isRecord(payload)) {
+      return reply.code(400).send({ error: "Bad Request", message: "The authenticated OneKhusa event payload is invalid." });
+    }
+    try {
+      const result = await inboxWriter({
+        eventCode: event.eventCode,
+        merchantAccountNumber: event.merchantAccountNumber,
+        transactionReferenceNumber: event.transactionReferenceNumber,
+        payload,
+      });
+      return reply.code(200).send({ data: { accepted: true, duplicate: result === "duplicate" } });
+    } catch (error) {
+      request.log.error({ err: error }, "OneKhusa webhook inbox write failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "The webhook could not be safely queued. Please retry." });
+    }
+  });
 
   app.get("/", async () => ({
     name: "EduManager API",
