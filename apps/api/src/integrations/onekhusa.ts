@@ -73,7 +73,7 @@ export function createOneKhusaClient(config: OneKhusaClientConfig) {
   async function getAccessToken(): Promise<string> {
     if (cachedToken && cachedToken.expiresAt > now() + 30_000) return cachedToken.value;
 
-    const response = await fetcher(new URL("/account/getAccessToken", baseUrl), {
+    const response = await fetcher(new URL("account/getAccessToken", `${baseUrl}/`), {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "application/json" },
       body: JSON.stringify({
@@ -97,7 +97,7 @@ export function createOneKhusaClient(config: OneKhusaClientConfig) {
   async function requestToPay(input: OneKhusaRequestToPayInput): Promise<OneKhusaRequestToPayResult> {
     validateRequest(input);
     const accessToken = await getAccessToken();
-    const response = await fetcher(new URL("/collections/requestToPay/initiate", baseUrl), {
+    const response = await fetcher(new URL("collections/requestToPay/initiate", `${baseUrl}/`), {
       method: "POST",
       headers: {
         Authorization: `Bearer ${accessToken}`,
