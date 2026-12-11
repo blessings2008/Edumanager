@@ -19,6 +19,19 @@ export type ParentPortalSessionRevoker = (sessionHash: string) => Promise<boolea
 export type ParentAccessCodeIssuer = (input: { schoolId: string; studentId: string; guardianId: string; codeHash: string; accessToken: string }) => Promise<string | null>;
 export type ParentAccessCodeRevoker = (input: { schoolId: string; codeId: string; accessToken: string }) => Promise<boolean>;
 export type ParentPinSetter = (input: { studentIdNumber: string; activationHash: string; pinHash: string; attemptKey: string }) => Promise<boolean>;
+export type OneKhusaInvoiceCollectionRequester = (input: {
+  schoolId: string;
+  invoiceId: string;
+  idempotencyKey: string;
+  accessToken: string;
+}) => Promise<{
+  paymentIntentId: string;
+  merchantAccountNumber: number;
+  timedAccountNumber: string;
+  expiryDate: string;
+  expiryInMinutes: number;
+} | null>;
+
 export type OneKhusaWebhookSecretReader = (input: {
   eventCode: OneKhusaWebhookEvent;
   merchantAccountNumber: number;
@@ -52,6 +65,7 @@ export interface ApiDependencies {
   readFinanceAdjustments?: FinanceAdjustmentReader;
   createFinanceAdjustment?: FinanceAdjustmentCreator;
   reviewFinanceAdjustment?: FinanceAdjustmentReviewer;
+  requestOneKhusaInvoiceCollection?: OneKhusaInvoiceCollectionRequester;
   resolveOneKhusaWebhookSecret?: OneKhusaWebhookSecretReader;
   enqueueOneKhusaWebhook?: OneKhusaWebhookInboxWriter;
 }
@@ -636,6 +650,41 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Finance invoice issue failed");
       return reply.code(503).send({ error: "Service Unavailable", message: "The invoice could not be issued." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/invoices/:invoiceId/onekhusa-request", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to request invoice payments." });
+    }
+    const params = request.params as Record<string, unknown>;
+    const body = request.body;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (typeof params.invoiceId !== "string" || !financeUuid.test(params.invoiceId)
+      || !isRecord(body) || typeof body.idempotencyKey !== "string"
+      || !/^[A-Za-z0-9-]{15,80}$/.test(body.idempotencyKey)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid invoice and idempotency key." });
+    }
+    const requester = dependencies.requestOneKhusaInvoiceCollection;
+    if (!requester || !accessToken) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "OneKhusa invoice collection is not configured." });
+    }
+    try {
+      const result = await requester({
+        schoolId: context.schoolId,
+        invoiceId: params.invoiceId,
+        idempotencyKey: body.idempotencyKey,
+        accessToken,
+      });
+      if (!result) return reply.code(409).send({ error: "Conflict", message: "The invoice is not eligible for a new collection request." });
+      return reply.code(201).send({ data: result });
+    } catch (error) {
+      request.log.error({ err: error }, "OneKhusa invoice collection request failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "The collection request could not be created. No payment has been confirmed." });
     }
   });
 
