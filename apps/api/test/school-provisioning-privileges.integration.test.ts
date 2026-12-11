@@ -138,7 +138,13 @@ SELECT public.complete_school_onboarding_v2(
   assert.equal(runPsql(`
 SET ROLE service_role;
 SELECT private.complete_school_onboarding(
-  'Test School','2026',DATE '2026-01-01',DATE '2026-12-31','Standard 1';
-`);
+  'Test School','2026',DATE '2026-01-01',DATE '2026-12-31','Standard 1'
+);
+`), "20000000-0000-4000-8000-000000000001");
+  assert.equal(runPsql(`
+SET ROLE service_role;
+SELECT public.complete_school_onboarding(
+  'Test School','2026',DATE '2026-01-01',DATE '2026-12-31','Standard 1'
+);
 `), "20000000-0000-4000-8000-000000000001");
 });
