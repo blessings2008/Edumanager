@@ -4,7 +4,7 @@ import test from "node:test";
 
 const workspace = await readFile(new URL("../src/SchoolWorkspace.tsx", import.meta.url), "utf8");
 
-test("accounts without a school membership cannot self-provision a school", () => {
+test("the no-membership UI does not expose self-service school provisioning", () => {
   assert.match(workspace, /if \(!schools\.length\)/);
   assert.match(workspace, /<SchoolInvitations session=\{session\} \/>/);
   assert.match(workspace, /School registration is being coordinated by the EduManager Founder/);
