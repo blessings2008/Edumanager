@@ -1,0 +1,99 @@
+# OneKhusa integration architecture (sandbox-first)
+
+## Status
+
+Design and implementation boundary only. No OneKhusa credentials have been supplied, no merchant accounts have been created, no provider requests have been sent, and no database migration or production setting has been changed.
+
+## Product decision
+
+EduManager will use **one OneKhusa merchant account per school**. Each school's collections and disbursements must remain isolated to that school's merchant account. Do not pool school funds into a single EduManager-owned merchant account and do not represent a shared pooled balance as school money.
+
+The provider merchant account is the funds-holding source of truth. EduManager keeps a mirrored, auditable transaction ledger for reconciliation and school reporting. The ledger is not a separate custodial wallet and must never imply that EduManager itself holds the money.
+
+## Verified provider flow
+
+The OneKhusa documentation describes:
+- Sandbox base URL: `https://api.onekhusa.com/sandbox/v1`; production base URL: `https://api.onekhusa.com/live/v1`.
+- OAuth 2.0/OIDC access tokens with a five-minute lifetime, generated using an active merchant account's API key and API secret.
+- Organization ID and merchant account number are required identifiers.
+- Request-to-pay creates a timed account number (TAN) that expires after 15 minutes.
+- Collection notifications include `payrequest.success` and `payrequest.reversed`.
+- Financial requests require `X-Idempotency-Key`; keys must be 15–80 alphanumeric/hyphen characters and are retained by OneKhusa for 24 hours.
+- Sandbox collections must be simulated only after the request-to-pay has been initiated.
+
+Reference documentation:
+- https://docs.onekhusa.com/api-reference/get-started/introduction
+- https://docs.onekhusa.com/api-reference/get-started/quick-integration
+- https://docs.onekhusa.com/api-reference/get-started/idempotency
+- https://docs.onekhusa.com/api-reference/collections/request-to-pay-initiate
+
+## School onboarding and credentials
+
+1. A school owner requests mobile-money activation from its EduManager finance settings.
+2. The request enters a Founder/platform-admin review queue. No automatic merchant account creation.
+3. The school completes its OneKhusa merchant KYC and settlement-bank setup through the approved OneKhusa process.
+4. A platform operator verifies the merchant account belongs to that school and records the merchant account number and organization association.
+5. API key/secret pairs are stored only in a server-side secret store (prefer a dedicated per-school secret; never in browser code, ordinary school tables, logs, or Git).
+6. Enable the school only after sandbox verification and explicit approval for production activation.
+
+No OneKhusa organization or merchant credentials should be shared between schools unless the provider explicitly confirms that the merchant-account-scoped key model safely isolates them. The default design is separate merchant credentials per school.
+
+## Collection lifecycle
+
+1. An authenticated school finance user with `finance:write` selects an issued invoice and starts a collection request.
+2. The API derives school and invoice context from the verified tenant membership; it never accepts a caller-supplied merchant account number.
+3. The server checks that the invoice belongs to the resolved school, is issued, has a positive outstanding balance, and that the requested amount does not exceed the balance.
+4. Create a local pending payment-intent record and unique provider reference before making the provider call. Enforce local idempotency so retries return the same pending intent rather than creating a second charge.
+5. Obtain/refresh a short-lived OneKhusa token server-side and call Request To Pay with the school's merchant account and an idempotency key. Store the TAN and expiry on the intent.
+6. Return only the payment instructions (TAN, amount, expiry, reference) to the school/parent UI.
+7. Treat the TAN as pending until a verified provider notification or provider-side reconciliation confirms the collection.
+8. On verified `payrequest.success`, atomically deduplicate the event, verify merchant account, reference, amount, currency, invoice, and intent state, then record the fee payment through a dedicated provider-settlement database operation.
+9. On `payrequest.reversed`, record the reversal as a compensating ledger event and reverse/adjust the fee payment through a dedicated audited operation. Never delete the original payment record.
+10. Expired, duplicate, malformed, unknown-reference, wrong-merchant, wrong-amount, or unverifiable events must not mark an invoice as paid. Quarantine them for reconciliation.
+
+## Webhook security and reconciliation
+
+- Verify the provider's documented HMAC-SHA512 signature over the exact raw request body using a server-side webhook secret, before parsing or trusting event fields. Use constant-time signature comparison.
+- Keep a unique provider event identifier (or a deterministic provider event fingerprint where the provider does not supply one) so webhook retries cannot post twice.
+- Acknowledge quickly only after the event is durably accepted; process the financial mutation transactionally and idempotently.
+- Verify the provider's current transaction status when an event is missing, delayed, contradictory, or cannot be safely applied.
+- Never trust a browser redirect, screenshot, TAN entry, client callback, or unverified webhook as proof of payment.
+- Store raw webhook payloads only with strict access controls and retention limits; redact secrets and sensitive payer data from logs.
+
+## School balance and disbursement
+
+- Show each school's available balance from its own OneKhusa merchant account, with an as-of timestamp and reconciliation status.
+- A school payout can target only the settlement account verified for that same merchant account.
+- Payout requests require school-level finance permission, step-up confirmation, a unique idempotency key, a pending/approved/processing/succeeded/failed/reversed lifecycle, and a full audit trail.
+- Do not promise instant withdrawals until OneKhusa confirms the relevant connector, limits, fees, settlement timing, and approval requirements.
+- Do not let school users change the destination bank account through an ordinary payout request.
+
+## Database boundaries to implement
+
+The eventual schema should include:
+- Per-school provider merchant configuration references (never raw API secrets).
+- Payment intents with school, invoice, amount, currency, provider reference, merchant account, TAN, expiry, status, idempotency key, and timestamps.
+- A provider-event inbox with unique provider event identity, signature-verification result, processing status, and safe payload metadata.
+- Append-only provider transaction and reversal ledger entries.
+- Payout requests and immutable payout lifecycle/audit records.
+- Strict tenant-aware RLS for school-visible records; provider secrets and webhook processing tables remain inaccessible to browser roles.
+- Unique constraints on (provider, merchant account, provider reference), local idempotency scope, and provider event identity.
+- Database functions for webhook settlement and reversal that are callable only by the trusted server role and enforce all relationships and state transitions.
+
+Do not reuse the current manual `record_fee_payment` RPC for provider webhooks unless a code review proves it can safely accept a provider-verified event and preserve the webhook's idempotency boundary. A dedicated provider-settlement operation is safer.
+
+## Delivery sequence
+
+1. Finish and review the Founder-gated school-provisioning security change separately.
+2. Implement a sandbox-only OneKhusa client (token acquisition, request-to-pay, transaction lookup, and typed error handling) with mocked HTTP tests.
+3. Add local payment-intent/event tables and provider-only settlement/reversal database functions, plus PostgreSQL integration tests.
+4. Add authenticated tenant-scoped API endpoints for starting a collection and viewing its status.
+5. Add a raw-body webhook endpoint with signature verification, event deduplication, and replay tests.
+6. Add a sandbox test harness for request-to-pay, simulated collection, webhook success, duplicate webhook, reversal, expiry, and reconciliation.
+7. Only after all sandbox tests pass, request Founder approval for production credentials, KYC, merchant activation, and live deployment.
+
+## Explicitly out of scope until approved
+
+- Production OneKhusa credentials, KYC submission, merchant account creation, live collections, live payouts, production webhook configuration, and any production migration.
+- Any commingling of school funds or automatic transfer of funds between schools.
+- Any change to current school pricing, subscriptions, or launch-trial policy.
