@@ -70,9 +70,11 @@ No OneKhusa organization or merchant credentials should be shared between school
 
 ## Database boundaries
 
-The first server-only schema migration is now present in `20261211140000_onekhusa_school_payment_intents_and_webhook_inbox.sql`. It adds the school-to-merchant mapping, payment-intent records, and verified webhook inbox. It deliberately does not store raw API keys or webhook secrets; only server-side secret references are stored. The migration is repository-only and has not been applied to any hosted database.
+The first server-only schema migration is now present in `20261211140000_onekhusa_school_payment_intents_and_webhook_inbox.sql`. It adds the school-to-merchant mapping, payment-intent records, and verified webhook inbox. It deliberately does not store raw API keys or webhook secrets; only server-side secret references are stored. The migrations are repository-only and have not been applied to any hosted database.
 
 A public `POST /api/v1/webhooks/onekhusa` intake route now captures the raw request bytes, verifies the event-specific HMAC secret, validates the event payload, and delegates durable inbox insertion to an injected server-side writer. The route returns 503 until its secret resolver and inbox writer are configured. It never marks an invoice as paid.
+
+An authenticated tenant-scoped `POST /api/v1/schools/:schoolId/finance/invoices/:invoiceId/onekhusa-request` route has also been added. It requires `finance:write`, accepts only a validated idempotency key, derives the school from the verified membership, and delegates to an injected server-side requester. It returns only the payment-intent/TAN instruction fields and does not mark an invoice paid. The route currently fails closed with 503 because its persistence, per-school secret-resolution, and provider orchestration adapter is not yet wired in `server.ts`.
 
 The schema includes:
 - Per-school provider merchant configuration references (never raw API secrets).
@@ -92,7 +94,7 @@ Provider webhooks do not call the manual `record_fee_payment` RPC. The dedicated
 1. Finish and review the Founder-gated school-provisioning security change separately.
 2. Extend the sandbox-only OneKhusa client beyond token acquisition and Request To Pay to include documented transaction inquiry, typed provider errors, and mocked HTTP tests. The current client does not yet implement transaction inquiry.
 3. Add local payment-intent/event tables, service-role-only atomic settlement/reversal functions, an append-only provider ledger, and PostgreSQL tests for success, duplicate replay, and reversal (now implemented in the repository; CI validation pending).
-4. Add authenticated tenant-scoped API endpoints for starting a collection and viewing its status, then wire their persistence and per-school secret resolution adapters. The current webhook dependencies remain injection points and are not wired to Supabase in `server.ts`.
+4. Add authenticated tenant-scoped collection-start route (implemented as a fail-closed API boundary) and wire its payment-intent persistence, per-school secret resolution, and provider orchestration adapter. Add a collection-status endpoint. The collection requester and webhook dependencies remain injection points and are not wired to Supabase in `server.ts`.
 5. Add a raw-body webhook endpoint with signature verification, event deduplication, and replay tests.
 6. Add a sandbox test harness for request-to-pay, simulated collection, webhook success, duplicate webhook, reversal, expiry, and reconciliation.
 7. Only after all sandbox tests pass, request Founder approval for production credentials, KYC, merchant activation, and live deployment.
