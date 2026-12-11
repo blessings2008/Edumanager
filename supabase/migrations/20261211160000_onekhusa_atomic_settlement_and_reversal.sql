@@ -29,6 +29,20 @@ create table public.onekhusa_transaction_ledger (
 create index onekhusa_ledger_school_date_idx
   on public.onekhusa_transaction_ledger(school_id, created_at desc);
 
+create or replace function private.prevent_onekhusa_ledger_mutation()
+returns trigger
+language plpgsql
+set search_path = pg_catalog
+as $function$
+begin
+  raise exception 'OneKhusa transaction ledger entries are append-only';
+end;
+$function$;
+
+create trigger onekhusa_transaction_ledger_append_only
+  before update or delete on public.onekhusa_transaction_ledger
+  for each row execute function private.prevent_onekhusa_ledger_mutation();
+
 alter table public.onekhusa_transaction_ledger enable row level security;
 revoke all on table public.onekhusa_transaction_ledger from public, anon, authenticated;
 grant all on table public.onekhusa_transaction_ledger to service_role;
@@ -241,6 +255,7 @@ end;
 $function$;
 
 revoke all on function private.process_onekhusa_webhook_event(uuid) from public, anon, authenticated;
+revoke all on function private.prevent_onekhusa_ledger_mutation() from public, anon, authenticated;
 grant usage on schema private to service_role;
 grant execute on function private.process_onekhusa_webhook_event(uuid) to service_role;
 
