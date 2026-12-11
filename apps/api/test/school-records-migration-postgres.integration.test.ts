@@ -93,6 +93,9 @@ const payrollSegmentsMigration = await readFile(
 const oneKhusaMigration = await readFile(
   new URL("../../../supabase/migrations/20261211140000_onekhusa_school_payment_intents_and_webhook_inbox.sql", import.meta.url), "utf8",
 );
+const oneKhusaSettlementMigration = await readFile(
+  new URL("../../../supabase/migrations/20261211160000_onekhusa_atomic_settlement_and_reversal.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -265,6 +268,7 @@ CREATE TABLE public.parent_portal_sessions (
   runPsql(payrollVoidReplacementMigration);
   runPsql(payrollSegmentsMigration);
   runPsql(oneKhusaMigration);
+  runPsql(oneKhusaSettlementMigration);
   assert.equal(runPsql(`
     SELECT bool_and(c.relrowsecurity)::text
     FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
@@ -878,6 +882,92 @@ SELECT public.record_fee_payment(
 );
 COMMIT;
 `);
+
+  // OneKhusa settlement must update only its matched school invoice and be replay-safe.
+  const invoiceB = "72000000-0000-4000-8000-000000000099";
+  const intentB = "82000000-0000-4000-8000-000000000099";
+  const successEvent = "83000000-0000-4000-8000-000000000099";
+  const reversalEvent = "83000000-0000-4000-8000-000000000100";
+  runPsql(`
+INSERT INTO public.student_invoices(id,school_id,student_id,academic_year_id,invoice_number,created_by)
+VALUES ('${invoiceB}','${schoolA}','${studentA}','${yearA}','INV-ONEKHUSA-001','${userA}');
+INSERT INTO public.student_invoice_lines(school_id,invoice_id,description,quantity,unit_amount)
+VALUES ('${schoolA}','${invoiceB}','OneKhusa test fee',1,5000);
+UPDATE public.student_invoices SET status='issued',issued_by='${userA}',issued_at=now()
+WHERE id='${invoiceB}' AND school_id='${schoolA}';
+INSERT INTO public.onekhusa_school_merchants(
+  school_id,organisation_id,merchant_account_number,environment,credential_secret_ref,
+  webhook_secret_refs,status,verified_at,activated_at,provider_actor_user_id
+) VALUES (
+  '${schoolA}','ORG-TEST-01',12345678,'sandbox','secret://onekhusa/school-a',
+  '{"payrequest.success":"secret://onekhusa/school-a/success","payrequest.reversed":"secret://onekhusa/school-a/reversed"}',
+  'active',now(),now(),'${userA}'
+);
+INSERT INTO public.onekhusa_payment_intents(
+  id,school_id,invoice_id,merchant_account_number,idempotency_key,provider_reference,amount,currency_code,status
+) VALUES (
+  '${intentB}','${schoolA}','${invoiceB}',12345678,'SCHOOL-A-ONEKHUSA-001',
+  'EDUONEKHUSA001',5000,'MWK','pending'
+);
+INSERT INTO public.onekhusa_webhook_events(
+  id,merchant_account_number,event_code,transaction_reference,payload,signature_verified
+) VALUES (
+  '${successEvent}',12345678,'payrequest.success','OKH-TXN-20261211',
+  '{"transactionAmount":5000,"transactionDate":"2026-12-11T10:00:00Z","transactionStatusCode":"S","transactionReferenceNumber":"OKH-TXN-20261211","sourceAccountName":"Test Parent","metaData":{"referenceNumber":"EDUONEKHUSA001"}}',
+  true
+);
+`);
+  const settlementResult = runPsql(`
+BEGIN;
+SET LOCAL ROLE service_role;
+SELECT set_config('request.jwt.claim.role','service_role',true);
+SELECT private.process_onekhusa_webhook_event('${successEvent}');
+COMMIT;
+`).split("\\n").at(-1);
+  assert.equal(settlementResult,"processed","A verified success event should settle the matched invoice");
+  const duplicateResult = runPsql(`
+BEGIN;
+SET LOCAL ROLE service_role;
+SELECT set_config('request.jwt.claim.role','service_role',true);
+SELECT private.process_onekhusa_webhook_event('${successEvent}');
+COMMIT;
+`).split("\\n").at(-1);
+  assert.equal(duplicateResult,"duplicate","Replaying a processed event must not create a second payment");
+  const oneKhusaPaidBalance = runPsql(`
+SELECT paid_total::text || ':' || outstanding_balance::text
+FROM public.student_invoice_balances WHERE school_id='${schoolA}' AND invoice_id='${invoiceB}';
+`).split("\\n").at(-1);
+  assert.equal(oneKhusaPaidBalance,"5000.00:0.00","Settlement must allocate the exact amount to its invoice");
+
+  runPsql(`
+INSERT INTO public.onekhusa_webhook_events(
+  id,merchant_account_number,event_code,transaction_reference,payload,signature_verified
+) VALUES (
+  '${reversalEvent}',12345678,'payrequest.reversed','OKH-TXN-20261211',
+  '{"transactionAmount":5000,"transactionDate":"2026-12-11T10:05:00Z","transactionStatusCode":"R","transactionReferenceNumber":"OKH-TXN-20261211","sourceAccountName":"Test Parent","metaData":{"referenceNumber":"EDUONEKHUSA001"}}',
+  true
+);
+`);
+  const reversalResult = runPsql(`
+BEGIN;
+SET LOCAL ROLE service_role;
+SELECT set_config('request.jwt.claim.role','service_role',true);
+SELECT private.process_onekhusa_webhook_event('${reversalEvent}');
+COMMIT;
+`).split("\\n").at(-1);
+  assert.equal(reversalResult,"processed","A matching provider reversal should reverse the fee payment");
+  const reversedBalance = runPsql(`
+SELECT paid_total::text || ':' || outstanding_balance::text
+FROM public.student_invoice_balances WHERE school_id='${schoolA}' AND invoice_id='${invoiceB}';
+`).split("\\n").at(-1);
+  assert.equal(reversedBalance,"0.00:5000.00","A provider reversal must restore the invoice balance");
+  const ledgerCounts = runPsql(`
+SELECT count(*)::text || ':' ||
+  (SELECT count(*) FROM public.fee_payments WHERE school_id='${schoolA}' AND reference='OKH-TXN-20261211' AND status='reversed')::text
+FROM public.onekhusa_transaction_ledger
+WHERE school_id='${schoolA}' AND payment_intent_id='${intentB}';
+`).split("\\n").at(-1);
+  assert.equal(ledgerCounts,"2:1","Settlement and reversal must both be retained in the provider ledger");
 
   const financeWriteGrants = runPsql(`
 SELECT has_table_privilege('authenticated','public.fee_categories','INSERT')::text || ':'
