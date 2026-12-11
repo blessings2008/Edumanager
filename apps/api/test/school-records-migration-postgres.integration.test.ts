@@ -90,6 +90,9 @@ const payrollVoidReplacementMigration = await readFile(
 const payrollSegmentsMigration = await readFile(
   new URL("../../../supabase/migrations/20261210130000_fix_payroll_salary_segments_and_final_pay.sql", import.meta.url), "utf8",
 );
+const oneKhusaMigration = await readFile(
+  new URL("../../../supabase/migrations/20261211140000_onekhusa_school_payment_intents_and_webhook_inbox.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -261,6 +264,25 @@ CREATE TABLE public.parent_portal_sessions (
   runPsql(payrollMigration);
   runPsql(payrollVoidReplacementMigration);
   runPsql(payrollSegmentsMigration);
+  runPsql(oneKhusaMigration);
+  assert.equal(runPsql(`
+    SELECT bool_and(c.relrowsecurity)::text
+    FROM pg_class c JOIN pg_namespace n ON n.oid=c.relnamespace
+    WHERE n.nspname='public' AND c.relname = ANY(ARRAY[
+      'onekhusa_school_merchants','onekhusa_payment_intents','onekhusa_webhook_events'
+    ]);
+  `).split("\\n").at(-1), "true", "OneKhusa tables must enforce RLS");
+  assert.equal(runPsql(`
+    SELECT bool_and(
+      NOT has_table_privilege('anon', format('public.%I', t.name), 'SELECT')
+      AND NOT has_table_privilege('authenticated', format('public.%I', t.name), 'SELECT')
+      AND has_table_privilege('service_role', format('public.%I', t.name), 'SELECT')
+      AND has_table_privilege('service_role', format('public.%I', t.name), 'INSERT')
+    )::text
+    FROM unnest(ARRAY[
+      'onekhusa_school_merchants','onekhusa_payment_intents','onekhusa_webhook_events'
+    ]) AS t(name);
+  `).split("\\n").at(-1), "true", "Only the trusted service role may access OneKhusa records");
   const guardianRpcSecurity = runPsql(`
 SELECT n.nspname || ':' || p.prosecdef::text
 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
