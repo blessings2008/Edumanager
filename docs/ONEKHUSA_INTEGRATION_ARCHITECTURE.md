@@ -89,9 +89,9 @@ Do not reuse the current manual `record_fee_payment` RPC for provider webhooks u
 ## Delivery sequence
 
 1. Finish and review the Founder-gated school-provisioning security change separately.
-2. Implement a sandbox-only OneKhusa client (token acquisition, request-to-pay, transaction lookup, and typed error handling) with mocked HTTP tests.
+2. Extend the sandbox-only OneKhusa client beyond token acquisition and Request To Pay to include documented transaction inquiry, typed provider errors, and mocked HTTP tests. The current client does not yet implement transaction inquiry.
 3. Add local payment-intent/event tables and PostgreSQL integration tests (initial tables and server-only grants are now drafted); then add provider-only settlement/reversal database functions.
-4. Add authenticated tenant-scoped API endpoints for starting a collection and viewing its status.
+4. Add authenticated tenant-scoped API endpoints for starting a collection and viewing its status, then wire their persistence and per-school secret resolution adapters. The current webhook dependencies are injection points only and are not wired to Supabase in `server.ts`.
 5. Add a raw-body webhook endpoint with signature verification, event deduplication, and replay tests.
 6. Add a sandbox test harness for request-to-pay, simulated collection, webhook success, duplicate webhook, reversal, expiry, and reconciliation.
 7. Only after all sandbox tests pass, request Founder approval for production credentials, KYC, merchant activation, and live deployment.
