@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { createHmac } from "node:crypto";
 import test from "node:test";
 import { buildApp, type ApiDependencies } from "../src/app.js";
 import { readConfig } from "../src/config.js";
@@ -18,6 +19,203 @@ const config = {
   trustedProxies: [],
   supabaseSecretKey: "sb_secret_test_parent_pin_pepper",
 };
+
+test("OneKhusa webhook verifies raw bytes and durably queues a collection event", async () => {
+  const rawBody = '{ "transactionReferenceNumber":"250905SLFVXD", "transactionAmount":320500.75, "transactionDate":"2026-12-11T10:15:00Z", "transactionStatusCode":"S", "metaData":{"referenceNumber":"EDU20261200001"} }';
+  const secret = "sandbox-event-secret";
+  const signature = createHmac("sha512", secret).update(rawBody).digest("hex");
+  const queued: unknown[] = [];
+  const app = buildApp(config, false, {
+    resolveOneKhusaWebhookSecret: async ({ eventCode, merchantAccountNumber }) =>
+      eventCode === "payrequest.success" && merchantAccountNumber === 12345678 ? secret : null,
+    enqueueOneKhusaWebhook: async (input) => {
+      queued.push(input);
+      return "inserted";
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/webhooks/onekhusa",
+      headers: {
+        "content-type": "application/json",
+        "x-onekhusa-webhook-event": "payrequest.success",
+        "x-onekhusa-webhook-signature": signature,
+        "x-onekhusa-merchant-account-number": "12345678",
+      },
+      payload: rawBody,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), { data: { accepted: true, duplicate: false } });
+    assert.equal(queued.length, 1);
+    assert.equal((queued[0] as { transactionReferenceNumber: string }).transactionReferenceNumber, "250905SLFVXD");
+    assert.equal((queued[0] as { eventCode: string }).eventCode, "payrequest.success");
+    assert.equal((queued[0] as { payload: Record<string, unknown> }).payload.transactionReferenceNumber, "250905SLFVXD");
+  } finally {
+    await app.close();
+  }
+});
+
+test("OneKhusa webhook acknowledges duplicate events without a second settlement", async () => {
+  const rawBody = JSON.stringify({
+    transactionReferenceNumber: "250905SLFVXD",
+    transactionAmount: 320500.75,
+    transactionDate: "2026-12-11T10:15:00Z",
+    transactionStatusCode: "S",
+    metaData: { referenceNumber: "EDU20261200001" },
+  });
+  const secret = "sandbox-event-secret";
+  const signature = createHmac("sha512", secret).update(rawBody).digest("hex");
+  let writes = 0;
+  const app = buildApp(config, false, {
+    resolveOneKhusaWebhookSecret: async () => secret,
+    enqueueOneKhusaWebhook: async () => { writes += 1; return "duplicate"; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST", url: "/api/v1/webhooks/onekhusa",
+      headers: {
+        "content-type": "application/json",
+        "x-onekhusa-webhook-event": "payrequest.success",
+        "x-onekhusa-webhook-signature": signature,
+        "x-onekhusa-merchant-account-number": "12345678",
+      },
+      payload: rawBody,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), { data: { accepted: true, duplicate: true } });
+    assert.equal(writes, 1);
+  } finally {
+    await app.close();
+  }
+});
+
+test("OneKhusa webhook rejects a modified raw payload and does not enqueue it", async () => {
+  const secret = "sandbox-event-secret";
+  const signedBody = JSON.stringify({
+    transactionReferenceNumber: "250905SLFVXD",
+    transactionAmount: 1000,
+    transactionDate: "2026-12-11T10:15:00Z",
+    transactionStatusCode: "S",
+    metaData: { referenceNumber: "EDU20261200001" },
+  });
+  let writes = 0;
+  const app = buildApp(config, false, {
+    resolveOneKhusaWebhookSecret: async () => secret,
+    enqueueOneKhusaWebhook: async () => { writes += 1; return "inserted"; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST", url: "/api/v1/webhooks/onekhusa",
+      headers: {
+        "content-type": "application/json",
+        "x-onekhusa-webhook-event": "payrequest.success",
+        "x-onekhusa-webhook-signature": createHmac("sha512", secret).update(signedBody).digest("hex"),
+        "x-onekhusa-merchant-account-number": "12345678",
+      },
+      payload: signedBody + " ",
+    });
+    assert.equal(response.statusCode, 401);
+    assert.equal(writes, 0);
+  } finally {
+    await app.close();
+  }
+});
+
+test("OneKhusa webhook fails closed when inbox persistence is not configured", async () => {
+  const app = buildApp(config, false);
+  try {
+    const response = await app.inject({
+      method: "POST", url: "/api/v1/webhooks/onekhusa",
+      headers: { "content-type": "application/json" },
+      payload: "{}",
+    });
+    assert.equal(response.statusCode, 503);
+  } finally {
+    await app.close();
+  }
+});
+
+test("OneKhusa invoice collection request is tenant-scoped and returns payment instructions without marking an invoice paid", async () => {
+  const schoolId = "d0000000-0000-4000-8000-000000000004";
+  const invoiceId = "e0000000-0000-4000-8000-000000000005";
+  const calls: Array<{ schoolId: string; invoiceId: string; idempotencyKey: string; accessToken: string }> = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: "b0000000-0000-4000-8000-000000000002",
+      userStatus: "active",
+      accessToken: "valid.access.token.value",
+    }),
+    resolveTenantContext: async () => ({
+      userId: "b0000000-0000-4000-8000-000000000002",
+      schoolId,
+      membershipId: "c0000000-0000-4000-8000-000000000003",
+      role: "school_admin",
+      permissions: ["finance:write"],
+    }),
+    requestOneKhusaInvoiceCollection: async (input) => {
+      calls.push(input);
+      return {
+        paymentIntentId: "f0000000-0000-4000-8000-000000000006",
+        merchantAccountNumber: 12345678,
+        timedAccountNumber: "123456789012",
+        expiryDate: "2026-12-11T10:30:00Z",
+        expiryInMinutes: 15,
+      };
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${schoolId}/finance/invoices/${invoiceId}/onekhusa-request`,
+      headers: { authorization: "Bearer valid.access.token.value" },
+      payload: { idempotencyKey: "EDU-ONEKHUSA-INV-001" },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(calls, [{
+      schoolId, invoiceId, idempotencyKey: "EDU-ONEKHUSA-INV-001",
+      accessToken: "valid.access.token.value",
+    }]);
+    assert.equal(response.json().data.merchantAccountNumber, 12345678);
+    assert.equal(response.json().data.timedAccountNumber, "123456789012");
+    assert.equal(response.json().data.status, undefined);
+  } finally {
+    await app.close();
+  }
+});
+
+test("OneKhusa invoice collection request requires finance:write permission", async () => {
+  const schoolId = "d0000000-0000-4000-8000-000000000004";
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: "b0000000-0000-4000-8000-000000000002",
+      userStatus: "active",
+      accessToken: "valid.access.token.value",
+    }),
+    resolveTenantContext: async () => ({
+      userId: "b0000000-0000-4000-8000-000000000002",
+      schoolId,
+      membershipId: "c0000000-0000-4000-8000-000000000003",
+      role: "teacher",
+      permissions: ["finance:read"],
+    }),
+    requestOneKhusaInvoiceCollection: async () => {
+      throw new Error("must not be called");
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${schoolId}/finance/invoices/e0000000-0000-4000-8000-000000000005/onekhusa-request`,
+      headers: { authorization: "Bearer valid.access.token.value" },
+      payload: { idempotencyKey: "EDU-ONEKHUSA-INV-001" },
+    });
+    assert.equal(response.statusCode, 403);
+  } finally {
+    await app.close();
+  }
+});
 
 test("GET /health returns a healthy API response", async () => {
   const app = buildApp(config, false);
