@@ -68,17 +68,19 @@ No OneKhusa organization or merchant credentials should be shared between school
 - Do not promise instant withdrawals until OneKhusa confirms the relevant connector, limits, fees, settlement timing, and approval requirements.
 - Do not let school users change the destination bank account through an ordinary payout request.
 
-## Database boundaries to implement
+## Database boundaries
 
-The eventual schema should include:
+The first server-only schema migration is now present in `20261211140000_onekhusa_school_payment_intents_and_webhook_inbox.sql`. It adds the school-to-merchant mapping, payment-intent records, and verified webhook inbox. It deliberately does not store raw API keys or webhook secrets; only server-side secret references are stored. The migration is repository-only and has not been applied to any hosted database.
+
+The schema includes:
 - Per-school provider merchant configuration references (never raw API secrets).
 - Payment intents with school, invoice, amount, currency, provider reference, merchant account, TAN, expiry, status, idempotency key, and timestamps.
-- A provider-event inbox with unique provider event identity, signature-verification result, processing status, and safe payload metadata.
+- A provider-event inbox with a unique `(merchant_account_number, event_code, transaction_reference)` key, verified-event marker, processing status, and parsed payload metadata.
 - Append-only provider transaction and reversal ledger entries.
 - Payout requests and immutable payout lifecycle/audit records.
 - Strict tenant-aware RLS for school-visible records; provider secrets and webhook processing tables remain inaccessible to browser roles.
 - Unique constraints on (provider, merchant account, provider reference), local idempotency scope, and provider event identity.
-- Database functions for webhook settlement and reversal that are callable only by the trusted server role and enforce all relationships and state transitions.
+- Database functions for webhook settlement and reversal are still to be implemented; they must be callable only by the trusted server role and enforce all relationships and state transitions.
 
 Do not reuse the current manual `record_fee_payment` RPC for provider webhooks unless a code review proves it can safely accept a provider-verified event and preserve the webhook's idempotency boundary. A dedicated provider-settlement operation is safer.
 
@@ -86,7 +88,7 @@ Do not reuse the current manual `record_fee_payment` RPC for provider webhooks u
 
 1. Finish and review the Founder-gated school-provisioning security change separately.
 2. Implement a sandbox-only OneKhusa client (token acquisition, request-to-pay, transaction lookup, and typed error handling) with mocked HTTP tests.
-3. Add local payment-intent/event tables and provider-only settlement/reversal database functions, plus PostgreSQL integration tests.
+3. Add local payment-intent/event tables and PostgreSQL integration tests (initial tables and server-only grants are now drafted); then add provider-only settlement/reversal database functions.
 4. Add authenticated tenant-scoped API endpoints for starting a collection and viewing its status.
 5. Add a raw-body webhook endpoint with signature verification, event deduplication, and replay tests.
 6. Add a sandbox test harness for request-to-pay, simulated collection, webhook success, duplicate webhook, reversal, expiry, and reconciliation.
