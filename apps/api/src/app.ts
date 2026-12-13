@@ -165,7 +165,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (!provisioner) return reply.code(503).send({ error: "Service Unavailable", message: "Founder provisioning is not configured." });
     try {
       const result = await provisioner({ actorAuthUserId: principal.authUserId, requestId: body.requestId,
-        schoolName: body.schoolName.trim(), schoolType: body.schoolType as any, educationLevels: body.educationLevels,
+        schoolName: body.schoolName.trim(), schoolType: body.schoolType as "government" | "private" | "faith_based" | "community" | "international" | "other", educationLevels: body.educationLevels,
         registrationNumber: typeof body.registrationNumber === "string" ? body.registrationNumber.trim() : "",
         schoolPhone: typeof body.schoolPhone === "string" ? body.schoolPhone.trim() : "",
         schoolEmail: typeof body.schoolEmail === "string" ? body.schoolEmail.trim() : "",
@@ -173,7 +173,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         district: typeof body.district === "string" ? body.district.trim() : "",
         physicalAddress: typeof body.physicalAddress === "string" ? body.physicalAddress.trim() : "",
         academicYearName: body.academicYearName.trim(), yearStartsOn: body.yearStartsOn, yearEndsOn: body.yearEndsOn,
-        initialClassName: body.initialClassName.trim(), initialClassLevel: body.initialClassLevel as any });
+        initialClassName: body.initialClassName.trim(), initialClassLevel: body.initialClassLevel as "early_childhood" | "primary" | "secondary" });
       if (!isRecord(result) || typeof result.school_id !== "string") throw new Error("Invalid response");
       return reply.code(201).send({ data: result });
     } catch (error) {
