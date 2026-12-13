@@ -630,8 +630,8 @@ export function createSupabaseFinanceAdjustmentReviewer(config: SupabaseAdapterC
 
 
 /**
- * Founder provisioning uses the server-only Supabase secret key. The database
- * RPC independently checks the Auth UUID against its private Founder allowlist.
+ * Founder provisioning uses a server-only Supabase key. The database RPC
+ * independently checks the authenticated Founder UUID against its private allowlist.
  */
 export function createFounderSchoolProvisioner(config: SupabaseAdapterConfig): FounderSchoolProvisioner {
   if (!config.secretKey) throw new Error("SUPABASE_SECRET_KEY is required for Founder provisioning.");
@@ -650,18 +650,6 @@ export function createFounderSchoolProvisioner(config: SupabaseAdapterConfig): F
         p_request_id: input.requestId,
         p_school_name: input.schoolName,
         p_school_type: input.schoolType,
-        p_education_levels: input.educationLevels,
-        p_registration_number: input.registrationNumber || null,
-        p_school_phone: input.schoolPhone || null,
-        p_school_email: input.schoolEmail || null,
-        p_website: input.website || null,
-        p_district: input.district || null,
-        p_physical_address: input.physicalAddress || null,
-        p_academic_year_name: input.academicYearName,
-        p_year_starts_on: input.yearStartsOn,
-        p_year_ends_on: input.yearEndsOn,
-        p_initial_class_name: input.initialClassName,
-        p_initial_class_level: input.initialClassLevel,
       }),
       signal: AbortSignal.timeout(10000),
     });
@@ -669,7 +657,7 @@ export function createFounderSchoolProvisioner(config: SupabaseAdapterConfig): F
       if (response.status === 401 || response.status === 403) {
         throw Object.assign(new Error("Founder authorization was denied."), { statusCode: response.status });
       }
-      throw new Error("Founder school provisioning failed.");
+      throw new Error("Founder school creation failed.");
     }
     return await response.json() as unknown;
   };
