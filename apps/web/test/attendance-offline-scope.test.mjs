@@ -29,5 +29,8 @@ test("attendance cache and queue operations always include the authenticated use
   assert.doesNotMatch(attendance, /cacheAttendanceRegister\(schoolId,/);
   assert.match(attendance, /queueAttendanceSync\(\{ userId, schoolId,/);
   assert.match(attendance, /\[userId, schoolId, canWrite\]/);
+  assert.match(attendance, /activeScopeRef\.current\.userId !== item\.userId/);
+  assert.match(attendance, /authData\.user\?\.id !== item\.userId/);
+  assert.match(attendance, /if \(requestId !== requestSequence\.current\) return;/);
   assert.match(attendance, /Never leave one account's cached register visible/);
 });
