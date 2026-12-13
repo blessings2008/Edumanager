@@ -111,7 +111,6 @@ function App() {
           {page === "Academics" && <Academics onNotify={announce} />}
           {page === "Timetable" && <Timetable onNotify={announce} />}
           {page === "Notices" && <Notices onNotify={announce} />}
-          {page === "Timetable" && <Timetable onNotify={announce} />}
           {page === "Finance" && <Finance onNotify={announce} />}
           {page === "Staff" && <Staff onNotify={announce} />}
           {page === "Reports" && <Reports onNotify={announce} />}
