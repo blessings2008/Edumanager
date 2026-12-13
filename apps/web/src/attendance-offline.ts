@@ -21,6 +21,7 @@ export type PendingAttendanceRecord = {
 };
 export type PendingAttendanceSync = {
   key: string;
+  userId: string;
   schoolId: string;
   classId: string;
   attendanceDate: string;
@@ -34,8 +35,8 @@ const CACHE_TTL = 24 * 60 * 60 * 1000;
 const STORE_REGISTERS = "registers";
 const STORE_QUEUE = "queue";
 
-function registerKey(schoolId: string, classId: string, date: string) {
-  return [schoolId, classId, date].join(":");
+function registerKey(userId: string, schoolId: string, classId: string, date: string) {
+  return [userId, schoolId, classId, date].join(":");
 }
 function openDatabase(): Promise<IDBDatabase> {
   if (typeof indexedDB === "undefined") return Promise.reject(new Error("Offline storage is not available in this browser."));
@@ -68,12 +69,12 @@ async function withStore<T>(storeName: string, mode: IDBTransactionMode, action:
     db.close();
   }
 }
-export async function cacheAttendanceRegister(schoolId: string, classId: string, date: string, rows: OfflineAttendanceRow[]) {
-  const key = registerKey(schoolId, classId, date);
+export async function cacheAttendanceRegister(userId: string, schoolId: string, classId: string, date: string, rows: OfflineAttendanceRow[]) {
+  const key = registerKey(userId, schoolId, classId, date);
   await withStore<IDBValidKey>(STORE_REGISTERS, "readwrite", store => store.put({ key, rows, savedAt: Date.now() }));
 }
-export async function readCachedAttendanceRegister(schoolId: string, classId: string, date: string): Promise<OfflineAttendanceRow[] | null> {
-  const key = registerKey(schoolId, classId, date);
+export async function readCachedAttendanceRegister(userId: string, schoolId: string, classId: string, date: string): Promise<OfflineAttendanceRow[] | null> {
+  const key = registerKey(userId, schoolId, classId, date);
   const cached = await withStore<{ key: string; rows: OfflineAttendanceRow[]; savedAt: number } | undefined>(STORE_REGISTERS, "readonly", store => store.get(key));
   if (!cached) return null;
   if (Date.now() - cached.savedAt > CACHE_TTL) {
@@ -83,18 +84,18 @@ export async function readCachedAttendanceRegister(schoolId: string, classId: st
   return cached.rows;
 }
 export async function queueAttendanceSync(item: Omit<PendingAttendanceSync, "key" | "queuedAt">) {
-  const key = registerKey(item.schoolId, item.classId, item.attendanceDate);
+  const key = registerKey(item.userId, item.schoolId, item.classId, item.attendanceDate);
   const pending: PendingAttendanceSync = { ...item, key, queuedAt: Date.now() };
   await withStore<IDBValidKey>(STORE_QUEUE, "readwrite", store => store.put(pending));
 }
-export async function getPendingAttendanceSyncs(schoolId: string): Promise<PendingAttendanceSync[]> {
+export async function getPendingAttendanceSyncs(userId: string, schoolId: string): Promise<PendingAttendanceSync[]> {
   const all = await withStore<PendingAttendanceSync[]>(STORE_QUEUE, "readonly", store => store.getAll());
-  return all.filter(item => item.schoolId === schoolId).sort((a, b) => a.queuedAt - b.queuedAt);
+  return all.filter(item => item.userId === userId && item.schoolId === schoolId).sort((a, b) => a.queuedAt - b.queuedAt);
 }
 export async function removePendingAttendanceSync(key: string) {
   await withStore<undefined>(STORE_QUEUE, "readwrite", store => store.delete(key));
 }
-export async function clearAttendanceOfflineData(schoolId: string) {
+export async function clearAttendanceOfflineData(userId: string, schoolId: string) {
   const db = await openDatabase();
   try {
     await new Promise<void>((resolve, reject) => {
@@ -104,7 +105,7 @@ export async function clearAttendanceOfflineData(schoolId: string) {
         request.onsuccess = () => {
           const cursor = request.result;
           if (!cursor) return;
-          if (String(cursor.key).startsWith(schoolId + ":")) cursor.delete();
+          if (String(cursor.key).startsWith(userId + ":" + schoolId + ":")) cursor.delete();
           cursor.continue();
         };
       }
