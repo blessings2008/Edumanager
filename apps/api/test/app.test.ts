@@ -1454,12 +1454,6 @@ test("Founder provisioning requires a verified session and forwards its Auth sub
         requestId: "00000000-0000-4000-8000-000000000002",
         schoolName: "Example School",
         schoolType: "private",
-        educationLevels: ["primary"],
-        academicYearName: "2027",
-        yearStartsOn: "2027-01-01",
-        yearEndsOn: "2027-12-31",
-        initialClassName: "Standard 1",
-        initialClassLevel: "primary",
       },
     });
     assert.equal(response.statusCode, 201);
