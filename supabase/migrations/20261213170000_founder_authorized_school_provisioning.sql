@@ -55,18 +55,19 @@ begin
      or nullif(btrim(p_initial_class_name),'') is null then
     raise exception 'Required school setup fields are missing';
   end if;
-  if p_school_type not in ('government','private','faith_based','community','international','other') then
+  if p_school_type is null or p_school_type not in ('government','private','faith_based','community','international','other') then
     raise exception 'Select a valid school type';
   end if;
   if p_education_levels is null or cardinality(p_education_levels) < 1
      or cardinality(p_education_levels) > 6
+     or cardinality(p_education_levels) <> (select count(distinct level) from unnest(p_education_levels) as level)
      or not (p_education_levels <@ array['early_childhood','primary','secondary','college','technical_vocational','other']::text[]) then
     raise exception 'Select valid education levels';
   end if;
   if p_year_starts_on is null or p_year_ends_on is null or p_year_ends_on < p_year_starts_on then
     raise exception 'Enter a valid academic year date range';
   end if;
-  if p_initial_class_level not in ('early_childhood','primary','secondary')
+  if p_initial_class_level is null or p_initial_class_level not in ('early_childhood','primary','secondary')
      or not (p_initial_class_level = any(p_education_levels)) then
     raise exception 'The initial class level must be included in the education levels';
   end if;
