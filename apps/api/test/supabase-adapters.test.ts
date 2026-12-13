@@ -51,7 +51,7 @@ test("Founder school provisioner sends only school name and type with a server-o
       return jsonResponse({
         school_id: "a9000000-0000-4000-8000-000000000009",
         school_name: "Example School",
-        status: "provisioning",
+        status: "active",
         setup_required: true,
       });
     },
@@ -74,7 +74,7 @@ test("Founder school provisioner sends only school name and type with a server-o
   assert.deepEqual(result, {
     school_id: "a9000000-0000-4000-8000-000000000009",
     school_name: "Example School",
-    status: "provisioning",
+    status: "active",
     setup_required: true,
   });
 });
