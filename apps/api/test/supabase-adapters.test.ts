@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   createSupabaseAuthenticationAdapter,
+  createFounderSchoolProvisioner,
   createSupabaseSchoolProfileReader,
   createSupabaseSchoolRecordsReader,
   createSupabaseUserSchoolsReader,
@@ -36,6 +37,47 @@ function jsonResponse(body: unknown, status = 200): Response {
     headers: { "Content-Type": "application/json" },
   });
 }
+
+test("Founder school provisioner sends only school name and type with a server-only key", async () => {
+  let requestedUrl = "";
+  let requestHeaders = new Headers();
+  let requestBody: unknown = null;
+  const provisioner = createFounderSchoolProvisioner({
+    ...config,
+    fetcher: async (input, init) => {
+      requestedUrl = String(input);
+      requestHeaders = new Headers(init?.headers);
+      requestBody = init?.body ? JSON.parse(String(init.body)) : null;
+      return jsonResponse({
+        school_id: "a9000000-0000-4000-8000-000000000009",
+        school_name: "Example School",
+        status: "provisioning",
+        setup_required: true,
+      });
+    },
+  });
+  const result = await provisioner({
+    actorAuthUserId: "a0000000-0000-4000-8000-000000000001",
+    requestId: "a1000000-0000-4000-8000-000000000001",
+    schoolName: "Example School",
+    schoolType: "private",
+  });
+  assert.equal(new URL(requestedUrl).pathname, "/rest/v1/rpc/complete_school_onboarding_as_founder");
+  assert.equal(requestHeaders.get("apikey"), config.secretKey);
+  assert.equal(requestHeaders.get("authorization"), null);
+  assert.deepEqual(requestBody, {
+    p_actor_auth_user_id: "a0000000-0000-4000-8000-000000000001",
+    p_request_id: "a1000000-0000-4000-8000-000000000001",
+    p_school_name: "Example School",
+    p_school_type: "private",
+  });
+  assert.deepEqual(result, {
+    school_id: "a9000000-0000-4000-8000-000000000009",
+    school_name: "Example School",
+    status: "provisioning",
+    setup_required: true,
+  });
+});
 
 test("Supabase authentication rejects a missing bearer token without network access", async () => {
   let calls = 0;
