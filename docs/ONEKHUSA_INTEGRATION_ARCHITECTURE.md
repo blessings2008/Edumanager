@@ -6,9 +6,11 @@ Design and implementation boundary only. No OneKhusa credentials have been suppl
 
 ## Product decision
 
-EduManager will use **one OneKhusa merchant account per school**. Each school's collections and disbursements must remain isolated to that school's merchant account. Do not pool school funds into a single EduManager-owned merchant account and do not represent a shared pooled balance as school money.
+Preferred direction: Tambala operates as an approved technology/platform partner, while each independently registered school is separately onboarded and recognised by OneKhusa as the merchant receiving its own school-fee collections. Each school's merchant account and settlement destination must remain isolated. Tambala must not pool school funds or receive tuition into its own merchant/bank account under this model.
 
-The provider merchant account is the funds-holding source of truth. EduManager keeps a mirrored, auditable transaction ledger for reconciliation and school reporting. The ledger is not a separate custodial wallet and must never imply that EduManager itself holds the money.
+This structure is **not yet confirmed by OneKhusa**. The public documentation proves that an organisation can create merchant accounts, but does not establish whether independent legal entities may sit under Tambala's organisation ID. OneKhusa must confirm whether this requires a platform/sub-merchant arrangement, separate organisation IDs, or another approved structure.
+
+The OneKhusa merchant account remains the provider-side source of truth for payment and settlement status. EduManager keeps a mirrored, auditable school finance ledger for reconciliation and reporting; it is not a custodial wallet and must never imply that Tambala holds the funds.
 
 ## Verified provider flow
 
@@ -29,14 +31,15 @@ Reference documentation:
 
 ## School onboarding and credentials
 
-1. A school owner requests mobile-money activation from its EduManager finance settings.
-2. The request enters a Founder/platform-admin review queue. No automatic merchant account creation.
-3. The school completes its OneKhusa merchant KYC and settlement-bank setup through the approved OneKhusa process.
-4. A platform operator verifies the merchant account belongs to that school and records the merchant account number and organization association.
-5. API key/secret pairs are stored only in a server-side secret store (prefer a dedicated per-school secret; never in browser code, ordinary school tables, logs, or Git).
-6. Enable the school only after sandbox verification and explicit approval for production activation. OneKhusa access tokens must be fetched and cached separately for each merchant account; never reuse a token across schools.
+1. Tambala first obtains written approval from OneKhusa for the platform-partner and independent-school merchant structure.
+2. A school owner requests payment activation from EduManager. No automatic live merchant creation or activation occurs before provider approval.
+3. The school completes its own OneKhusa KYC, beneficial-ownership verification and settlement-bank setup through the approved onboarding process. API-driven or co-branded onboarding is used only if OneKhusa explicitly provides it.
+4. OneKhusa approves the school as a merchant and confirms the permitted organisation ID, merchant account number and settlement destination.
+5. An authorised platform operator verifies the school-to-merchant mapping and records only the required identifiers and server-side secret references.
+6. Each school's API key/secret and webhook secret are isolated in server-side secret storage. Never put credentials in browser code, ordinary school tables, logs or Git.
+7. Enable the school only after sandbox verification and separate Founder approval for production activation. Tokens must be fetched and cached separately for each merchant account; never reuse a token across schools.
 
-No OneKhusa organization or merchant credentials should be shared between schools unless the provider explicitly confirms that the merchant-account-scoped key model safely isolates them. The default design is separate merchant credentials per school.
+The organisation relationship, KYC workflow and merchant ownership remain provider-confirmation gates. Do not assume that a merchant account created under Tambala's organisation can legally represent an independent school.
 
 ## Collection lifecycle
 
@@ -91,13 +94,13 @@ Provider webhooks do not call the manual `record_fee_payment` RPC. The dedicated
 
 ## Delivery sequence
 
-1. Finish and review the Founder-gated school-provisioning security change separately.
-2. Extend the sandbox-only OneKhusa client beyond token acquisition and Request To Pay to include documented transaction inquiry, typed provider errors, and mocked HTTP tests. The current client does not yet implement transaction inquiry.
-3. Add local payment-intent/event tables, service-role-only atomic settlement/reversal functions, an append-only provider ledger, and PostgreSQL tests for success, duplicate replay, and reversal (now implemented in the repository; CI validation pending).
-4. Add authenticated tenant-scoped collection-start route (implemented as a fail-closed API boundary) and wire its payment-intent persistence, per-school secret resolution, and provider orchestration adapter. Add a collection-status endpoint. The collection requester and webhook dependencies remain injection points and are not wired to Supabase in `server.ts`.
-5. Add a raw-body webhook endpoint with signature verification, event deduplication, and replay tests.
-6. Add a sandbox test harness for request-to-pay, simulated collection, webhook success, duplicate webhook, reversal, expiry, and reconciliation.
-7. Only after all sandbox tests pass, request Founder approval for production credentials, KYC, merchant activation, and live deployment.
+1. Obtain written OneKhusa confirmation of the platform-partner, independent-school merchant, KYC, payment-routing and settlement model.
+2. Complete independent Malawi legal/regulatory review and record the permitted roles and contractual obligations.
+3. Finish and review the Founder-gated school-provisioning security change separately.
+4. Review the current sandbox client, merchant mapping, webhook intake and atomic settlement/reversal routines against the provider-approved structure. The collection requester and webhook dependencies remain injection points and are not fully wired to Supabase in `server.ts`.
+5. Extend the sandbox-only client to include documented transaction inquiry, typed provider errors and mocked HTTP tests.
+6. Complete the sandbox harness for request-to-pay, simulated collection, webhook success, duplicate replay, reversal, expiry and reconciliation.
+7. Only after provider and legal gates pass, complete security and tenant-isolation review, then request separate Founder approval for production credentials, school merchant activation and live deployment.
 
 ## Explicitly out of scope until approved
 
