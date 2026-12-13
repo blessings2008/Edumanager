@@ -457,7 +457,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
 
           {data && canManage && canReadStudents && canWriteStudents && setupComplete && page === "Transfers" && <StudentTransfers schoolId={selectedSchoolId} canManage={canManage && canWriteStudents} />}
           {data && setupComplete && page === "Schedules" && <SchoolSchedules schoolId={selectedSchoolId} years={data.years} classes={data.classes} canManage={canWriteAcademics} />}
-          {data && page === "Attendance" && <Attendance schoolId={selectedSchoolId} years={data.years} classes={data.classes} canWrite={permissions.includes("attendance:write")} canManageStaffAttendance={permissions.includes("users:manage") && permissions.includes("attendance:write")} />}
+          {data && page === "Attendance" && <Attendance userId={session.user.id} schoolId={selectedSchoolId} years={data.years} classes={data.classes} canWrite={permissions.includes("attendance:write")} canManageStaffAttendance={permissions.includes("users:manage") && permissions.includes("attendance:write")} />}
           {data && page === "Finance" && <Finance schoolId={selectedSchoolId} accessToken={session.access_token} canRead={permissions.includes("finance:read")} canWrite={permissions.includes("finance:write")} students={data.students} years={data.years} classes={data.classes} enrolments={data.enrolments} />}
           {page === "Notices" && canReadNotices && <Notices schoolId={selectedSchoolId} canRead={canReadNotices} canWrite={canWriteNotices} onNotify={setNotice} />}
           {page === "Settings" && canManageSettings && <SchoolSettings schoolId={selectedSchoolId} onNotify={setNotice} />}
