@@ -31,6 +31,8 @@ test("attendance cache and queue operations always include the authenticated use
   assert.match(attendance, /\[userId, schoolId, canWrite\]/);
   assert.match(attendance, /activeScopeRef\.current\.userId !== item\.userId/);
   assert.match(attendance, /authData\.user\?\.id !== item\.userId/);
+  assert.match(attendance, /activeScopeRef\.current\.userId !== userId/);
+  assert.match(attendance, /activeScopeRef\.current\.schoolId !== schoolId/);
   assert.match(attendance, /if \(requestId !== requestSequence\.current\) return;/);
   assert.match(attendance, /if \(scopeChanged\) setSyncRetry/);
   assert.match(attendance, /\[syncPending, isOnline, syncRetry\]/);
