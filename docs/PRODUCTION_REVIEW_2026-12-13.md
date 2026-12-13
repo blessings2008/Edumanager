@@ -37,9 +37,16 @@ Remediation references:
 
 PR [#122](https://github.com/blessings2008/Edumanager/pull/122) was subsequently merged into `main` at `a802df63729068b2eb0122b5da02b1e8fe0a8eb6`. GitHub Actions passed on the PR head before merge. Its migration revokes direct client execution of current and legacy school-provisioning routines while retaining service-role access for a future approved server path. **The migration has not been applied to production.** The live privilege exposure therefore remains until the Founder separately approves and the migration is applied through the controlled production migration process.
 
-### Render deployment identity mismatch
+### Render deployment identity and latest deployment recheck
 
-The connected Render account inventories did not contain the named services `edumanager-api-live` or `edumanager-web-mvtd`. One inventory exposed a differently named static site, `edumanager-web-zc7a`, configured against this repository's `main` branch; its latest listed live deploy was from 2026-11-23. No matching EduManager API service was found in the inspected inventories. The user-provided web and API URLs were not accessible to the web inspection tool. Treat current deployment health and API deployment identity as unverified; do not change Render configuration based on this partial inventory.
+A follow-up read-only inspection of the Tambala organisation workspace identified the intended services:
+
+- Web static site `edumanager-web` (`srv-dc89njetlv9c73erif1g`) is connected to `blessings2008/Edumanager`, branch `main`, with auto-deploy enabled. Its URL is `https://edumanager-web-mvtd.onrender.com`.
+- API web service `edumanager-api-live` (`srv-dc89bv9ksfps73913130`) is connected to the same repository and branch, with auto-deploy enabled. Its URL is `https://edumanager-api-live.onrender.com`.
+- The latest web and API deployments for commit `4b32b2a7654d93c7acca81b393ae98e26fb385fc` both reached Render status `live` on 2026-12-13.
+- A separate older service `edumanager-api` (`srv-dc89bjmq1p3s73d1l620`) is suspended by the user and was left untouched.
+
+This supersedes the earlier incomplete inventory result in this review. Render service identity and deployment status are now confirmed. Application-level smoke tests and service logs should still be checked separately; a Render `live` deployment status alone is not proof that every application route is healthy. No Render settings or deployments were changed manually.
 
 ## Required next actions
 
@@ -47,7 +54,7 @@ The connected Render account inventories did not contain the named services `edu
 2. Obtain explicit Founder approval before applying the now-merged provisioning-privilege migration to production; the merge did not change the live database.
 3. Review SECURITY DEFINER functions individually and define intended server-only access for the 32 no-policy tables.
 4. Enable leaked-password protection after a controlled Auth compatibility review.
-5. Reconnect/identify the intended Render web and API services, then verify deploys, health checks, and recent logs.
+5. Run application-level smoke tests and inspect recent logs for the confirmed live web and API services; do not alter the suspended legacy API service.
 6. Continue frontend authenticated-workspace and real-data journey work in a controlled non-production tenant; do not use production records as test fixtures.
 
 ## Verification limits
