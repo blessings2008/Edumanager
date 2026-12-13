@@ -1,13 +1,13 @@
 # EduManager — Malawi School Feature Scope and Repository Gap Audit
 
-**Status:** Working implementation baseline  
+**Status:** Historical implementation baseline — not a current production-status report  
 **Audit date:** 2026-12-02  
 **Audited ref:** `main` at `3b7a974f359bb59e18db42122735872a224a60f8`  
-**Initial pilot:** Day Star Academy (preschool and primary through Standard 6)  
+**Potential pilot discussed:** Day Star Academy (preschool and primary through Standard 6); this was not a provisioning authorisation or confirmation that the pilot school had been selected  
 **Product model:** Multi-school SaaS; school data isolated by tenant  
 **Explicit exclusion:** PocketVault is out of scope. No PocketVault dependencies, savings workflows, integrations, or references are part of this delivery scope.
 
-This document records the requested school-management feature scope against the repository as it exists on the audited commit. A feature is not considered implemented merely because a screen, navigation item, mock record, interface, or design note exists.
+This document records the requested school-management feature scope against the repository as it existed on the audited commit. It is a historical snapshot, not a statement of current implementation or production status. Use the current implementation status and roadmap documents for later changes. A feature is not considered implemented merely because a screen, navigation item, mock record, interface, or design note exists.
 
 ## 1. Product scope
 
@@ -171,6 +171,6 @@ The first pilot should prove the complete school workflow, not the number of scr
 - No real school records until the security milestone passes.
 - Do not add PocketVault to any EduManager schema, workflow, plan or integration in this delivery.
 
-## 7. Immediate next engineering task
+## 7. Historical next engineering task
 
-After this audit, the next code milestone should complete the deployable tenant-safe runtime boundary rather than start building finance or student routes on an unconfigured privileged database connection. Once that boundary passes its acceptance tests, implement school setup and student/guardian records as the first persistent school workflow.
+At the audited commit, the recommended next code milestone was to complete the deployable tenant-safe runtime boundary before building further finance or student routes. This recommendation reflects the state of the repository on 2026-12-02 only. Subsequent implementation, production findings and current priorities are tracked in `docs/IMPLEMENTATION_STATUS.md` and `docs/ROADMAP.md`.
