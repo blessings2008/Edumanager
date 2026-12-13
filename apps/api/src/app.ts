@@ -148,6 +148,11 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
     const types = ["government","private","faith_based","community","international","other"];
     const levels = ["early_childhood","primary","secondary","college","technical_vocational","other"];
+    const isIsoDate = (value: unknown): value is string => {
+      if (typeof value !== "string" || value.length !== 10) return false;
+      const parsed = new Date(value + "T00:00:00.000Z");
+      return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
+    };
     if (!isRecord(body) || typeof body.requestId !== "string" || !uuid.test(body.requestId)
       || typeof body.schoolName !== "string" || body.schoolName.trim().length < 2 || body.schoolName.length > 160
       || typeof body.schoolType !== "string" || !types.includes(body.schoolType)
