@@ -122,6 +122,12 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [newSchoolName, setNewSchoolName] = useState("");
+  const [newSchoolType, setNewSchoolType] = useState("private");
+  const [creatingSchool, setCreatingSchool] = useState(false);
+  const [createSchoolError, setCreateSchoolError] = useState("");
+  const [createSchoolMessage, setCreateSchoolMessage] = useState("");
+  const isPlatformFounder = session.user.id === "0f010e28-cfeb-4bef-845c-fc548dc07167";
   const selectedSchool = useMemo(() => schools.find((school) => school.id === selectedSchoolId) ?? null, [schools, selectedSchoolId]);
   const canManage = selectedSchool?.role === "school_owner" || selectedSchool?.role === "school_admin";
   const canManageMembers = permissions.includes("users:manage");
@@ -294,17 +300,73 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
     setModal(null); setNotice("Record saved successfully."); reload();
   }
 
+  async function createSchool(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!isPlatformFounder || !session.access_token) return;
+    setCreatingSchool(true);
+    setCreateSchoolError("");
+    setCreateSchoolMessage("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/platform/schools`, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${session.access_token}`,
+          "Content-Type": "application/json",
+          Accept: "application/json",
+        },
+        cache: "no-store",
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(),
+          schoolName: newSchoolName.trim(),
+          schoolType: newSchoolType,
+        }),
+      });
+      const result: unknown = await response.json();
+      if (!response.ok) {
+        const message = isRecord(result) && typeof result.message === "string"
+          ? result.message : "The school could not be created. Please try again.";
+        throw new Error(message);
+      }
+      setCreateSchoolMessage("School created. Opening its workspace…");
+      window.location.reload();
+    } catch (cause) {
+      setCreateSchoolError(cause instanceof Error ? cause.message : "The school could not be created. Please try again.");
+      setCreatingSchool(false);
+    }
+  }
+
   if (!schools.length) return <main className="school-onboarding-page"><section className="school-onboarding-card">
     <div className="workspace-brand"><span className="brand-mark"><GraduationCap size={22} /></span><strong>edu<span>manager</span></strong></div>
     <span className="workspace-eyebrow">SCHOOL ACCESS</span>
     <h1>Your school workspace isn't connected yet.</h1>
-    <p>Your EduManager account is ready, but it does not currently belong to an active school. School registration is being coordinated by the EduManager Founder while the pilot school is selected.</p>
+    <p>{isPlatformFounder
+      ? "Create the school's basic record here. The school's administrator will complete its education levels, academic year, classes and other settings after ownership is transferred."
+      : "Your EduManager account is ready, but it does not currently belong to an active school. School registration is coordinated by the EduManager Founder."}</p>
+    {isPlatformFounder && <section className="school-invitations-panel">
+      <div className="school-invitations-heading"><span className="school-invitations-icon"><School size={18} /></span><div><strong>Create a school</strong><small>Only the school name and school type are required.</small></div></div>
+      <form onSubmit={createSchool}>
+        <label>School name<input required minLength={2} maxLength={160} value={newSchoolName} onChange={event => setNewSchoolName(event.target.value)} placeholder="Enter the official school name" /></label>
+        <label>School type<select value={newSchoolType} onChange={event => setNewSchoolType(event.target.value)}>
+          <option value="government">Government</option>
+          <option value="private">Private</option>
+          <option value="faith_based">Faith-based</option>
+          <option value="community">Community</option>
+          <option value="international">International</option>
+          <option value="other">Other</option>
+        </select></label>
+        {createSchoolError && <div className="invitation-error" role="alert">{createSchoolError}</div>}
+        {createSchoolMessage && <div className="invitation-message" role="status">{createSchoolMessage}</div>}
+        <button className="workspace-primary onboarding-submit" type="submit" disabled={creatingSchool || newSchoolName.trim().length < 2}>
+          {creatingSchool ? "Creating school…" : "Create school"} <Plus size={16} />
+        </button>
+      </form>
+    </section>}
     <SchoolInvitations session={session} />
-    <div className="school-access-explainer">
+    {!isPlatformFounder && <div className="school-access-explainer">
       <strong>How to get access</strong>
       <p>Accept an invitation from an existing school administrator. If you are coordinating the pilot school, contact the EduManager Founder to arrange the approved setup.</p>
-      <p>School registration and the first administrator account remain unavailable until the Founder explicitly authorises provisioning.</p>
-    </div>
+      <p>School registration remains restricted to the EduManager Founder.</p>
+    </div>}
     <button className="workspace-secondary onboarding-signout" onClick={onSignOut} disabled={signingOut}>Sign out</button>
   </section></main>;
 
