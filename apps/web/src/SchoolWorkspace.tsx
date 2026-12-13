@@ -118,9 +118,6 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const [studentStatusFilter, setStudentStatusFilter] = useState("all");
   const [studentAcademicYearId, setStudentAcademicYearId] = useState("");
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
-  const [schoolSetupBusy, setSchoolSetupBusy] = useState(false);
-  const [schoolSetupError, setSchoolSetupError] = useState("");
-  const [schoolCreated, setSchoolCreated] = useState<{ name: string; schoolIdNumber: string } | null>(null);
   const [modal, setModal] = useState<"student" | "year" | "term" | "class" | null>(null);
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
@@ -207,44 +204,6 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
     && (studentStatusFilter === "all" || student.status === studentStatusFilter)
   ), [data?.students, query, studentStatusFilter]);
 
-  async function completeInitialSetup(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!supabase) { setSchoolSetupError("Secure school setup is unavailable."); return; }
-    setSchoolSetupBusy(true); setSchoolSetupError("");
-    const form = new FormData(event.currentTarget);
-    const { data: setupData, error: setupError } = await supabase.rpc("complete_school_onboarding_v2", {
-      p_school_name: String(form.get("school_name") ?? "").trim(),
-      p_school_type: String(form.get("school_type") ?? "other"),
-      p_education_levels: form.getAll("education_levels").map((value) => String(value)),
-      p_registration_number: String(form.get("registration_number") ?? "").trim() || null,
-      p_school_phone: String(form.get("school_phone") ?? "").trim() || null,
-      p_school_email: String(form.get("school_email") ?? "").trim() || null,
-      p_website: String(form.get("website") ?? "").trim() || null,
-      p_district: String(form.get("district") ?? "").trim() || null,
-      p_physical_address: String(form.get("physical_address") ?? "").trim() || null,
-      p_academic_year_name: String(form.get("academic_year_name") ?? "").trim(),
-      p_year_starts_on: String(form.get("year_starts_on") ?? ""),
-      p_year_ends_on: String(form.get("year_ends_on") ?? ""),
-      p_initial_class_name: String(form.get("initial_class_name") ?? "").trim(),
-      p_initial_class_level: String(form.get("initial_class_level") ?? "primary"),
-    });
-    setSchoolSetupBusy(false);
-    if (setupError) {
-      setSchoolSetupError(
-        setupError.message.includes("pending invitation") || setupError.message.includes("membership")
-          ? "A school invitation or membership is already linked to this account. Ask the school administrator to complete your access."
-          : setupError.message.includes("invitation-only")
-            ? "This account needs a verified EduManager invitation before it can register a school."
-            : setupError.message
-      );
-      return;
-    }
-    if (!isRecord(setupData) || typeof setupData.school_id_number !== "string" || typeof setupData.school_name !== "string") {
-      setSchoolSetupError("Your school was created, but EduManager could not confirm its permanent School ID. Please refresh the page.");
-      return;
-    }
-    setSchoolCreated({ name: setupData.school_name, schoolIdNumber: setupData.school_id_number });
-  }
   async function saveRecord(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !selectedSchool || (modal === "student" ? (!canWriteStudents || !canReadAcademics) : !canWriteAcademics)) {
@@ -335,59 +294,17 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
     setModal(null); setNotice("Record saved successfully."); reload();
   }
 
-  if (schoolCreated) return <main className="school-onboarding-page"><section className="school-onboarding-card school-created-card">
-    <div className="workspace-brand"><span className="brand-mark"><GraduationCap size={22} /></span><strong>edu<span>manager</span></strong></div>
-    <span className="workspace-eyebrow">SCHOOL REGISTERED SUCCESSFULLY</span>
-    <h1>{schoolCreated.name} is ready.</h1>
-    <p>Your school has been registered and assigned a unique School ID. Keep it for official school identification; student IDs are simple sequential numbers.</p>
-    <div className="school-number-display"><span>YOUR SCHOOL ID</span><strong>{schoolCreated.schoolIdNumber}</strong><small>Student IDs follow the format P/001/001: stage code, school code and student sequence.</small></div>
-    <button className="workspace-primary onboarding-submit" onClick={() => window.location.reload()}>Continue to school workspace</button>
-    <button className="workspace-secondary onboarding-signout" onClick={onSignOut} disabled={signingOut}>Sign out</button>
-  </section></main>;
-
   if (!schools.length) return <main className="school-onboarding-page"><section className="school-onboarding-card">
     <div className="workspace-brand"><span className="brand-mark"><GraduationCap size={22} /></span><strong>edu<span>manager</span></strong></div>
-    <span className="workspace-eyebrow">FIRST-TIME SCHOOL SETUP</span><h1>Let’s register your school.</h1>
-    <p>Create a school workspace, or accept an invitation from an existing school. Your account only gets school access after an invitation is accepted or a school is registered.</p>
+    <span className="workspace-eyebrow">SCHOOL ACCESS</span>
+    <h1>Your school workspace isn't connected yet.</h1>
+    <p>Your EduManager account is ready, but it does not currently belong to an active school. School registration is being coordinated by the EduManager Founder while the pilot school is selected.</p>
     <SchoolInvitations session={session} />
-    <div className="school-access-explainer"><strong>Your account is ready — connect it to a school</strong><p>Signed in as {session.user.email}. An EduManager account is not the same as a school membership, so your school records stay private until you join an active school.</p><ul><li>Accept an invitation to join an existing school with the role assigned to you.</li><li>Or register a school below. You will become its school owner.</li><li>Every registered school receives a random public School ID. Student IDs use the school’s sequential code in the format P/001/001.</li></ul></div>
-    {schoolSetupError && <div className="workspace-form-error" role="alert">{schoolSetupError}</div>}
-    <form onSubmit={completeInitialSetup}>
-      <div className="workspace-form-section"><strong>1. School identity</strong><span>Official details used to identify your institution.</span></div>
-      <label>Official school name *<input name="school_name" required maxLength={120} placeholder="e.g. Day Star Academy" /></label>
-      <div className="workspace-form-row">
-        <label>School type *<select name="school_type" required defaultValue="private"><option value="government">Government</option><option value="private">Private</option><option value="faith_based">Faith-based</option><option value="community">Community</option><option value="international">International</option><option value="other">Other</option></select></label>
-        <label>Registration number (optional)<input name="registration_number" maxLength={80} placeholder="Ministry / examination registration" /></label>
-      </div>
-      <div className="workspace-form-section"><strong>Education levels offered *</strong><span>Select every level the school provides.</span></div>
-      <div className="school-level-options">
-        <label><input type="checkbox" name="education_levels" value="early_childhood" /> Early childhood / pre-school</label>
-        <label><input type="checkbox" name="education_levels" value="primary" /> Primary</label>
-        <label><input type="checkbox" name="education_levels" value="secondary" /> Secondary</label>
-        <label><input type="checkbox" name="education_levels" value="college" /> College</label>
-        <label><input type="checkbox" name="education_levels" value="technical_vocational" /> Technical / vocational</label>
-        <label><input type="checkbox" name="education_levels" value="other" /> Other</label>
-      </div>
-      <div className="workspace-form-section"><strong>2. Contact and location</strong><span>These details can be updated later in school settings.</span></div>
-      <div className="workspace-form-row">
-        <label>School phone<input name="school_phone" type="tel" maxLength={30} placeholder="+265…" /></label>
-        <label>School email<input name="school_email" type="email" maxLength={160} placeholder="office@school.mw" /></label>
-      </div>
-      <div className="workspace-form-row">
-        <label>District<input name="district" maxLength={80} placeholder="e.g. Ntcheu" /></label>
-        <label>Website (optional)<input name="website" type="url" maxLength={200} placeholder="https://…" /></label>
-      </div>
-      <label>Physical address / area<input name="physical_address" maxLength={240} placeholder="Village, trading centre, town or street" /></label>
-      <div className="workspace-form-section"><strong>3. Academic setup</strong></div>
-      <label>Academic year name *<input name="academic_year_name" required maxLength={80} placeholder="e.g. 2027 Academic Year" /></label>
-      <div className="workspace-form-row"><label>Start date *<input name="year_starts_on" type="date" required defaultValue={new Date().getFullYear()+"-01-01"} /></label><label>End date *<input name="year_ends_on" type="date" required defaultValue={new Date().getFullYear()+"-12-31"} /></label></div>
-      <div className="workspace-form-section"><strong>4. First class</strong><span>This helps EduManager assign the correct permanent student ID stage.</span></div>
-      <div className="workspace-form-row">
-        <label>First class name *<input name="initial_class_name" required maxLength={80} placeholder="e.g. Standard 1" /></label>
-        <label>Education stage *<select name="initial_class_level" required defaultValue="primary"><option value="early_childhood">Early childhood / pre-school</option><option value="primary">Primary</option><option value="secondary">Secondary</option></select></label>
-      </div>
-      <button className="workspace-primary onboarding-submit" type="submit" disabled={schoolSetupBusy}>{schoolSetupBusy ? "Registering school and assigning number…" : "Register school and continue"}</button>
-    </form>
+    <div className="school-access-explainer">
+      <strong>How to get access</strong>
+      <p>Accept an invitation from an existing school administrator. If you are coordinating the pilot school, contact the EduManager Founder to arrange the approved setup.</p>
+      <p>School registration and the first administrator account remain unavailable until the Founder explicitly authorises provisioning.</p>
+    </div>
     <button className="workspace-secondary onboarding-signout" onClick={onSignOut} disabled={signingOut}>Sign out</button>
   </section></main>;
 

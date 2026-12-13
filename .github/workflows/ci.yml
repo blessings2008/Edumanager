@@ -32,6 +32,7 @@ jobs:
       EDUMANAGER_POSTGRES_TEST_URL: postgresql://postgres:postgres@localhost:5432/edumanager_test
       EDUMANAGER_MIGRATION_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/edumanager_migration_test
       EDUMANAGER_SCHOOL_RECORDS_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/edumanager_school_records_test
+      EDUMANAGER_ONBOARDING_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/edumanager_onboarding_test
     steps:
       - uses: actions/checkout@v4
       - uses: pnpm/action-setup@v4
@@ -46,6 +47,8 @@ jobs:
         run: PGPASSWORD=postgres createdb --host=localhost --username=postgres edumanager_migration_test
       - name: Create isolated school-record test database
         run: PGPASSWORD=postgres createdb --host=localhost --username=postgres edumanager_school_records_test
+      - name: Create isolated onboarding test database
+        run: PGPASSWORD=postgres createdb --host=localhost --username=postgres edumanager_onboarding_test
       - name: Install dependencies
         run: pnpm install --no-frozen-lockfile
       - name: Run tests

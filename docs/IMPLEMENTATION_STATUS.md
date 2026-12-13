@@ -237,3 +237,19 @@ The first pilot school and first administrator remain Founder-controlled decisio
 ### Latest Finance validation
 - CI run #1035 passed on the current Finance implementation snapshot: 201 tests passed, TypeScript type-check passed, and production build passed.
 - The migration and UI work remain in the draft PR branch only. No production migration or deployment was performed.
+
+
+## Founder-controlled first-school provisioning gate (2026-12-11)
+
+- The authenticated no-membership workspace is invitation-only. It no longer exposes self-service school creation or calls the `complete_school_onboarding_v2` onboarding RPC.
+- Existing-school invitation acceptance remains available to users who have a valid invitation.
+- School registration and first-administrator provisioning remain pending explicit Founder selection and approval of the pilot school.
+- A frontend regression test asserts that the no-membership flow cannot self-provision a school. This UI restriction is not a substitute for server/database authorization; any future provisioning path must retain independent Founder-controlled authorization.
+- No production school records, memberships, Auth accounts, migrations, or settings were changed.
+
+
+### Additional provisioning security blocker discovered (2026-12-11)
+
+A read-only production SQL inspection confirmed that both the public and private current/legacy school-onboarding routines are `SECURITY DEFINER` functions. The production database grants `EXECUTE` to `authenticated` on all four routines, including the legacy onboarding RPC. The v2 function can create a school, an active `school_owner` membership, an academic year, and an initial class without checking Founder approval.
+
+The no-membership UI gate is now paired with a repository migration that revokes `EXECUTE` from `PUBLIC`, `anon`, and `authenticated` on all four current/legacy public/private routines, while retaining explicit `service_role` access for a future server-side Founder-authorized workflow. A dedicated PostgreSQL integration test checks role privileges and verifies that authenticated calls are rejected while service-role calls remain possible. These changes are committed on the open draft provisioning PR and require CI and review. They have **not** been applied to production; the live RPC exposure remains until the Founder approves and the migration is applied.
