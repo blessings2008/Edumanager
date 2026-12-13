@@ -2,7 +2,7 @@
 
 ## Scope and evidence
 
-Read-only inspection of Supabase project `rtcpeatxwuisefdymocp`, GitHub `main`, open pull requests, GitHub Actions, and the connected Render account inventories. No production writes, migrations, Auth changes, deployments, or school provisioning were performed.
+Read-only inspection of Supabase project `rtcpeatxwuisefdymocp`, GitHub `main`, open pull requests, GitHub Actions, and the connected Render account inventories, followed by the specifically Founder-approved provisioning-permission migration on 2026-12-13. No school records, memberships, student data, Auth settings, Render settings or deployments were changed.
 
 ## Findings
 
@@ -22,10 +22,10 @@ No row contents or personal details were retrieved for this review. These counts
 
 ### Supabase security posture
 
-- 68 migrations are recorded as applied; latest recorded migration is `20261210063048` (`recognize_forme_secondary_classes`).
+- 69 migrations are recorded as applied; latest recorded migration is `20261213145621` (`revoke_unapproved_school_provisioning`).
 - All 52 listed public tables had RLS enabled in the inventory returned for this review.
 - Supabase security advisor reports 32 RLS-enabled tables without policies. This is generally default-deny for direct client access, not evidence by itself of public disclosure; verify intended server-only access paths before adding policies.
-- Advisor also reports 66 SECURITY DEFINER functions executable by `authenticated`. Each requires function-by-function privilege and search_path review; do not bulk grant or revoke without dependency analysis.
+- A post-migration Supabase security check still reports 65 SECURITY DEFINER functions executable by `authenticated` across the project. These are separate from the four school-provisioning functions secured by the approved migration and require function-by-function privilege and `search_path` review; do not bulk grant or revoke without dependency analysis.
 - Leaked-password protection is disabled in Auth and should be enabled after compatibility and rollout review.
 
 Remediation references:
@@ -33,9 +33,13 @@ Remediation references:
 - [Authenticated SECURITY DEFINER execution](https://supabase.com/docs/guides/database/database-linter?lint=0029_authenticated_security_definer_function_executable)
 - [Leaked password protection](https://supabase.com/docs/guides/auth/password-security#password-strength-and-leaked-password-protection)
 
-### Founder-gated provisioning change
+### Founder-gated provisioning change — applied and verified
 
-PR [#122](https://github.com/blessings2008/Edumanager/pull/122) was subsequently merged into `main` at `a802df63729068b2eb0122b5da02b1e8fe0a8eb6`. GitHub Actions passed on the PR head before merge. Its migration revokes direct client execution of current and legacy school-provisioning routines while retaining service-role access for a future approved server path. **The migration has not been applied to production.** The live privilege exposure therefore remains until the Founder separately approves and the migration is applied through the controlled production migration process.
+PR [#122](https://github.com/blessings2008/Edumanager/pull/122) was merged into `main` at `a802df63729068b2eb0122b5da02b1e8fe0a8eb6`. After the Founder's explicit approval, migration `20261213145621_revoke_unapproved_school_provisioning` was successfully applied to production on 2026-12-13.
+
+The migration revokes `EXECUTE` from `PUBLIC`, `anon` and `authenticated` on all four current/legacy provisioning routines in both `public` and `private` schemas. It retains `EXECUTE` for `service_role` and grants `service_role` usage on the `private` schema.
+
+A direct post-migration privilege query verified all four functions now return `false` for `anon` and `authenticated`, and `true` for `service_role`. The migration is recorded in Supabase migration history. No school, membership, student, guardian or invitation records were changed. The server-side Founder-authorised provisioning path is still a separate future implementation; preserving `service_role` permission does not mean that such an endpoint is already wired.
 
 ### Render deployment identity and latest deployment recheck
 
@@ -51,7 +55,7 @@ This supersedes the earlier incomplete inventory result in this review. Render s
 ## Required next actions
 
 1. Founder to reconcile the unexpected production school-specific records and confirm their authorisation/retention without disclosing student data.
-2. Obtain explicit Founder approval before applying the now-merged provisioning-privilege migration to production; the merge did not change the live database.
+2. [x] Apply and verify the Founder-approved provisioning-privilege migration in production. Keep any future service-role provisioning endpoint separately Founder-gated and audited.
 3. Review SECURITY DEFINER functions individually and define intended server-only access for the 32 no-policy tables.
 4. Enable leaked-password protection after a controlled Auth compatibility review.
 5. Run application-level smoke tests and inspect recent logs for the confirmed live web and API services; do not alter the suspended legacy API service.
