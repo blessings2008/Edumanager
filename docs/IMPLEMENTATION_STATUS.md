@@ -237,3 +237,11 @@ The first pilot school and first administrator remain Founder-controlled decisio
 ### Latest Finance validation
 - CI run #1035 passed on the current Finance implementation snapshot: 201 tests passed, TypeScript type-check passed, and production build passed.
 - The migration and UI work remain in the draft PR branch only. No production migration or deployment was performed.
+
+
+### Production reconciliation review — 2026-12-13
+- [x] Read-only inspection recorded in [PRODUCTION_REVIEW_2026-12-13.md](./PRODUCTION_REVIEW_2026-12-13.md).
+- [!] Live Supabase aggregate counts conflict with the current no-pilot-school provisioning guardrail: one school and associated school-specific records are present. No record contents were retrieved or changed; Founder-led authorisation and retention reconciliation is required.
+- [!] Supabase advisor reports 32 RLS-enabled tables without policies, 66 authenticated-executable SECURITY DEFINER functions, and disabled leaked-password protection. No blanket policy/grant changes were made.
+- [ ] Verify current-head CI for PR #122 and obtain explicit Founder approval before applying its production migration.
+- [ ] Reconcile the expected Render service identities; the connected inventory exposed a differently named web static site and no matching API service, so the requested production deployments remain unverified.
