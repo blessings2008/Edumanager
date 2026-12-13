@@ -176,3 +176,13 @@ Admissions, online exams/CBT, timetables, assignments, library, payroll, transpo
 - [x] Verify the 10,000-record safety ceiling with a one-row probe, accepting exactly 10,000 records and rejecting overflow rather than reporting incomplete totals as complete.
 - [ ] Add a dedicated frontend component-test setup and cover multi-page responses, malformed pages, membership switching and session expiry.
 - [ ] Complete controlled authenticated end-to-end verification; this remains blocked on an authorised test tenant/account and is not a reason to provision production school data.
+
+
+### Production reconciliation and security — 2026-12-13
+- [ ] Founder-led reconciliation of unexpected existing production school/student/guardian/membership records against the no-provisioning guardrail; do not modify or expose records before authorisation.
+- [ ] Verify PR #122 CI on its current head, complete Founder review, and apply its migration only with explicit production approval.
+- [ ] Review 66 authenticated-executable SECURITY DEFINER functions individually; document required callers and least-privilege grants before changing privileges.
+- [ ] Review the 32 RLS-enabled/no-policy tables and their server-only access paths; preserve default-deny behaviour until each use case has tested policies or a documented server-only boundary.
+- [ ] Enable Supabase leaked-password protection after Auth compatibility review.
+- [ ] Identify and verify the intended Render web/API services, deployment revisions, health checks and logs.
+- [ ] Continue authenticated-workspace frontend integration and cross-school end-to-end testing in an authorised non-production tenant.
