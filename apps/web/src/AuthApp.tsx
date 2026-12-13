@@ -38,10 +38,19 @@ export default function AuthApp() {
       return;
     }
     let active = true;
-    supabase.auth.getSession().then(({ data, error }) => {
+    void supabase.auth.getSession().then(({ data, error }) => {
       if (!active) return;
-      if (error) showError(error.message);
-      setSession(data.session);
+      if (error) {
+        setSession(null);
+        showError("We couldn't restore your secure session. Please sign in again.");
+      } else {
+        setSession(data.session);
+      }
+      setSessionReady(true);
+    }).catch(() => {
+      if (!active) return;
+      setSession(null);
+      showError("We couldn't restore your secure session. Please sign in again.");
       setSessionReady(true);
     });
     const { data: listener } = supabase.auth.onAuthStateChange((event, nextSession) => {
