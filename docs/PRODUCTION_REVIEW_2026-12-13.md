@@ -35,7 +35,7 @@ Remediation references:
 
 ### Founder-gated provisioning change
 
-PR [#122](https://github.com/blessings2008/Edumanager/pull/122) remains open and draft, based on `main`, head `1e03f1315d9f5d581e856a47b9548912368ff5fe`. Its purpose is to revoke direct client execution of school-provisioning routines while preserving a future server-only path. The current head has no completed status checks reported by the commit-status endpoint at review time. Earlier successful workflow evidence in the PR description refers to an earlier commit; rerun/verify CI on the current head before relying on it. Production remains unchanged and the privilege exposure remains until the migration is approved and applied.
+PR [#122](https://github.com/blessings2008/Edumanager/pull/122) was subsequently merged into `main` at `a802df63729068b2eb0122b5da02b1e8fe0a8eb6`. GitHub Actions passed on the PR head before merge. Its migration revokes direct client execution of current and legacy school-provisioning routines while retaining service-role access for a future approved server path. **The migration has not been applied to production.** The live privilege exposure therefore remains until the Founder separately approves and the migration is applied through the controlled production migration process.
 
 ### Render deployment identity mismatch
 
@@ -44,7 +44,7 @@ The connected Render account inventories did not contain the named services `edu
 ## Required next actions
 
 1. Founder to reconcile the unexpected production school-specific records and confirm their authorisation/retention without disclosing student data.
-2. Review and verify current-head CI for PR #122, then obtain explicit approval before applying its migration to production.
+2. Obtain explicit Founder approval before applying the now-merged provisioning-privilege migration to production; the merge did not change the live database.
 3. Review SECURITY DEFINER functions individually and define intended server-only access for the 32 no-policy tables.
 4. Enable leaked-password protection after a controlled Auth compatibility review.
 5. Reconnect/identify the intended Render web and API services, then verify deploys, health checks, and recent logs.
