@@ -1,6 +1,7 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
 import cors from "@fastify/cors";
 import type { ApiConfig } from "./config.js";
+import type { FounderSchoolProvisioner } from "./domain/founder-school-provisioning.js";
 import { createHash } from "node:crypto";
 import { parseAuthenticatedPrincipal, type AuthenticationAdapter } from "./domain/authentication.js";
 import { parseTenantRequestContext, type TenantContextResolver } from "./domain/tenant-authorization.js";
@@ -20,6 +21,7 @@ export type ParentPinSetter = (input: { studentIdNumber: string; activationHash:
 
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
+  provisionSchoolAsFounder?: FounderSchoolProvisioner;
   resolveTenantContext?: TenantContextResolver;
   readSchoolProfile?: SchoolProfileReader;
   readSchoolRecords?: SchoolRecordsReader;
@@ -137,6 +139,49 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       reply.code(403).send({ error: "Forbidden", message: "You do not have permission to read school records." });
     }
   };
+
+  app.post("/api/v1/platform/schools", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    const body = request.body;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    const types = ["government","private","faith_based","community","international","other"];
+    const levels = ["early_childhood","primary","secondary","college","technical_vocational","other"];
+    if (!isRecord(body) || typeof body.requestId !== "string" || !uuid.test(body.requestId)
+      || typeof body.schoolName !== "string" || body.schoolName.trim().length < 2 || body.schoolName.length > 160
+      || typeof body.schoolType !== "string" || !types.includes(body.schoolType)
+      || !Array.isArray(body.educationLevels) || body.educationLevels.length < 1 || body.educationLevels.length > 6
+      || body.educationLevels.some((v: unknown) => typeof v !== "string" || !levels.includes(v))
+      || typeof body.academicYearName !== "string" || !body.academicYearName.trim()
+      || typeof body.yearStartsOn !== "string" || typeof body.yearEndsOn !== "string"
+      || !/^\\d{4}-\\d{2}-\\d{2}$/.test(body.yearStartsOn) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(body.yearEndsOn)
+      || body.yearEndsOn < body.yearStartsOn || typeof body.initialClassName !== "string" || !body.initialClassName.trim()
+      || typeof body.initialClassLevel !== "string" || !["early_childhood","primary","secondary"].includes(body.initialClassLevel)
+      || !body.educationLevels.includes(body.initialClassLevel)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Invalid school provisioning details." });
+    }
+    const provisioner = dependencies.provisionSchoolAsFounder;
+    if (!provisioner) return reply.code(503).send({ error: "Service Unavailable", message: "Founder provisioning is not configured." });
+    try {
+      const result = await provisioner({ actorAuthUserId: principal.authUserId, requestId: body.requestId,
+        schoolName: body.schoolName.trim(), schoolType: body.schoolType as any, educationLevels: body.educationLevels,
+        registrationNumber: typeof body.registrationNumber === "string" ? body.registrationNumber.trim() : "",
+        schoolPhone: typeof body.schoolPhone === "string" ? body.schoolPhone.trim() : "",
+        schoolEmail: typeof body.schoolEmail === "string" ? body.schoolEmail.trim() : "",
+        website: typeof body.website === "string" ? body.website.trim() : "",
+        district: typeof body.district === "string" ? body.district.trim() : "",
+        physicalAddress: typeof body.physicalAddress === "string" ? body.physicalAddress.trim() : "",
+        academicYearName: body.academicYearName.trim(), yearStartsOn: body.yearStartsOn, yearEndsOn: body.yearEndsOn,
+        initialClassName: body.initialClassName.trim(), initialClassLevel: body.initialClassLevel as any });
+      if (!isRecord(result) || typeof result.school_id !== "string") throw new Error("Invalid response");
+      return reply.code(201).send({ data: result });
+    } catch (error) {
+      request.log.error({ err: error }, "Founder school provisioning failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? Number(error.statusCode) : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "School provisioning failed. Retry with the same request ID." });
+    }
+  });
 
   app.get("/", async () => ({
     name: "EduManager API",
