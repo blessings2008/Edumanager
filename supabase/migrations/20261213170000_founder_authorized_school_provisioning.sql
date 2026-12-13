@@ -34,7 +34,7 @@ returns jsonb
 language plpgsql
 security definer
 set search_path = public, auth, pg_temp
-as $
+as $founder$
 declare
   actor_id uuid := auth.uid();
   app_user_id uuid;
@@ -184,7 +184,7 @@ grant execute on function private.complete_school_onboarding_as_founder(
       'education_levels',p_education_levels,'provisioned_by','platform_founder'));
   return jsonb_build_object('school_id',new_school_id,'school_number',assigned_school_number,'school_name',btrim(p_school_name));
 end;
-$;
+$founder$;
 revoke all on function private.complete_school_onboarding_v2_founder(text,text,text[],text,text,text,text,text,text,text,date,date,text,text) from public, anon, authenticated;
 grant execute on function private.complete_school_onboarding_v2_founder(text,text,text[],text,text,text,text,text,text,text,date,date,text,text) to service_role;
 
