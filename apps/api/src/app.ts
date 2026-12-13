@@ -146,45 +146,27 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
     const body = request.body;
     const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
-    const types = ["government","private","faith_based","community","international","other"];
-    const levels = ["early_childhood","primary","secondary","college","technical_vocational","other"];
-    const isIsoDate = (value: unknown): value is string => {
-      if (typeof value !== "string" || value.length !== 10) return false;
-      const parsed = new Date(value + "T00:00:00.000Z");
-      return !Number.isNaN(parsed.getTime()) && parsed.toISOString().slice(0, 10) === value;
-    };
+    const types = ["government", "private", "faith_based", "community", "international", "other"];
     if (!isRecord(body) || typeof body.requestId !== "string" || !uuid.test(body.requestId)
-      || typeof body.schoolName !== "string" || body.schoolName.trim().length < 2 || body.schoolName.length > 160
-      || typeof body.schoolType !== "string" || !types.includes(body.schoolType)
-      || !Array.isArray(body.educationLevels) || body.educationLevels.length < 1 || body.educationLevels.length > 6
-      || new Set(body.educationLevels).size !== body.educationLevels.length
-      || body.educationLevels.some((v: unknown) => typeof v !== "string" || !levels.includes(v))
-      || typeof body.academicYearName !== "string" || !body.academicYearName.trim()
-      || !isIsoDate(body.yearStartsOn) || !isIsoDate(body.yearEndsOn)
-      || body.yearEndsOn < body.yearStartsOn || typeof body.initialClassName !== "string" || !body.initialClassName.trim()
-      || typeof body.initialClassLevel !== "string" || !["early_childhood","primary","secondary"].includes(body.initialClassLevel)
-      || !body.educationLevels.includes(body.initialClassLevel)) {
-      return reply.code(400).send({ error: "Bad Request", message: "Invalid school provisioning details." });
+      || typeof body.schoolName !== "string" || body.schoolName.trim().length < 2 || body.schoolName.trim().length > 160
+      || typeof body.schoolType !== "string" || !types.includes(body.schoolType)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid school name and school type." });
     }
     const provisioner = dependencies.provisionSchoolAsFounder;
     if (!provisioner) return reply.code(503).send({ error: "Service Unavailable", message: "Founder provisioning is not configured." });
     try {
-      const result = await provisioner({ actorAuthUserId: principal.authUserId, requestId: body.requestId,
-        schoolName: body.schoolName.trim(), schoolType: body.schoolType as "government" | "private" | "faith_based" | "community" | "international" | "other", educationLevels: body.educationLevels,
-        registrationNumber: typeof body.registrationNumber === "string" ? body.registrationNumber.trim() : "",
-        schoolPhone: typeof body.schoolPhone === "string" ? body.schoolPhone.trim() : "",
-        schoolEmail: typeof body.schoolEmail === "string" ? body.schoolEmail.trim() : "",
-        website: typeof body.website === "string" ? body.website.trim() : "",
-        district: typeof body.district === "string" ? body.district.trim() : "",
-        physicalAddress: typeof body.physicalAddress === "string" ? body.physicalAddress.trim() : "",
-        academicYearName: body.academicYearName.trim(), yearStartsOn: body.yearStartsOn, yearEndsOn: body.yearEndsOn,
-        initialClassName: body.initialClassName.trim(), initialClassLevel: body.initialClassLevel as "early_childhood" | "primary" | "secondary" });
+      const result = await provisioner({
+        actorAuthUserId: principal.authUserId,
+        requestId: body.requestId,
+        schoolName: body.schoolName.trim(),
+        schoolType: body.schoolType as "government" | "private" | "faith_based" | "community" | "international" | "other",
+      });
       if (!isRecord(result) || typeof result.school_id !== "string") throw new Error("Invalid response");
       return reply.code(201).send({ data: result });
     } catch (error) {
       request.log.error({ err: error }, "Founder school provisioning failed");
       const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
-      return reply.code(denied ? Number(error.statusCode) : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "School provisioning failed. Retry with the same request ID." });
+      return reply.code(denied ? Number(error.statusCode) : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "School creation failed. Retry with the same request ID." });
     }
   });
 
