@@ -635,7 +635,7 @@ export function createSupabaseFinanceAdjustmentReviewer(config: SupabaseAdapterC
  */
 export function createFounderSchoolProvisioner(config: SupabaseAdapterConfig): FounderSchoolProvisioner {
   if (!config.secretKey) throw new Error("SUPABASE_SECRET_KEY is required for Founder provisioning.");
-  const base = config.url.replace(/\\/$/, "");
+  const base = config.url;
   const fetcher = config.fetcher ?? fetch;
   return async (input) => {
     const response = await fetcher(new URL("/rest/v1/rpc/complete_school_onboarding_as_founder", base), {
