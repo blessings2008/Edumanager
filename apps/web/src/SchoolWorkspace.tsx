@@ -109,7 +109,10 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   session: Session; schools: SchoolMembership[]; onSignOut: () => void; signingOut: boolean;
 }) {
   const [page, setPage] = useState<Page>("Overview");
-  const [selectedSchoolId, setSelectedSchoolId] = useState(schools[0]?.id ?? "");
+  const requestedSchoolId = new URLSearchParams(window.location.search).get("schoolId");
+  const [selectedSchoolId, setSelectedSchoolId] = useState(
+    schools.find(school => school.id === requestedSchoolId)?.id ?? schools[0]?.id ?? ""
+  );
   const [state, setState] = useState<LoadState>({ status: "loading" });
   const [permissions, setPermissions] = useState<string[]>([]);
   const [permissionsLoaded, setPermissionsLoaded] = useState(false);
@@ -328,8 +331,13 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
           ? result.message : "The school could not be created. Please try again.";
         throw new Error(message);
       }
+      if (!isRecord(result) || !isRecord(result.data) || typeof result.data.school_id !== "string") {
+        throw new Error("The school was created, but its workspace identifier was not returned.");
+      }
       setCreateSchoolMessage("School created. Opening its workspace…");
-      window.location.reload();
+      const nextUrl = new URL(window.location.href);
+      nextUrl.searchParams.set("schoolId", result.data.school_id);
+      window.location.assign(nextUrl.toString());
     } catch (cause) {
       setCreateSchoolError(cause instanceof Error ? cause.message : "The school could not be created. Please try again.");
       setCreatingSchool(false);
