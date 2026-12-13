@@ -157,6 +157,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || typeof body.schoolName !== "string" || body.schoolName.trim().length < 2 || body.schoolName.length > 160
       || typeof body.schoolType !== "string" || !types.includes(body.schoolType)
       || !Array.isArray(body.educationLevels) || body.educationLevels.length < 1 || body.educationLevels.length > 6
+      || new Set(body.educationLevels).size !== body.educationLevels.length
       || body.educationLevels.some((v: unknown) => typeof v !== "string" || !levels.includes(v))
       || typeof body.academicYearName !== "string" || !body.academicYearName.trim()
       || !isIsoDate(body.yearStartsOn) || !isIsoDate(body.yearEndsOn)
