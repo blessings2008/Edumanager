@@ -257,7 +257,7 @@ begin
   -- The existing, audited onboarding routine reads auth.uid(). Set the verified
   -- Founder subject transaction-locally, then invoke it within this transaction.
   perform set_config('request.jwt.claim.sub', p_actor_auth_user_id::text, true);
-  created_result := private.complete_school_onboarding_v2(
+  created_result := private.complete_school_onboarding_v2_founder(
     p_school_name, p_school_type, p_education_levels, p_registration_number,
     p_school_phone, p_school_email, p_website, p_district, p_physical_address,
     p_academic_year_name, p_year_starts_on, p_year_ends_on,
