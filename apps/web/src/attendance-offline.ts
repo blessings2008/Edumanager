@@ -36,6 +36,9 @@ const STORE_REGISTERS = "registers";
 const STORE_QUEUE = "queue";
 
 function registerKey(userId: string, schoolId: string, classId: string, date: string) {
+  if (![userId, schoolId, classId, date].every(value => typeof value === "string" && value.trim())) {
+    throw new Error("Offline attendance requires a signed-in user, school, class and date.");
+  }
   return [userId, schoolId, classId, date].join(":");
 }
 function openDatabase(): Promise<IDBDatabase> {
