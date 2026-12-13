@@ -76,6 +76,7 @@ test("Supabase authentication verifies the access token and maps the Auth subjec
 
   assert.deepEqual(result, {
     userId: "b0000000-0000-4000-8000-000000000002",
+    authUserId: "a0000000-0000-4000-8000-000000000001",
     userStatus: "active",
     accessToken: token,
   });
