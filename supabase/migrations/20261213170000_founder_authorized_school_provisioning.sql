@@ -92,7 +92,7 @@ begin
     name, slug, country_code, timezone, status, school_type, education_levels
   ) values (
     btrim(p_school_name), final_slug, 'MW', 'Africa/Blantyre',
-    'provisioning', p_school_type, '{}'::text[]
+    'active', p_school_type, '{}'::text[]
   )
   returning id, school_number into new_school_id, assigned_school_number;
 
@@ -115,7 +115,7 @@ begin
     'school_id', new_school_id,
     'school_number', assigned_school_number,
     'school_name', btrim(p_school_name),
-    'status', 'provisioning',
+    'status', 'active',
     'setup_required', true
   );
 end;
