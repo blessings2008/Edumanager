@@ -64,6 +64,9 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
   const isOwner = myPermissions.includes("school:manage");
   const [permissionDrafts, setPermissionDrafts] = useState<Record<string, string[]>>({});
   const permissionChoices = Object.entries(PERMISSION_LABELS).filter(([key]) => key !== "school:manage");
+  const invitationRoleOptions = isOwner
+    ? [...ROLE_OPTIONS, { value: "school_owner", label: "School owner (transfer ownership)" }]
+    : ROLE_OPTIONS;
 
   const load = useCallback(async () => {
     if (!supabase || !schoolId || !canManage) return;
@@ -173,10 +176,10 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
       {error && <div className="invitation-error">{error}</div>}
       <form className="school-invite-form" onSubmit={invite}>
         <label>Email address<input type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="teacher@example.com" /></label>
-        <label>School role<select value={role} onChange={e => setRole(e.target.value)}>{ROLE_OPTIONS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+        <label>School role<select value={role} onChange={e => setRole(e.target.value)}>{invitationRoleOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
         <button className="workspace-primary" type="submit" disabled={busy}>{busy ? "Sending invitation…" : "Send invitation"} <Mail size={16} /></button>
       </form>
-      <p className="invitation-footnote"><ShieldCheck size={14} /> Access activates only after the invited person verifies their email and accepts. Owners cannot be reassigned here.</p>
+      <p className="invitation-footnote"><ShieldCheck size={14} /> Access activates only after the invited person verifies their email and accepts. Ownership changes only after the invited person accepts the transfer.</p>
     </section>}
 
     <section className="school-invitations-panel">
