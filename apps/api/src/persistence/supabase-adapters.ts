@@ -4,6 +4,7 @@ import type { TenantContextResolver } from "../domain/tenant-authorization.js";
 import type { SchoolProfileReader } from "../domain/school-profile.js";
 import type { SchoolRecordResource, SchoolRecordsReader } from "../domain/school-records.js";
 import type { UserSchoolsReader } from "../domain/user-schools.js";
+import type { FounderSchoolProvisioner } from "../domain/founder-school-provisioning.js";
 
 type FetchLike = (input: string | URL, init?: RequestInit) => Promise<Response>;
 
@@ -95,7 +96,7 @@ export function createSupabaseAuthenticationAdapter(config: SupabaseAdapterConfi
     const status = rows[0].status;
     if (!isUuid(userId) || status !== "active") return null;
 
-    return { userId, userStatus: "active", accessToken };
+    return { userId, authUserId: authUser.id, userStatus: "active", accessToken };
   };
 }
 
@@ -624,5 +625,53 @@ export function createSupabaseFinanceAdjustmentReviewer(config: SupabaseAdapterC
       }),
     });
     return result === true;
+  };
+}
+
+
+/**
+ * Founder provisioning uses the server-only Supabase secret key. The database
+ * RPC independently checks the Auth UUID against its private Founder allowlist.
+ */
+export function createFounderSchoolProvisioner(config: SupabaseAdapterConfig): FounderSchoolProvisioner {
+  if (!config.secretKey) throw new Error("SUPABASE_SECRET_KEY is required for Founder provisioning.");
+  const base = config.url.replace(/\\/$/, "");
+  const fetcher = config.fetcher ?? fetch;
+  return async (input) => {
+    const response = await fetcher(new URL("/rest/v1/rpc/complete_school_onboarding_as_founder", base), {
+      method: "POST",
+      headers: {
+        apikey: config.secretKey!,
+        Authorization: `Bearer ${config.secretKey!}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        p_actor_auth_user_id: input.actorAuthUserId,
+        p_request_id: input.requestId,
+        p_school_name: input.schoolName,
+        p_school_type: input.schoolType,
+        p_education_levels: input.educationLevels,
+        p_registration_number: input.registrationNumber || null,
+        p_school_phone: input.schoolPhone || null,
+        p_school_email: input.schoolEmail || null,
+        p_website: input.website || null,
+        p_district: input.district || null,
+        p_physical_address: input.physicalAddress || null,
+        p_academic_year_name: input.academicYearName,
+        p_year_starts_on: input.yearStartsOn,
+        p_year_ends_on: input.yearEndsOn,
+        p_initial_class_name: input.initialClassName,
+        p_initial_class_level: input.initialClassLevel,
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw Object.assign(new Error("Founder authorization was denied."), { statusCode: response.status });
+      }
+      throw new Error("Founder school provisioning failed.");
+    }
+    return await response.json() as unknown;
   };
 }
