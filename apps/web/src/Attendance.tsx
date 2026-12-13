@@ -249,6 +249,14 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
     };
   }, []);
 
+  useEffect(() => {
+    // Never leave one account's cached register visible while another account or school loads.
+    setRows([]);
+    setPendingSyncCount(0);
+    setError("");
+    setNotice("");
+  }, [userId, schoolId]);
+
   const syncPending = useCallback(async () => {
     if (!supabase || !canWrite || !schoolId || !navigator.onLine || syncingRef.current) return;
     syncingRef.current = true;
