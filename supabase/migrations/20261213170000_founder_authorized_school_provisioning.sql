@@ -278,7 +278,7 @@ begin
     raise exception 'Only the current school owner can initiate an ownership transfer';
   end if;
 
-  if exists (
+  if p_role <> 'school_owner' and exists (
     select 1 from public.school_memberships m
     join public.users u on u.id = m.user_id
     where m.school_id = p_school_id and lower(u.email) = normalized_email
