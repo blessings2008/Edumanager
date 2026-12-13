@@ -139,9 +139,11 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
           }) as AttendanceRow[] : cached as AttendanceRow[]);
         } else { setRows([]); setError("This class register has not been saved on this device yet. Connect to the internet and open it once before using it offline."); }
       } catch (storageError) {
+        if (requestId !== requestSequence.current) return;
         setRows([]);
         setError(storageError instanceof Error ? storageError.message : "Offline register storage is unavailable.");
       }
+      if (requestId !== requestSequence.current) return;
       setLoading(false);
       return;
     }
@@ -169,6 +171,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
             setError("The connection failed and this register is not available offline on this device.");
           }
         } catch {
+          if (requestId !== requestSequence.current) return;
           setRows([]);
           setError("The connection failed and the saved offline register could not be opened.");
         }
@@ -189,6 +192,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
         }) : serverRows;
         setRows(mergedRows);
       } catch {
+        if (requestId !== requestSequence.current) return;
         setRows(serverRows);
       }
     }
