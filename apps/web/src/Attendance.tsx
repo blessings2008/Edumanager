@@ -106,6 +106,8 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
   const syncingRef = useRef(false);
+  const activeScopeRef = useRef({ userId, schoolId });
+  activeScopeRef.current = { userId, schoolId };
   const [error, setError] = useState("");
   const [reportError, setReportError] = useState("");
   const [notice, setNotice] = useState("");
@@ -128,6 +130,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
         if (requestId !== requestSequence.current) return;
         if (cached) {
           const pending = await getPendingAttendanceSyncs(userId, schoolId);
+          if (requestId !== requestSequence.current) return;
           const local = pending.find(item => item.classId === classId && item.attendanceDate === attendanceDate);
           setPendingSyncCount(pending.length);
           setRows(local ? cached.map(row => {
@@ -152,6 +155,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
         try {
           const cached = await readCachedAttendanceRegister(userId, schoolId, classId, attendanceDate);
           const pending = await getPendingAttendanceSyncs(userId, schoolId);
+          if (requestId !== requestSequence.current) return;
           const local = pending.find(item => item.classId === classId && item.attendanceDate === attendanceDate);
           setPendingSyncCount(pending.length);
           if (cached) {
@@ -177,6 +181,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       try {
         await cacheAttendanceRegister(userId, schoolId, classId, attendanceDate, serverRows);
         const pending = await getPendingAttendanceSyncs(userId, schoolId);
+        if (requestId !== requestSequence.current) return;
         const local = pending.find(item => item.classId === classId && item.attendanceDate === attendanceDate);
         const mergedRows = local ? serverRows.map(row => {
           const saved = local.records.find(record => record.student_id === row.student_id);
@@ -263,9 +268,12 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
     setSyncing(true);
     try {
       const pending = await getPendingAttendanceSyncs(userId, schoolId);
+      if (activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
       setPendingSyncCount(pending.length);
       for (const item of pending) {
-        if (!navigator.onLine) break;
+        if (!navigator.onLine || activeScopeRef.current.userId !== item.userId || activeScopeRef.current.schoolId !== item.schoolId) break;
+        const { data: authData, error: authError } = await supabase.auth.getUser();
+        if (authError || authData.user?.id !== item.userId || activeScopeRef.current.userId !== item.userId || activeScopeRef.current.schoolId !== item.schoolId) break;
         const { error: syncError } = await supabase.rpc("save_student_attendance_register", {
           p_school_id: item.schoolId,
           p_class_id: item.classId,
@@ -281,6 +289,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
         await removePendingAttendanceSync(item.key);
       }
       const remaining = await getPendingAttendanceSyncs(userId, schoolId);
+      if (activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
       setPendingSyncCount(remaining.length);
       if (pending.length > remaining.length) {
         setNotice(remaining.length ? "Some attendance records synchronised. More are still pending." : "All offline attendance has synchronised successfully.");
