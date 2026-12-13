@@ -128,10 +128,10 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
     if (!navigator.onLine) {
       try {
         const cached = await readCachedAttendanceRegister(userId, schoolId, classId, attendanceDate);
-        if (requestId !== requestSequence.current) return;
+        if (requestId !== requestSequence.current || activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
         if (cached) {
           const pending = await getPendingAttendanceSyncs(userId, schoolId);
-          if (requestId !== requestSequence.current) return;
+          if (requestId !== requestSequence.current || activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
           const local = pending.find(item => item.classId === classId && item.attendanceDate === attendanceDate);
           setPendingSyncCount(pending.length);
           setRows(local ? cached.map(row => {
@@ -140,25 +140,25 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
           }) as AttendanceRow[] : cached as AttendanceRow[]);
         } else { setRows([]); setError("This class register has not been saved on this device yet. Connect to the internet and open it once before using it offline."); }
       } catch (storageError) {
-        if (requestId !== requestSequence.current) return;
+        if (requestId !== requestSequence.current || activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
         setRows([]);
         setError(storageError instanceof Error ? storageError.message : "Offline register storage is unavailable.");
       }
-      if (requestId !== requestSequence.current) return;
+      if (requestId !== requestSequence.current || activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
       setLoading(false);
       return;
     }
     const { data, error: rpcError } = await supabase.rpc("get_student_attendance_register", {
       p_school_id: schoolId, p_class_id: classId, p_attendance_date: attendanceDate,
     });
-    if (requestId !== requestSequence.current) return;
+    if (requestId !== requestSequence.current || activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
     if (rpcError) {
       const networkFailure = !navigator.onLine || /failed to fetch|network|timeout|load failed/i.test(rpcError.message);
       if (networkFailure) {
         try {
           const cached = await readCachedAttendanceRegister(userId, schoolId, classId, attendanceDate);
           const pending = await getPendingAttendanceSyncs(userId, schoolId);
-          if (requestId !== requestSequence.current) return;
+          if (requestId !== requestSequence.current || activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
           const local = pending.find(item => item.classId === classId && item.attendanceDate === attendanceDate);
           setPendingSyncCount(pending.length);
           if (cached) {
@@ -172,7 +172,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
             setError("The connection failed and this register is not available offline on this device.");
           }
         } catch {
-          if (requestId !== requestSequence.current) return;
+          if (requestId !== requestSequence.current || activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
           setRows([]);
           setError("The connection failed and the saved offline register could not be opened.");
         }
@@ -185,7 +185,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       try {
         await cacheAttendanceRegister(userId, schoolId, classId, attendanceDate, serverRows);
         const pending = await getPendingAttendanceSyncs(userId, schoolId);
-        if (requestId !== requestSequence.current) return;
+        if (requestId !== requestSequence.current || activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
         const local = pending.find(item => item.classId === classId && item.attendanceDate === attendanceDate);
         const mergedRows = local ? serverRows.map(row => {
           const saved = local.records.find(record => record.student_id === row.student_id);
@@ -193,7 +193,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
         }) : serverRows;
         setRows(mergedRows);
       } catch {
-        if (requestId !== requestSequence.current) return;
+        if (requestId !== requestSequence.current || activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
         setRows(serverRows);
       }
     }
