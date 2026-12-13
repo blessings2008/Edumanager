@@ -230,6 +230,10 @@ alter table public.school_invitations
   add constraint school_invitations_role_check
   check (role = any(array['school_owner','school_admin','teacher','staff','student','guardian']::text[]));
 
+create unique index if not exists school_invitations_one_pending_owner_transfer
+  on public.school_invitations(school_id)
+  where status='pending' and role='school_owner';
+
 create or replace function private.create_school_invitation_role_legacy(
   p_school_id uuid,
   p_email text,
@@ -320,6 +324,7 @@ declare
   invitation public.school_invitations%rowtype;
   membership_role text;
   previous_owner_user_id uuid;
+  active_owner_count integer;
 begin
   if actor_id is null then raise exception 'Authentication is required'; end if;
   select lower(email) into actor_email
@@ -344,12 +349,16 @@ begin
     end if;
 
     if invitation.role='school_owner' then
-      select user_id into previous_owner_user_id
+      perform 1
       from public.school_memberships
       where school_id=invitation.school_id and role='school_owner' and status='active'
       for update;
-      if previous_owner_user_id is null then
-        raise exception 'The current school owner could not be verified; contact platform support';
+      select count(*), (array_agg(user_id))[1]
+      into active_owner_count, previous_owner_user_id
+      from public.school_memberships
+      where school_id=invitation.school_id and role='school_owner' and status='active';
+      if active_owner_count <> 1 or previous_owner_user_id is null then
+        raise exception 'Exactly one current school owner is required before ownership can be transferred';
       end if;
       if previous_owner_user_id=app_user_id then
         raise exception 'The current school owner cannot accept their own ownership transfer';
