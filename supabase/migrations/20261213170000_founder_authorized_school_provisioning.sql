@@ -9,8 +9,7 @@ create table if not exists private.platform_founders (
 
 insert into private.platform_founders(auth_user_id, app_user_id)
 values ('0f010e28-cfeb-4bef-845c-fc548dc07167', '03457799-8fc5-43f5-af03-1d357a38c5ae')
-on conflict (auth_user_id) do update
-set app_user_id = excluded.app_user_id, status = 'active';
+on conflict (auth_user_id) do nothing;
 
 create table if not exists private.school_provisioning_requests (
   request_id uuid primary key,
