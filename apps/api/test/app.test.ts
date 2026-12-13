@@ -1418,3 +1418,49 @@ test("POST finance structures rejects invalid amounts before persistence", async
     await app.close();
   }
 });
+
+
+test("Founder provisioning rejects requests without a verified Auth subject", async () => {
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId: "03457799-8fc5-43f5-af03-1d357a38c5ae", userStatus: "active" }),
+    provisionSchoolAsFounder: async () => ({ school_id: "00000000-0000-4000-8000-000000000001" }),
+  });
+  try {
+    const response = await app.inject({ method: "POST", url: "/api/v1/platform/schools", payload: {} });
+    assert.equal(response.statusCode, 403);
+  } finally {
+    await app.close();
+  }
+});
+
+test("Founder provisioning requires a verified session and forwards its Auth subject to the private provisioner", async () => {
+  const calls: Array<Record<string, unknown>> = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: "03457799-8fc5-43f5-af03-1d357a38c5ae",
+      authUserId: "0f010e28-cfeb-4bef-845c-fc548dc07167",
+      userStatus: "active",
+    }),
+    provisionSchoolAsFounder: async (input) => {
+      calls.push(input as unknown as Record<string, unknown>);
+      return { school_id: "00000000-0000-4000-8000-000000000001", school_name: "Example School" };
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/platform/schools",
+      payload: {
+        requestId: "00000000-0000-4000-8000-000000000002",
+        schoolName: "Example School",
+        schoolType: "private",
+      },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(calls.length, 1);
+    assert.equal(calls[0].actorAuthUserId, "0f010e28-cfeb-4bef-845c-fc548dc07167");
+    assert.equal(calls[0].schoolName, "Example School");
+  } finally {
+    await app.close();
+  }
+});
