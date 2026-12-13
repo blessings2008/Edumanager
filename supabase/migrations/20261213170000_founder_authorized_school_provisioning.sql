@@ -181,3 +181,33 @@ revoke all on function private.complete_school_onboarding_as_founder(uuid,uuid,t
   from public, anon, authenticated;
 grant execute on function private.complete_school_onboarding_as_founder(uuid,uuid,text,text,text[],text,text,text,text,text,text,text,date,date,text,text)
   to service_role;
+
+-- PostgREST exposes the public schema. This invoker wrapper is still restricted
+-- to service_role and delegates to the private, independently guarded routine.
+create or replace function public.complete_school_onboarding_as_founder(
+  p_actor_auth_user_id uuid, p_request_id uuid,
+  p_school_name text, p_school_type text, p_education_levels text[],
+  p_registration_number text, p_school_phone text, p_school_email text,
+  p_website text, p_district text, p_physical_address text,
+  p_academic_year_name text, p_year_starts_on date, p_year_ends_on date,
+  p_initial_class_name text, p_initial_class_level text
+)
+returns jsonb
+language sql
+security invoker
+set search_path = public, private, pg_temp
+as $public_wrapper$
+  select private.complete_school_onboarding_as_founder(
+    p_actor_auth_user_id,p_request_id,p_school_name,p_school_type,p_education_levels,
+    p_registration_number,p_school_phone,p_school_email,p_website,p_district,
+    p_physical_address,p_academic_year_name,p_year_starts_on,p_year_ends_on,
+    p_initial_class_name,p_initial_class_level
+  );
+$public_wrapper$;
+
+revoke all on function public.complete_school_onboarding_as_founder(uuid,uuid,text,text,text[],text,text,text,text,text,text,text,date,date,text,text)
+  from public, anon, authenticated;
+grant execute on function public.complete_school_onboarding_as_founder(uuid,uuid,text,text,text[],text,text,text,text,text,text,text,date,date,text,text)
+  to service_role;
+
+notify pgrst, 'reload schema';
