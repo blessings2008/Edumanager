@@ -105,6 +105,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
   const [isOnline, setIsOnline] = useState(() => typeof navigator === "undefined" || navigator.onLine);
   const [pendingSyncCount, setPendingSyncCount] = useState(0);
   const [syncing, setSyncing] = useState(false);
+  const [syncRetry, setSyncRetry] = useState(0);
   const syncingRef = useRef(false);
   const activeScopeRef = useRef({ userId, schoolId });
   activeScopeRef.current = { userId, schoolId };
@@ -302,12 +303,14 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
     } catch {
       // Keep queued records for the next connection attempt.
     } finally {
+      const scopeChanged = activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId;
       syncingRef.current = false;
       setSyncing(false);
+      if (scopeChanged) setSyncRetry(value => value + 1);
     }
   }, [userId, schoolId, canWrite]);
 
-  useEffect(() => { void syncPending(); }, [syncPending, isOnline]);
+  useEffect(() => { void syncPending(); }, [syncPending, isOnline, syncRetry]);
 
   useEffect(() => { if (tab === "register") void load(); }, [load, tab]);
   useEffect(() => { if (tab === "reports") void loadReport(); }, [loadReport, tab]);
