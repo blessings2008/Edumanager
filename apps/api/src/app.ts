@@ -159,8 +159,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || !Array.isArray(body.educationLevels) || body.educationLevels.length < 1 || body.educationLevels.length > 6
       || body.educationLevels.some((v: unknown) => typeof v !== "string" || !levels.includes(v))
       || typeof body.academicYearName !== "string" || !body.academicYearName.trim()
-      || typeof body.yearStartsOn !== "string" || typeof body.yearEndsOn !== "string"
-      || !/^\\d{4}-\\d{2}-\\d{2}$/.test(body.yearStartsOn) || !/^\\d{4}-\\d{2}-\\d{2}$/.test(body.yearEndsOn)
+      || !isIsoDate(body.yearStartsOn) || !isIsoDate(body.yearEndsOn)
       || body.yearEndsOn < body.yearStartsOn || typeof body.initialClassName !== "string" || !body.initialClassName.trim()
       || typeof body.initialClassLevel !== "string" || !["early_childhood","primary","secondary"].includes(body.initialClassLevel)
       || !body.educationLevels.includes(body.initialClassLevel)) {
