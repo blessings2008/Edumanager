@@ -26,11 +26,11 @@
 .payroll-modal{width:min(980px,calc(100vw - 28px));max-height:90vh;overflow:auto}
 .payroll-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin:14px 0}
 .payroll-totals div{display:grid;gap:4px;padding:12px;border:1px solid var(--border-color);border-radius:9px}
-.payroll-totals small{font-size:11px;color:var(--text-muted)}
+.payroll-totals small{font-size:13px;color:var(--text-muted)}
 .payroll-totals strong{font-size:16px;color:var(--text-primary)}
 .payroll-payslip{margin:14px 0;padding:16px;border:1px solid var(--border-color);border-radius:10px;break-inside:avoid}
 .payroll-payslip h3{margin:0 0 3px;font-size:15px}
-.payroll-payslip>small{color:var(--text-muted);font-size:11px}
+.payroll-payslip>small{color:var(--text-muted);font-size:13px}
 .payroll-slip-grid{display:grid;grid-template-columns:1fr auto;gap:8px;padding-top:12px;margin-top:12px;border-top:1px solid var(--border-color);font-size:12px}
 .payroll-slip-grid span{color:var(--text-muted)}
 .payroll-slip-grid strong{color:var(--text-primary);text-align:right}
