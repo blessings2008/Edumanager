@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { supabase } from "./supabase";
 import "./workspace.css";
+import "./atlas.css";
 import StudentProfile from "./StudentProfile";
 import StudentTransfers from "./StudentTransfers";
 import SchoolSchedules from "./SchoolSchedules";
@@ -54,6 +55,10 @@ const nav = [
   { label: "Invitations" as Page, icon: Mail, group: "ACCOUNT" },
   { label: "People & access" as Page, icon: Users, group: "ADMINISTRATION" },
 ];
+
+const groupOrder = ["WORKSPACE", "ACADEMICS", "FINANCE", "STAFF", "COMMUNICATION", "ADMINISTRATION", "ACCOUNT"] as const;
+const groupLabels: Record<string, string> = { WORKSPACE: "Workspace", ACADEMICS: "Academics", FINANCE: "Finance", STAFF: "Staff", COMMUNICATION: "Notices", ADMINISTRATION: "Admin", ACCOUNT: "Account" };
+const groupIcons = { WORKSPACE: LayoutDashboard, ACADEMICS: BookOpen, FINANCE: Wallet, STAFF: BriefcaseBusiness, COMMUNICATION: Megaphone, ADMINISTRATION: Settings, ACCOUNT: Mail } as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -407,21 +412,26 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   };
 
   const pageTitle = page === "Overview" ? "School overview" : page;
+  const navGroups = groupOrder.map((group) => ({ group, items: visibleNav.filter((item) => item.group === group && (group === "ACCOUNT" || group === "ADMINISTRATION" || setupComplete || item.label === "Overview" || item.label === "Finance")) })).filter((entry) => entry.items.length > 0);
+  const activeGroup = navGroups.find((entry) => entry.items.some((item) => item.label === page))?.group ?? navGroups[0]?.group;
   return (
     <div className="workspace-shell">
-      <aside className="workspace-sidebar">
-        <div className="workspace-brand"><span className="brand-mark"><GraduationCap size={22} /></span><strong>edu<span>manager</span></strong></div>
-        <label className="workspace-school-switch workspace-school-select">
-          <span className="school-mark"><School size={18} /></span><span className="school-switch-copy"><strong>Current school</strong><small>{selectedSchool ? `ID ${selectedSchool.schoolIdNumber} · ${selectedSchool.role.replaceAll("_", " ")}` : "Choose a school"}</small></span>
-          <select aria-label="Switch school" value={selectedSchoolId} onChange={(event) => { setSelectedSchoolId(event.target.value); setPage("Overview"); setSelectedStudentId(null); setQuery(""); setNotice(""); setError(""); }}>
-            {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
-          </select>
-        </label>
-        {["WORKSPACE", "ACADEMICS", "FINANCE", "STAFF", "COMMUNICATION", "ADMINISTRATION", "ACCOUNT"].map((group) => {
-          const items = visibleNav.filter((item) => item.group === group && (group === "ACCOUNT" || group === "ADMINISTRATION" || setupComplete || item.label === "Overview" || item.label === "Finance"));
-          return items.length ? <div className="workspace-nav-group" key={group}><span>{group}</span>{items.map(({ label, icon: Icon }) => <button key={label} className={page === label ? "active" : ""} onClick={() => { setPage(label); setQuery(""); setSelectedStudentId(null); }}><Icon size={18} /><span>{label}</span></button>)}</div> : null;
-        })}
-        <div className="workspace-sidebar-bottom"><div className="workspace-secure"><ShieldCheck size={16} /><span>Secure school data</span></div><div className="workspace-user"><span className="user-avatar">{(session.user.email?.[0] ?? "U").toUpperCase()}</span><span><strong>{session.user.email}</strong><small>{selectedSchool?.role.replaceAll("_", " ")}</small></span><button onClick={onSignOut} disabled={signingOut} aria-label="Sign out"><LogOut size={17} /></button></div></div>
+      <aside className="workspace-sidebar atlas-nav">
+        <nav className="atlas-rail" aria-label="Sections">
+          <span className="atlas-rail-mark" aria-hidden="true"><GraduationCap size={20} /></span>
+          {navGroups.map(({ group, items }) => { const GroupIcon = groupIcons[group]; return <button key={group} type="button" className={group === activeGroup ? "active" : ""} aria-label={groupLabels[group]} aria-current={group === activeGroup ? "true" : undefined} title={groupLabels[group]} onClick={() => { setPage(items[0].label); setQuery(""); setSelectedStudentId(null); }}><GroupIcon size={20} /><span>{groupLabels[group]}</span></button>; })}
+        </nav>
+        <div className="atlas-panel">
+          <div className="workspace-brand"><strong>edu<span>manager</span></strong></div>
+          <label className="workspace-school-switch workspace-school-select">
+            <span className="school-mark"><School size={18} /></span><span className="school-switch-copy"><strong>Current school</strong><small>{selectedSchool ? `ID ${selectedSchool.schoolIdNumber} · ${selectedSchool.role.replaceAll("_", " ")}` : "Choose a school"}</small></span>
+            <select aria-label="Switch school" value={selectedSchoolId} onChange={(event) => { setSelectedSchoolId(event.target.value); setPage("Overview"); setSelectedStudentId(null); setQuery(""); setNotice(""); setError(""); }}>
+              {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
+            </select>
+          </label>
+          {activeGroup && <div className="workspace-nav-group"><span>{groupLabels[activeGroup]}</span>{navGroups.find((entry) => entry.group === activeGroup)?.items.map(({ label, icon: Icon }) => <button key={label} className={page === label ? "active" : ""} aria-current={page === label ? "page" : undefined} onClick={() => { setPage(label); setQuery(""); setSelectedStudentId(null); }}><Icon size={18} /><span>{label}</span></button>)}</div>}
+          <div className="workspace-sidebar-bottom"><div className="workspace-secure"><ShieldCheck size={16} /><span>Secure school data</span></div><div className="workspace-user"><span className="user-avatar">{(session.user.email?.[0] ?? "U").toUpperCase()}</span><span><strong>{session.user.email}</strong><small>{selectedSchool?.role.replaceAll("_", " ")}</small></span><button onClick={onSignOut} disabled={signingOut} aria-label="Sign out"><LogOut size={17} /></button></div></div>
+        </div>
       </aside>
 
       <main className="workspace-main">
