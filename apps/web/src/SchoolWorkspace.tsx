@@ -58,6 +58,7 @@ const nav = [
 
 const groupOrder = ["WORKSPACE", "ACADEMICS", "FINANCE", "STAFF", "COMMUNICATION", "ADMINISTRATION", "ACCOUNT"] as const;
 const groupLabels: Record<string, string> = { WORKSPACE: "Workspace", ACADEMICS: "Academics", FINANCE: "Finance", STAFF: "Staff", COMMUNICATION: "Notices", ADMINISTRATION: "Admin", ACCOUNT: "Account" };
+const railLabels: Record<string, string> = { WORKSPACE: "Home", ACADEMICS: "Learning", FINANCE: "Finance", STAFF: "Staff", COMMUNICATION: "Notices", ADMINISTRATION: "Admin", ACCOUNT: "Account" };
 const groupIcons = { WORKSPACE: LayoutDashboard, ACADEMICS: BookOpen, FINANCE: Wallet, STAFF: BriefcaseBusiness, COMMUNICATION: Megaphone, ADMINISTRATION: Settings, ACCOUNT: Mail } as const;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -419,10 +420,13 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
       <aside className="workspace-sidebar atlas-nav">
         <nav className="atlas-rail" aria-label="Sections">
           <span className="atlas-rail-mark" aria-hidden="true"><GraduationCap size={20} /></span>
-          {navGroups.map(({ group, items }) => { const GroupIcon = groupIcons[group]; return <button key={group} type="button" className={group === activeGroup ? "active" : ""} aria-label={groupLabels[group]} aria-current={group === activeGroup ? "true" : undefined} title={groupLabels[group]} onClick={() => { setPage(items[0].label); setQuery(""); setSelectedStudentId(null); }}><GroupIcon size={20} /><span>{groupLabels[group]}</span></button>; })}
+          {navGroups.map(({ group, items }) => { const GroupIcon = groupIcons[group]; return <button key={group} type="button" className={group === activeGroup ? "active" : ""} aria-label={groupLabels[group]} aria-current={group === activeGroup ? "true" : undefined} title={groupLabels[group]} onClick={() => { setPage(items[0].label); setQuery(""); setSelectedStudentId(null); }}><GroupIcon size={20} /><span>{railLabels[group]}</span></button>; })}
         </nav>
         <div className="atlas-panel">
-          <div className="workspace-brand"><strong>edu<span>manager</span></strong></div>
+          <div className="atlas-panel-head"><div className="workspace-brand"><strong>edu<span>manager</span></strong></div>
+            <details className="atlas-account"><summary aria-label="Account and sign out"><span className="user-avatar">{(session.user.email?.[0] ?? "U").toUpperCase()}</span></summary>
+              <div className="atlas-account-sheet" role="group" aria-label="Account"><strong>{session.user.email}</strong><small>{selectedSchool?.role.replaceAll("_", " ")}</small><small><ShieldCheck size={13} /> Secure school data</small><button type="button" onClick={onSignOut} disabled={signingOut}><LogOut size={16} /> Sign out</button></div>
+            </details></div>
           <label className="workspace-school-switch workspace-school-select">
             <span className="school-mark"><School size={18} /></span><span className="school-switch-copy"><strong>Current school</strong><small>{selectedSchool ? `ID ${selectedSchool.schoolIdNumber} · ${selectedSchool.role.replaceAll("_", " ")}` : "Choose a school"}</small></span>
             <select aria-label="Switch school" value={selectedSchoolId} onChange={(event) => { setSelectedSchoolId(event.target.value); setPage("Overview"); setSelectedStudentId(null); setQuery(""); setNotice(""); setError(""); }}>
@@ -435,7 +439,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
       </aside>
 
       <main className="workspace-main">
-        <header className="workspace-topbar"><div><span className="workspace-breadcrumb">{selectedSchool?.name ?? "School"}</span><span className="breadcrumb-divider">/</span><strong>{pageTitle}</strong></div><div className="workspace-top-actions"><span className="workspace-live"><i /> Live school data</span>{isPlatformFounder && <button onClick={() => { setShowFounderSchoolForm(value => !value); setCreateSchoolError(""); setCreateSchoolMessage(""); }}><Plus size={16} /> Create school</button>}<button onClick={onSignOut} disabled={signingOut}><LogOut size={16} /> Sign out</button></div></header>
+        <header className="workspace-topbar"><div><span className="workspace-breadcrumb">{selectedSchool?.name ?? "School"}</span><span className="breadcrumb-divider">/</span><strong>{pageTitle}</strong></div><div className="workspace-top-actions"><span className="workspace-live"><i /> Live school data</span>{isPlatformFounder && <button onClick={() => { setShowFounderSchoolForm(value => !value); setCreateSchoolError(""); setCreateSchoolMessage(""); }}><Plus size={16} /> Create school</button>}<button className="workspace-signout-top" onClick={onSignOut} disabled={signingOut}><LogOut size={16} /> Sign out</button></div></header>
         <div className="workspace-content">
           {showFounderSchoolForm && isPlatformFounder && <section className="school-invitations-panel">
             <div className="school-invitations-heading"><span className="school-invitations-icon"><School size={18} /></span><div><strong>Create a school</strong><small>Only the school name and school type are required.</small></div></div>
