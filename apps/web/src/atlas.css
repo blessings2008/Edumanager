@@ -150,3 +150,9 @@ body:has(.workspace-modal-backdrop, .notice-modal-backdrop, [role="dialog"][aria
 .atlas-skip:focus { top: 8px; }
 .workspace-content:focus { outline: none; }
 .atlas-skip:focus-visible { outline-color: var(--atlas-gold-500); }
+
+/* Attendance tab strip: scroll inside its own box instead of widening the page on phones */
+@media (max-width: 760px) {
+  .attendance-tabs { box-sizing: border-box; overflow-x: auto; }
+  .attendance-tabs button { flex: none; white-space: nowrap; min-height: 44px; }
+}
