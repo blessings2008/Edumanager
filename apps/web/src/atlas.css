@@ -113,16 +113,16 @@ body:has(.workspace-shell) { margin: 0; }
   .atlas-account { display: block; }
   .atlas-account summary { list-style: none; width: 44px; height: 44px; display: grid; place-items: center; cursor: pointer; border-radius: 50%; }
   .atlas-account summary::-webkit-details-marker { display: none; }
-  .atlas-account-sheet { position: absolute; right: 0; top: 48px; z-index: 30; width: min(280px, calc(100vw - 32px)); display: grid; gap: 6px; padding: 14px; background: var(--atlas-surface); border: 1px solid var(--atlas-line); border-radius: var(--atlas-radius); box-shadow: 0 8px 24px rgba(14, 47, 36, .18); }
+  .atlas-account-sheet { position: absolute; right: 0; top: 48px; z-index: 12; width: min(280px, calc(100vw - 32px)); display: grid; gap: 6px; padding: 14px; background: var(--atlas-surface); border: 1px solid var(--atlas-line); border-radius: var(--atlas-radius); box-shadow: 0 8px 24px rgba(14, 47, 36, .18); }
   .atlas-account-sheet strong { font-size: 13.5px; overflow-wrap: anywhere; }
   .atlas-account-sheet small { font-size: 12px; color: var(--atlas-muted); text-transform: capitalize; display: flex; align-items: center; gap: 6px; }
   .atlas-account-sheet button { min-height: 44px; margin-top: 6px; display: flex; align-items: center; justify-content: center; gap: 8px; border: 1px solid var(--atlas-forest-900); border-radius: 6px; background: var(--atlas-surface); color: var(--atlas-forest-900); font: 600 13.5px var(--atlas-font-body); cursor: pointer; }
   .workspace-signout-top { display: none; }
   .workspace-breadcrumb, .breadcrumb-divider, .workspace-live { display: none; }
   .workspace-topbar:not(:has(.workspace-top-actions > button:not(.workspace-signout-top))) { display: none; }
-  .atlas-rail button { min-width: 0; padding: 0 2px; }
+  .atlas-rail button { min-width: 0; min-height: 56px; padding: 0 1px; }
   .atlas-rail button span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .atlas-rail { position: fixed; left: 10px; right: 10px; bottom: 10px; z-index: 25; width: auto; height: 64px; flex-direction: row; justify-content: space-around; padding: 0 6px; border-radius: 16px; gap: 0; box-shadow: 0 6px 20px rgba(14, 47, 36, .25); }
+  .atlas-rail { position: fixed; left: 6px; right: 6px; bottom: 6px; z-index: 10; width: auto; height: 64px; flex-direction: row; justify-content: space-around; padding: 0; border-radius: 16px; gap: 0; box-shadow: 0 6px 20px rgba(14, 47, 36, .25); }
   .atlas-rail-mark { display: none; }
   .atlas-rail button { flex: 1 1 0; width: auto; min-width: 0; min-height: 56px; font-size: 10px; }
   .workspace-content { padding-bottom: 96px; }
@@ -139,3 +139,13 @@ body:has(.workspace-shell) { margin: 0; }
 .workspace-search { box-sizing: border-box; min-width: 0; max-width: 100%; color: var(--atlas-muted); min-height: 44px; }
 .workspace-search input { min-width: 0; font: 14px var(--atlas-font-body); color: var(--atlas-ink); }
 .workspace-search input::placeholder { color: var(--atlas-muted); opacity: 1; }
+
+/* Dialogs: every modal backdrop (z-index 20 / 1000) sits above the rail (10) and account sheet (12).
+   While any dialog is open the rail and account sheet are hidden, so they cannot be clicked or tabbed to. */
+body:has(.workspace-modal-backdrop, .notice-modal-backdrop, [role="dialog"][aria-modal="true"]) .atlas-rail,
+body:has(.workspace-modal-backdrop, .notice-modal-backdrop, [role="dialog"][aria-modal="true"]) .atlas-account-sheet { visibility: hidden; pointer-events: none; }
+
+/* Skip link: first focusable element, visible on focus */
+.atlas-skip { position: absolute; left: 8px; top: -80px; z-index: 40; padding: 12px 16px; min-height: 44px; box-sizing: border-box; display: inline-flex; align-items: center; background: var(--atlas-forest-900); color: #fff; font: 600 14px var(--atlas-font-body); border-radius: 6px; text-decoration: none; }
+.atlas-skip:focus { top: 8px; }
+.workspace-content:focus { outline: none; }

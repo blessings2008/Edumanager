@@ -417,6 +417,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const activeGroup = navGroups.find((entry) => entry.items.some((item) => item.label === page))?.group ?? navGroups[0]?.group;
   return (
     <div className="workspace-shell">
+      <a className="atlas-skip" href="#workspace-main-content" onClick={(event) => { event.preventDefault(); document.getElementById("workspace-main-content")?.focus(); }}>Skip to main content</a>
       <aside className="workspace-sidebar atlas-nav">
         <nav className="atlas-rail" aria-label="Sections">
           <span className="atlas-rail-mark" aria-hidden="true"><GraduationCap size={20} /></span>
@@ -440,7 +441,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
 
       <main className="workspace-main">
         <header className="workspace-topbar"><div><span className="workspace-breadcrumb">{selectedSchool?.name ?? "School"}</span><span className="breadcrumb-divider">/</span><strong>{pageTitle}</strong></div><div className="workspace-top-actions"><span className="workspace-live"><i /> Live school data</span>{isPlatformFounder && <button onClick={() => { setShowFounderSchoolForm(value => !value); setCreateSchoolError(""); setCreateSchoolMessage(""); }}><Plus size={16} /> Create school</button>}<button className="workspace-signout-top" onClick={onSignOut} disabled={signingOut}><LogOut size={16} /> Sign out</button></div></header>
-        <div className="workspace-content">
+        <div className="workspace-content" id="workspace-main-content" tabIndex={-1}>
           {showFounderSchoolForm && isPlatformFounder && <section className="school-invitations-panel">
             <div className="school-invitations-heading"><span className="school-invitations-icon"><School size={18} /></span><div><strong>Create a school</strong><small>Only the school name and school type are required.</small></div></div>
             <form onSubmit={createSchool}>
