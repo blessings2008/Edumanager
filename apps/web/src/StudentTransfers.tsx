@@ -76,7 +76,7 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
     {!canManage && <div className="workspace-form-error">Only school owners and administrators can manage student transfers.</div>}
     {message && <div className="workspace-notice" role="status">{message}</div>}
     {error && <div className="workspace-form-error" role="alert">{error}</div>}
-    <div className="workspace-notice">Your school number: <strong>{schoolNumber || "Loading…"}</strong>. Share this number with other EduManager schools when they need to identify your school.</div>
+    <div className="workspace-notice workspace-notice-text">Your school number: <strong>{schoolNumber || "Loading…"}</strong>. Share this number with other EduManager schools when they need to identify your school.</div>
     <div className="workspace-form-section"><strong>Send a transfer request</strong><span>Use the student's permanent ID and the receiving school's EduManager school number.</span></div>
     <form onSubmit={initiate} className="workspace-transfer-form">
       <label>Permanent student ID<input value={studentId} onChange={(event) => setStudentId(event.target.value)} placeholder="e.g. P/001/001" required disabled={!canManage || busy} /></label>
@@ -90,7 +90,7 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
     <div className="workspace-form-section" style={{ marginTop: 28 }}><strong>Verify an incoming transfer</strong><span>The receiving school administrator enters the reference supplied by the student's current school.</span></div>
     <form onSubmit={accept} className="workspace-transfer-form">
       <label>Transfer reference<input value={transferCode} onChange={(event) => setTransferCode(event.target.value.toUpperCase())} placeholder="e.g. TR-XXXXXXXXXX" required disabled={!canManage || busy} /></label>
-      <div style={{ display: "flex", gap: 10, alignItems: "end", flexWrap: "wrap" }}>
+      <div className="workspace-transfer-actions">
         <button className="workspace-primary" type="submit" disabled={!canManage || busy}>{busy ? "Verifying…" : "Verify and accept"}</button>
         <button className="workspace-secondary" type="button" onClick={() => void decline()} disabled={!canManage || busy || !transferCode.trim()}>Decline request</button>
       </div>
