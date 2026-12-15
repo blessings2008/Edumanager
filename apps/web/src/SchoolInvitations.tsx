@@ -44,6 +44,8 @@ const PERMISSION_LABELS: Record<string, string> = {
   "reports:read": "View reports",
   "portal:self:read": "View own portal information",
 };
+// Display-only labels for the read-only "Effective privileges" list. Kept out of PERMISSION_LABELS so they do not become editable checkboxes.
+const DISPLAY_ONLY_LABELS: Record<string, string> = { "notices:read": "Read notices", "staff:read": "View staff", "staff:leave:request": "Request leave" };
 const roleName = (role: string) => ROLE_OPTIONS.find(item => item.value === (role === "staff" ? "school_staff" : role))?.label ?? (role === "school_owner" ? "School owner" : role.replaceAll("_", " "));
 const invitationRole = (role: string) => role === "school_staff" ? "staff" : role;
 const statusTone = (status: string) => status === "active" || status === "accepted" ? "active" : status === "pending" || status === "invited" ? "planned" : "inactive";
@@ -210,7 +212,7 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
           {expanded === person.id && <div className="school-person-details">
             <div><strong>Assigned role</strong><span>{roleName(person.role)}</span></div>
             <div><strong>Access status</strong><span>{person.status}</span></div>
-            <div className="school-permissions"><strong>Effective privileges</strong><ul>{(person.permissions ?? []).map(permission => <li key={permission}><Check size={13}/>{PERMISSION_LABELS[permission] ?? permission}</li>)}</ul></div>
+            <div className="school-permissions"><strong>Effective privileges</strong><ul>{(person.permissions ?? []).map(permission => <li key={permission}><Check size={13}/>{PERMISSION_LABELS[permission] ?? DISPLAY_ONLY_LABELS[permission] ?? permission}</li>)}</ul></div>
             {person.record_type === "member" && person.role !== "school_owner" && isOwner && <div className="member-permissions-editor">
               <div><strong>Manage this member's privileges</strong><small>Choose permissions for this person. Permissions cannot exceed the assigned school role.</small></div>
               <div className="member-permissions-controls">{permissionChoices.filter(([key]) => (person.role_permissions ?? []).includes(key)).map(([key,label]) => <label key={key}><input type="checkbox" checked={(permissionDrafts[person.id] ?? person.permissions ?? []).includes(key)} disabled={busy} onChange={event => setPermissionDrafts(current => ({ ...current, [person.id]: event.target.checked ? [...(current[person.id] ?? person.permissions ?? []), key] : (current[person.id] ?? person.permissions ?? []).filter(item => item !== key) }))}/><span>{label}</span></label>)}</div>
