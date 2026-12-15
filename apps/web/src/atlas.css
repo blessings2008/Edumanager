@@ -189,3 +189,21 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .school-settings-readonly strong { text-align: left; }
 .school-settings-form input, .school-settings-form select, .school-settings-form textarea { box-sizing: border-box; max-width: 100%; }
 .workspace-notice.workspace-notice-text { display: block; line-height: 1.5; }
+
+/* Member privileges editor (was unstyled and inherited a flex-row rule) */
+.school-person-details > div.member-permissions-editor.member-permissions-editor { display: grid; gap: 14px; padding: 14px; border: 1px solid var(--atlas-line); border-radius: var(--atlas-radius); background: var(--atlas-canvas); font-size: 13px; color: var(--atlas-ink); }
+.member-permissions-editor > div:first-child { display: grid; gap: 4px; }
+.member-permissions-editor > div:first-child small { color: var(--atlas-muted); font-size: 13px; line-height: 1.5; }
+.member-permissions-controls { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr)); gap: 4px 12px; }
+.member-permissions-controls label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 14px; color: var(--atlas-ink); cursor: pointer; }
+.member-permissions-controls input[type="checkbox"] { flex: none; width: 20px; height: 20px; margin: 0; accent-color: var(--atlas-forest-800); }
+.member-permissions-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.member-permissions-actions button { min-height: 44px; }
+.school-person, .school-person-details, .school-person-details > * { min-width: 0; box-sizing: border-box; }
+.school-person-details > div:not(.school-permissions):not(.school-person-actions):not(.member-permissions-editor) { flex-wrap: wrap; font-size: 13px; }
+.school-permissions > strong { font-size: 13px; color: var(--atlas-ink); }
+.school-permissions li { font-size: 13px; overflow-wrap: break-word; }
+.school-person-details > div.member-permissions-editor.member-permissions-editor { display: grid; grid-template-columns: minmax(0, 1fr); justify-content: stretch; }
+.member-permissions-editor > * { min-width: 0; }
+.member-permissions-actions button { flex: 1 1 200px; max-width: 100%; white-space: normal; }
+.member-permissions-actions button { justify-content: center; text-align: center; }
