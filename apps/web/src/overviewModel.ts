@@ -34,9 +34,16 @@ export type OverviewPlan = {
 
 export function getOverviewPlan(permissions: readonly string[]): OverviewPlan {
   const has = (permission: string) => permissions.includes(permission);
+  // Capabilities, not role names. "users:manage" is the capability the Staff and Assessments
+  // modules use for school-wide review/management. Both owners and administrators hold it.
+  // "school:manage" only governs school settings (owner-only today) and does not by itself
+  // unlock people, leave, assessment or invitation management.
   const manager = has("users:manage");
   const finance = has("finance:read");
-  const financeWrite = has("finance:write");
+  // The Finance page only renders its controls for members who can read; write alone gets no shortcuts.
+  const financeWrite = finance && has("finance:write");
+  // get_school_notices requires notices:read, so anything that loads notices needs it too.
+  const noticesRead = has("notices:read");
   const students = has("students:read");
   const academics = has("academics:read");
   const academicsWrite = has("academics:write");
@@ -49,19 +56,19 @@ export function getOverviewPlan(permissions: readonly string[]): OverviewPlan {
     payrollApproval: has("staff:payroll:read") && has("staff:payroll:approve"),
     // Publishing drafts is a school-management task; teachers must not see school-wide drafts as their own.
     draftAssessments: manager && academics && academicsWrite,
-    draftNotices: has("notices:write"),
+    draftNotices: noticesRead && has("notices:write"),
     invoices: finance,
     activeStudents: students,
     emptyClasses: manager && students && academics,
     recentStudents: students,
     financeSummary: finance,
-    latestNotices: has("notices:read"),
+    latestNotices: noticesRead,
     actions: {
       registerStudent: has("students:write") && academics,
       recordAttendance: has("attendance:write") && academics,
       createInvoice: financeWrite,
       recordPayment: financeWrite,
-      postNotice: has("notices:write"),
+      postNotice: noticesRead && has("notices:write"),
       inviteMember: manager,
       enterMarks: academicsWrite && academics,
     },
@@ -127,4 +134,21 @@ export function classesWithoutStudents(
 
 export function plural(count: number, one: string, many = `${one}s`): string {
   return `${count} ${count === 1 ? one : many}`;
+}
+
+/**
+ * Collects every page of a paged endpoint. Returns only when a short page confirms completion.
+ * If the cap is reached without that confirmation the list may be partial, so it throws instead of
+ * returning data that would understate totals (same rule as the Finance module).
+ */
+export async function collectAllPages<T>(
+  fetchPage: (offset: number) => Promise<T[]>, pageSize = 100, cap = 10000,
+): Promise<T[]> {
+  const all: T[] = [];
+  for (let offset = 0; offset < cap; offset += pageSize) {
+    const rows = await fetchPage(offset);
+    all.push(...rows);
+    if (rows.length < pageSize) return all;
+  }
+  throw new Error(`This school has more than ${cap.toLocaleString("en-MW")} issued invoices. Open Finance to narrow the report; partial totals are not shown.`);
 }

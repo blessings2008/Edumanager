@@ -6,7 +6,7 @@ import {
 } from "lucide-react";
 import { supabase } from "./supabase";
 import {
-  classesWithoutStudents, getOverviewPlan, overdueInvoices, plural, summariseInvoices,
+  classesWithoutStudents, collectAllPages, getOverviewPlan, overdueInvoices, plural, summariseInvoices,
   type InvoiceLike,
 } from "./overviewModel";
 import "./overview.css";
@@ -71,8 +71,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 async function fetchInvoices(apiUrl: string, schoolId: string, token: string): Promise<Invoice[]> {
-  const all: Invoice[] = [];
-  for (let offset = 0; offset < 10000; offset += 100) {
+  return collectAllPages<Invoice>(async (offset) => {
     const response = await fetch(`${apiUrl}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/invoices?limit=100&offset=${offset}`, {
       headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, cache: "no-store",
     });
@@ -84,17 +83,13 @@ async function fetchInvoices(apiUrl: string, schoolId: string, token: string): P
       && typeof row.currency_code === "string" && typeof row.invoice_total === "number"
       && typeof row.paid_total === "number" && typeof row.outstanding_balance === "number");
     if (rows.length !== body.data.length) throw new Error("EduManager received an invalid finance record.");
-    for (const row of rows) {
-      all.push({
-        invoice_id: row.invoice_id as string, invoice_number: row.invoice_number as string, student_id: row.student_id as string,
-        issue_date: typeof row.issue_date === "string" ? row.issue_date : "", due_date: typeof row.due_date === "string" ? row.due_date : null,
-        currency_code: row.currency_code as string, invoice_total: row.invoice_total as number,
-        paid_total: row.paid_total as number, outstanding_balance: row.outstanding_balance as number,
-      });
-    }
-    if (body.data.length < 100) return all;
-  }
-  return all;
+    return rows.map((row) => ({
+      invoice_id: row.invoice_id as string, invoice_number: row.invoice_number as string, student_id: row.student_id as string,
+      issue_date: typeof row.issue_date === "string" ? row.issue_date : "", due_date: typeof row.due_date === "string" ? row.due_date : null,
+      currency_code: row.currency_code as string, invoice_total: row.invoice_total as number,
+      paid_total: row.paid_total as number, outstanding_balance: row.outstanding_balance as number,
+    }));
+  });
 }
 
 function money(amount: number, currency: string): string {
