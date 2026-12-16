@@ -58,7 +58,7 @@ CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE
 AS $$ SELECT coalesce(nullif(current_setting('request.jwt.claims',true),''),'{}')::jsonb $$;
 CREATE TABLE public.users(id uuid primary key,auth_user_id uuid,status text);
 CREATE TABLE public.schools(id uuid primary key,name text,school_number text,status text,created_at timestamptz default now());
-CREATE TABLE public.school_memberships(school_id uuid,user_id uuid,status text);
+CREATE TABLE public.school_memberships(school_id uuid,user_id uuid,status text,role text);
 `);
   runPsql(foundation);
   runPsql(`
@@ -77,7 +77,7 @@ INSERT INTO public.schools(id,name,school_number,status) VALUES
  ('40000000-0000-4000-8000-000000000001','School One','SCH-001','active'),
  ('40000000-0000-4000-8000-000000000002','School Two','SCH-002','active');
 INSERT INTO public.school_memberships VALUES
- ('40000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','active');
+ ('40000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','active','school_owner');
 INSERT INTO private.platform_founders VALUES
  ('20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','active');
 `);
