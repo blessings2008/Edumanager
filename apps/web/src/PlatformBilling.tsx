@@ -1,0 +1,232 @@
+import { useCallback, useEffect, useState } from "react";
+import { RefreshCw, ShieldCheck, ReceiptText, Plus, CheckCircle2 } from "lucide-react";
+import "./platform-billing.css";
+
+const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
+
+type PlanVersion = {
+  id: string; version: number; currency: string; amount: number | null;
+  billingInterval: string; entitlements: Record<string, unknown>; limits: Record<string, unknown>;
+  status: string; effectiveFrom?: string | null;
+};
+type Plan = { id: string; code: string; name: string; description: string | null; status: string; versions: PlanVersion[] };
+type PlatformSubscription = {
+  id: string; status: string; periodStart: string | null; periodEnd: string | null;
+  planName: string; planCode: string; currency: string; amount: number | null; billingInterval: string;
+};
+type SchoolSummary = { schoolId: string; schoolName: string; schoolNumber: string | null; schoolStatus: string; subscription: PlatformSubscription | null };
+type SchoolInvoice = {
+  id: string; invoiceNumber: string; status: string; currency: string;
+  subtotal: number; taxAmount: number; total: number; issuedAt: string | null; dueAt: string | null; paidAt: string | null;
+};
+type SchoolSubscription = {
+  id: string; status: string; startsAt: string; currentPeriodStart: string | null; currentPeriodEnd: string | null;
+  graceUntil: string | null; cancelAtPeriodEnd: boolean;
+  plan: { code: string; name: string; currency: string; amount: number | null; billingInterval: string; entitlements: Record<string, unknown>; limits: Record<string, unknown> };
+};
+type SchoolSubscriptionData = { subscription: SchoolSubscription | null; invoices: SchoolInvoice[] };
+
+function record(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+function formatDate(value: string | null | undefined): string {
+  if (!value) return "Not set";
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? "Not set" : new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
+}
+function formatAmount(amount: number | null, currency: string): string {
+  if (amount === null || !Number.isFinite(amount)) return "Price not configured";
+  try { return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(amount); }
+  catch { return `${currency} ${amount.toFixed(2)}`; }
+}
+async function request<T>(path: string, accessToken: string, init?: RequestInit): Promise<T> {
+  const response = await fetch(`${API_URL}${path}`, {
+    ...init,
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      ...(init?.body ? { "Content-Type": "application/json" } : {}),
+      ...init?.headers,
+    },
+  });
+  const payload: unknown = await response.json().catch(() => null);
+  if (!response.ok) {
+    const message = record(payload) && typeof payload.message === "string" ? payload.message : "The billing request could not be completed.";
+    throw new Error(message);
+  }
+  if (!record(payload) || !("data" in payload)) throw new Error("The billing service returned an unexpected response.");
+  return payload.data as T;
+}
+
+export default function PlatformBilling({ schoolId, accessToken, mode }: {
+  schoolId?: string; accessToken: string; mode: "school" | "platform";
+}) {
+  const [schoolData, setSchoolData] = useState<SchoolSubscriptionData | null>(null);
+  const [plans, setPlans] = useState<Plan[]>([]);
+  const [schools, setSchools] = useState<SchoolSummary[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [refreshKey, setRefreshKey] = useState(0);
+  const [planCode, setPlanCode] = useState("");
+  const [planName, setPlanName] = useState("");
+  const [planDescription, setPlanDescription] = useState("");
+  const [selectedPlanId, setSelectedPlanId] = useState("");
+  const [currency, setCurrency] = useState("");
+  const [amount, setAmount] = useState("");
+  const [billingInterval, setBillingInterval] = useState("");
+  const [entitlementsText, setEntitlementsText] = useState("{}");
+  const [limitsText, setLimitsText] = useState("{}");
+  const [effectiveFrom, setEffectiveFrom] = useState("");
+
+  const load = useCallback(async () => {
+    setLoading(true); setError("");
+    try {
+      if (mode === "school") {
+        if (!schoolId) throw new Error("Select a school to view its subscription.");
+        const result = await request<SchoolSubscriptionData>(`/api/v1/schools/${encodeURIComponent(schoolId)}/subscription`, accessToken);
+        setSchoolData(result);
+      } else {
+        const [planRows, schoolRows] = await Promise.all([
+          request<Plan[]>("/api/v1/platform/subscription-plans", accessToken),
+          request<SchoolSummary[]>("/api/v1/platform/subscriptions", accessToken),
+        ]);
+        setPlans(Array.isArray(planRows) ? planRows : []);
+        setSchools(Array.isArray(schoolRows) ? schoolRows : []);
+        setSelectedPlanId(current => current || planRows[0]?.id || "");
+      }
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to load subscription information.");
+    } finally {
+      setLoading(false);
+    }
+  }, [mode, schoolId, accessToken]);
+
+  useEffect(() => { void load(); }, [load, refreshKey]);
+
+  async function createPlan(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setSaving(true); setError(""); setNotice("");
+    try {
+      const created = await request<{ id: string }>("/api/v1/platform/subscription-plans", accessToken, {
+        method: "POST",
+        body: JSON.stringify({ requestId: crypto.randomUUID(), code: planCode.trim().toLowerCase(), displayName: planName.trim(), description: planDescription.trim() || null }),
+      });
+      setPlanCode(""); setPlanName(""); setPlanDescription("");
+      setSelectedPlanId(created.id);
+      setNotice("Draft plan created. Add a version before offering it.");
+      setRefreshKey(value => value + 1);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Plan creation failed.");
+    } finally { setSaving(false); }
+  }
+
+  async function createVersion(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setSaving(true); setError(""); setNotice("");
+    try {
+      const entitlements = JSON.parse(entitlementsText) as unknown;
+      const limits = JSON.parse(limitsText) as unknown;
+      if (!record(entitlements) || !record(limits)) throw new Error("Entitlements and limits must each be JSON objects.");
+      if (!selectedPlanId || !currency.trim() || !billingInterval) throw new Error("Choose a plan, currency and billing interval.");
+      const parsedAmount = amount.trim() === "" ? null : Number(amount);
+      if (parsedAmount !== null && (!Number.isFinite(parsedAmount) || parsedAmount < 0 || Math.round(parsedAmount * 100) !== parsedAmount * 100)) {
+        throw new Error("Enter a valid price with no more than two decimal places, or leave it blank for an unpriced draft.");
+      }
+      await request<PlanVersion>(`/api/v1/platform/subscription-plans/${selectedPlanId}/versions`, accessToken, {
+        method: "POST",
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(), currency: currency.trim().toUpperCase(),
+          amount: parsedAmount, billingInterval, entitlements, limits,
+        }),
+      });
+      setAmount(""); setNotice("Draft plan version created. It is not available to schools until explicitly activated.");
+      setRefreshKey(value => value + 1);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Plan version creation failed.");
+    } finally { setSaving(false); }
+  }
+
+  async function activateVersion(versionId: string) {
+    if (!effectiveFrom) { setError("Choose the effective date before activating a plan version."); return; }
+    setSaving(true); setError(""); setNotice("");
+    try {
+      await request<PlanVersion>(`/api/v1/platform/subscription-plan-versions/${versionId}/activate`, accessToken, {
+        method: "POST",
+        body: JSON.stringify({ requestId: crypto.randomUUID(), effectiveFrom: new Date(effectiveFrom).toISOString() }),
+      });
+      setNotice("Plan version activated. Existing subscriptions retain their original plan version.");
+      setRefreshKey(value => value + 1);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Plan activation failed.");
+    } finally { setSaving(false); }
+  }
+
+  if (loading) return <section className="workspace-card platform-billing-state"><span className="workspace-eyebrow">SUBSCRIPTION</span><p>Loading subscription information…</p></section>;
+
+  if (mode === "school") {
+    const subscription = schoolData?.subscription ?? null;
+    return <div className="platform-billing-stack">
+      {error && <p className="platform-billing-alert" role="alert">{error}</p>}
+      <section className="workspace-card platform-billing-card">
+        <div className="workspace-card-heading"><div><span className="workspace-eyebrow">PLATFORM SUBSCRIPTION</span><h2>Current plan</h2><p>EduManager access for this school. This is separate from tuition and other school fee payments.</p></div><button className="workspace-secondary" onClick={() => setRefreshKey(value => value + 1)}><RefreshCw size={15}/> Refresh</button></div>
+        {subscription ? <>
+          <div className="platform-billing-plan"><div><strong>{subscription.plan.name}</strong><small>{subscription.plan.code}</small></div><span className={`platform-billing-status status-${subscription.status}`}>{subscription.status.replaceAll("_", " ")}</span></div>
+          <div className="platform-billing-facts">
+            <div><small>Plan price</small><strong>{formatAmount(subscription.plan.amount, subscription.plan.currency)}</strong></div>
+            <div><small>Billing interval</small><strong>{subscription.plan.billingInterval}</strong></div>
+            <div><small>Current period ends</small><strong>{formatDate(subscription.currentPeriodEnd)}</strong></div>
+            <div><small>Grace deadline</small><strong>{formatDate(subscription.graceUntil)}</strong></div>
+          </div>
+          <p className="platform-billing-muted">Plan access is managed by Tambala Technologies. Contact your school administrator for billing questions.</p>
+        </> : <div className="platform-billing-empty"><ShieldCheck size={24}/><strong>No platform subscription assigned</strong><p>Your school does not currently have an EduManager subscription record. Contact Tambala Technologies for onboarding and plan information.</p></div>}
+      </section>
+      <section className="workspace-card platform-billing-card">
+        <div className="workspace-card-heading"><div><h2>Subscription invoices</h2><p>Invoices issued for EduManager platform access.</p></div></div>
+        {schoolData?.invoices.length ? <div className="platform-billing-table-wrap"><table className="platform-billing-table"><thead><tr><th>Invoice</th><th>Issued</th><th>Due</th><th>Total</th><th>Status</th></tr></thead><tbody>{schoolData.invoices.map(invoice => <tr key={invoice.id}><td>{invoice.invoiceNumber}</td><td>{formatDate(invoice.issuedAt)}</td><td>{formatDate(invoice.dueAt)}</td><td>{formatAmount(invoice.total, invoice.currency)}</td><td><span className={`platform-billing-status status-${invoice.status}`}>{invoice.status}</span></td></tr>)}</tbody></table></div> : <div className="platform-billing-empty"><ReceiptText size={22}/><strong>No subscription invoices</strong><p>Platform subscription invoices will appear here when issued.</p></div>}
+      </section>
+    </div>;
+  }
+
+  return <div className="platform-billing-stack">
+    {error && <p className="platform-billing-alert" role="alert">{error}</p>}
+    {notice && <p className="platform-billing-notice" role="status"><CheckCircle2 size={16}/>{notice}</p>}
+    <section className="workspace-card platform-billing-card">
+      <div className="workspace-card-heading"><div><span className="workspace-eyebrow">TAMBALA ADMINISTRATION</span><h2>Platform subscriptions</h2><p>Configure plans and review school subscription status. No school fee ledgers are changed here.</p></div><button className="workspace-secondary" onClick={() => setRefreshKey(value => value + 1)}><RefreshCw size={15}/> Refresh</button></div>
+      <div className="platform-billing-summary">
+        <div><small>Configured plans</small><strong>{plans.length}</strong></div>
+        <div><small>Schools listed</small><strong>{schools.length}</strong></div>
+        <div><small>Active subscriptions</small><strong>{schools.filter(item => item.subscription?.status === "active").length}</strong></div>
+      </div>
+      <div className="platform-billing-school-list">{schools.map(school => <article key={school.schoolId}><div><strong>{school.schoolName}</strong><small>{school.schoolNumber || school.schoolId} · {school.schoolStatus}</small></div>{school.subscription ? <div className="platform-billing-school-plan"><span>{school.subscription.planName}</span><small>{school.subscription.status} · {formatAmount(school.subscription.amount, school.subscription.currency)}</small></div> : <span className="platform-billing-status status-draft">No subscription</span>}</article>)}</div>
+    </section>
+    <div className="platform-billing-admin-grid">
+      <section className="workspace-card platform-billing-card">
+        <div className="workspace-card-heading"><div><h2>Create a plan</h2><p>New plans begin as drafts. No price or school access is created.</p></div></div>
+        <form className="platform-billing-form" onSubmit={createPlan}>
+          <label>Plan code<input value={planCode} onChange={event => setPlanCode(event.target.value)} placeholder="e.g. starter" pattern="[a-z0-9][a-z0-9_-]{1,47}" required /></label>
+          <label>Display name<input value={planName} onChange={event => setPlanName(event.target.value)} placeholder="Plan name" minLength={2} maxLength={100} required /></label>
+          <label>Description<input value={planDescription} onChange={event => setPlanDescription(event.target.value)} placeholder="Optional description" maxLength={1000}/></label>
+          <button className="workspace-primary" type="submit" disabled={saving}><Plus size={15}/> Create draft plan</button>
+        </form>
+      </section>
+      <section className="workspace-card platform-billing-card">
+        <div className="workspace-card-heading"><div><h2>Add plan version</h2><p>Enter commercial terms deliberately. Leave price blank to keep the version unpriced and unactivatable.</p></div></div>
+        <form className="platform-billing-form" onSubmit={createVersion}>
+          <label>Plan<select value={selectedPlanId} onChange={event => setSelectedPlanId(event.target.value)} required><option value="">Choose a plan</option>{plans.map(plan => <option key={plan.id} value={plan.id}>{plan.name} · {plan.status}</option>)}</select></label>
+          <div className="platform-billing-form-row"><label>Currency<input value={currency} onChange={event => setCurrency(event.target.value.toUpperCase())} placeholder="MWK" maxLength={3} minLength={3} required /></label><label>Price<input type="number" value={amount} onChange={event => setAmount(event.target.value)} placeholder="Leave blank" min="0" step="0.01" /></label></div>
+          <label>Billing interval<select value={billingInterval} onChange={event => setBillingInterval(event.target.value)} required><option value="">Choose interval</option><option value="monthly">Monthly</option><option value="termly">Termly</option><option value="annual">Annual</option></select></label>
+          <label>Feature entitlements (JSON)<textarea value={entitlementsText} onChange={event => setEntitlementsText(event.target.value)} rows={3} spellCheck={false}/></label>
+          <label>Usage limits (JSON)<textarea value={limitsText} onChange={event => setLimitsText(event.target.value)} rows={3} spellCheck={false}/></label>
+          <button className="workspace-primary" type="submit" disabled={saving || !plans.length}><Plus size={15}/> Save draft version</button>
+        </form>
+      </section>
+    </div>
+    <section className="workspace-card platform-billing-card">
+      <div className="workspace-card-heading"><div><h2>Plan catalogue</h2><p>Activate only after the price and billing interval have been reviewed and approved.</p></div></div>
+      {plans.length ? <div className="platform-billing-plan-list">{plans.map(plan => <article key={plan.id}>
+        <div className="platform-billing-plan"><div><strong>{plan.name}</strong><small>{plan.code} · {plan.description || "No description"}</small></div><span className={`platform-billing-status status-${plan.status}`}>{plan.status}</span></div>
+        {plan.versions.map(version => <div className="platform-billing-version" key={version.id}><div><strong>Version {version.version}</strong><small>{formatAmount(version.amount, version.currency)} · {version.billingInterval} · {version.status}</small></div>{version.status === "draft" && version.amount !== null && <button className="workspace-secondary" disabled={saving || !effectiveFrom} onClick={() => void activateVersion(version.id)}><CheckCircle2 size={14}/> Activate</button>}</div>)}
+      </article>)}</div> : <div className="platform-billing-empty"><ShieldCheck size={22}/><strong>No plans configured</strong><p>Create a draft plan to begin configuring the subscription catalogue.</p></div>}
+      <div className="platform-billing-effective"><label>Effective date and time for plan activation<input type="datetime-local" value={effectiveFrom} onChange={event => setEffectiveFrom(event.target.value)}/></label></div>
+    </section>
+  </div>;
+}
