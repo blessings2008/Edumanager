@@ -8,6 +8,10 @@ type SchoolClass = { id: string; name: string; stream: string | null; status: st
 type Student = { id: string; status: string };
 type ClassEnrolment = { student_id: string; class_id: string; academic_year_id: string; status: string };
 type AcademicYear = { id: string; name: string; status: string };
+type FeeCollectionReportRow = {
+  payment_date: string; currency_code: string; payment_method: string;
+  confirmed_count: number; confirmed_amount: number; reversed_count: number; reversed_amount: number;
+};
 type AttendanceReportRow = {
   attendance_date: string; session_status: string; total_students: number;
   present_count: number; absent_count: number; late_count: number; excused_count: number;
@@ -21,6 +25,16 @@ function dateLabel(value: string) {
   const date = new Date(`${value}T12:00:00`);
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("en-MW", { dateStyle: "medium" }).format(date);
 }
+function isFeeCollectionRow(value: unknown): value is FeeCollectionReportRow {
+  return typeof value === "object" && value !== null
+    && typeof (value as FeeCollectionReportRow).payment_date === "string"
+    && typeof (value as FeeCollectionReportRow).currency_code === "string"
+    && typeof (value as FeeCollectionReportRow).payment_method === "string"
+    && typeof (value as FeeCollectionReportRow).confirmed_count === "number"
+    && typeof (value as FeeCollectionReportRow).confirmed_amount === "number"
+    && typeof (value as FeeCollectionReportRow).reversed_count === "number"
+    && typeof (value as FeeCollectionReportRow).reversed_amount === "number";
+}
 function isAttendanceRow(value: unknown): value is AttendanceReportRow {
   return typeof value === "object" && value !== null
     && typeof (value as AttendanceReportRow).attendance_date === "string"
@@ -32,9 +46,9 @@ function isAttendanceRow(value: unknown): value is AttendanceReportRow {
     && typeof (value as AttendanceReportRow).excused_count === "number";
 }
 
-export default function SchoolReports({ schoolId, classes, students, enrolments, years, canReadStudents, canReadAttendance }: {
+export default function SchoolReports({ schoolId, classes, students, enrolments, years, canReadStudents, canReadAttendance, canReadFinance }: {
   schoolId: string; classes: SchoolClass[]; students: Student[]; enrolments: ClassEnrolment[]; years: AcademicYear[];
-  canReadStudents: boolean; canReadAttendance: boolean;
+  canReadStudents: boolean; canReadAttendance: boolean; canReadFinance: boolean;
 }) {
   const activeYear = years.find(year => year.status === "active") ?? null;
   const [enrolmentYearId, setEnrolmentYearId] = useState(activeYear?.id ?? "");
@@ -50,6 +64,13 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
   const [attendanceError, setAttendanceError] = useState("");
   const [attendanceLoaded, setAttendanceLoaded] = useState(false);
   const attendanceRequestVersion = useRef(0);
+  const [financeFromDate, setFinanceFromDate] = useState(monthAgo);
+  const [financeToDate, setFinanceToDate] = useState(today);
+  const [financeRows, setFinanceRows] = useState<FeeCollectionReportRow[]>([]);
+  const [financeLoading, setFinanceLoading] = useState(false);
+  const [financeError, setFinanceError] = useState("");
+  const [financeLoaded, setFinanceLoaded] = useState(false);
+  const financeRequestVersion = useRef(0);
 
   const activeStudentCount = students.filter(student => student.status === "active").length;
   const filteredEnrolments = useMemo(() => enrolments.filter(enrolment =>
@@ -116,6 +137,81 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
     setAttendanceLoaded(false); setAttendanceRows([]); setAttendanceError("");
   }, [attendanceClassId, fromDate, toDate]);
 
+  const loadFinance = useCallback(async () => {
+    const version = ++financeRequestVersion.current;
+    setFinanceError(""); setFinanceLoaded(false);
+    if (!supabase) {
+      setFinanceError("Finance reporting is unavailable."); setFinanceRows([]); setFinanceLoading(false);
+      return;
+    }
+    if (!financeFromDate || !financeToDate || financeFromDate > financeToDate) {
+      setFinanceError("Choose a valid fee collection date range."); setFinanceRows([]); setFinanceLoading(false);
+      return;
+    }
+    const days = Math.floor((new Date(`${financeToDate}T00:00:00`).getTime()-new Date(`${financeFromDate}T00:00:00`).getTime())/86400000);
+    if (days > 365) {
+      setFinanceError("Fee collection reports can cover up to 366 days."); setFinanceRows([]); setFinanceLoading(false);
+      return;
+    }
+    setFinanceLoading(true); setFinanceRows([]);
+    try {
+      const { data, error } = await supabase.rpc("get_school_fee_collection_report", {
+        p_school_id: schoolId, p_from_date: financeFromDate, p_to_date: financeToDate,
+      });
+      if (version !== financeRequestVersion.current) return;
+      if (error) {
+        setFinanceError("The fee collection report could not be loaded. Check your finance-report permission and try again.");
+        setFinanceRows([]);
+      } else if (!Array.isArray(data) || !data.every(isFeeCollectionRow)) {
+        setFinanceError("EduManager received an incomplete fee collection report.");
+        setFinanceRows([]);
+      } else {
+        setFinanceRows(data as FeeCollectionReportRow[]);
+        setFinanceLoaded(true);
+      }
+    } catch {
+      if (version === financeRequestVersion.current) {
+        setFinanceError("The fee collection report could not be loaded. Check your connection and try again.");
+        setFinanceRows([]);
+      }
+    } finally {
+      if (version === financeRequestVersion.current) setFinanceLoading(false);
+    }
+  }, [schoolId, financeFromDate, financeToDate]);
+
+  useEffect(() => () => { financeRequestVersion.current += 1; }, [loadFinance]);
+  useEffect(() => {
+    setFinanceLoaded(false); setFinanceRows([]); setFinanceError("");
+  }, [financeFromDate, financeToDate]);
+
+  const financeTotals = useMemo(() => {
+    const totals = new Map<string, { confirmedCount: number; confirmedAmount: number; reversedCount: number; reversedAmount: number }>();
+    for (const row of financeRows) {
+      const current = totals.get(row.currency_code) ?? { confirmedCount: 0, confirmedAmount: 0, reversedCount: 0, reversedAmount: 0 };
+      current.confirmedCount += row.confirmed_count;
+      current.confirmedAmount += row.confirmed_amount;
+      current.reversedCount += row.reversed_count;
+      current.reversedAmount += row.reversed_amount;
+      totals.set(row.currency_code, current);
+    }
+    return [...totals.entries()].map(([currency, values]) => ({ currency, ...values }));
+  }, [financeRows]);
+
+  function exportFinance() {
+    if (!financeRows.length) return;
+    downloadExcelReport({
+      fileName: "fee-collection-report",
+      title: "School fee collection report",
+      subtitle: `${financeFromDate} to ${financeToDate}`,
+      sheets: [{
+        name: "Fee collections",
+        headers: ["Date", "Currency", "Payment method", "Confirmed receipts", "Confirmed amount", "Reversed receipts", "Reversed amount"],
+        rows: financeRows.map(row => [row.payment_date, row.currency_code, row.payment_method, row.confirmed_count, row.confirmed_amount, row.reversed_count, row.reversed_amount]),
+        widths: [16, 12, 18, 18, 20, 18, 20],
+      }],
+    });
+  }
+
   const present = attendanceRows.reduce((sum,row) => sum + row.present_count, 0);
   const absent = attendanceRows.reduce((sum,row) => sum + row.absent_count, 0);
   const late = attendanceRows.reduce((sum,row) => sum + row.late_count, 0);
@@ -154,7 +250,7 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
     });
   }
 
-  if (!canReadStudents && !canReadAttendance) {
+  if (!canReadStudents && !canReadAttendance && !canReadFinance) {
     return <section className="workspace-card"><div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>Reports are restricted</strong><p>Your account does not have permission to view school reports.</p></div></section>;
   }
 
@@ -168,6 +264,21 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
         <div><small>Students with active enrolments</small><strong>{new Set(filteredEnrolments.map(item => item.student_id)).size}</strong></div>
       </div>
       {enrolmentRows.length ? <div className="workspace-table-wrap"><table className="school-reports-table"><thead><tr><th>CLASS</th><th>STREAM</th><th>ACTIVE ENROLMENTS</th></tr></thead><tbody>{enrolmentRows.map(item => <tr key={item.id}><td>{item.name}</td><td>{item.stream || "—"}</td><td><strong>{item.enrolmentCount}</strong></td></tr>)}</tbody></table></div>  : classes.length === 0 && filteredEnrolments.length > 0 ? <div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>Class breakdown unavailable</strong><p>Your account can view student counts, but class-level enrolment details require academic-read permission.</p></div> : <div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>No active enrolments found</strong><p>There are no active class enrolments for this academic year.</p></div>}
+    </section>}
+    {canReadFinance && <section className="workspace-card school-reports-card">
+      <div className="workspace-card-heading"><div><span className="workspace-eyebrow">FINANCE</span><h2>Fee collection report</h2><p>Recorded receipts grouped by date, currency and payment method. Reversed receipts are shown separately.</p></div><button className="workspace-secondary" onClick={exportFinance} disabled={!financeRows.length || financeLoading}><Download size={14}/> Export Excel</button></div>
+      <form className="school-reports-filters school-reports-attendance-filters" onSubmit={event => { event.preventDefault(); void loadFinance(); }}>
+        <label>From date<input type="date" value={financeFromDate} max={financeToDate} onChange={event => setFinanceFromDate(event.target.value)} required/></label>
+        <label>To date<input type="date" value={financeToDate} min={financeFromDate} onChange={event => setFinanceToDate(event.target.value)} required/></label>
+        <button className="workspace-primary" type="submit" disabled={financeLoading}>{financeLoading ? "Generating…" : "Generate report"}</button>
+      </form>
+      {financeError && <div className="workspace-error"><AlertCircle size={16}/>{financeError}</div>}
+      {financeLoading && <div className="workspace-loading"><LoaderCircle size={17}/> Generating fee collection report…</div>}
+      {financeLoaded && !financeLoading && <div className="school-reports-attendance-results">
+        {financeTotals.length ? <div className="school-reports-summary">{financeTotals.map(total => <div key={total.currency}><small>{total.currency} confirmed collections</small><strong>{total.confirmedAmount.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small>{total.confirmedCount} receipts · {total.reversedCount} reversed ({total.reversedAmount.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})} reversed)</small></div>)}</div> : <div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>No fee payments found</strong><p>No recorded payments were found for the selected date range.</p></div>}
+        {financeRows.length > 0 && <div className="workspace-table-wrap"><table className="school-reports-table"><thead><tr><th>DATE</th><th>CURRENCY</th><th>METHOD</th><th>CONFIRMED</th><th>CONFIRMED AMOUNT</th><th>REVERSED</th><th>REVERSED AMOUNT</th></tr></thead><tbody>{financeRows.map((row,index) => <tr key={`${row.payment_date}-${row.currency_code}-${row.payment_method}-${index}`}><td>{dateLabel(row.payment_date)}</td><td>{row.currency_code}</td><td>{row.payment_method.replace("_"," ")}</td><td>{row.confirmed_count}</td><td>{row.confirmed_amount.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>{row.reversed_count}</td><td>{row.reversed_amount.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})}</td></tr>)}</tbody></table></div>}
+      </div>}
+      <p className="school-reports-note">Confirmed here means recorded as confirmed in EduManager by the school. This is not a bank reconciliation, mobile-money settlement report or proof of a refund.</p>
     </section>}
     {canReadAttendance && <section className="workspace-card school-reports-card">
       <div className="workspace-card-heading"><div><span className="workspace-eyebrow">ATTENDANCE</span><h2>Student attendance report</h2><p>Daily attendance totals from submitted class registers. Draft registers are excluded.</p></div><button className="workspace-secondary" onClick={exportAttendance} disabled={!attendanceRows.length}><Download size={14}/> Export Excel</button></div>
