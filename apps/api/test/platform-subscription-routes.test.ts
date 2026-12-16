@@ -125,3 +125,86 @@ test("platform subscription administration fails closed when its trusted adapter
     await app.close();
   }
 });
+
+
+test("Founder can create a draft plan with an idempotency request ID", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, authUserId, userStatus: "active" }),
+    createPlatformSubscriptionPlan: async (input) => {
+      calls.push(input);
+      return { id: "50000000-0000-4000-8000-000000000001", code: "starter", status: "draft" };
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/platform/subscription-plans",
+      payload: { requestId: "60000000-0000-4000-8000-000000000001", code: "starter", displayName: "Starter" },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().data.status, "draft");
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0], {
+      actorAuthUserId: authUserId,
+      requestId: "60000000-0000-4000-8000-000000000001",
+      code: "starter",
+      displayName: "Starter",
+    });
+  } finally {
+    await app.close();
+  }
+});
+
+test("plan version endpoint accepts unpriced draft versions but never activates them", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, authUserId, userStatus: "active" }),
+    createPlatformSubscriptionPlanVersion: async (input) => {
+      calls.push(input);
+      return { id: "70000000-0000-4000-8000-000000000001", status: "draft", amount: null };
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/platform/subscription-plans/50000000-0000-4000-8000-000000000001/versions",
+      payload: {
+        requestId: "60000000-0000-4000-8000-000000000002",
+        currency: "MWK",
+        amount: null,
+        billingInterval: "monthly",
+        entitlements: { attendance: true },
+        limits: { students: 200 },
+      },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().data.status, "draft");
+    assert.equal(calls.length, 1);
+    assert.equal((calls[0] as { amount: number | null }).amount, null);
+  } finally {
+    await app.close();
+  }
+});
+
+test("plan version activation requires an explicit effective date", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, authUserId, userStatus: "active" }),
+    activatePlatformSubscriptionPlanVersion: async () => {
+      calls += 1;
+      return { status: "active" };
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/platform/subscription-plan-versions/70000000-0000-4000-8000-000000000001/activate",
+      payload: { requestId: "60000000-0000-4000-8000-000000000003" },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(calls, 0);
+  } finally {
+    await app.close();
+  }
+});
