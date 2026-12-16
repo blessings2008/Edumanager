@@ -72,6 +72,9 @@ const gradingScalesMigration = await readFile(
 const parentResultsMigration = await readFile(
   new URL("../../../supabase/migrations/20261209220000_parent_portal_published_results.sql", import.meta.url), "utf8",
 );
+const publishedGradeSnapshotsMigration = await readFile(
+  new URL("../../../supabase/migrations/20261216120000_snapshot_published_result_grades.sql", import.meta.url), "utf8",
+);
 const guardianManagementMigration = await readFile(
   new URL("../../../supabase/migrations/20261209230000_student_guardian_management.sql", import.meta.url), "utf8",
 );
@@ -255,6 +258,7 @@ CREATE TABLE public.parent_portal_sessions (
 );
 `);
   runPsql(parentResultsMigration);
+  runPsql(publishedGradeSnapshotsMigration);
   runPsql(guardianManagementMigration);
   runPsql(staffDocumentsMigration);
   runPsql(staffLeaveBalancesMigration);
@@ -1211,6 +1215,16 @@ SELECT has_table_privilege('authenticated','public.school_assessments','SELECT')
   assert.equal(assessmentTableGrants.split("\n").at(-1), "false:false",
     "Assessment and result records must be accessed through permission-checked RPCs");
 
+  const gradeBandId = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.save_school_grade_band('${schoolA}',null,'A','Excellent',80,100,1,'Top performance');
+COMMIT;
+`).split("\n").at(-1);
+  assert.match(gradeBandId ?? "", /^[0-9a-f-]{36}$/i,
+    "A school can configure its grading scale before publishing results");
+
   const assessmentId = runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
@@ -1302,7 +1316,7 @@ COMMIT;
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
-SELECT public.save_school_grade_band('${schoolA}',null,'A','Excellent',80,100,1,'Top performance');
+SELECT public.save_school_grade_band('${schoolA}','${gradeBandId}','A','Excellent',90,100,1,'Revised grading range');
 COMMIT;
 `);
   const gradeBandList = runPsql(`
@@ -1313,7 +1327,7 @@ SELECT grade_code || ':' || min_percentage::text || ':' || max_percentage::text
 FROM public.get_school_grade_bands('${schoolA}');
 COMMIT;
 `);
-  assert.equal(gradeBandList.split("\n").at(-1), "A:80.00:100.00",
+  assert.equal(gradeBandList.split("\n").at(-1), "A:90.00:100.00",
     "School grading bands can be configured and read by academic staff");
   runPsql(`
 BEGIN;
