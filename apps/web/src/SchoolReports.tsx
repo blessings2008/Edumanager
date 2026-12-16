@@ -86,21 +86,29 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
       return;
     }
     setAttendanceLoading(true); setAttendanceRows([]);
-    const { data, error } = await supabase.rpc("get_student_attendance_report", {
-      p_school_id: schoolId, p_class_id: attendanceClassId, p_from_date: fromDate, p_to_date: toDate,
-    });
-    if (version !== attendanceRequestVersion.current) return;
-    if (error) {
-      setAttendanceError("The attendance report could not be loaded. Check your attendance-report permission and try again.");
-      setAttendanceRows([]);
-    } else if (!Array.isArray(data) || !data.every(isAttendanceRow)) {
-      setAttendanceError("EduManager received an incomplete attendance report.");
-      setAttendanceRows([]);
-    } else {
-      setAttendanceRows(data as AttendanceReportRow[]);
-      setAttendanceLoaded(true);
+    try {
+      const { data, error } = await supabase.rpc("get_student_attendance_report", {
+        p_school_id: schoolId, p_class_id: attendanceClassId, p_from_date: fromDate, p_to_date: toDate,
+      });
+      if (version !== attendanceRequestVersion.current) return;
+      if (error) {
+        setAttendanceError("The attendance report could not be loaded. Check your attendance-report permission and try again.");
+        setAttendanceRows([]);
+      } else if (!Array.isArray(data) || !data.every(isAttendanceRow)) {
+        setAttendanceError("EduManager received an incomplete attendance report.");
+        setAttendanceRows([]);
+      } else {
+        setAttendanceRows(data as AttendanceReportRow[]);
+        setAttendanceLoaded(true);
+      }
+    } catch {
+      if (version === attendanceRequestVersion.current) {
+        setAttendanceError("The attendance report could not be loaded. Check your connection and try again.");
+        setAttendanceRows([]);
+      }
+    } finally {
+      if (version === attendanceRequestVersion.current) setAttendanceLoading(false);
     }
-    setAttendanceLoading(false);
   }, [schoolId, attendanceClassId, fromDate, toDate]);
 
   useEffect(() => () => { attendanceRequestVersion.current += 1; }, [loadAttendance]);
