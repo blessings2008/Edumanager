@@ -421,6 +421,37 @@ export type FinancePaymentRecorder = (input: {
 export type FinancePaymentReader = (input: {
   schoolId: string; limit: number; offset: number; accessToken: string;
 }) => Promise<unknown[] | null>;
+export type FinanceReceiptReader = (input: {
+  schoolId: string; paymentId: string; accessToken: string;
+}) => Promise<unknown | null>;
+export type FinancePaymentReverser = (input: {
+  schoolId: string; paymentId: string; reason: string; accessToken: string;
+}) => Promise<unknown | null>;
+
+
+
+export function createSupabaseFinanceReceiptReader(config: SupabaseAdapterConfig): FinanceReceiptReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, paymentId, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(paymentId) || accessToken.length < 20) return null;
+    return await api.request<unknown>("/rest/v1/rpc/get_fee_payment_receipt", accessToken, {
+      method: "POST",
+      body: JSON.stringify({ p_school_id: schoolId, p_payment_id: paymentId }),
+    });
+  };
+}
+
+export function createSupabaseFinancePaymentReverser(config: SupabaseAdapterConfig): FinancePaymentReverser {
+  const api = createDataApi(config);
+  return async ({ schoolId, paymentId, reason, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(paymentId) || accessToken.length < 20
+      || reason.trim().length < 3 || reason.trim().length > 500) return null;
+    return await api.request<unknown>("/rest/v1/rpc/reverse_fee_payment", accessToken, {
+      method: "POST",
+      body: JSON.stringify({ p_school_id: schoolId, p_payment_id: paymentId, p_reason: reason.trim() }),
+    });
+  };
+}
 
 export function createSupabaseFinancePaymentReader(config: SupabaseAdapterConfig): FinancePaymentReader {
   const api = createDataApi(config);
