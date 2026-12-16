@@ -184,6 +184,9 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     const principal = request.authenticatedPrincipal;
     const context = request.tenantContext;
     if (!principal?.accessToken || !context) return reply.code(401).send({ error: "Unauthorized", message: "Authentication is required." });
+    if (context.role !== "school_owner" && context.role !== "school_admin") {
+      return reply.code(403).send({ error: "Forbidden", message: "Only school owners and administrators can view subscription details." });
+    }
     const reader = dependencies.readSchoolPlatformSubscription;
     if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "School subscription details are not configured." });
     try {
