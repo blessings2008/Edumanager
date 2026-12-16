@@ -60,7 +60,7 @@ begin
     sc.score_status,sc.marks,
     case when sc.score_status='scored' then round((sc.marks/a.total_marks)*100,1) else null end,
     case
-      when sc.score_snapshot_recorded then sc.grade_code_snapshot
+      when sc.grade_snapshot_recorded then sc.grade_code_snapshot
       else grade.grade_code
     end,
     sc.remarks,a.published_at
