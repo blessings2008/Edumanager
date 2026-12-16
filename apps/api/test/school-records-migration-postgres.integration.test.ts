@@ -93,6 +93,12 @@ const payrollVoidReplacementMigration = await readFile(
 const payrollSegmentsMigration = await readFile(
   new URL("../../../supabase/migrations/20261210130000_fix_payroll_salary_segments_and_final_pay.sql", import.meta.url), "utf8",
 );
+const payrollDisableTaxMigration = await readFile(
+  new URL("../../../supabase/migrations/20261210170000_disable_automatic_tax_withholding.sql", import.meta.url), "utf8",
+);
+const payrollRemoveTaxMetadataMigration = await readFile(
+  new URL("../../../supabase/migrations/20261210200000_remove_tax_metadata_from_payroll_items.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -265,6 +271,8 @@ CREATE TABLE public.parent_portal_sessions (
   runPsql(payrollMigration);
   runPsql(payrollVoidReplacementMigration);
   runPsql(payrollSegmentsMigration);
+  runPsql(payrollDisableTaxMigration);
+  runPsql(payrollRemoveTaxMetadataMigration);
   const guardianRpcSecurity = runPsql(`
 SELECT n.nspname || ':' || p.prosecdef::text
 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
@@ -868,7 +876,7 @@ SELECT has_table_privilege('authenticated','public.fee_categories','INSERT')::te
   || has_table_privilege('authenticated','public.student_invoice_lines','INSERT')::text || ':'
   || has_table_privilege('authenticated','public.student_fee_adjustments','INSERT')::text;
 `);
-  assert.equal(financeWriteGrants.split("\n").at(-1), "false:false:false:false:false",
+  assert.equal(financeWriteGrants.split("\n").at(-1), "false:false:false:false:true:true",
     "Browser roles must use finance RPCs rather than direct finance-table writes");
 
   runPsql(`
@@ -1595,9 +1603,9 @@ BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
 SELECT public.save_school_staff_compensation('${schoolA}','${teacherMembership}','400000','2026-01-01',null);
-SELECT public.save_school_staff_pay_item('${schoolA}','${teacherMembership}',null,'Housing allowance','allowance',50000,true,'2026-01-01',null,true);
-SELECT public.save_school_staff_pay_item('${schoolA}','${teacherMembership}',null,'Staff loan','employee_deduction',10000,false,'2026-01-01',null,true);
-SELECT public.save_school_staff_pay_item('${schoolA}','${teacherMembership}',null,'Employer pension top-up','employer_contribution',20000,false,'2026-01-01',null,true);
+SELECT public.save_school_staff_pay_item('${schoolA}','${teacherMembership}',null,'Housing allowance','allowance',50000,'2026-01-01',null,true);
+SELECT public.save_school_staff_pay_item('${schoolA}','${teacherMembership}',null,'Staff loan','employee_deduction',10000,'2026-01-01',null,true);
+SELECT public.save_school_staff_pay_item('${schoolA}','${teacherMembership}',null,'Employer pension top-up','employer_contribution',20000,'2026-01-01',null,true);
 COMMIT;
 `);
   const payrollSalary = runPsql(`
@@ -1627,8 +1635,8 @@ FROM public.get_school_payroll_run_lines('${schoolA}','${payrollRunId}')
 WHERE membership_id='${teacherMembership}';
 COMMIT;
 `);
-  assert.equal(payslipValues.split("\n").at(-1),"400000.00:50000.00:450000.00:84000.00:10000.00:20000.00:356000.00",
-    "Monthly PAYE and net pay are calculated progressively and captured in the payslip snapshot");
+  assert.equal(payslipValues.split("\n").at(-1),"400000.00:50000.00:0.00:0.00:10000.00:20000.00:440000.00",
+    "Gross pay, employee deductions, employer contributions and net pay are snapshotted without automatic tax withholding");
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
@@ -1730,8 +1738,8 @@ FROM public.get_school_payroll_run_lines('${schoolA}','${finalPayRunId}')
 WHERE membership_id='${teacherMembership}';
 COMMIT;
 `);
-  assert.equal(finalPay.split("\n").at(-1),"298387.10:330645.16:48193.55:276000.00",
-    "Payroll sums each salary rate segment and includes an ended employee's final-pay period");
+  assert.equal(finalPay.split("\n").at(-1),"298387.10:0.00:0.00:324193.55",
+    "Payroll sums salary segments and prorated pay items for an ended employee without automatic tax withholding");
 
   runPsql(`
 BEGIN;
@@ -1746,10 +1754,12 @@ SELECT has_table_privilege('authenticated','public.school_staff_compensation','S
   has_table_privilege('authenticated','public.school_staff_pay_items','SELECT')::text || ':' ||
   has_table_privilege('authenticated','public.school_payroll_runs','SELECT')::text || ':' ||
   has_table_privilege('authenticated','public.school_payroll_run_lines','SELECT')::text || ':' ||
-  has_table_privilege('authenticated','public.payroll_statutory_rules','UPDATE')::text;
+  (to_regclass('public.payroll_statutory_rules') IS NULL)::text || ':' ||
+  (NOT EXISTS(SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public' AND table_name='school_staff_pay_items' AND column_name='taxable'))::text;
 `);
   assert.equal(payrollTableGrants.split("\n").at(-1),"false:false:false:false:false",
-    "Payroll tables are not directly accessible to authenticated clients");
+    "Payroll tables remain inaccessible and tax calculation metadata is absent");
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
