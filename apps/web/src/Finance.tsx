@@ -73,6 +73,8 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   const [notes, setNotes] = useState("");
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("cash");
+  const [paymentDate, setPaymentDate] = useState(schoolToday());
+  const [paymentNotes, setPaymentNotes] = useState("");
   const [payerName, setPayerName] = useState("");
   const [reference, setReference] = useState("");
   const [adjustments, setAdjustments] = useState<FeeAdjustment[]>([]);
@@ -372,7 +374,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/payments`, {
         method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ invoiceId: paymentInvoice.invoice_id, amount: parsedAmount, paymentMethod, payerName, reference }),
+        body: JSON.stringify({ invoiceId: paymentInvoice.invoice_id, amount: parsedAmount, paymentMethod, payerName, reference, paidAt: paymentDate || null, notes: paymentNotes }),
       });
       const body: unknown = await response.json();
       if (!response.ok || !isRecord(body) || !isRecord(body.data)) {
@@ -380,7 +382,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
       }
       const receipt = typeof body.data.receipt_number === "string" ? body.data.receipt_number : "Receipt issued";
       setNotice(`Payment recorded successfully. Receipt: ${receipt}.`);
-      setPaymentInvoice(null); setPaymentAmount(""); setPayerName(""); setReference("");
+      setPaymentInvoice(null); setPaymentAmount(""); setPayerName(""); setReference(""); setPaymentDate(schoolToday()); setPaymentNotes("");
       await loadInvoices();
     } catch (error) { setActionError(error instanceof Error ? error.message : "The payment could not be recorded."); }
     finally { setBusy(false); }
@@ -475,6 +477,8 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
         <label>Payment method<select value={paymentMethod} onChange={event => setPaymentMethod(event.target.value)}><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option><option value="mobile_money">Mobile money</option><option value="cheque">Cheque</option><option value="other">Other</option></select></label>
         <label>Payer name (optional)<input maxLength={160} value={payerName} onChange={event => setPayerName(event.target.value)} /></label>
         <label>Reference (optional)<input maxLength={160} value={reference} onChange={event => setReference(event.target.value)} /></label>
+        <label>Payment date<input required type="date" value={paymentDate} max={schoolToday()} onChange={event => setPaymentDate(event.target.value)} /></label>
+        <label>Notes (optional)<textarea maxLength={1000} value={paymentNotes} onChange={event => setPaymentNotes(event.target.value)} rows={3} /></label>
         <div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy}>{busy ? "Recording…" : "Record payment"}</button></div>
       </form>
     </section>}
