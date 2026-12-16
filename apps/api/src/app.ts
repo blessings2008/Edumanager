@@ -232,7 +232,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
     if (typeof versionId !== "string" || !platformUuid.test(versionId) || !isRecord(body)
       || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
-      || typeof body.effectiveFrom !== "string" || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(body.effectiveFrom) || !Number.isFinite(Date.parse(body.effectiveFrom))) {
+      || typeof body.effectiveFrom !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(body.effectiveFrom) || !Number.isFinite(Date.parse(body.effectiveFrom))) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid request ID and effective date." });
     }
     const activator = dependencies.activatePlatformSubscriptionPlanVersion;
