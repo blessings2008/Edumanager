@@ -18,6 +18,8 @@ export type ParentPortalSessionRevoker = (sessionHash: string) => Promise<boolea
 export type ParentAccessCodeIssuer = (input: { schoolId: string; studentId: string; guardianId: string; codeHash: string; accessToken: string }) => Promise<string | null>;
 export type ParentAccessCodeRevoker = (input: { schoolId: string; codeId: string; accessToken: string }) => Promise<boolean>;
 export type ParentPinSetter = (input: { studentIdNumber: string; activationHash: string; pinHash: string; attemptKey: string }) => Promise<boolean>;
+export type FinanceReceiptReader = (input: { schoolId: string; paymentId: string; accessToken: string }) => Promise<unknown | null>;
+export type FinancePaymentReverser = (input: { schoolId: string; paymentId: string; reason: string; accessToken: string }) => Promise<unknown | null>;
 
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
@@ -37,6 +39,8 @@ export interface ApiDependencies {
   issueFinanceInvoice?: FinanceInvoiceIssuer;
   recordFinancePayment?: FinancePaymentRecorder;
   readFinancePayments?: FinancePaymentReader;
+  readFinanceReceipt?: FinanceReceiptReader;
+  reverseFinancePayment?: FinancePaymentReverser;
   readFinanceCatalog?: FinanceCatalogReader;
   createFinanceCategory?: FinanceCategoryCreator;
   createFinanceStructure?: FinanceStructureCreator;
@@ -659,6 +663,65 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Finance payment reader failed");
       return reply.code(503).send({ error: "Service Unavailable", message: "Fee payments are temporarily unavailable." });
+    }
+  });
+
+  app.get("/api/v1/schools/:schoolId/finance/payments/:paymentId/receipt", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:read")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to view fee receipts." });
+    }
+    const paymentId = (request.params as Record<string, unknown>).paymentId;
+    if (typeof paymentId !== "string" || !financeUuid.test(paymentId)) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid payment identifier is required." });
+    }
+    const reader = dependencies.readFinanceReceipt;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Receipt access is not configured." });
+    try {
+      const receipt = await reader({ schoolId: context.schoolId, paymentId, accessToken });
+      if (!isRecord(receipt) || receipt.id !== paymentId || !Array.isArray(receipt.allocations)) {
+        return reply.code(404).send({ error: "Not Found", message: "The receipt could not be found." });
+      }
+      return { data: receipt };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance receipt lookup failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "You do not have permission to view this receipt." : "Receipt details are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/payments/:paymentId/reverse", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to reverse fee payments." });
+    }
+    const paymentId = (request.params as Record<string, unknown>).paymentId;
+    const body = request.body;
+    if (typeof paymentId !== "string" || !financeUuid.test(paymentId)
+      || !isRecord(body) || typeof body.reason !== "string"
+      || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid payment identifier and a reversal reason between 3 and 500 characters." });
+    }
+    const reverser = dependencies.reverseFinancePayment;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reverser || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Payment reversal is not configured." });
+    try {
+      const result = await reverser({ schoolId: context.schoolId, paymentId, reason: body.reason.trim(), accessToken });
+      if (!isRecord(result) || result.paymentId !== paymentId || result.status !== "reversed") {
+        return reply.code(409).send({ error: "Conflict", message: "The payment could not be reversed. It may already have been reversed." });
+      }
+      return { data: result };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance payment reversal failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "You do not have permission to reverse this payment." : "The payment could not be reversed. Refresh the register and check its current status." });
     }
   });
 
