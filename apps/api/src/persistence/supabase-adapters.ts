@@ -690,7 +690,6 @@ function createPlatformAdminRpc(config: SupabaseAdapterConfig, rpcName: string) 
       method: "POST",
       headers: {
         apikey: config.secretKey!,
-        Authorization: `Bearer ${config.secretKey!}`,
         Accept: "application/json",
         "Content-Type": "application/json",
       },
