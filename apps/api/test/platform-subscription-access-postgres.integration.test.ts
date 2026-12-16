@@ -215,7 +215,7 @@ SELECT public.platform_admin_activate_subscription_plan_version(
   assert.equal(activation, "active");
 
   const versions = runPsql(`
-SELECT string_agg(status,',' ORDER BY version)
+SELECT string_agg(pv.status,',' ORDER BY pv.version)
 FROM private.platform_subscription_plan_versions pv
 JOIN private.platform_subscription_plans p ON p.id=pv.plan_id
 WHERE p.code='growth';
