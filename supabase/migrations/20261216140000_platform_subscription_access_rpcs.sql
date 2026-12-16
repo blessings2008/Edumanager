@@ -73,6 +73,7 @@ begin
     where m.school_id = p_school_id
       and m.user_id = actor_app_user_id
       and m.status = 'active'
+      and m.role in ('school_owner', 'school_admin')
   ) then
     raise exception 'Active school membership required';
   end if;
