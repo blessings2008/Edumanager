@@ -1356,10 +1356,22 @@ COMMIT;
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authB}',true);
-SELECT count(*) FROM public.get_student_academic_transcript('${schoolA}','${studentA}',null,null);
+DO $test$
+DECLARE failure_message text;
+BEGIN
+  BEGIN
+    PERFORM * FROM public.get_student_academic_transcript('${schoolA}','${studentA}',null,null);
+    RAISE EXCEPTION 'cross-school transcript access was unexpectedly allowed';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
+    IF failure_message NOT ILIKE '%permission%' THEN RAISE; END IF;
+  END;
+END
+$test$;
+SELECT 'denied';
 COMMIT;
-`, true);
-  assert.match(transcriptPermissionDenied, /permission/i,
+`);
+  assert.equal(transcriptPermissionDenied.split("\n").at(-1), "denied",
     "Transcript access is restricted to users with academic-read permission in the same school");
 
   const transcriptUnpublishedExcluded = runPsql(`
