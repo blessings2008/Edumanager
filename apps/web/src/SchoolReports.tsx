@@ -8,6 +8,10 @@ type SchoolClass = { id: string; name: string; stream: string | null; status: st
 type Student = { id: string; status: string };
 type ClassEnrolment = { student_id: string; class_id: string; academic_year_id: string; status: string };
 type AcademicYear = { id: string; name: string; status: string };
+type PayrollReportRow = {
+  period_start: string; period_end: string; run_status: string; currency: string; employee_count: number;
+  total_gross: number; total_employee_deductions: number; total_employer_contributions: number; total_net: number; paid_at: string | null;
+};
 type FeeCollectionReportRow = {
   payment_date: string; currency_code: string; payment_method: string;
   confirmed_count: number; confirmed_amount: number; reversed_count: number; reversed_amount: number;
@@ -24,6 +28,19 @@ function localDateValue(date: Date) {
 function dateLabel(value: string) {
   const date = new Date(`${value}T12:00:00`);
   return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("en-MW", { dateStyle: "medium" }).format(date);
+}
+function isPayrollReportRow(value: unknown): value is PayrollReportRow {
+  return typeof value === "object" && value !== null
+    && typeof (value as PayrollReportRow).period_start === "string"
+    && typeof (value as PayrollReportRow).period_end === "string"
+    && typeof (value as PayrollReportRow).run_status === "string"
+    && typeof (value as PayrollReportRow).currency === "string"
+    && typeof (value as PayrollReportRow).employee_count === "number"
+    && typeof (value as PayrollReportRow).total_gross === "number"
+    && typeof (value as PayrollReportRow).total_employee_deductions === "number"
+    && typeof (value as PayrollReportRow).total_employer_contributions === "number"
+    && typeof (value as PayrollReportRow).total_net === "number"
+    && (typeof (value as PayrollReportRow).paid_at === "string" || (value as PayrollReportRow).paid_at === null);
 }
 function isFeeCollectionRow(value: unknown): value is FeeCollectionReportRow {
   return typeof value === "object" && value !== null
@@ -46,9 +63,9 @@ function isAttendanceRow(value: unknown): value is AttendanceReportRow {
     && typeof (value as AttendanceReportRow).excused_count === "number";
 }
 
-export default function SchoolReports({ schoolId, classes, students, enrolments, years, canReadStudents, canReadAttendance, canReadFinance }: {
+export default function SchoolReports({ schoolId, classes, students, enrolments, years, canReadStudents, canReadAttendance, canReadFinance, canReadPayroll }: {
   schoolId: string; classes: SchoolClass[]; students: Student[]; enrolments: ClassEnrolment[]; years: AcademicYear[];
-  canReadStudents: boolean; canReadAttendance: boolean; canReadFinance: boolean;
+  canReadStudents: boolean; canReadAttendance: boolean; canReadFinance: boolean; canReadPayroll: boolean;
 }) {
   const activeYear = years.find(year => year.status === "active") ?? null;
   const [enrolmentYearId, setEnrolmentYearId] = useState(activeYear?.id ?? "");
@@ -71,6 +88,13 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
   const [financeError, setFinanceError] = useState("");
   const [financeLoaded, setFinanceLoaded] = useState(false);
   const financeRequestVersion = useRef(0);
+  const [payrollFromDate, setPayrollFromDate] = useState(monthAgo);
+  const [payrollToDate, setPayrollToDate] = useState(today);
+  const [payrollRows, setPayrollRows] = useState<PayrollReportRow[]>([]);
+  const [payrollLoading, setPayrollLoading] = useState(false);
+  const [payrollError, setPayrollError] = useState("");
+  const [payrollLoaded, setPayrollLoaded] = useState(false);
+  const payrollRequestVersion = useRef(0);
 
   const activeStudentCount = students.filter(student => student.status === "active").length;
   const filteredEnrolments = useMemo(() => enrolments.filter(enrolment =>
@@ -184,6 +208,75 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
     setFinanceLoaded(false); setFinanceRows([]); setFinanceError("");
   }, [financeFromDate, financeToDate]);
 
+  const loadPayroll = useCallback(async () => {
+    const version = ++payrollRequestVersion.current;
+    setPayrollError(""); setPayrollLoaded(false);
+    if (!supabase) {
+      setPayrollError("Payroll reporting is unavailable."); setPayrollRows([]); setPayrollLoading(false);
+      return;
+    }
+    if (!payrollFromDate || !payrollToDate || payrollFromDate > payrollToDate) {
+      setPayrollError("Choose a valid payroll date range."); setPayrollRows([]); setPayrollLoading(false);
+      return;
+    }
+    const days = Math.floor((new Date(`${payrollToDate}T00:00:00`).getTime()-new Date(`${payrollFromDate}T00:00:00`).getTime())/86400000);
+    if (days > 365) {
+      setPayrollError("Payroll reports can cover up to 366 days."); setPayrollRows([]); setPayrollLoading(false);
+      return;
+    }
+    setPayrollLoading(true); setPayrollRows([]);
+    try {
+      const { data, error } = await supabase.rpc("get_school_payroll_report", {
+        p_school_id: schoolId, p_from_date: payrollFromDate, p_to_date: payrollToDate,
+      });
+      if (version !== payrollRequestVersion.current) return;
+      if (error) {
+        setPayrollError("The payroll report could not be loaded. Check your payroll-read permission and try again.");
+        setPayrollRows([]);
+      } else if (!Array.isArray(data) || !data.every(isPayrollReportRow)) {
+        setPayrollError("EduManager received an incomplete payroll report.");
+        setPayrollRows([]);
+      } else {
+        setPayrollRows(data as PayrollReportRow[]);
+        setPayrollLoaded(true);
+      }
+    } catch {
+      if (version === payrollRequestVersion.current) {
+        setPayrollError("The payroll report could not be loaded. Check your connection and try again.");
+        setPayrollRows([]);
+      }
+    } finally {
+      if (version === payrollRequestVersion.current) setPayrollLoading(false);
+    }
+  }, [schoolId, payrollFromDate, payrollToDate]);
+
+  useEffect(() => () => { payrollRequestVersion.current += 1; }, [loadPayroll]);
+  useEffect(() => {
+    setPayrollLoaded(false); setPayrollRows([]); setPayrollError("");
+  }, [payrollFromDate, payrollToDate]);
+
+  const payrollTotals = useMemo(() => payrollRows.reduce((totals,row) => ({
+    gross: totals.gross + (row.run_status === "void" ? 0 : row.total_gross),
+    net: totals.net + (row.run_status === "void" ? 0 : row.total_net),
+    paidRuns: totals.paidRuns + (row.run_status === "paid" ? 1 : 0),
+    employees: totals.employees + (row.run_status === "paid" ? row.employee_count : 0),
+  }), { gross: 0, net: 0, paidRuns: 0, employees: 0 }), [payrollRows]);
+
+  function exportPayroll() {
+    if (!payrollRows.length) return;
+    downloadExcelReport({
+      fileName: "school-payroll-report",
+      title: "School payroll summary",
+      subtitle: `${payrollFromDate} to ${payrollToDate}`,
+      sheets: [{
+        name: "Payroll runs",
+        headers: ["Period start", "Period end", "Status", "Currency", "Employees", "Gross pay", "Employee deductions", "Employer contributions", "Net pay", "Marked paid at"],
+        rows: payrollRows.map(row => [row.period_start, row.period_end, row.run_status, row.currency, row.employee_count, row.total_gross, row.total_employee_deductions, row.total_employer_contributions, row.total_net, row.paid_at ?? ""]),
+        widths: [16, 16, 14, 12, 12, 18, 22, 24, 18, 24],
+      }],
+    });
+  }
+
   const financeTotals = useMemo(() => {
     const totals = new Map<string, { confirmedCount: number; confirmedAmount: number; reversedCount: number; reversedAmount: number }>();
     for (const row of financeRows) {
@@ -250,7 +343,7 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
     });
   }
 
-  if (!canReadStudents && !canReadAttendance && !canReadFinance) {
+  if (!canReadStudents && !canReadAttendance && !canReadFinance && !canReadPayroll) {
     return <section className="workspace-card"><div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>Reports are restricted</strong><p>Your account does not have permission to view school reports.</p></div></section>;
   }
 
@@ -264,6 +357,25 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
         <div><small>Students with active enrolments</small><strong>{new Set(filteredEnrolments.map(item => item.student_id)).size}</strong></div>
       </div>
       {enrolmentRows.length ? <div className="workspace-table-wrap"><table className="school-reports-table"><thead><tr><th>CLASS</th><th>STREAM</th><th>ACTIVE ENROLMENTS</th></tr></thead><tbody>{enrolmentRows.map(item => <tr key={item.id}><td>{item.name}</td><td>{item.stream || "—"}</td><td><strong>{item.enrolmentCount}</strong></td></tr>)}</tbody></table></div>  : classes.length === 0 && filteredEnrolments.length > 0 ? <div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>Class breakdown unavailable</strong><p>Your account can view student counts, but class-level enrolment details require academic-read permission.</p></div> : <div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>No active enrolments found</strong><p>There are no active class enrolments for this academic year.</p></div>}
+    </section>}
+    {canReadPayroll && <section className="workspace-card school-reports-card">
+      <div className="workspace-card-heading"><div><span className="workspace-eyebrow">PAYROLL</span><h2>Payroll summary</h2><p>Aggregated payroll runs and totals. Employee-level payslip details are not shown here.</p></div><button className="workspace-secondary" onClick={exportPayroll} disabled={!payrollRows.length || payrollLoading}><Download size={14}/> Export Excel</button></div>
+      <form className="school-reports-filters school-reports-attendance-filters" onSubmit={event => { event.preventDefault(); void loadPayroll(); }}>
+        <label>From date<input type="date" value={payrollFromDate} max={payrollToDate} onChange={event => setPayrollFromDate(event.target.value)} required/></label>
+        <label>To date<input type="date" value={payrollToDate} min={payrollFromDate} onChange={event => setPayrollToDate(event.target.value)} required/></label>
+        <button className="workspace-primary" type="submit" disabled={payrollLoading}>{payrollLoading ? "Generating…" : "Generate report"}</button>
+      </form>
+      {payrollError && <div className="workspace-error"><AlertCircle size={16}/>{payrollError}</div>}
+      {payrollLoading && <div className="workspace-loading"><LoaderCircle size={17}/> Generating payroll report…</div>}
+      {payrollLoaded && !payrollLoading && <>
+        <div className="school-reports-summary">
+          <div><small>Payroll runs</small><strong>{payrollRows.length}</strong></div>
+          <div><small>Paid runs</small><strong>{payrollTotals.paidRuns}</strong></div>
+          <div><small>Net pay in paid runs</small><strong>{payrollTotals.net.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})} MWK</strong></div>
+        </div>
+        {payrollRows.length ? <div className="workspace-table-wrap"><table className="school-reports-table"><thead><tr><th>PERIOD</th><th>STATUS</th><th>EMPLOYEES</th><th>GROSS</th><th>EMPLOYEE DEDUCTIONS</th><th>EMPLOYER CONTRIBUTIONS</th><th>NET PAY</th></tr></thead><tbody>{payrollRows.map(row => <tr key={row.period_start}><td>{dateLabel(row.period_start)} – {dateLabel(row.period_end)}</td><td>{row.run_status}</td><td>{row.employee_count}</td><td>{row.total_gross.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})} {row.currency}</td><td>{row.total_employee_deductions.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>{row.total_employer_contributions.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>{row.total_net.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})}</td></tr>)}</tbody></table></div> : <div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>No payroll runs found</strong><p>No payroll runs were recorded for the selected period.</p></div>}
+      </>}
+      <p className="school-reports-note">Payroll totals are school-recorded run snapshots. Marking a run paid records a payment reference; EduManager does not transfer money or calculate PAYE automatically.</p>
     </section>}
     {canReadFinance && <section className="workspace-card school-reports-card">
       <div className="workspace-card-heading"><div><span className="workspace-eyebrow">FINANCE</span><h2>Fee collection report</h2><p>Recorded receipts grouped by date, currency and payment method. Reversed receipts are shown separately.</p></div><button className="workspace-secondary" onClick={exportFinance} disabled={!financeRows.length || financeLoading}><Download size={14}/> Export Excel</button></div>
