@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { RefreshCw, ShieldCheck, ReceiptText, Plus, CheckCircle2 } from "lucide-react";
 import "./platform-billing.css";
@@ -79,8 +79,10 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
   const [entitlementsText, setEntitlementsText] = useState("{}");
   const [limitsText, setLimitsText] = useState("{}");
   const [effectiveFrom, setEffectiveFrom] = useState("");
+  const loadGeneration = useRef(0);
 
   const load = useCallback(async () => {
+    const generation = ++loadGeneration.current;
     setLoading(true); setError("");
     if (mode === "school") setSchoolData(null);
     else { setPlans([]); setSchools([]); }
@@ -88,20 +90,22 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
       if (mode === "school") {
         if (!schoolId) throw new Error("Select a school to view its subscription.");
         const result = await request<SchoolSubscriptionData>(`/api/v1/schools/${encodeURIComponent(schoolId)}/subscription`, accessToken);
-        setSchoolData(result);
+        if (generation === loadGeneration.current) setSchoolData(result);
       } else {
         const [planRows, schoolRows] = await Promise.all([
           request<Plan[]>("/api/v1/platform/subscription-plans", accessToken),
           request<SchoolSummary[]>("/api/v1/platform/subscriptions", accessToken),
         ]);
-        setPlans(Array.isArray(planRows) ? planRows : []);
-        setSchools(Array.isArray(schoolRows) ? schoolRows : []);
-        setSelectedPlanId(current => current || planRows[0]?.id || "");
+        if (generation === loadGeneration.current) {
+          setPlans(Array.isArray(planRows) ? planRows : []);
+          setSchools(Array.isArray(schoolRows) ? schoolRows : []);
+          setSelectedPlanId(current => current || planRows[0]?.id || "");
+        }
       }
     } catch (reason) {
-      setError(reason instanceof Error ? reason.message : "Unable to load subscription information.");
+      if (generation === loadGeneration.current) setError(reason instanceof Error ? reason.message : "Unable to load subscription information.");
     } finally {
-      setLoading(false);
+      if (generation === loadGeneration.current) setLoading(false);
     }
   }, [mode, schoolId, accessToken]);
 
