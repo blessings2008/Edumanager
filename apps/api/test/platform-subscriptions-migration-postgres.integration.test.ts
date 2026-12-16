@@ -3,10 +3,10 @@ import { spawnSync } from "node:child_process";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const databaseUrl = process.env.EDUMANAGER_SUBSCRIPTIONS_TEST_DATABASE_URL;
+const databaseUrl = process.env.EDUMANAGER_SUBSCRIPTIONS_SCHEMA_TEST_DATABASE_URL;
 const skipReason = databaseUrl
   ? false
-  : "Set EDUMANAGER_SUBSCRIPTIONS_TEST_DATABASE_URL to run platform subscription migration tests.";
+  : "Set EDUMANAGER_SUBSCRIPTIONS_SCHEMA_TEST_DATABASE_URL to run platform subscription migration tests.";
 
 const migration = await readFile(
   new URL("../../../supabase/migrations/20261216130000_platform_subscription_foundation.sql", import.meta.url),
