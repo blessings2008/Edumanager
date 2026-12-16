@@ -1629,13 +1629,13 @@ COMMIT;
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
-SELECT basic_salary::text || ':' || allowances::text || ':' || taxable_pay::text || ':' ||
+SELECT basic_salary::text || ':' || allowances::text || ':' || gross_pay::text || ':' || taxable_pay::text || ':' ||
   paye::text || ':' || employee_deductions::text || ':' || employer_contributions::text || ':' || net_pay::text
 FROM public.get_school_payroll_run_lines('${schoolA}','${payrollRunId}')
 WHERE membership_id='${teacherMembership}';
 COMMIT;
 `);
-  assert.equal(payslipValues.split("\n").at(-1),"400000.00:50000.00:0.00:0.00:10000.00:20000.00:440000.00",
+  assert.equal(payslipValues.split("\n").at(-1),"400000.00:50000.00:450000.00:0.00:0.00:10000.00:20000.00:440000.00",
     "Gross pay, employee deductions, employer contributions and net pay are snapshotted without automatic tax withholding");
   runPsql(`
 BEGIN;
