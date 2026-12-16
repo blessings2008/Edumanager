@@ -1334,7 +1334,7 @@ SELECT coalesce(grade_code_snapshot,'<none>') || ':' || grade_snapshot_recorded:
 FROM public.school_assessment_scores
 WHERE school_id='${schoolA}' AND assessment_id='${assessmentId}' AND student_id='${studentA}';
 `);
-  assert.equal(publishedGradeSnapshot.split("\\n").at(-1), "A:true",
+  assert.equal(publishedGradeSnapshot.split("\n").at(-1), "A:true",
     "Changing a grading band after publication must not rewrite the grade already awarded");
   runPsql(`
 BEGIN;
