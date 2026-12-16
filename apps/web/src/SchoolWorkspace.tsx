@@ -54,7 +54,7 @@ const nav = [
   { label: "Academics" as Page, icon: BookOpen, group: "ACADEMICS" },
   { label: "Subjects" as Page, icon: BookOpen, group: "ACADEMICS" },
   { label: "Assessments" as Page, icon: ClipboardList, group: "ACADEMICS" },
-  { label: "Academic reports" as Page, icon: FileBarChart, group: "ACADEMICS" },
+  { label: "Academic reports" as Page, icon: ClipboardList, group: "ACADEMICS" },
   { label: "Classes" as Page, icon: Layers3, group: "ACADEMICS" },
   { label: "Invitations" as Page, icon: Mail, group: "ACCOUNT" },
   { label: "People & access" as Page, icon: Users, group: "ADMINISTRATION" },
