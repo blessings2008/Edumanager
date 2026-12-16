@@ -418,6 +418,26 @@ export type FinancePaymentRecorder = (input: {
   notes: string;
   accessToken: string;
 }) => Promise<unknown | null>;
+export type FinancePaymentReader = (input: {
+  schoolId: string; limit: number; offset: number; accessToken: string;
+}) => Promise<unknown[] | null>;
+
+export function createSupabaseFinancePaymentReader(config: SupabaseAdapterConfig): FinancePaymentReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, limit, offset, accessToken }) => {
+    if (!isUuid(schoolId) || accessToken.length < 20) return null;
+    const params = new URLSearchParams({
+      select: "id,receipt_number,amount,currency_code,payment_method,status,payer_name,reference,notes,paid_at,created_at,reversal_reason,reversed_at",
+      school_id: `eq.${schoolId}`,
+      order: "paid_at.desc,created_at.desc",
+      limit: String(limit),
+      offset: String(offset),
+    });
+    const rows = await api.request<unknown>(`/rest/v1/fee_payments?${params.toString()}`, accessToken);
+    return Array.isArray(rows) ? rows : null;
+  };
+}
+
 export type FinanceBalanceReader = (input: {
   schoolId: string;
   limit: number;
