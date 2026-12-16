@@ -75,6 +75,9 @@ const parentResultsMigration = await readFile(
 const publishedGradeSnapshotsMigration = await readFile(
   new URL("../../../supabase/migrations/20261216120000_snapshot_published_result_grades.sql", import.meta.url), "utf8",
 );
+const academicTranscriptMigration = await readFile(
+  new URL("../../../supabase/migrations/20261216170000_student_academic_transcript.sql", import.meta.url), "utf8",
+);
 const guardianManagementMigration = await readFile(
   new URL("../../../supabase/migrations/20261209230000_student_guardian_management.sql", import.meta.url), "utf8",
 );
@@ -259,6 +262,7 @@ CREATE TABLE public.parent_portal_sessions (
 `);
   runPsql(parentResultsMigration);
   runPsql(publishedGradeSnapshotsMigration);
+  runPsql(academicTranscriptMigration);
   runPsql(guardianManagementMigration);
   runPsql(staffDocumentsMigration);
   runPsql(staffLeaveBalancesMigration);
@@ -1336,6 +1340,38 @@ WHERE school_id='${schoolA}' AND assessment_id='${assessmentId}' AND student_id=
 `);
   assert.equal(publishedGradeSnapshot.split("\n").at(-1), "A:true",
     "Changing a grading band after publication must not rewrite the grade already awarded");
+
+  const studentTranscript = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT assessment_title || ':' || marks::text || ':' || percentage::text || ':' || grade_code || ':' || score_status
+FROM public.get_student_academic_transcript('${schoolA}','${studentA}','${yearA}','${termA}');
+COMMIT;
+`);
+  assert.equal(studentTranscript.split("\n").at(-1), "Term 1 English Test:80.00:80.0:A:scored",
+    "The student transcript returns published results with the grade snapshot awarded at publication");
+
+  const transcriptPermissionDenied = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT count(*) FROM public.get_student_academic_transcript('${schoolA}','${studentA}',null,null);
+COMMIT;
+`, true);
+  assert.match(transcriptPermissionDenied, /permission/i,
+    "Transcript access is restricted to users with academic-read permission in the same school");
+
+  const transcriptUnpublishedExcluded = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT count(*)::text FROM public.get_student_academic_transcript('${schoolA}','${studentA}',null,null)
+WHERE assessment_title='Incomplete English Test';
+COMMIT;
+`);
+  assert.equal(transcriptUnpublishedExcluded.split("\n").at(-1), "0",
+    "Draft and unpublished assessments never appear in the academic transcript");
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
