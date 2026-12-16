@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { AlertCircle, CheckCircle2, CircleDollarSign, Download, FilePlus2, RefreshCw, ReceiptText, Wallet } from "lucide-react";
 import { downloadExcelReport } from "./excel-export";
+import "./finance-payment-actions.css";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
@@ -18,6 +19,12 @@ type Invoice = {
 type DraftInvoice = { invoice_id: string; invoice_number: string; status: string; currency_code: string; studentName: string; amount: number };
 type FeeAdjustment = { id: string; invoice_id: string; adjustment_type: string; amount: number; reason: string; status: string; created_at: string; review_note: string };
 type FeePayment = { id: string; receipt_number: string; amount: number; currency_code: string; payment_method: string; status: string; payer_name: string; reference: string; notes: string; paid_at: string; created_at: string; reversal_reason: string; reversed_at: string | null };
+type FeePaymentReceipt = {
+  id: string; receiptNumber: string; amount: number; currencyCode: string; paymentMethod: string;
+  status: string; payerName: string; reference: string; notes: string; paidAt: string; recordedAt: string;
+  recordedBy: string; reversedAt: string | null; reversalReason: string;
+  allocations: { invoiceId: string; invoiceNumber: string; studentId: string; studentName: string; amount: number }[];
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -43,6 +50,11 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   const [payments, setPayments] = useState<FeePayment[]>([]);
   const [paymentsLoading, setPaymentsLoading] = useState(false);
   const [paymentsError, setPaymentsError] = useState("");
+  const [selectedReceipt, setSelectedReceipt] = useState<FeePaymentReceipt | null>(null);
+  const [receiptLoading, setReceiptLoading] = useState(false);
+  const [receiptError, setReceiptError] = useState("");
+  const [reversalPayment, setReversalPayment] = useState<FeePayment | null>(null);
+  const [reversalReason, setReversalReason] = useState("");
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [invoiceFilter, setInvoiceFilter] = useState<"all" | "outstanding" | "paid" | "overdue">("all");
   const [loading, setLoading] = useState(true);
@@ -400,6 +412,51 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
       await Promise.all([loadAdjustments(), loadInvoices()]);
     } catch (error) { setActionError(error instanceof Error ? error.message : "The adjustment could not be reviewed."); }
     finally { setBusy(false); }
+  }
+
+  async function viewPaymentReceipt(payment: FeePayment) {
+    setReceiptLoading(true); setReceiptError(""); setSelectedReceipt(null);
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/payments/${encodeURIComponent(payment.id)}/receipt`, {
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+        cache: "no-store",
+      });
+      const body: unknown = await response.json();
+      if (!response.ok || !isRecord(body) || !isRecord(body.data) || !Array.isArray(body.data.allocations)) {
+        throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Receipt details could not be loaded.");
+      }
+      setSelectedReceipt(body.data as unknown as FeePaymentReceipt);
+    } catch (error) {
+      setReceiptError(error instanceof Error ? error.message : "Receipt details could not be loaded.");
+    } finally { setReceiptLoading(false); }
+  }
+
+  async function submitPaymentReversal(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!reversalPayment) return;
+    const reason = reversalReason.trim();
+    if (reason.length < 3 || reason.length > 500) {
+      setActionError("Enter a reversal reason between 3 and 500 characters.");
+      return;
+    }
+    setBusy(true); setActionError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/payments/${encodeURIComponent(reversalPayment.id)}/reverse`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ reason }),
+      });
+      const body: unknown = await response.json();
+      if (!response.ok || !isRecord(body) || !isRecord(body.data) || body.data.status !== "reversed") {
+        throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The receipt could not be reversed.");
+      }
+      setNotice(`Receipt ${reversalPayment.receipt_number} reversed. The original record remains available for audit.`);
+      setReversalPayment(null); setReversalReason("");
+      await Promise.all([loadInvoices(), loadPayments()]);
+      if (selectedReceipt?.id === reversalPayment.id) await viewPaymentReceipt({ ...reversalPayment, status: "reversed" });
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "The receipt could not be reversed.");
+    } finally { setBusy(false); }
   }
 
   async function recordPayment(event: FormEvent<HTMLFormElement>) {
