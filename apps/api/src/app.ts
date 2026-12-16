@@ -244,7 +244,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         studentIdNumber,
         activationHash: createHash("sha256").update(activationCode, "utf8").digest("hex"),
         pinHash: hashParentPin(pin, config.supabaseSecretKey),
-        attemptKey: createParentAttemptKey(studentIdNumber, "global"),
+        attemptKey: createParentAttemptKey(studentIdNumber, request.ip),
       });
       if (!success) return reply.code(400).send({ error: "Bad Request", message: "We couldn't set up access with those details. Check the student ID and setup code, then try again." });
       return reply.code(200).send({ data: { pinSet: true } });
@@ -276,7 +276,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
     const sessionToken = generateParentSessionToken();
     const sessionHash = hashParentSessionToken(sessionToken);
-    const attemptKey = createParentAttemptKey(studentIdNumber, "global");
+    const attemptKey = createParentAttemptKey(studentIdNumber, request.ip);
     if (!config.supabaseSecretKey) return reply.code(503).send({ error: "Service Unavailable", message: "Parent access is not configured." });
     const codeHash = hashParentPin(accessCode, config.supabaseSecretKey);
     let result: unknown | null;
