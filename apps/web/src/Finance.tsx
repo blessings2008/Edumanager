@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { AlertCircle, CheckCircle2, CircleDollarSign, Download, FilePlus2, RefreshCw, ReceiptText, Wallet } from "lucide-react";
 import { downloadExcelReport } from "./excel-export";
@@ -55,6 +55,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   const [receiptError, setReceiptError] = useState("");
   const [reversalPayment, setReversalPayment] = useState<FeePayment | null>(null);
   const [reversalReason, setReversalReason] = useState("");
+  const receiptRequestVersion = useRef(0);
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [invoiceFilter, setInvoiceFilter] = useState<"all" | "outstanding" | "paid" | "overdue">("all");
   const [loading, setLoading] = useState(true);
@@ -98,6 +99,12 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   const [adjustmentType, setAdjustmentType] = useState("discount");
   const [adjustmentAmount, setAdjustmentAmount] = useState("");
   const [adjustmentReason, setAdjustmentReason] = useState("");
+
+  useEffect(() => {
+    receiptRequestVersion.current += 1;
+    setSelectedReceipt(null); setReceiptError(""); setReceiptLoading(false);
+    setReversalPayment(null); setReversalReason("");
+  }, [schoolId, accessToken]);
 
   const activeYear = useMemo(() => years.find(year => year.status === "active") ?? years[0], [years]);
   const applicableStructures = useMemo(() => structures.filter(item => item.status === "active"
@@ -415,6 +422,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   }
 
   async function viewPaymentReceipt(payment: FeePayment) {
+    const requestVersion = ++receiptRequestVersion.current;
     setReceiptLoading(true); setReceiptError(""); setSelectedReceipt(null);
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/payments/${encodeURIComponent(payment.id)}/receipt`, {
@@ -425,10 +433,10 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
       if (!response.ok || !isRecord(body) || !isRecord(body.data) || !Array.isArray(body.data.allocations)) {
         throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Receipt details could not be loaded.");
       }
-      setSelectedReceipt(body.data as unknown as FeePaymentReceipt);
+      if (requestVersion === receiptRequestVersion.current) setSelectedReceipt(body.data as unknown as FeePaymentReceipt);
     } catch (error) {
-      setReceiptError(error instanceof Error ? error.message : "Receipt details could not be loaded.");
-    } finally { setReceiptLoading(false); }
+      if (requestVersion === receiptRequestVersion.current) setReceiptError(error instanceof Error ? error.message : "Receipt details could not be loaded.");
+    } finally { if (requestVersion === receiptRequestVersion.current) setReceiptLoading(false); }
   }
 
   async function submitPaymentReversal(event: FormEvent<HTMLFormElement>) {
