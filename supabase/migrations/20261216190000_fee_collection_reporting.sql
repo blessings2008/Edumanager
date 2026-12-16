@@ -32,7 +32,7 @@ begin
   end if;
 
   return query
-  select p.paid_at::date,p.currency_code,p.payment_method,
+  select p.paid_at::date,p.currency_code::text,p.payment_method,
     count(*) filter (where p.status='confirmed')::integer,
     coalesce(sum(p.amount) filter (where p.status='confirmed'),0)::numeric,
     count(*) filter (where p.status='reversed')::integer,
