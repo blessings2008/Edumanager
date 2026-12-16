@@ -84,7 +84,7 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
     });
     if (version !== requestVersion.current) return;
     if (queryError) {
-      setError(queryError.message || "The academic transcript could not be loaded.");
+      setError("The academic transcript could not be loaded. Check your school access and try again.");
       setRows([]);
     } else if (!Array.isArray(data) || !data.every(parseTranscriptRow)) {
       setError("EduManager received an incomplete academic transcript.");
