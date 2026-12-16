@@ -1374,16 +1374,6 @@ COMMIT;
   assert.equal(transcriptPermissionDenied.split("\n").at(-1), "denied",
     "Transcript access is restricted to users with academic-read permission in the same school");
 
-  const transcriptUnpublishedExcluded = runPsql(`
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
-SELECT count(*)::text FROM public.get_student_academic_transcript('${schoolA}','${studentA}',null,null)
-WHERE assessment_title='Incomplete English Test';
-COMMIT;
-`);
-  assert.equal(transcriptUnpublishedExcluded.split("\n").at(-1), "0",
-    "Draft and unpublished assessments never appear in the academic transcript");
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
@@ -1567,6 +1557,17 @@ SELECT set_config('request.jwt.claim.sub','${authA}',true);
 SELECT public.save_school_assessment_scores('${schoolA}','${incompleteAssessmentId}',${pendingScorePayload},true);
 COMMIT;
 `, true);
+
+  const transcriptUnpublishedExcluded = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT count(*)::text FROM public.get_student_academic_transcript('${schoolA}','${studentA}',null,null)
+WHERE assessment_title='Incomplete English Test';
+COMMIT;
+`);
+  assert.equal(transcriptUnpublishedExcluded.split("\n").at(-1), "0",
+    "Draft and unpublished assessments never appear in the academic transcript");
 
   runPsql(`
 BEGIN;
