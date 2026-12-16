@@ -168,7 +168,6 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const canManageSettings = permissions.includes("school:manage");
   const canReadStaff = permissions.includes("staff:read");
   const canRequestStaffLeave = permissions.includes("staff:leave:request");
-  const canReadPayroll = permissions.includes("staff:payroll:read");
   const canManagePayroll = permissions.includes("staff:payroll:manage");
   const canApprovePayroll = permissions.includes("staff:payroll:approve");
   const canReadWorkspaceData = canReadStudents || canReadAcademics || canReadFinance || canReadPayroll;
