@@ -19,6 +19,10 @@ export type ParentAccessCodeIssuer = (input: { schoolId: string; studentId: stri
 export type ParentAccessCodeRevoker = (input: { schoolId: string; codeId: string; accessToken: string }) => Promise<boolean>;
 export type ParentPinSetter = (input: { studentIdNumber: string; activationHash: string; pinHash: string; attemptKey: string }) => Promise<boolean>;
 
+export type SchoolPlatformSubscriptionReader = (input: { schoolId: string; accessToken: string }) => Promise<unknown>;
+export type PlatformSubscriptionPlansReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
+export type PlatformSchoolSubscriptionsReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
+
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
   provisionSchoolAsFounder?: FounderSchoolProvisioner;
@@ -42,6 +46,9 @@ export interface ApiDependencies {
   readFinanceAdjustments?: FinanceAdjustmentReader;
   createFinanceAdjustment?: FinanceAdjustmentCreator;
   reviewFinanceAdjustment?: FinanceAdjustmentReviewer;
+  readSchoolPlatformSubscription?: SchoolPlatformSubscriptionReader;
+  listPlatformSubscriptionPlans?: PlatformSubscriptionPlansReader;
+  listPlatformSchoolSubscriptions?: PlatformSchoolSubscriptionsReader;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -139,6 +146,54 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       reply.code(403).send({ error: "Forbidden", message: "You do not have permission to read school records." });
     }
   };
+
+  app.get("/api/v1/platform/subscription-plans", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    const reader = dependencies.listPlatformSubscriptionPlans;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing administration is not configured." });
+    try {
+      return { data: await reader({ actorAuthUserId: principal.authUserId }) };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription plan lookup failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Platform billing is temporarily unavailable." });
+    }
+  });
+
+  app.get("/api/v1/platform/subscriptions", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    const reader = dependencies.listPlatformSchoolSubscriptions;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing administration is not configured." });
+    try {
+      return { data: await reader({ actorAuthUserId: principal.authUserId }) };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription overview lookup failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Platform billing is temporarily unavailable." });
+    }
+  });
+
+  app.get("/api/v1/schools/:schoolId/subscription", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const context = request.tenantContext;
+    if (!principal?.accessToken || !context) return reply.code(401).send({ error: "Unauthorized", message: "Authentication is required." });
+    const reader = dependencies.readSchoolPlatformSubscription;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "School subscription details are not configured." });
+    try {
+      return { data: await reader({ schoolId: context.schoolId, accessToken: principal.accessToken }) };
+    } catch (error) {
+      request.log.error({ err: error }, "School platform subscription lookup failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "You do not have access to this school's subscription." : "Subscription details are temporarily unavailable." });
+    }
+  });
 
   app.post("/api/v1/platform/schools", { preHandler: requireAuthentication }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
