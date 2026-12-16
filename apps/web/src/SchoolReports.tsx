@@ -5,7 +5,6 @@ import { downloadExcelReport } from "./excel-export";
 import "./school-reports.css";
 
 type SchoolClass = { id: string; name: string; stream: string | null; status: string };
-type Student = { id: string; status: string };
 type ClassEnrolment = { student_id: string; class_id: string; academic_year_id: string; status: string };
 type AcademicYear = { id: string; name: string; status: string };
 type AttendanceReportRow = {
@@ -33,7 +32,7 @@ function isAttendanceRow(value: unknown): value is AttendanceReportRow {
 }
 
 export default function SchoolReports({ schoolId, classes, students, enrolments, years, canReadStudents, canReadAttendance }: {
-  schoolId: string; classes: SchoolClass[]; students: Student[]; enrolments: ClassEnrolment[]; years: AcademicYear[];
+  schoolId: string; classes: SchoolClass[]; enrolments: ClassEnrolment[]; years: AcademicYear[];
   canReadStudents: boolean; canReadAttendance: boolean;
 }) {
   const activeYear = years.find(year => year.status === "active") ?? null;
@@ -51,12 +50,10 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
   const [attendanceLoaded, setAttendanceLoaded] = useState(false);
   const attendanceRequestVersion = useRef(0);
 
-  const activeStudents = useMemo(() => new Set(students.filter(student => student.status === "active").map(student => student.id)), [students]);
   const filteredEnrolments = useMemo(() => enrolments.filter(enrolment =>
     enrolment.status === "active"
     && (!enrolmentYearId || enrolment.academic_year_id === enrolmentYearId)
-    && activeStudents.has(enrolment.student_id)
-  ), [enrolments, enrolmentYearId, activeStudents]);
+  ), [enrolments, enrolmentYearId]);
   const enrolmentRows = useMemo(() => {
     const counts = new Map<string, number>();
     for (const enrolment of filteredEnrolments) counts.set(enrolment.class_id, (counts.get(enrolment.class_id) ?? 0) + 1);
@@ -105,6 +102,9 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
   }, [schoolId, attendanceClassId, fromDate, toDate]);
 
   useEffect(() => () => { attendanceRequestVersion.current += 1; }, [loadAttendance]);
+  useEffect(() => {
+    setAttendanceLoaded(false); setAttendanceRows([]); setAttendanceError("");
+  }, [attendanceClassId, fromDate, toDate]);
 
   const present = attendanceRows.reduce((sum,row) => sum + row.present_count, 0);
   const absent = attendanceRows.reduce((sum,row) => sum + row.absent_count, 0);
