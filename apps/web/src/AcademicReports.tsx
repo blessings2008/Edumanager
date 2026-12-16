@@ -76,23 +76,31 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
       return;
     }
     setLoading(true); setError(""); setRows([]);
-    const { data, error: queryError } = await supabase.rpc("get_student_academic_transcript", {
-      p_school_id: schoolId,
-      p_student_id: studentId,
-      p_academic_year_id: yearId || null,
-      p_term_id: termId || null,
-    });
-    if (version !== requestVersion.current) return;
-    if (queryError) {
-      setError("The academic transcript could not be loaded. Check your school access and try again.");
-      setRows([]);
-    } else if (!Array.isArray(data) || !data.every(parseTranscriptRow)) {
-      setError("EduManager received an incomplete academic transcript.");
-      setRows([]);
-    } else {
-      setRows(data as TranscriptRow[]);
+    try {
+      const { data, error: queryError } = await supabase.rpc("get_student_academic_transcript", {
+        p_school_id: schoolId,
+        p_student_id: studentId,
+        p_academic_year_id: yearId || null,
+        p_term_id: termId || null,
+      });
+      if (version !== requestVersion.current) return;
+      if (queryError) {
+        setError("The academic transcript could not be loaded. Check your school access and try again.");
+        setRows([]);
+      } else if (!Array.isArray(data) || !data.every(parseTranscriptRow)) {
+        setError("EduManager received an incomplete academic transcript.");
+        setRows([]);
+      } else {
+        setRows(data as TranscriptRow[]);
+      }
+    } catch {
+      if (version === requestVersion.current) {
+        setError("The academic transcript could not be loaded. Check your connection and try again.");
+        setRows([]);
+      }
+    } finally {
+      if (version === requestVersion.current) setLoading(false);
     }
-    setLoading(false);
   }, [schoolId, studentId, yearId, termId]);
 
   useEffect(() => { void loadTranscript(); return () => { requestVersion.current += 1; }; }, [loadTranscript]);
