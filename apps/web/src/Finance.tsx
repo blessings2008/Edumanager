@@ -17,6 +17,7 @@ type Invoice = {
 };
 type DraftInvoice = { invoice_id: string; invoice_number: string; status: string; currency_code: string; studentName: string; amount: number };
 type FeeAdjustment = { id: string; invoice_id: string; adjustment_type: string; amount: number; reason: string; status: string; created_at: string; review_note: string };
+type FeePayment = { id: string; receipt_number: string; amount: number; currency_code: string; payment_method: string; status: string; payer_name: string; reference: string; notes: string; paid_at: string; created_at: string; reversal_reason: string; reversed_at: string | null };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -39,6 +40,9 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   students: StudentOption[]; years: YearOption[]; classes: ClassOption[]; enrolments: EnrolmentOption[];
 }) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [payments, setPayments] = useState<FeePayment[]>([]);
+  const [paymentsLoading, setPaymentsLoading] = useState(false);
+  const [paymentsError, setPaymentsError] = useState("");
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [invoiceFilter, setInvoiceFilter] = useState<"all" | "outstanding" | "paid" | "overdue">("all");
   const [loading, setLoading] = useState(true);
@@ -174,6 +178,40 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => { void loadInvoices(); }, [loadInvoices]);
+
+  const loadPayments = useCallback(async () => {
+    if (!canRead) { setPayments([]); return; }
+    setPaymentsLoading(true); setPaymentsError("");
+    try {
+      const allPayments: FeePayment[] = [];
+      let complete = false;
+      for (let offset = 0; offset < 10000; offset += 100) {
+        const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/payments?limit=100&offset=${offset}`, {
+          headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+        });
+        if (!response.ok) throw new Error(response.status === 403 ? "Your account does not have permission to view payment records." : "Payment records could not be loaded.");
+        const body: unknown = await response.json();
+        if (!isRecord(body) || !Array.isArray(body.data)) throw new Error("The payment register response was incomplete.");
+        const rows = body.data.filter((row): row is FeePayment => isRecord(row)
+          && typeof row.id === "string" && typeof row.receipt_number === "string"
+          && typeof row.amount === "number" && typeof row.currency_code === "string"
+          && typeof row.payment_method === "string" && typeof row.status === "string"
+          && typeof row.payer_name === "string" && typeof row.reference === "string"
+          && typeof row.notes === "string" && typeof row.paid_at === "string"
+          && typeof row.created_at === "string" && typeof row.reversal_reason === "string"
+          && (typeof row.reversed_at === "string" || row.reversed_at === null));
+        if (rows.length !== body.data.length) throw new Error("EduManager received an invalid payment record.");
+        allPayments.push(...rows);
+        if (body.data.length < 100) { complete = true; break; }
+      }
+      if (!complete) throw new Error("This school has more than 10,000 payment records. Please narrow the register before continuing.");
+      setPayments(allPayments);
+    } catch (error) {
+      setPaymentsError(error instanceof Error ? error.message : "Payment records could not be loaded.");
+    } finally { setPaymentsLoading(false); }
+  }, [schoolId, accessToken, canRead]);
+
+  useEffect(() => { void loadPayments(); }, [loadPayments]);
 
   const loadAdjustments = useCallback(async () => {
     if (!canRead) { setAdjustments([]); return; }
@@ -383,7 +421,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
       const receipt = typeof body.data.receipt_number === "string" ? body.data.receipt_number : "Receipt issued";
       setNotice(`Payment recorded successfully. Receipt: ${receipt}.`);
       setPaymentInvoice(null); setPaymentAmount(""); setPayerName(""); setReference(""); setPaymentDate(schoolToday()); setPaymentNotes("");
-      await loadInvoices();
+      await Promise.all([loadInvoices(), loadPayments()]);
     } catch (error) { setActionError(error instanceof Error ? error.message : "The payment could not be recorded."); }
     finally { setBusy(false); }
   }
@@ -454,6 +492,14 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
           return <tr key={invoice.invoice_id}><td><strong>{invoice.invoice_number}</strong></td><td>{studentName(student)}<small className="finance-student-id">{student?.student_id_number ?? invoice.student_id}</small></td><td>{invoice.issue_date}</td><td>{formatMoney(invoice.invoice_total, invoice.currency_code)}</td><td>{formatMoney(invoice.paid_total, invoice.currency_code)}</td><td><strong>{formatMoney(invoice.outstanding_balance, invoice.currency_code)}</strong></td><td>{canWrite && invoice.outstanding_balance > 0 && <button className="finance-table-action" onClick={() => { setPaymentInvoice(invoice); setPaymentAmount(String(invoice.outstanding_balance)); setActionError(""); }}>Record payment</button>}</td></tr>;
         })}{filteredInvoices.length === 0 && <tr><td colSpan={7} className="finance-no-results">No invoices match your search or selected filter.</td></tr>}</tbody></table></div></>
         : <div className="workspace-empty"><span><ReceiptText size={21} /></span><strong>No issued invoices yet</strong><p>Once your school creates and issues fee invoices, balances and payments will appear here. EduManager does not display sample finance figures.</p>{canWrite && <button onClick={() => { setShowCreate(true); setSelectedYear(activeYear?.id ?? ""); }}><FilePlus2 size={15} /> Create first invoice</button>}</div>}
+    </section>
+
+    <section className="workspace-card finance-invoice-card">
+      <div className="workspace-card-heading"><div><h2>Payment register</h2><p>Recorded school-fee receipts, including reversed entries. Original records remain visible for audit purposes.</p></div><button className="workspace-secondary" onClick={() => void loadPayments()} disabled={paymentsLoading}><RefreshCw size={14}/> Refresh</button></div>
+      {paymentsError && <div className="finance-message finance-error"><AlertCircle size={16}/>{paymentsError}</div>}
+      {paymentsLoading ? <div className="workspace-loading"><span className="loading-spinner"/>Loading payment records…</div>
+        : payments.length ? <div className="workspace-table-wrap"><table><thead><tr><th>RECEIPT</th><th>DATE</th><th>PAYER</th><th>METHOD</th><th>REFERENCE</th><th>AMOUNT</th><th>STATUS</th></tr></thead><tbody>{payments.map(payment => <tr key={payment.id}><td><strong>{payment.receipt_number}</strong>{payment.notes && <small className="finance-student-id">{payment.notes}</small>}</td><td>{new Date(payment.paid_at).toLocaleDateString("en-MW",{timeZone:"Africa/Blantyre"})}</td><td>{payment.payer_name || "—"}</td><td>{payment.payment_method.replace("_"," ")}</td><td>{payment.reference || "—"}</td><td>{formatMoney(payment.amount,payment.currency_code)}</td><td><strong>{payment.status}</strong>{payment.reversal_reason && <small className="finance-student-id">{payment.reversal_reason}</small>}</td></tr>)}</tbody></table></div>
+        : <div className="finance-empty-note">No fee payments have been recorded yet.</div>}
     </section>
 
     {showCreate && <section className="workspace-card finance-form-card"><div className="workspace-card-heading"><div><h2>Create a fee invoice</h2><p>Start with a draft. Review it before issuing it to the student account.</p></div><button className="workspace-secondary" onClick={() => setShowCreate(false)}>Close</button></div>
