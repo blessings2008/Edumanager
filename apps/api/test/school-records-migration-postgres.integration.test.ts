@@ -39,6 +39,9 @@ const financeWriteRpcOnlyMigration = await readFile(
 const financeFeeSetupMigration = await readFile(
   new URL("../../../supabase/migrations/20261209090000_finance_fee_setup_rpcs.sql", import.meta.url), "utf8",
 );
+const financePaymentActionsMigration = await readFile(
+  new URL("../../../supabase/migrations/20261216160000_fee_payment_receipts_and_reversals.sql", import.meta.url), "utf8",
+);
 const attendanceMigration = await readFile(
   new URL("../../../supabase/migrations/20261206150000_student_attendance_management.sql", import.meta.url), "utf8",
 );
@@ -219,6 +222,7 @@ GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authentica
   runPsql(financeInvoiceDraftMigration);
   runPsql(financeWriteRpcOnlyMigration);
   runPsql(financeFeeSetupMigration);
+  runPsql(financePaymentActionsMigration);
   runPsql(attendanceMigration);
   runPsql(attendanceReportingMigration);
   runPsql(attendanceParentAlertsMigration);
