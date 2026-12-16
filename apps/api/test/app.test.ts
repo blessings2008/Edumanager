@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { buildApp, type ApiDependencies } from "../src/app.js";
 import { readConfig } from "../src/config.js";
+import { createParentAttemptKey } from "../src/domain/parent-access.js";
 import { createTenantContextResolver, hasSchoolPermission } from "../../../packages/contracts/src/authorization.js";
 import { SCHOOL_ROLES, SCHOOL_STATUSES } from "../../../packages/contracts/src/identity.js";
 import {
@@ -114,6 +115,7 @@ test("parent access verification returns the full dashboard after creating a sho
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/parent/access/verify",
+      remoteAddress: "192.0.2.10",
       payload: { studentIdNumber: " STU-001 ", accessCode: " 123456 " },
     });
     assert.equal(response.statusCode, 200);
@@ -124,7 +126,8 @@ test("parent access verification returns the full dashboard after creating a sho
     assert.equal(calls[0].studentIdNumber, "STU-001");
     assert.match(calls[0].codeHash, /^[0-9a-f]{64}$/);
     assert.notEqual(calls[0].codeHash, "123456");
-    assert.match(calls[0].attemptKey, /^[0-9a-f]{64}$/);
+    assert.equal(calls[0].attemptKey, createParentAttemptKey("STU-001", "192.0.2.10"));
+    assert.notEqual(calls[0].attemptKey, createParentAttemptKey("STU-001", "192.0.2.11"));
     assert.match(calls[0].sessionHash, /^[0-9a-f]{64}$/);
     assert.equal(readHash, calls[0].sessionHash);
     assert.equal(response.json().data.fees.totalBilled, 95000);
