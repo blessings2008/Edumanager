@@ -14,7 +14,7 @@ const { outputText } = ts.transpileModule(source, { compilerOptions: { module: t
 const dir = await mkdtemp(join(tmpdir(), "overview-model-"));
 const file = join(dir, "overviewModel.mjs");
 await writeFile(file, outputText);
-const { classesWithoutStudents, collectAllPages, getOverviewPlan, overdueInvoices, plural, summariseInvoices } = await import(pathToFileURL(file).href);
+const { beginSection, classesWithoutStudents, collectAllPages, getOverviewPlan, idleSection, overdueInvoices, plural, scopedValue, sectionScope, settleSection, summariseInvoices, viewSection } = await import(pathToFileURL(file).href);
 
 // Default permission sets from supabase private.school_role_permissions (used as test inputs only).
 const OWNER = ["school:read","school:manage","users:manage","students:read","students:write","attendance:read","attendance:write","academics:read","academics:write","finance:read","finance:write","reports:read","notices:read","notices:write","staff:read","staff:leave:request","staff:payroll:read","staff:payroll:manage","staff:payroll:approve"];
@@ -203,4 +203,147 @@ test("school:manage without users:manage does not unlock people, leave, assessme
   // ...and users:manage without school:manage does.
   const peopleManager = getOverviewPlan(["school:read", "users:manage", "students:read", "academics:read", "academics:write", "staff:read"]);
   assert.ok(peopleManager.leaveReview && peopleManager.draftAssessments && peopleManager.emptyClasses && peopleManager.actions.inviteMember);
+});
+
+// ---- PR #131 final review: scope isolation ----
+// These drive the same pure state machine that useSection() uses (view -> begin -> settle), replaying
+// what React does on each render/effect, so "old data can never appear under the new scope" is asserted directly.
+const INVOICES_A = [{ invoice_number: "INV-SCHOOL-A" }];
+const INVOICES_B = [{ invoice_number: "INV-SCHOOL-B" }];
+
+function harness(initialScope) {
+  let stored = idleSection(initialScope);
+  return {
+    get stored() { return stored; },
+    view: (scope, enabled = true) => viewSection(stored, scope, enabled),
+    begin: (scope) => { stored = beginSection(stored, scope); },
+    settle: (scope, result) => { stored = settleSection(stored, scope, result); },
+  };
+}
+
+test("scope key separates user, school and extra dimension", () => {
+  assert.notEqual(sectionScope("u1", "A"), sectionScope("u1", "B"));
+  assert.notEqual(sectionScope("u1", "A"), sectionScope("u2", "A"));
+  assert.notEqual(sectionScope("u1", "A", "2026"), sectionScope("u1", "A", "2027"));
+  assert.equal(sectionScope("u1", "A", "2026"), sectionScope("u1", "A", "2026"));
+  assert.notEqual(sectionScope("a|b", "c"), sectionScope("a", "b|c"), "no delimiter collisions");
+});
+
+test("school A -> school B while B's request is pending: A's data is never visible under B", () => {
+  const A = sectionScope("u1", "school-A"), B = sectionScope("u1", "school-B");
+  const h = harness(A);
+  h.begin(A); h.settle(A, { ok: true, data: INVOICES_A });
+  assert.deepEqual(h.view(A).data, INVOICES_A);
+
+  // Render right after the switch, BEFORE any effect has run: must already be clean.
+  let seen = h.view(B);
+  assert.equal(seen.data, null);
+  assert.equal(seen.status, "loading");
+  // Effect starts B's request; still pending.
+  h.begin(B);
+  seen = h.view(B);
+  assert.equal(seen.data, null);
+  assert.equal(seen.status, "loading");
+  assert.equal(h.stored.data, null, "stored data is cleared, not just hidden");
+  // B resolves.
+  h.settle(B, { ok: true, data: INVOICES_B });
+  assert.deepEqual(h.view(B).data, INVOICES_B);
+});
+
+test("a late response from school A cannot land after switching to school B", () => {
+  const A = sectionScope("u1", "school-A"), B = sectionScope("u1", "school-B");
+  const h = harness(A);
+  h.begin(A);            // A request in flight
+  h.begin(B);            // user switches school before A answers
+  h.settle(A, { ok: true, data: INVOICES_A });   // A answers late (the effect's `active` flag is also false)
+  assert.equal(h.view(B).data, null);
+  assert.equal(h.view(B).status, "loading");
+  h.settle(A, { ok: false, error: "A failed late" });
+  assert.equal(h.view(B).error, "", "a late error from A is discarded too");
+  h.settle(B, { ok: true, data: INVOICES_B });
+  assert.deepEqual(h.view(B).data, INVOICES_B);
+});
+
+test("switching authenticated users in the same school isolates personal data (own leave requests)", () => {
+  const U1 = sectionScope("user-1", "school-A"), U2 = sectionScope("user-2", "school-A");
+  const h = harness(U1);
+  h.begin(U1); h.settle(U1, { ok: true, data: [{ request_id: "user-1-leave" }] });
+  assert.equal(h.view(U2).data, null, "same school and same permissions, different user");
+  assert.equal(h.view(U2).status, "loading");
+  h.begin(U2);
+  assert.equal(h.view(U2).data, null);
+  h.settle(U1, { ok: true, data: [{ request_id: "user-1-leave" }] });
+  assert.equal(h.view(U2).data, null, "late user-1 response is dropped");
+  h.settle(U2, { ok: true, data: [{ request_id: "user-2-leave" }] });
+  assert.deepEqual(h.view(U2).data, [{ request_id: "user-2-leave" }]);
+});
+
+test("switching academic years while assessments are loading never shows the previous year's assessments", () => {
+  const Y2026 = sectionScope("u1", "school-A", "year-2026"), Y2027 = sectionScope("u1", "school-A", "year-2027");
+  const h = harness(Y2026);
+  h.begin(Y2026); h.settle(Y2026, { ok: true, data: [{ assessment_id: "2026-draft", assessment_status: "draft" }] });
+  assert.equal(h.view(Y2027).data, null);
+  h.begin(Y2027);
+  assert.equal(h.view(Y2027).data, null);
+  assert.equal(h.view(Y2027).status, "loading");
+  // 2026 reload that was in flight answers late:
+  h.settle(Y2026, { ok: true, data: [{ assessment_id: "2026-late", assessment_status: "draft" }] });
+  assert.equal(h.view(Y2027).data, null);
+  h.settle(Y2027, { ok: true, data: [{ assessment_id: "2027-draft", assessment_status: "draft" }] });
+  assert.deepEqual(h.view(Y2027).data.map((x) => x.assessment_id), ["2027-draft"]);
+});
+
+test("retrying a failed request in the same scope stays in that scope and recovers", () => {
+  const A = sectionScope("u1", "school-A");
+  const h = harness(A);
+  h.begin(A); h.settle(A, { ok: false, error: "Finance records could not be loaded." });
+  assert.equal(h.view(A).status, "error");
+  assert.equal(h.view(A).data, null);
+  h.begin(A);                              // user presses "Try again"
+  assert.equal(h.view(A).status, "loading");
+  assert.equal(h.view(A).error, "", "old error cleared while retrying");
+  h.settle(A, { ok: true, data: INVOICES_A });
+  assert.deepEqual(h.view(A).data, INVOICES_A);
+});
+
+test("refreshing the same scope intentionally keeps existing data on screen while reloading", () => {
+  const A = sectionScope("u1", "school-A");
+  const h = harness(A);
+  h.begin(A); h.settle(A, { ok: true, data: INVOICES_A });
+  h.begin(A);                              // refresh, same scope
+  assert.equal(h.view(A).status, "loading");
+  assert.deepEqual(h.view(A).data, INVOICES_A, "same-scope refresh keeps data (intentional, no flicker)");
+});
+
+test("a disabled section (permission removed) never exposes data, even for the same scope", () => {
+  const A = sectionScope("u1", "school-A");
+  const h = harness(A);
+  h.begin(A); h.settle(A, { ok: true, data: INVOICES_A });
+  const hidden = h.view(A, false);
+  assert.equal(hidden.status, "idle");
+  assert.equal(hidden.data, null);
+});
+
+test("parent workspace: records and permissions loaded for another school or user are never returned", () => {
+  const A = sectionScope("u1", "school-A"), B = sectionScope("u1", "school-B"), U2A = sectionScope("u2", "school-A");
+  const ready = { scope: A, value: { status: "ready", data: { students: ["A-student"] } } };
+  const loading = { status: "loading" };
+  assert.deepEqual(scopedValue(ready, A, loading), ready.value);
+  assert.equal(scopedValue(ready, B, loading), loading, "new school -> loading, not school A's records");
+  assert.equal(scopedValue(ready, U2A, loading), loading, "new user -> loading, not the previous user's records");
+  const perms = { scope: A, value: { items: ["finance:read"], loaded: true } };
+  assert.deepEqual(scopedValue(perms, B, { items: [], loaded: false }), { items: [], loaded: false }, "A's permissions are not applied to B");
+});
+
+test("workspace and dashboard wire the scope in (no reliance on effects to clear old data)", async () => {
+  const workspace = await readFile(new URL("../src/SchoolWorkspace.tsx", import.meta.url), "utf8");
+  assert.match(workspace, /const workspaceScope = sectionScope\(session\.user\.id, selectedSchoolId\)/);
+  assert.match(workspace, /scopedValue<LoadState>\(rawState, workspaceScope/);
+  assert.match(workspace, /scopedValue\(rawPermissions, workspaceScope/);
+  assert.match(workspace, /id="workspace-main-content" tabIndex=\{-1\} key=\{workspaceScope\}/);
+  assert.match(workspace, /userId=\{session\.user\.id\}/);
+  const dashboard = await readFile(new URL("../src/OverviewDashboard.tsx", import.meta.url), "utf8");
+  assert.match(dashboard, /sectionScope\(userId, schoolId, activeYear\?\.id \?\? ""\)/, "assessments are scoped by academic year");
+  assert.match(dashboard, /viewSection\(stored, scope, enabled\)/);
+  assert.doesNotMatch(dashboard, /data: current\.data/, "the old keep-everything pattern is gone");
 });

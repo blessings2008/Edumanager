@@ -152,3 +152,44 @@ export async function collectAllPages<T>(
   }
   throw new Error(`This school has more than ${cap.toLocaleString("en-MW")} issued invoices. Open Finance to narrow the report; partial totals are not shown.`);
 }
+
+// ---------------------------------------------------------------------------
+// Scope isolation. Data is always stored together with the scope it was loaded for
+// and is only ever returned for that same scope, so a school, user or academic-year
+// change can never show the previous scope's records (not even for one render).
+// ---------------------------------------------------------------------------
+
+/** Scope identity for a piece of loaded data: authenticated user, school and any extra dimension (e.g. academic year). */
+export function sectionScope(userId: string, schoolId: string, extra = ""): string {
+  return JSON.stringify([userId, schoolId, extra]);
+}
+
+export type SectionState<T> = { scope: string; status: "idle" | "loading" | "ready" | "error"; data: T | null; error: string };
+
+export function idleSection<T>(scope: string): SectionState<T> {
+  return { scope, status: "idle", data: null, error: "" };
+}
+
+/** What a render may show: stored state only if it belongs to the current scope; otherwise a clean loading state. */
+export function viewSection<T>(stored: SectionState<T>, scope: string, enabled: boolean): SectionState<T> {
+  if (!enabled) return idleSection<T>(scope);
+  if (stored.scope !== scope) return { scope, status: "loading", data: null, error: "" };
+  return stored;
+}
+
+/** Start (or restart) loading. Data is kept only for a retry/refresh of the same scope; a new scope starts empty. */
+export function beginSection<T>(stored: SectionState<T>, scope: string): SectionState<T> {
+  return { scope, status: "loading", data: stored.scope === scope ? stored.data : null, error: "" };
+}
+
+/** Apply a finished request. A response for a scope that is no longer current is discarded. */
+export function settleSection<T>(stored: SectionState<T>, scope: string, result: { ok: true; data: T } | { ok: false; error: string }): SectionState<T> {
+  if (stored.scope !== scope) return stored;
+  return result.ok ? { scope, status: "ready", data: result.data, error: "" } : { scope, status: "error", data: null, error: result.error };
+}
+
+/** Parent-level equivalent for plain values (workspace records, permissions). */
+export type Scoped<T> = { scope: string; value: T };
+export function scopedValue<T>(stored: Scoped<T>, scope: string, fallback: T): T {
+  return stored.scope === scope ? stored.value : fallback;
+}

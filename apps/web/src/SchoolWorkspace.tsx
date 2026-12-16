@@ -21,7 +21,7 @@ import StaffManagement from "./StaffManagement";
 import PayrollManagement from "./PayrollManagement";
 import Assessments from "./Assessments";
 import OverviewDashboard from "./OverviewDashboard";
-import { getOverviewPlan } from "./overviewModel";
+import { getOverviewPlan, scopedValue, sectionScope, type Scoped } from "./overviewModel";
 
 export type SchoolMembership = {
   id: string; name: string; slug: string; schoolIdNumber: string; role: string;
@@ -121,9 +121,18 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const [selectedSchoolId, setSelectedSchoolId] = useState(
     schools.find(school => school.id === requestedSchoolId)?.id ?? schools[0]?.id ?? ""
   );
-  const [state, setState] = useState<LoadState>({ status: "loading" });
-  const [permissions, setPermissions] = useState<string[]>([]);
-  const [permissionsLoaded, setPermissionsLoaded] = useState(false);
+  // Everything loaded for a school is stored with the (user, school) scope it belongs to and is only
+  // returned for that same scope, so switching school or user can never render the previous one's records.
+  const workspaceScope = sectionScope(session.user.id, selectedSchoolId);
+  const [rawState, setRawState] = useState<Scoped<LoadState>>({ scope: workspaceScope, value: { status: "loading" } });
+  const [rawPermissions, setRawPermissions] = useState<Scoped<{ items: string[]; loaded: boolean }>>({ scope: workspaceScope, value: { items: [], loaded: false } });
+  const state = scopedValue<LoadState>(rawState, workspaceScope, { status: "loading" });
+  const permissionsEntry = scopedValue(rawPermissions, workspaceScope, { items: [] as string[], loaded: false });
+  const permissions = permissionsEntry.items;
+  const permissionsLoaded = permissionsEntry.loaded;
+  const setState = useCallback((value: LoadState) => setRawState({ scope: workspaceScope, value }), [workspaceScope]);
+  const setPermissions = useCallback((items: string[]) => setRawPermissions((current) => ({ scope: workspaceScope, value: { items, loaded: current.scope === workspaceScope ? current.value.loaded : false } })), [workspaceScope]);
+  const setPermissionsLoaded = useCallback((loaded: boolean) => setRawPermissions((current) => ({ scope: workspaceScope, value: { items: current.scope === workspaceScope ? current.value.items : [], loaded } })), [workspaceScope]);
   const [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState("");
   const [studentStatusFilter, setStudentStatusFilter] = useState("all");
@@ -185,7 +194,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
       setPermissionsLoaded(true);
     });
     return () => { active = false; };
-  }, [selectedSchoolId, session.access_token, refresh]);
+  }, [selectedSchoolId, session.user.id, session.access_token, refresh]);
 
   useEffect(() => {
     if (!selectedSchoolId || !session.access_token) return;
@@ -211,7 +220,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
       if (active) setState({ status: "error", message: reason instanceof Error ? reason.message : "Unable to load your school workspace." });
     });
     return () => { active = false; };
-  }, [selectedSchoolId, permissionsLoaded, canReadWorkspaceData, canReadAcademics, canReadStudents, session.access_token, refresh]);
+  }, [selectedSchoolId, session.user.id, permissionsLoaded, canReadWorkspaceData, canReadAcademics, canReadStudents, session.access_token, refresh]);
 
   useEffect(() => {
     if (!visibleNav.some(item => item.label === page)) setPage("Overview");
@@ -444,7 +453,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
 
       <main className="workspace-main">
         <header className="workspace-topbar"><div><span className="workspace-breadcrumb">{selectedSchool?.name ?? "School"}</span><span className="breadcrumb-divider">/</span><strong>{pageTitle}</strong></div><div className="workspace-top-actions"><span className="workspace-live"><i /> Live school data</span>{isPlatformFounder && <button onClick={() => { setShowFounderSchoolForm(value => !value); setCreateSchoolError(""); setCreateSchoolMessage(""); }}><Plus size={16} /> Create school</button>}<button className="workspace-signout-top" onClick={onSignOut} disabled={signingOut}><LogOut size={16} /> Sign out</button></div></header>
-        <div className="workspace-content" id="workspace-main-content" tabIndex={-1}>
+        <div className="workspace-content" id="workspace-main-content" tabIndex={-1} key={workspaceScope}>
           {showFounderSchoolForm && isPlatformFounder && <section className="school-invitations-panel">
             <div className="school-invitations-heading"><span className="school-invitations-icon"><School size={18} /></span><div><strong>Create a school</strong><small>Only the school name and school type are required.</small></div></div>
             <form onSubmit={createSchool}>
@@ -483,7 +492,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
           {page === "Payroll" && canReadPayroll && <PayrollManagement schoolId={selectedSchoolId} canManage={canManagePayroll} canApprove={canApprovePayroll} onNotify={setNotice} />}
 
           {data && setupComplete && page === "Overview" && overviewPlan.hasContent && <OverviewDashboard
-            schoolId={selectedSchoolId} accessToken={session.access_token} apiUrl={API_URL} permissions={permissions}
+            key={workspaceScope} schoolId={selectedSchoolId} userId={session.user.id} accessToken={session.access_token} apiUrl={API_URL} permissions={permissions}
             years={data.years} terms={data.terms} classes={data.classes} students={data.students} enrolments={data.enrolments}
             availablePages={visibleNav.map((item) => item.label)}
             onNavigate={(label) => { setPage(label as Page); setQuery(""); setSelectedStudentId(null); }}

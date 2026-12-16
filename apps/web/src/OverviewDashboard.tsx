@@ -6,8 +6,8 @@ import {
 } from "lucide-react";
 import { supabase } from "./supabase";
 import {
-  classesWithoutStudents, collectAllPages, getOverviewPlan, overdueInvoices, plural, summariseInvoices,
-  type InvoiceLike,
+  beginSection, classesWithoutStudents, collectAllPages, getOverviewPlan, idleSection, overdueInvoices, plural, sectionScope, settleSection, summariseInvoices, viewSection,
+  type InvoiceLike, type SectionState,
 } from "./overviewModel";
 import "./overview.css";
 
@@ -24,6 +24,8 @@ type Notice = { notice_id: string; title: string; category: string; notice_statu
 
 export type OverviewDashboardProps = {
   schoolId: string;
+  /** Authenticated user; part of every section's data scope. */
+  userId: string;
   accessToken: string;
   apiUrl: string;
   permissions: string[];
@@ -39,24 +41,31 @@ export type OverviewDashboardProps = {
   onRegisterStudent: () => void;
 };
 
-type Section<T> = { status: "idle" | "loading" | "ready" | "error"; data: T | null; error: string; reload: () => void };
+type Section<T> = { status: SectionState<T>["status"]; data: T | null; error: string; reload: () => void };
 
-/** Loads one independent section. A failure here never affects any other section. */
+/**
+ * Loads one independent section. A failure here never affects any other section.
+ * State is tagged with its scope (user + school + any extra dimension such as the academic year):
+ * data loaded for another scope is never shown, and late responses for an old scope are discarded.
+ * Retrying the same scope keeps the existing data on screen while it reloads.
+ */
 function useSection<T>(enabled: boolean, scope: string, load: () => Promise<T>): Section<T> {
-  const [state, setState] = useState<{ status: Section<T>["status"]; data: T | null; error: string }>({ status: enabled ? "loading" : "idle", data: null, error: "" });
+  const [stored, setStored] = useState<SectionState<T>>(() => idleSection<T>(scope));
   const [tick, setTick] = useState(0);
   const loadRef = useRef(load);
   loadRef.current = load;
   useEffect(() => {
-    if (!enabled) { setState({ status: "idle", data: null, error: "" }); return; }
+    if (!enabled) { setStored(idleSection<T>(scope)); return; }
     let active = true;
-    setState((current) => ({ status: "loading", data: current.data, error: "" }));
-    loadRef.current().then((data) => { if (active) setState({ status: "ready", data, error: "" }); })
-      .catch((reason: unknown) => { if (active) setState({ status: "error", data: null, error: reason instanceof Error ? reason.message : "This section could not be loaded." }); });
+    setStored((current) => beginSection(current, scope));
+    loadRef.current()
+      .then((data) => { if (active) setStored((current) => settleSection(current, scope, { ok: true, data })); })
+      .catch((reason: unknown) => { if (active) setStored((current) => settleSection(current, scope, { ok: false, error: reason instanceof Error ? reason.message : "This section could not be loaded." })); });
     return () => { active = false; };
   }, [enabled, scope, tick]);
   const reload = useCallback(() => setTick((value) => value + 1), []);
-  return { ...state, reload };
+  const view = viewSection(stored, scope, enabled);
+  return { status: view.status, data: view.data, error: view.error, reload };
 }
 
 async function rpcRows<T>(name: string, args: Record<string, unknown>, failure: string): Promise<T[]> {
@@ -113,20 +122,21 @@ function Skeleton({ rows = 2 }: { rows?: number }) {
 type AttentionItem = { key: string; label: string; detail: string; page: string; tone: "warn" | "info" };
 
 export default function OverviewDashboard(props: OverviewDashboardProps) {
-  const { schoolId, accessToken, apiUrl, permissions, years, terms, classes, students, enrolments, availablePages, onNavigate, onOpenStudent, onRegisterStudent } = props;
+  const { schoolId, userId, accessToken, apiUrl, permissions, years, terms, classes, students, enrolments, availablePages, onNavigate, onOpenStudent, onRegisterStudent } = props;
   const plan = useMemo(() => getOverviewPlan(permissions), [permissions]);
   const today = useMemo(() => new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Blantyre" }), []);
   const can = (page: string) => availablePages.includes(page);
   const activeYear = years.find((year) => year.status === "active");
   const activeTerm = activeYear ? terms.find((term) => term.academic_year_id === activeYear.id && term.status === "active") : undefined;
 
-  const invoices = useSection(plan.invoices, schoolId, () => fetchInvoices(apiUrl, schoolId, accessToken));
-  const leaveReview = useSection(plan.leaveReview, schoolId, () => rpcRows<LeaveRequest>("get_school_staff_leave_requests", { p_school_id: schoolId }, "Leave requests could not be loaded."));
-  const ownLeave = useSection(plan.ownLeave, schoolId, () => rpcRows<LeaveRequest>("get_my_staff_leave_requests", { p_school_id: schoolId }, "Your leave requests could not be loaded."));
-  const payroll = useSection(plan.payrollApproval, schoolId, () => rpcRows<PayrollRun>("get_school_payroll_runs", { p_school_id: schoolId }, "Payroll runs could not be loaded."));
-  const assessments = useSection(plan.draftAssessments, `${schoolId}:${activeYear?.id ?? ""}`, () => rpcRows<Assessment>("get_school_assessments", { p_school_id: schoolId, p_academic_year_id: activeYear?.id ?? null, p_term_id: null, p_class_id: null }, "Assessments could not be loaded."));
+  const scope = sectionScope(userId, schoolId);
+  const invoices = useSection(plan.invoices, scope, () => fetchInvoices(apiUrl, schoolId, accessToken));
+  const leaveReview = useSection(plan.leaveReview, scope, () => rpcRows<LeaveRequest>("get_school_staff_leave_requests", { p_school_id: schoolId }, "Leave requests could not be loaded."));
+  const ownLeave = useSection(plan.ownLeave, scope, () => rpcRows<LeaveRequest>("get_my_staff_leave_requests", { p_school_id: schoolId }, "Your leave requests could not be loaded."));
+  const payroll = useSection(plan.payrollApproval, scope, () => rpcRows<PayrollRun>("get_school_payroll_runs", { p_school_id: schoolId }, "Payroll runs could not be loaded."));
+  const assessments = useSection(plan.draftAssessments, sectionScope(userId, schoolId, activeYear?.id ?? ""), () => rpcRows<Assessment>("get_school_assessments", { p_school_id: schoolId, p_academic_year_id: activeYear?.id ?? null, p_term_id: null, p_class_id: null }, "Assessments could not be loaded."));
   const noticesWanted = plan.latestNotices || plan.draftNotices;
-  const notices = useSection(noticesWanted, schoolId, () => rpcRows<Notice>("get_school_notices", { p_school_id: schoolId, p_status: "all", p_category: null, p_search: null, p_limit: 200 }, "Notices could not be loaded."));
+  const notices = useSection(noticesWanted, scope, () => rpcRows<Notice>("get_school_notices", { p_school_id: schoolId, p_status: "all", p_category: null, p_search: null, p_limit: 200 }, "Notices could not be loaded."));
 
   const totals = useMemo(() => summariseInvoices(invoices.data ?? [], today), [invoices.data, today]);
   const overdueList = useMemo(() => overdueInvoices(invoices.data ?? [], today, 5), [invoices.data, today]);
