@@ -255,10 +255,18 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
     setPayrollLoaded(false); setPayrollRows([]); setPayrollError("");
   }, [payrollFromDate, payrollToDate]);
 
-  const payrollTotals = useMemo(() => payrollRows.reduce((totals,row) => ({
-    net: totals.net + (row.run_status === "paid" ? row.total_net : 0),
-    paidRuns: totals.paidRuns + (row.run_status === "paid" ? 1 : 0),
-  }), { net: 0, paidRuns: 0 }), [payrollRows]);
+  const payrollTotals = useMemo(() => {
+    const totals = new Map<string, { net: number; paidRuns: number }>();
+    for (const row of payrollRows) {
+      if (row.run_status !== "paid") continue;
+      const current = totals.get(row.currency) ?? { net: 0, paidRuns: 0 };
+      current.net += row.total_net;
+      current.paidRuns += 1;
+      totals.set(row.currency, current);
+    }
+    return [...totals.entries()].map(([currency, values]) => ({ currency, ...values }));
+  }, [payrollRows]);
+  const paidPayrollRunCount = payrollRows.filter(row => row.run_status === "paid").length;
 
   function exportPayroll() {
     if (!payrollRows.length) return;
@@ -368,10 +376,10 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
       {payrollLoaded && !payrollLoading && <>
         <div className="school-reports-summary">
           <div><small>Payroll runs</small><strong>{payrollRows.length}</strong></div>
-          <div><small>Paid runs</small><strong>{payrollTotals.paidRuns}</strong></div>
-          <div><small>Net pay in paid runs</small><strong>{payrollTotals.net.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})} MWK</strong></div>
+          <div><small>Paid runs</small><strong>{paidPayrollRunCount}</strong></div>
+          {payrollTotals.map(total => <div key={total.currency}><small>{total.currency} net pay in paid runs</small><strong>{total.net.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})}</strong></div>)}
         </div>
-        {payrollRows.length ? <div className="workspace-table-wrap"><table className="school-reports-table"><thead><tr><th>PERIOD</th><th>STATUS</th><th>EMPLOYEES</th><th>GROSS</th><th>EMPLOYEE DEDUCTIONS</th><th>EMPLOYER CONTRIBUTIONS</th><th>NET PAY</th></tr></thead><tbody>{payrollRows.map(row => <tr key={row.period_start}><td>{dateLabel(row.period_start)} – {dateLabel(row.period_end)}</td><td>{row.run_status}</td><td>{row.employee_count}</td><td>{row.total_gross.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})} {row.currency}</td><td>{row.total_employee_deductions.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>{row.total_employer_contributions.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>{row.total_net.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})}</td></tr>)}</tbody></table></div> : <div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>No payroll runs found</strong><p>No payroll runs were recorded for the selected period.</p></div>}
+        {payrollRows.length ? <div className="workspace-table-wrap"><table className="school-reports-table"><thead><tr><th>PERIOD</th><th>STATUS</th><th>CURRENCY</th><th>EMPLOYEES</th><th>GROSS</th><th>EMPLOYEE DEDUCTIONS</th><th>EMPLOYER CONTRIBUTIONS</th><th>NET PAY</th></tr></thead><tbody>{payrollRows.map(row => <tr key={`${row.period_start}-${row.run_status}`}><td>{dateLabel(row.period_start)} – {dateLabel(row.period_end)}</td><td>{row.run_status}</td><td>{row.currency}</td><td>{row.employee_count}</td><td>{row.total_gross.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>{row.total_employee_deductions.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>{row.total_employer_contributions.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>{row.total_net.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})}</td></tr>)}</tbody></table></div> : <div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>No payroll runs found</strong><p>No payroll runs were recorded for the selected period.</p></div>}
       </>}
       <p className="school-reports-note">Payroll totals are school-recorded run snapshots. Marking a run paid records a payment reference; EduManager does not transfer money or calculate PAYE automatically.</p>
     </section>}
