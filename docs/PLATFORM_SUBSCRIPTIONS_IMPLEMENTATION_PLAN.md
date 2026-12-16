@@ -62,6 +62,8 @@ The draft PR now contains:
 - A school-owner/admin-only subscription and invoice read RPC, with a matching authenticated API route.
 - Founder-only plan catalogue and school subscription overview RPCs.
 - Founder-only draft plan creation, draft version creation and explicit plan-version activation endpoints. All commands require request IDs and persist replay-safe results.
+- A school Subscription page shows the school's current platform plan and subscription invoices to school owners/admins.
+- A Founder-only Platform billing workspace lists schools and subscriptions, creates draft plans and versions, and activates explicitly priced versions.
 - CI provisions a separate PostgreSQL database for subscription integration tests and pulls the PostgreSQL service from the public ECR mirror to avoid the observed Docker Hub registry failures.
 - Integration tests for schema permissions, school membership isolation, Founder checks, unpriced draft plans, activation constraints and idempotency.
 - API tests for school subscription visibility and Founder plan commands.
