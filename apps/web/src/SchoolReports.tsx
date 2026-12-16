@@ -256,11 +256,9 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
   }, [payrollFromDate, payrollToDate]);
 
   const payrollTotals = useMemo(() => payrollRows.reduce((totals,row) => ({
-    gross: totals.gross + (row.run_status === "void" ? 0 : row.total_gross),
-    net: totals.net + (row.run_status === "void" ? 0 : row.total_net),
+    net: totals.net + (row.run_status === "paid" ? row.total_net : 0),
     paidRuns: totals.paidRuns + (row.run_status === "paid" ? 1 : 0),
-    employees: totals.employees + (row.run_status === "paid" ? row.employee_count : 0),
-  }), { gross: 0, net: 0, paidRuns: 0, employees: 0 }), [payrollRows]);
+  }), { net: 0, paidRuns: 0 }), [payrollRows]);
 
   function exportPayroll() {
     if (!payrollRows.length) return;
