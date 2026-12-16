@@ -102,6 +102,9 @@ const payrollVoidReplacementMigration = await readFile(
 const payrollSegmentsMigration = await readFile(
   new URL("../../../supabase/migrations/20261210130000_fix_payroll_salary_segments_and_final_pay.sql", import.meta.url), "utf8",
 );
+const payrollReportingMigration = await readFile(
+  new URL("../../../supabase/migrations/20261216200000_payroll_reporting.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -277,6 +280,7 @@ CREATE TABLE public.parent_portal_sessions (
   runPsql(payrollMigration);
   runPsql(payrollVoidReplacementMigration);
   runPsql(payrollSegmentsMigration);
+  runPsql(payrollReportingMigration);
   const guardianRpcSecurity = runPsql(`
 SELECT n.nspname || ':' || p.prosecdef::text
 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
@@ -1815,6 +1819,49 @@ SELECT status || ':' || payment_reference FROM public.school_payroll_runs
 WHERE school_id='${schoolA}' AND id='${payrollRunId}';
 `);
   assert.equal(paidPayroll.split("\n").at(-1),"paid:TEST-PAYROLL-REF","Approved payroll can be marked paid with an auditable reference");
+
+  const payrollReport = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT period_start::text || ':' || period_end::text || ':' || run_status || ':' ||
+  currency || ':' || employee_count::text || ':' || total_gross::text || ':' ||
+  total_employee_deductions::text || ':' || total_employer_contributions::text || ':' ||
+  total_net::text
+FROM public.get_school_payroll_report('${schoolA}','2026-06-01','2026-06-30');
+COMMIT;
+`);
+  const payrollReportSource = runPsql(`
+SELECT period_start::text || ':' || period_end::text || ':' || status || ':' ||
+  currency || ':' || employee_count::text || ':' || total_gross::text || ':' ||
+  total_employee_deductions::text || ':' || total_employer_contributions::text || ':' ||
+  total_net::text
+FROM public.school_payroll_runs
+WHERE school_id='${schoolA}' AND period_start='2026-06-01';
+`);
+  assert.equal(payrollReport.split("\n").at(-1),payrollReportSource.split("\n").at(-1),
+    "Aggregated payroll report totals reconcile to the authorised payroll run ledger");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+DO $test$
+DECLARE failure_message text;
+BEGIN
+  BEGIN
+    PERFORM * FROM public.get_school_payroll_report(
+      '${schoolA}','2026-06-01','2026-06-30'
+    );
+    RAISE EXCEPTION 'cross-school payroll report access was unexpectedly allowed';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
+    IF failure_message NOT ILIKE '%permission%' THEN RAISE; END IF;
+  END;
+END
+$test$;
+COMMIT;
+`);
   const voidedJulyRun = runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
