@@ -876,7 +876,7 @@ SELECT has_table_privilege('authenticated','public.fee_categories','INSERT')::te
   || has_table_privilege('authenticated','public.student_invoice_lines','INSERT')::text || ':'
   || has_table_privilege('authenticated','public.student_fee_adjustments','INSERT')::text;
 `);
-  assert.equal(financeWriteGrants.split("\n").at(-1), "false:false:false:false",
+  assert.equal(financeWriteGrants.split("\n").at(-1), "false:false:false:false:false",
     "Browser roles must use finance RPCs rather than direct finance-table writes");
 
   runPsql(`
