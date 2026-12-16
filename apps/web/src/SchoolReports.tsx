@@ -5,6 +5,7 @@ import { downloadExcelReport } from "./excel-export";
 import "./school-reports.css";
 
 type SchoolClass = { id: string; name: string; stream: string | null; status: string };
+type Student = { id: string; status: string };
 type ClassEnrolment = { student_id: string; class_id: string; academic_year_id: string; status: string };
 type AcademicYear = { id: string; name: string; status: string };
 type AttendanceReportRow = {
@@ -32,7 +33,7 @@ function isAttendanceRow(value: unknown): value is AttendanceReportRow {
 }
 
 export default function SchoolReports({ schoolId, classes, students, enrolments, years, canReadStudents, canReadAttendance }: {
-  schoolId: string; classes: SchoolClass[]; enrolments: ClassEnrolment[]; years: AcademicYear[];
+  schoolId: string; classes: SchoolClass[]; students: Student[]; enrolments: ClassEnrolment[]; years: AcademicYear[];
   canReadStudents: boolean; canReadAttendance: boolean;
 }) {
   const activeYear = years.find(year => year.status === "active") ?? null;
@@ -50,6 +51,7 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
   const [attendanceLoaded, setAttendanceLoaded] = useState(false);
   const attendanceRequestVersion = useRef(0);
 
+  const activeStudentCount = students.filter(student => student.status === "active").length;
   const filteredEnrolments = useMemo(() => enrolments.filter(enrolment =>
     enrolment.status === "active"
     && (!enrolmentYearId || enrolment.academic_year_id === enrolmentYearId)
@@ -65,7 +67,7 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
 
   const loadAttendance = useCallback(async () => {
     const version = ++attendanceRequestVersion.current;
-    setAttendanceError("");
+    setAttendanceError(""); setAttendanceLoaded(false);
     if (!attendanceClassId) {
       setAttendanceRows([]); setAttendanceLoaded(false); setAttendanceLoading(false);
       return;
@@ -153,11 +155,11 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
       <div className="workspace-card-heading"><div><span className="workspace-eyebrow">ENROLMENT</span><h2>Enrolment summary</h2><p>Active student enrolments grouped by class for the selected academic year.</p></div><button className="workspace-secondary" onClick={exportEnrolments} disabled={!enrolmentRows.length}><Download size={14}/> Export Excel</button></div>
       <div className="school-reports-filters"><label>Academic year<select value={enrolmentYearId} onChange={event => setEnrolmentYearId(event.target.value)}><option value="">All academic years</option>{years.map(year => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label></div>
       <div className="school-reports-summary">
-        <div><small>Active enrolments</small><strong>{filteredEnrolments.length}</strong></div>
+        <div><small>Active students</small><strong>{activeStudentCount}</strong></div>
         <div><small>Classes with enrolments</small><strong>{enrolmentRows.length}</strong></div>
-        <div><small>Active students represented</small><strong>{new Set(filteredEnrolments.map(item => item.student_id)).size}</strong></div>
+        <div><small>Students with active enrolments</small><strong>{new Set(filteredEnrolments.map(item => item.student_id)).size}</strong></div>
       </div>
-      {enrolmentRows.length ? <div className="workspace-table-wrap"><table className="school-reports-table"><thead><tr><th>CLASS</th><th>STREAM</th><th>ACTIVE ENROLMENTS</th></tr></thead><tbody>{enrolmentRows.map(item => <tr key={item.id}><td>{item.name}</td><td>{item.stream || "—"}</td><td><strong>{item.enrolmentCount}</strong></td></tr>)}</tbody></table></div> : <div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>No active enrolments found</strong><p>There are no active class enrolments for this academic year.</p></div>}
+      {enrolmentRows.length ? <div className="workspace-table-wrap"><table className="school-reports-table"><thead><tr><th>CLASS</th><th>STREAM</th><th>ACTIVE ENROLMENTS</th></tr></thead><tbody>{enrolmentRows.map(item => <tr key={item.id}><td>{item.name}</td><td>{item.stream || "—"}</td><td><strong>{item.enrolmentCount}</strong></td></tr>)}</tbody></table></div>  : classes.length === 0 && filteredEnrolments.length > 0 ? <div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>Class breakdown unavailable</strong><p>Your account can view student counts, but class-level enrolment details require academic-read permission.</p></div> : <div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>No active enrolments found</strong><p>There are no active class enrolments for this academic year.</p></div>}
     </section>}
     {canReadAttendance && <section className="workspace-card school-reports-card">
       <div className="workspace-card-heading"><div><span className="workspace-eyebrow">ATTENDANCE</span><h2>Student attendance report</h2><p>Daily attendance totals from submitted class registers. Draft registers are excluded.</p></div><button className="workspace-secondary" onClick={exportAttendance} disabled={!attendanceRows.length}><Download size={14}/> Export Excel</button></div>
