@@ -876,7 +876,7 @@ SELECT has_table_privilege('authenticated','public.fee_categories','INSERT')::te
   || has_table_privilege('authenticated','public.student_invoice_lines','INSERT')::text || ':'
   || has_table_privilege('authenticated','public.student_fee_adjustments','INSERT')::text;
 `);
-  assert.equal(financeWriteGrants.split("\n").at(-1), "false:false:false:false:true:true",
+  assert.equal(financeWriteGrants.split("\n").at(-1), "false:false:false:false:true:true:true",
     "Browser roles must use finance RPCs rather than direct finance-table writes");
 
   runPsql(`
@@ -1757,6 +1757,7 @@ SELECT has_table_privilege('authenticated','public.school_staff_compensation','S
   (to_regclass('public.payroll_statutory_rules') IS NULL)::text || ':' ||
   (NOT EXISTS(SELECT 1 FROM information_schema.columns
     WHERE table_schema='public' AND table_name='school_staff_pay_items' AND column_name='taxable'))::text;
+  || ':' || (to_regprocedure('private.calculate_malawi_monthly_paye(numeric,date)') IS NULL)::text;
 `);
   assert.equal(payrollTableGrants.split("\n").at(-1),"false:false:false:false:false",
     "Payroll tables remain inaccessible and tax calculation metadata is absent");
