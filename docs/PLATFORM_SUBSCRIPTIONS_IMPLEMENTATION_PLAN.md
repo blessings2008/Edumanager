@@ -55,10 +55,22 @@ The following must be approved before plans can be offered to schools:
 
 No guessed price, trial, billing period or grace period should be inserted into production configuration.
 
+## Current implementation status
+
+The draft PR now contains:
+- Private schema for plans, immutable plan versions, school subscriptions, subscription invoices, payment evidence and lifecycle events.
+- A school-owner/admin-only subscription and invoice read RPC, with a matching authenticated API route.
+- Founder-only plan catalogue and school subscription overview RPCs.
+- Founder-only draft plan creation, draft version creation and explicit plan-version activation endpoints. All commands require request IDs and persist replay-safe results.
+- Integration tests for schema permissions, school membership isolation, Founder checks, unpriced draft plans, activation constraints and idempotency.
+- API tests for school subscription visibility and Founder plan commands.
+
+Still not implemented: assigning subscriptions to schools, issuing platform invoices, confirming/reconciling subscription payments, school-facing UI, entitlement enforcement and lifecycle automation. No subscription has been assigned and no invoice/payment has been created.
+
 ## Delivery sequence and acceptance gates
 
 1. **Schema and database tests:** plan versions, subscriptions, invoices, payment records and event log; foreign keys, uniqueness, immutable issued records, role denial and idempotency.
-2. **Founder administration API:** list schools/subscriptions, configure plans, assign/renew subscriptions, issue invoices, confirm manual payments and perform audited lifecycle transitions. Test that non-founders are denied.
+2. **Founder administration API:** list schools/subscriptions and configure/activate plans. Assignment, renewal, invoice issuance, manual payment confirmation and lifecycle mutations remain gated on explicit billing policy and will be delivered separately. Test that non-founders are denied.
 3. **School subscription view:** current plan/status, renewal date, invoice history and payment instructions; read-only for school members.
 4. **Entitlement resolver:** one authoritative server-side decision path, separate from school member permissions; cross-school isolation tests.
 5. **Billing operations:** reconciliation, reminders, grace-period processing and suspension dry-run before any automatic enforcement.
