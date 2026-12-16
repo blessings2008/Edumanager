@@ -1,0 +1,383 @@
+import assert from "node:assert/strict";
+import { spawnSync } from "node:child_process";
+import { readdirSync } from "node:fs";
+import { before, describe, it } from "node:test";
+import { fileURLToPath } from "node:url";
+
+/**
+ * Authorization tests for five SECURITY DEFINER RPCs used by the Overview dashboard:
+ *   get_school_staff_leave_requests, get_my_staff_leave_requests, get_school_payroll_runs,
+ *   get_school_assessments, get_school_notices.
+ *
+ * These run against a real, disposable PostgreSQL database. Every production migration in
+ * supabase/migrations is applied UNMODIFIED, in order, so the real private.has_school_permission,
+ * role-permission mapping and membership/user/school status rules are what is being exercised.
+ * The only stand-ins are for schemas Supabase itself provides (auth.users, auth.uid(), auth.jwt(),
+ * storage.*) and one seeded "founder" identity that a provisioning migration references.
+ *
+ * Callers are simulated exactly as PostgREST does: SET LOCAL ROLE authenticated|anon plus the
+ * request.jwt.claim.sub setting that auth.uid() reads. Nothing here touches production.
+ */
+
+const databaseUrl = process.env.EDUMANAGER_RPC_AUTHORIZATION_TEST_DATABASE_URL;
+const skipReason = databaseUrl
+  ? false
+  : "Set EDUMANAGER_RPC_AUTHORIZATION_TEST_DATABASE_URL to run disposable PostgreSQL RPC authorization tests.";
+
+const migrationsDir = fileURLToPath(new URL("../../../supabase/migrations/", import.meta.url));
+const migrationFiles = readdirSync(migrationsDir).filter((name) => name.endsWith(".sql")).sort();
+
+function psqlArgs(url: string, files: string[]): string[] {
+  return ["--no-psqlrc", "--quiet", "--tuples-only", "--no-align", "--set", "ON_ERROR_STOP=1",
+    ...files.flatMap((file) => ["--file", file]), "--dbname", url];
+}
+
+function runPsql(sql: string, expectFailure = false): string {
+  assert.ok(databaseUrl);
+  const result = spawnSync("psql", [...psqlArgs(databaseUrl, []), "--file", "-"], { input: sql, encoding: "utf8", maxBuffer: 4 * 1024 * 1024 });
+  if (result.error) throw result.error;
+  if (expectFailure) {
+    assert.notEqual(result.status, 0, "Expected PostgreSQL to reject the operation.");
+    return result.stderr;
+  }
+  assert.equal(result.status, 0, `psql failed: ${result.stderr}`);
+  return result.stdout.trim();
+}
+
+// ---- Deterministic, clearly synthetic identifiers -------------------------------------------
+const uuid = (prefix: string, n: number) => `${prefix}0000000-0000-4000-8000-${String(n).padStart(12, "0")}`;
+const appUser = (n: number) => uuid("1", n);
+const authUser = (n: number) => uuid("2", n);
+const school = (n: number) => uuid("3", n);
+const membership = (n: number) => uuid("4", n);
+const leave = (n: number) => uuid("5", n);
+const payroll = (n: number) => uuid("6", n);
+const year = (n: number) => uuid("7", n);
+const term = (n: number) => uuid("8", n);
+const klass = (n: number) => uuid("9", n);
+const subject = (n: number) => uuid("a", n);
+const assessment = (n: number) => uuid("b", n);
+const notice = (n: number) => uuid("c", n);
+
+const S1 = school(1);          // the school under test
+const S2 = school(2);          // another school
+const S3 = school(3);          // a suspended school
+
+// Identities. n is shared by app user, auth user and (where relevant) membership.
+const people = {
+  owner: 1, admin: 2, teacher1: 3, teacher2: 4, student: 5, outsiderS2Admin: 6,
+  revokedAdmin: 7, suspendedAdmin: 8, invitedAdmin: 9, disabledUserAdmin: 10,
+  suspendedSchoolAdmin: 11, narrowedTeacher: 12, nobody: 13,
+} as const;
+type Person = keyof typeof people;
+const sub = (person: Person) => authUser(people[person]);
+
+const FOUNDER_AUTH_ID = "0f010e28-cfeb-4bef-845c-fc548dc07167";   // referenced by a provisioning migration
+const FOUNDER_APP_ID = "03457799-8fc5-43f5-af03-1d357a38c5ae";
+
+const SUPABASE_STANDINS = `
+DO $roles$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN EXECUTE 'CREATE ROLE anon NOLOGIN'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN EXECUTE 'CREATE ROLE authenticated NOLOGIN'; END IF;
+  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN EXECUTE 'CREATE ROLE service_role NOLOGIN'; END IF;
+END
+$roles$;
+DROP SCHEMA IF EXISTS public CASCADE;
+DROP SCHEMA IF EXISTS auth CASCADE;
+DROP SCHEMA IF EXISTS private CASCADE;
+DROP SCHEMA IF EXISTS storage CASCADE;
+CREATE SCHEMA public AUTHORIZATION CURRENT_USER;
+GRANT ALL ON SCHEMA public TO PUBLIC;
+CREATE SCHEMA auth;
+CREATE SCHEMA private;
+CREATE SCHEMA storage;
+CREATE TABLE storage.buckets (id text primary key, name text not null, public boolean not null default false, file_size_limit bigint, allowed_mime_types text[]);
+CREATE TABLE storage.objects (id uuid primary key default gen_random_uuid(), bucket_id text not null references storage.buckets(id), name text not null, unique(bucket_id,name));
+CREATE FUNCTION storage.foldername(name text) RETURNS text[] LANGUAGE sql IMMUTABLE
+AS $$ SELECT CASE WHEN strpos(name,'/')=0 THEN ARRAY[]::text[] ELSE string_to_array(regexp_replace(name,'/[^/]*$',''),'/') END $$;
+ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+GRANT USAGE ON SCHEMA storage TO authenticated;
+GRANT SELECT,INSERT,DELETE ON storage.objects TO authenticated;
+GRANT USAGE ON SCHEMA private TO authenticated;
+CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, email_confirmed_at timestamptz, raw_user_meta_data jsonb NOT NULL DEFAULT '{}'::jsonb);
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE
+AS $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
+CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE
+AS $$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;
+GRANT USAGE ON SCHEMA auth TO authenticated;
+GRANT EXECUTE ON FUNCTION auth.uid() TO authenticated;
+GRANT EXECUTE ON FUNCTION auth.jwt() TO authenticated;
+`;
+
+const FOUNDER_SEED = `
+INSERT INTO auth.users (id, email, email_confirmed_at) VALUES ('${FOUNDER_AUTH_ID}', 'founder@authz-fixture.invalid', now());
+INSERT INTO public.users (id, email, full_name, auth_user_id) VALUES ('${FOUNDER_APP_ID}', 'founder@authz-fixture.invalid', 'Fixture Founder', '${FOUNDER_AUTH_ID}');
+`;
+
+function personRows(): string {
+  const disabled: Person = "disabledUserAdmin";
+  return (Object.keys(people) as Person[]).map((person) => {
+    const n = people[person];
+    return `('${appUser(n)}','${person.toLowerCase()}@authz-fixture.invalid','Fixture ${person}','${authUser(n)}','${person === disabled ? "disabled" : "active"}')`;
+  }).join(",\n  ");
+}
+
+function buildFixtures(): string {
+  const m = (n: number, schoolId: string, person: Person, role: string, status = "active", override = "NULL") =>
+    `('${membership(n)}','${schoolId}','${appUser(people[person])}','${role}','${status}',${override})`;
+  return `
+INSERT INTO auth.users (id, email, email_confirmed_at)
+SELECT auth_user_id, email, now() FROM (VALUES
+  ${(Object.keys(people) as Person[]).map((p) => `('${authUser(people[p])}'::uuid,'${p.toLowerCase()}@authz-fixture.invalid')`).join(",\n  ")}
+) AS t(auth_user_id, email);
+
+INSERT INTO public.users (id, email, full_name, auth_user_id, status) VALUES
+  ${personRows()};
+
+INSERT INTO public.schools (id, name, slug, status) VALUES
+  ('${S1}','Authz School One','authz-school-one','active'),
+  ('${S2}','Authz School Two','authz-school-two','active'),
+  ('${S3}','Authz Suspended School','authz-suspended-school','suspended');
+
+INSERT INTO public.school_memberships (id, school_id, user_id, role, status, permissions_override) VALUES
+  ${[
+    m(1, S1, "owner", "school_owner"),
+    m(2, S1, "admin", "school_admin"),
+    m(3, S1, "teacher1", "teacher"),
+    m(4, S1, "teacher2", "teacher"),
+    m(5, S1, "student", "student"),
+    m(6, S2, "outsiderS2Admin", "school_admin"),
+    m(7, S1, "revokedAdmin", "school_admin", "revoked"),
+    m(8, S1, "suspendedAdmin", "school_admin", "suspended"),
+    m(9, S1, "invitedAdmin", "school_admin", "invited"),
+    m(10, S1, "disabledUserAdmin", "school_admin"),
+    m(11, S3, "suspendedSchoolAdmin", "school_admin"),
+    // Active teacher whose permissions were narrowed by an administrator to school:read only.
+    m(12, S1, "narrowedTeacher", "teacher", "active", "ARRAY['school:read']::text[]"),
+  ].join(",\n  ")};
+
+-- Leave requests. S1: teacher1 x2, teacher2 x1, admin x1. S2: the outsider's own request.
+INSERT INTO public.school_staff_leave_requests (id, school_id, membership_id, leave_type, start_date, end_date, reason, status, reviewed_by, reviewed_at) VALUES
+  ('${leave(1)}','${S1}','${membership(3)}','annual',  DATE '2027-01-05', DATE '2027-01-06','Teacher one pending leave',  'pending',  NULL, NULL),
+  ('${leave(2)}','${S1}','${membership(3)}','sick',    DATE '2027-02-02', DATE '2027-02-03','Teacher one approved leave', 'approved', '${appUser(people.admin)}', now()),
+  ('${leave(3)}','${S1}','${membership(4)}','annual',  DATE '2027-03-02', DATE '2027-03-03','Teacher two pending leave',  'pending',  NULL, NULL),
+  ('${leave(4)}','${S1}','${membership(2)}','unpaid',  DATE '2027-04-05', DATE '2027-04-06','Administrator pending leave','pending',  NULL, NULL),
+  ('${leave(5)}','${S2}','${membership(6)}','annual',  DATE '2027-01-05', DATE '2027-01-06','School two outsider leave',  'pending',  NULL, NULL);
+
+-- Payroll runs. S1: draft + void. S2: draft.
+INSERT INTO public.school_payroll_runs (id, school_id, period_start, period_end, status, created_by) VALUES
+  ('${payroll(1)}','${S1}', DATE '2026-10-01', DATE '2026-10-31', 'draft', '${appUser(people.admin)}'),
+  ('${payroll(2)}','${S1}', DATE '2026-11-01', DATE '2026-11-30', 'void',  '${appUser(people.admin)}'),
+  ('${payroll(3)}','${S2}', DATE '2026-10-01', DATE '2026-10-31', 'draft', '${appUser(people.outsiderS2Admin)}');
+
+-- Academic structure and assessments. S1: draft + published. S2: one draft.
+INSERT INTO public.academic_years (id, school_id, name, starts_on, ends_on) VALUES
+  ('${year(1)}','${S1}','2026 S1', DATE '2026-01-01', DATE '2026-12-31'),
+  ('${year(2)}','${S2}','2026 S2', DATE '2026-01-01', DATE '2026-12-31');
+INSERT INTO public.academic_terms (id, school_id, academic_year_id, name, starts_on, ends_on) VALUES
+  ('${term(1)}','${S1}','${year(1)}','Term 1', DATE '2026-01-01', DATE '2026-04-30'),
+  ('${term(2)}','${S2}','${year(2)}','Term 1', DATE '2026-01-01', DATE '2026-04-30');
+INSERT INTO public.school_classes (id, school_id, academic_year_id, name) VALUES
+  ('${klass(1)}','${S1}','${year(1)}','Form 1'),
+  ('${klass(2)}','${S2}','${year(2)}','Form 1');
+INSERT INTO public.school_subjects (id, school_id, code, name, created_by, updated_by) VALUES
+  ('${subject(1)}','${S1}','MTH','Mathematics','${appUser(people.admin)}','${appUser(people.admin)}'),
+  ('${subject(2)}','${S2}','MTH','Mathematics','${appUser(people.outsiderS2Admin)}','${appUser(people.outsiderS2Admin)}');
+INSERT INTO public.school_assessments (id, school_id, academic_year_id, term_id, class_id, subject_id, title, assessment_type, assessment_date, total_marks, status, published_at, created_by, updated_by) VALUES
+  ('${assessment(1)}','${S1}','${year(1)}','${term(1)}','${klass(1)}','${subject(1)}','S1 draft assessment','test', DATE '2026-03-01', 50,'draft',     NULL,  '${appUser(people.admin)}','${appUser(people.admin)}'),
+  ('${assessment(2)}','${S1}','${year(1)}','${term(1)}','${klass(1)}','${subject(1)}','S1 published assessment','test', DATE '2026-03-08', 50,'published', now(),'${appUser(people.admin)}','${appUser(people.admin)}'),
+  ('${assessment(3)}','${S2}','${year(2)}','${term(2)}','${klass(2)}','${subject(2)}','S2 draft assessment','test', DATE '2026-03-01', 50,'draft',     NULL,  '${appUser(people.outsiderS2Admin)}','${appUser(people.outsiderS2Admin)}');
+
+-- Notices. S1: draft, published, archived. S2: published.
+INSERT INTO public.school_notices (id, school_id, title, body, category, audience, status, published_at, archived_at, created_by, updated_by) VALUES
+  ('${notice(1)}','${S1}','S1 draft notice',    'Draft notice body for school one',     'academic','all_school','draft',     NULL,  NULL,  '${appUser(people.admin)}','${appUser(people.admin)}'),
+  ('${notice(2)}','${S1}','S1 published notice','Published notice body for school one', 'events',  'all_school','published', now(), NULL,  '${appUser(people.admin)}','${appUser(people.admin)}'),
+  ('${notice(3)}','${S1}','S1 archived notice', 'Archived notice body for school one',  'events',  'all_school','archived',  now(), now(), '${appUser(people.admin)}','${appUser(people.admin)}'),
+  ('${notice(4)}','${S2}','S2 published notice','Published notice body for school two', 'events',  'all_school','published', now(), NULL,  '${appUser(people.outsiderS2Admin)}','${appUser(people.outsiderS2Admin)}');
+`;
+}
+
+// ---- Calling an RPC as a specific identity ---------------------------------------------------
+type Caller = { person: Person } | { unauthenticated: true } | { anonRole: true };
+
+function asCaller(caller: Caller, statement: string): string {
+  if ("anonRole" in caller) return `BEGIN; SET LOCAL ROLE anon; ${statement}; ROLLBACK;`;
+  if ("unauthenticated" in caller) return `BEGIN; SET LOCAL ROLE authenticated; ${statement}; ROLLBACK;`;   // valid role, no JWT subject
+  return `BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub = '${sub(caller.person)}'; ${statement}; ROLLBACK;`;
+}
+
+/** Returns the sorted, comma-joined values of `column` produced by the RPC for this caller. */
+function rows(caller: Caller, call: string, column: string): string {
+  return runPsql(asCaller(caller, `SELECT coalesce(string_agg(${column}::text, ',' ORDER BY ${column}::text), '') FROM ${call}`));
+}
+/** Asserts the RPC raises, and that it is the function's own authorization message (not some unrelated SQL error). */
+function rejected(caller: Caller, call: string, message: RegExp): void {
+  const stderr = runPsql(asCaller(caller, `SELECT count(*) FROM ${call}`), true);
+  assert.match(stderr, message);
+}
+const sorted = (...values: string[]) => [...values].sort().join(",");
+
+describe("RPC authorization on a real PostgreSQL database (production migrations applied unmodified)", { skip: skipReason, timeout: 300_000 }, () => {
+  before(() => {
+    assert.ok(databaseUrl);
+    runPsql(SUPABASE_STANDINS);
+    // All production migrations, in order, in one psql session. The founder identity a provisioning
+    // migration points at is seeded just before it (production already has it).
+    const founderIndex = migrationFiles.findIndex((name) => name.startsWith("20261213170000_"));
+    assert.ok(founderIndex > 0, "expected the founder provisioning migration to be present");
+    const before = migrationFiles.slice(0, founderIndex).map((name) => migrationsDir + name);
+    const after = migrationFiles.slice(founderIndex).map((name) => migrationsDir + name);
+    const run = (files: string[]) => {
+      const result = spawnSync("psql", psqlArgs(databaseUrl as string, files), { encoding: "utf8", maxBuffer: 16 * 1024 * 1024 });
+      assert.equal(result.status, 0, `migration failed: ${result.stderr}`);
+    };
+    run(before);
+    runPsql(FOUNDER_SEED);
+    run(after);
+    runPsql(buildFixtures());
+    // Guard against a vacuous suite: the five functions must exist and be SECURITY DEFINER.
+    const definer = runPsql(`SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='public' AND p.prosecdef AND p.proname IN ('get_school_staff_leave_requests','get_my_staff_leave_requests','get_school_payroll_runs','get_school_assessments','get_school_notices')`);
+    assert.equal(definer, "5");
+  });
+
+  // Callers that must be refused for EVERY function because they have no valid active membership in S1.
+  const noValidMembership: [string, Person][] = [
+    ["revoked membership", "revokedAdmin"],
+    ["suspended membership", "suspendedAdmin"],
+    ["invited (not yet accepted) membership", "invitedAdmin"],
+    ["disabled user account", "disabledUserAdmin"],
+    ["authenticated user with no membership at all", "nobody"],
+    ["administrator of a different school (S2)", "outsiderS2Admin"],
+  ];
+
+  function authenticationAndInactiveCases(call: string, message: RegExp) {
+    it("rejects an unauthenticated request (authenticated role without a JWT subject)", () => rejected({ unauthenticated: true }, call, message));
+    it("rejects the anon role (no EXECUTE privilege)", () => rejected({ anonRole: true }, call, /permission denied for function/i));
+    for (const [label, person] of noValidMembership) {
+      it(`rejects ${label}`, () => rejected({ person }, call, message));
+    }
+    it("rejects an active administrator of a suspended school", () => rejected({ person: "suspendedSchoolAdmin" }, call.replace(S1, S3), message));
+  }
+
+  describe("get_school_staff_leave_requests (needs users:manage)", () => {
+    const call = `public.get_school_staff_leave_requests('${S1}')`;
+    const message = /You do not have permission to review school staff leave requests/;
+    authenticationAndInactiveCases(call, message);
+    it("rejects members without users:manage (teacher, student, narrowed teacher)", () => {
+      for (const person of ["teacher1", "student", "narrowedTeacher"] as Person[]) rejected({ person }, call, message);
+    });
+    it("rejects an S1 administrator asking for S2's records", () => rejected({ person: "admin" }, `public.get_school_staff_leave_requests('${S2}')`, message));
+    it("returns exactly the school's requests to an administrator, and to the owner", () => {
+      const expected = sorted(leave(1), leave(2), leave(3), leave(4));
+      assert.equal(rows({ person: "admin" }, call, "request_id"), expected);
+      assert.equal(rows({ person: "owner" }, call, "request_id"), expected);
+    });
+    it("never includes another school's requests", () => {
+      assert.ok(!rows({ person: "admin" }, call, "request_id").includes(leave(5)));
+      assert.equal(rows({ person: "outsiderS2Admin" }, `public.get_school_staff_leave_requests('${S2}')`, "request_id"), leave(5));
+    });
+  });
+
+  describe("get_my_staff_leave_requests (needs staff:leave:request; returns only the caller's own)", () => {
+    const call = `public.get_my_staff_leave_requests('${S1}')`;
+    const message = /You do not have permission to view your leave requests/;
+    authenticationAndInactiveCases(call, message);
+    it("rejects members without staff:leave:request (student, narrowed teacher)", () => {
+      for (const person of ["student", "narrowedTeacher"] as Person[]) rejected({ person }, call, message);
+    });
+    it("returns only teacher one's own requests to teacher one", () => {
+      assert.equal(rows({ person: "teacher1" }, call, "request_id"), sorted(leave(1), leave(2)));
+    });
+    it("returns only teacher two's own request to teacher two", () => {
+      assert.equal(rows({ person: "teacher2" }, call, "request_id"), leave(3));
+    });
+    it("returns only the administrator's own request even though the administrator can review everyone's", () => {
+      assert.equal(rows({ person: "admin" }, call, "request_id"), leave(4));
+    });
+    it("returns nothing for a valid member who has no requests (the owner), never someone else's", () => {
+      assert.equal(rows({ person: "owner" }, call, "request_id"), "");
+    });
+    it("rejects an S1 teacher asking for S2, and S2's administrator sees only their own S2 request", () => {
+      rejected({ person: "teacher1" }, `public.get_my_staff_leave_requests('${S2}')`, message);
+      assert.equal(rows({ person: "outsiderS2Admin" }, `public.get_my_staff_leave_requests('${S2}')`, "request_id"), leave(5));
+      rejected({ person: "outsiderS2Admin" }, call, message);
+    });
+  });
+
+  describe("get_school_payroll_runs (needs staff:payroll:read)", () => {
+    const call = `public.get_school_payroll_runs('${S1}')`;
+    const message = /You do not have permission to view payroll records/;
+    authenticationAndInactiveCases(call, message);
+    it("rejects members without staff:payroll:read (teacher, student, narrowed teacher)", () => {
+      for (const person of ["teacher1", "student", "narrowedTeacher"] as Person[]) rejected({ person }, call, message);
+    });
+    it("rejects an S1 administrator asking for S2's payroll", () => rejected({ person: "admin" }, `public.get_school_payroll_runs('${S2}')`, message));
+    it("returns exactly the school's runs to an administrator and the owner", () => {
+      const expected = sorted(payroll(1), payroll(2));
+      assert.equal(rows({ person: "admin" }, call, "id"), expected);
+      assert.equal(rows({ person: "owner" }, call, "id"), expected);
+    });
+    it("never includes another school's runs", () => {
+      assert.ok(!rows({ person: "admin" }, call, "id").includes(payroll(3)));
+      assert.equal(rows({ person: "outsiderS2Admin" }, `public.get_school_payroll_runs('${S2}')`, "id"), payroll(3));
+    });
+  });
+
+  describe("get_school_assessments (needs academics:read)", () => {
+    const call = `public.get_school_assessments('${S1}')`;
+    const message = /You do not have permission to view school assessments/;
+    authenticationAndInactiveCases(call, message);
+    it("rejects members without academics:read (student, narrowed teacher)", () => {
+      for (const person of ["student", "narrowedTeacher"] as Person[]) rejected({ person }, call, message);
+    });
+    it("rejects an S1 teacher asking for S2's assessments", () => rejected({ person: "teacher1" }, `public.get_school_assessments('${S2}')`, message));
+    it("returns the school's assessments to members with academics:read (administrator, owner, teacher)", () => {
+      const expected = sorted(assessment(1), assessment(2));
+      for (const person of ["admin", "owner", "teacher1"] as Person[]) assert.equal(rows({ person }, call, "assessment_id"), expected);
+    });
+    it("never includes another school's assessments, even when S2's year id is passed as a filter", () => {
+      assert.ok(!rows({ person: "admin" }, call, "assessment_id").includes(assessment(3)));
+      assert.equal(rows({ person: "admin" }, `public.get_school_assessments('${S1}','${year(2)}')`, "assessment_id"), "");
+      assert.equal(rows({ person: "outsiderS2Admin" }, `public.get_school_assessments('${S2}')`, "assessment_id"), assessment(3));
+    });
+    it("honours the academic-year filter within the school", () => {
+      assert.equal(rows({ person: "admin" }, `public.get_school_assessments('${S1}','${year(1)}')`, "assessment_id"), sorted(assessment(1), assessment(2)));
+    });
+  });
+
+  describe("get_school_notices (needs notices:read; drafts and archived only for notices:write)", () => {
+    const call = `public.get_school_notices('${S1}')`;
+    const message = /You do not have permission to view school notices/;
+    authenticationAndInactiveCases(call, message);
+    it("rejects members without notices:read (student, narrowed teacher)", () => {
+      for (const person of ["student", "narrowedTeacher"] as Person[]) rejected({ person }, call, message);
+    });
+    it("rejects an S1 administrator asking for S2's notices", () => rejected({ person: "admin" }, `public.get_school_notices('${S2}')`, message));
+    it("returns every notice (draft, published, archived) to a member who can write notices", () => {
+      const expected = sorted(notice(1), notice(2), notice(3));
+      assert.equal(rows({ person: "admin" }, call, "notice_id"), expected);
+      assert.equal(rows({ person: "owner" }, call, "notice_id"), expected);
+    });
+    it("returns only published notices to a read-only member, even when drafts are requested explicitly", () => {
+      assert.equal(rows({ person: "teacher1" }, call, "notice_id"), notice(2));
+      assert.equal(rows({ person: "teacher1" }, `public.get_school_notices('${S1}','draft')`, "notice_id"), "");
+      assert.equal(rows({ person: "teacher1" }, `public.get_school_notices('${S1}','archived')`, "notice_id"), "");
+    });
+    it("never includes another school's notices", () => {
+      assert.ok(!rows({ person: "admin" }, call, "notice_id").includes(notice(4)));
+      assert.equal(rows({ person: "outsiderS2Admin" }, `public.get_school_notices('${S2}')`, "notice_id"), notice(4));
+    });
+  });
+
+  describe("permission narrowing (permissions_override) across all five functions", () => {
+    it("a member narrowed to school:read cannot read notices, assessments or own leave, and cannot review leave or payroll", () => {
+      rejected({ person: "narrowedTeacher" }, `public.get_school_notices('${S1}')`, /permission/);
+      rejected({ person: "narrowedTeacher" }, `public.get_school_assessments('${S1}')`, /permission/);
+      rejected({ person: "narrowedTeacher" }, `public.get_my_staff_leave_requests('${S1}')`, /permission/);
+      rejected({ person: "narrowedTeacher" }, `public.get_school_staff_leave_requests('${S1}')`, /permission/);
+      rejected({ person: "narrowedTeacher" }, `public.get_school_payroll_runs('${S1}')`, /permission/);
+    });
+  });
+});
