@@ -19,7 +19,7 @@ declare
   prior_action text;
   prior_result jsonb;
   created_plan private.platform_subscription_plans%rowtype;
-  result jsonb;
+  response_payload jsonb;
 begin
   ignored_app_user_id := private.assert_platform_founder(p_actor_auth_user_id);
   if p_request_id is null then raise exception 'A request identifier is required'; end if;
@@ -40,18 +40,18 @@ begin
   values(lower(btrim(p_code)),btrim(p_display_name),nullif(btrim(p_description),''),'draft')
   returning * into created_plan;
 
-  result := jsonb_build_object(
+  response_payload := jsonb_build_object(
     'id',created_plan.id,'code',created_plan.code,'name',created_plan.display_name,
     'description',created_plan.description,'status',created_plan.status
   );
-  update private.platform_subscription_admin_requests set result=result where request_id=p_request_id;
+  update private.platform_subscription_admin_requests set result=response_payload where request_id=p_request_id;
   insert into private.platform_subscription_events(
     action,actor_auth_user_id,reason,after_state,request_id
   ) values (
     'platform.plan.created',p_actor_auth_user_id,'Draft plan created',
-    result,p_request_id
+    response_payload,p_request_id
   );
-  return result;
+  return response_payload;
 end;
 $fn$;
 
@@ -77,7 +77,7 @@ declare
   prior_result jsonb;
   next_version integer;
   created_version private.platform_subscription_plan_versions%rowtype;
-  result jsonb;
+  response_payload jsonb;
 begin
   ignored_app_user_id := private.assert_platform_founder(p_actor_auth_user_id);
   if p_request_id is null or p_plan_id is null then raise exception 'A request identifier and plan are required'; end if;
@@ -107,21 +107,21 @@ begin
     coalesce(p_entitlements,'{}'::jsonb),coalesce(p_limits,'{}'::jsonb),'draft'
   ) returning * into created_version;
 
-  result := jsonb_build_object(
+  response_payload := jsonb_build_object(
     'id',created_version.id,'planId',created_version.plan_id,
     'version',created_version.version,'currency',created_version.currency,
     'amount',created_version.amount,'billingInterval',created_version.billing_interval,
     'entitlements',created_version.entitlements,'limits',created_version.limits,
     'status',created_version.status
   );
-  update private.platform_subscription_admin_requests set result=result where request_id=p_request_id;
+  update private.platform_subscription_admin_requests set result=response_payload where request_id=p_request_id;
   insert into private.platform_subscription_events(
     action,actor_auth_user_id,reason,after_state,request_id
   ) values (
     'platform.plan.version.created',p_actor_auth_user_id,'Draft plan version created',
-    result,p_request_id
+    response_payload,p_request_id
   );
-  return result;
+  return response_payload;
 end;
 $fn$;
 
@@ -142,7 +142,7 @@ declare
   prior_action text;
   prior_result jsonb;
   target private.platform_subscription_plan_versions%rowtype;
-  result jsonb;
+  response_payload jsonb;
 begin
   ignored_app_user_id := private.assert_platform_founder(p_actor_auth_user_id);
   if p_request_id is null or p_plan_version_id is null or p_effective_from is null then
@@ -177,20 +177,20 @@ begin
   set status='active'
   where id=target.plan_id;
 
-  result := jsonb_build_object(
+  response_payload := jsonb_build_object(
     'id',target.id,'planId',target.plan_id,'version',target.version,
     'currency',target.currency,'amount',target.amount,
     'billingInterval',target.billing_interval,'status','active',
     'effectiveFrom',p_effective_from
   );
-  update private.platform_subscription_admin_requests set result=result where request_id=p_request_id;
+  update private.platform_subscription_admin_requests set result=response_payload where request_id=p_request_id;
   insert into private.platform_subscription_events(
     action,actor_auth_user_id,reason,after_state,request_id
   ) values (
     'platform.plan.version.activated',p_actor_auth_user_id,'Plan pricing and terms explicitly activated',
-    result,p_request_id
+    response_payload,p_request_id
   );
-  return result;
+  return response_payload;
 end;
 $fn$;
 
