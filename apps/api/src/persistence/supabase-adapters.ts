@@ -707,11 +707,13 @@ function createPlatformAdminRpc(config: SupabaseAdapterConfig, rpcName: string) 
 }
 
 export function createPlatformSubscriptionPlansReader(config: SupabaseAdapterConfig) {
-  return createPlatformAdminRpc(config, "platform_admin_list_subscription_plans");
+  const command = createPlatformAdminRpc(config, "platform_admin_list_subscription_plans");
+  return (input: { actorAuthUserId: string }) => command(input.actorAuthUserId);
 }
 
 export function createPlatformSchoolSubscriptionsReader(config: SupabaseAdapterConfig) {
-  return createPlatformAdminRpc(config, "platform_admin_list_school_subscriptions");
+  const command = createPlatformAdminRpc(config, "platform_admin_list_school_subscriptions");
+  return (input: { actorAuthUserId: string }) => command(input.actorAuthUserId);
 }
 
 
