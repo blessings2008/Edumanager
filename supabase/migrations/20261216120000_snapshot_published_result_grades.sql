@@ -1,7 +1,8 @@
 -- Preserve the grade awarded at the moment results are published.
 -- Reopening an assessment and publishing it again deliberately refreshes the snapshot.
 alter table public.school_assessment_scores
-  add column grade_code_snapshot text;
+  add column grade_code_snapshot text,
+  add column grade_snapshot_recorded boolean not null default false;
 
 create or replace function private.snapshot_published_assessment_grades()
 returns trigger
@@ -12,7 +13,8 @@ as $function$
 begin
   if new.status = 'published' and old.status is distinct from 'published' then
     update public.school_assessment_scores sc
-    set grade_code_snapshot = (
+    set grade_snapshot_recorded = true,
+        grade_code_snapshot = (
       select b.grade_code
       from public.school_grade_bands b
       where b.school_id = sc.school_id
@@ -39,7 +41,8 @@ create trigger school_assessments_snapshot_published_grades
 -- grading scale currently configured by the school. Original historical bands
 -- cannot be reconstructed if they were edited before this migration.
 update public.school_assessment_scores sc
-set grade_code_snapshot = (
+set grade_snapshot_recorded = true,
+    grade_code_snapshot = (
   select b.grade_code
   from public.school_grade_bands b
   join public.school_assessments a
@@ -105,7 +108,7 @@ begin
             'subject',s.name,
             'score',case when sc.score_status='scored'
               then round((sc.marks/a.total_marks)*100,1) else null end,
-            'grade',coalesce(sc.grade_code_snapshot,grade.grade_code),
+            'grade',case when sc.grade_snapshot_recorded then sc.grade_code_snapshot else grade.grade_code end,
             'remark',case
               when sc.score_status='absent' then 'Absent'
               when sc.score_status='exempt' then 'Exempt'
