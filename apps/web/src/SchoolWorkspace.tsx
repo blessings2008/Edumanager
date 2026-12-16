@@ -157,6 +157,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const canManage = selectedSchool?.role === "school_owner" || selectedSchool?.role === "school_admin";
   const canManageMembers = permissions.includes("users:manage");
   const canReadStudents = permissions.includes("students:read");
+  const canReadFinance = permissions.includes("finance:read");
   const canWriteStudents = permissions.includes("students:write");
   const canReadAcademics = permissions.includes("academics:read");
   const canReadAttendance = permissions.includes("attendance:read") && canReadAcademics;
@@ -169,7 +170,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const canReadPayroll = permissions.includes("staff:payroll:read");
   const canManagePayroll = permissions.includes("staff:payroll:manage");
   const canApprovePayroll = permissions.includes("staff:payroll:approve");
-  const canReadWorkspaceData = canReadStudents || canReadAcademics;
+  const canReadWorkspaceData = canReadStudents || canReadAcademics || canReadFinance;
   const overviewPlan = useMemo(() => getOverviewPlan(permissions), [permissions]);
   const visibleNav = nav.filter(({ label }) => label === "Overview" || label === "Invitations"
     || (label === "People & access" && canManageMembers)
@@ -181,7 +182,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
     || (label === "Transfers" && canManage && canReadStudents && canWriteStudents)
     || (label === "Students" && canReadStudents)
     || (label === "Attendance" && canReadAttendance)
-    || (label === "Reports" && (canReadStudents || canReadAttendance))
+    || (label === "Reports" && (canReadStudents || canReadAttendance || canReadFinance))
     || (["Schedules", "Academics", "Classes", "Subjects", "Assessments", "Academic reports"].includes(label) && canReadAcademics));
   const activeYear = state.status === "ready" ? state.data.years.find((year) => year.status === "active") : undefined;
   const setupComplete = !canReadAcademics || Boolean(state.status === "ready" && activeYear && state.data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id));
@@ -514,7 +515,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
           {data && page === "Subjects" && <AcademicSubjects schoolId={selectedSchoolId} years={data.years} classes={data.classes} canWrite={canWriteAcademics} onNotify={setNotice} />}
           {data && page === "Assessments" && <Assessments schoolId={selectedSchoolId} years={data.years} terms={data.terms} classes={data.classes} canWrite={canWriteAcademics} canManage={canManageMembers} onNotify={setNotice} />}
            {data && page === "Academic reports" && <AcademicReports schoolId={selectedSchoolId} students={data.students} years={data.years} terms={data.terms} canRead={canReadAcademics} />}
-            {data && page === "Reports" && <SchoolReports schoolId={selectedSchoolId} classes={data.classes} students={data.students} enrolments={data.enrolments} years={data.years} canReadStudents={canReadStudents} canReadAttendance={canReadAttendance} />}
+            {data && page === "Reports" && <SchoolReports schoolId={selectedSchoolId} classes={data.classes} students={data.students} enrolments={data.enrolments} years={data.years} canReadStudents={canReadStudents} canReadAttendance={canReadAttendance} canReadFinance={canReadFinance} />}
 
           {data && setupComplete && page === "Classes" && <section className="workspace-card"><div className="workspace-card-heading"><div><h2>Classes & streams</h2><p>{data.classes.length} classes configured</p></div>{canWriteAcademics && <button className="workspace-primary compact" disabled={!data.years.length} onClick={() => setModal("class")}><Plus size={15} /> Add class</button>}</div>{data.classes.length ? <div className="workspace-class-grid">{data.classes.map((schoolClass) => <article key={schoolClass.id}><span className="class-icon"><School size={19} /></span><strong>{schoolClass.name}</strong><small>{[schoolClass.level_code, schoolClass.stream].filter(Boolean).join(" · ") || "No stream specified"}</small><div><span>{schoolClass.capacity === null ? "Capacity not set" : `Capacity: ${schoolClass.capacity}`}</span><span className={`record-status status-${schoolClass.status}`}>{schoolClass.status}</span></div></article>)}</div> : <EmptyState title="No classes configured" detail="Create an academic year first, then add the classes your school uses." action={canWriteAcademics && data.years.length ? () => setModal("class") : undefined} actionLabel="Add class" />}</section>}
 
