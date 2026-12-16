@@ -1329,6 +1329,13 @@ COMMIT;
 `);
   assert.equal(gradeBandList.split("\n").at(-1), "A:90.00:100.00",
     "School grading bands can be configured and read by academic staff");
+  const publishedGradeSnapshot = runPsql(`
+SELECT coalesce(grade_code_snapshot,'<none>') || ':' || grade_snapshot_recorded::text
+FROM public.school_assessment_scores
+WHERE school_id='${schoolA}' AND assessment_id='${assessmentId}' AND student_id='${studentA}';
+`);
+  assert.equal(publishedGradeSnapshot.split("\\n").at(-1), "A:true",
+    "Changing a grading band after publication must not rewrite the grade already awarded");
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
