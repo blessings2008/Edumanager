@@ -157,9 +157,9 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const canManage = selectedSchool?.role === "school_owner" || selectedSchool?.role === "school_admin";
   const canManageMembers = permissions.includes("users:manage");
   const canReadStudents = permissions.includes("students:read");
-  const canReadAttendance = permissions.includes("attendance:read") && canReadAcademics;
   const canWriteStudents = permissions.includes("students:write");
   const canReadAcademics = permissions.includes("academics:read");
+  const canReadAttendance = permissions.includes("attendance:read") && canReadAcademics;
   const canWriteAcademics = permissions.includes("academics:write");
   const canReadNotices = permissions.includes("notices:read");
   const canWriteNotices = permissions.includes("notices:write");
