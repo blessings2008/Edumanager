@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import type { FormEvent } from "react";
 import { RefreshCw, ShieldCheck, ReceiptText, Plus, CheckCircle2 } from "lucide-react";
 import "./platform-billing.css";
 
@@ -81,6 +82,8 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
 
   const load = useCallback(async () => {
     setLoading(true); setError("");
+    if (mode === "school") setSchoolData(null);
+    else { setPlans([]); setSchools([]); }
     try {
       if (mode === "school") {
         if (!schoolId) throw new Error("Select a school to view its subscription.");
@@ -104,7 +107,7 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
 
   useEffect(() => { void load(); }, [load, refreshKey]);
 
-  async function createPlan(event: React.FormEvent<HTMLFormElement>) {
+  async function createPlan(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setError(""); setNotice("");
     try {
       const created = await request<{ id: string }>("/api/v1/platform/subscription-plans", accessToken, {
@@ -120,7 +123,7 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
     } finally { setSaving(false); }
   }
 
-  async function createVersion(event: React.FormEvent<HTMLFormElement>) {
+  async function createVersion(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setSaving(true); setError(""); setNotice("");
     try {
       const entitlements = JSON.parse(entitlementsText) as unknown;
