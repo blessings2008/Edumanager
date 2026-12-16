@@ -14,6 +14,9 @@ const foundation = await readFile(
 const accessMigration = await readFile(
   new URL("../../../supabase/migrations/20261216140000_platform_subscription_access_rpcs.sql", import.meta.url), "utf8",
 );
+const planAdminMigration = await readFile(
+  new URL("../../../supabase/migrations/20261216150000_platform_subscription_plan_admin.sql", import.meta.url), "utf8",
+);
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl, "A disposable PostgreSQL database URL is required.");
@@ -79,6 +82,7 @@ INSERT INTO private.platform_founders VALUES
  ('20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','active');
 `);
   runPsql(accessMigration);
+  runPsql(planAdminMigration);
 
   const planId = runPsql(`
 INSERT INTO private.platform_subscription_plans(code,display_name,status)
@@ -134,4 +138,77 @@ SELECT public.platform_admin_list_subscription_plans(
 );
 `, true);
   assert.match(nonFounderDenied, /Founder authorization required/i);
+
+  const draftPlan = runPsql(`
+SET ROLE service_role;
+SET request.jwt.claims='{"role":"service_role"}';
+SELECT public.platform_admin_create_subscription_plan(
+ '20000000-0000-4000-8000-000000000001',
+ '50000000-0000-4000-8000-000000000001',
+ 'growth','Growth',null
+)->>'status';
+`);
+  assert.equal(draftPlan, "draft");
+
+  const replayedPlan = runPsql(`
+SET ROLE service_role;
+SET request.jwt.claims='{"role":"service_role"}';
+SELECT public.platform_admin_create_subscription_plan(
+ '20000000-0000-4000-8000-000000000001',
+ '50000000-0000-4000-8000-000000000001',
+ 'ignored','Ignored',null
+)->>'code';
+`);
+  assert.equal(replayedPlan, "growth", "Reusing a request ID returns the original result rather than creating a second plan.");
+
+  const draftVersionId = runPsql(`
+SET ROLE service_role;
+SET request.jwt.claims='{"role":"service_role"}';
+SELECT public.platform_admin_create_subscription_plan_version(
+ '20000000-0000-4000-8000-000000000001',
+ '50000000-0000-4000-8000-000000000002',
+ (SELECT id FROM private.platform_subscription_plans WHERE code='growth'),
+ 'MWK',null,'monthly','{}'::jsonb,'{}'::jsonb
+)->>'id';
+`);
+
+  const unpricedActivation = runPsql(`
+SET ROLE service_role;
+SET request.jwt.claims='{"role":"service_role"}';
+SELECT public.platform_admin_activate_subscription_plan_version(
+ '20000000-0000-4000-8000-000000000001',
+ '50000000-0000-4000-8000-000000000003',
+ '${draftVersionId}',now()
+);
+`, true);
+  assert.match(unpricedActivation, /explicitly configured price/i);
+
+  const pricedVersion = runPsql(`
+SET ROLE service_role;
+SET request.jwt.claims='{"role":"service_role"}';
+SELECT public.platform_admin_create_subscription_plan_version(
+ '20000000-0000-4000-8000-000000000001',
+ '50000000-0000-4000-8000-000000000004',
+ (SELECT id FROM private.platform_subscription_plans WHERE code='growth'),
+ 'MWK',12500,'annual','{"reports":true}'::jsonb,'{"students":500}'::jsonb
+)->>'id';
+`);
+  const activation = runPsql(`
+SET ROLE service_role;
+SET request.jwt.claims='{"role":"service_role"}';
+SELECT public.platform_admin_activate_subscription_plan_version(
+ '20000000-0000-4000-8000-000000000001',
+ '50000000-0000-4000-8000-000000000005',
+ '${pricedVersion}',timestamptz '2027-01-01 00:00:00+02'
+)->>'status';
+`);
+  assert.equal(activation, "active");
+
+  const versions = runPsql(`
+SELECT string_agg(status,',' ORDER BY version)
+FROM private.platform_subscription_plan_versions pv
+JOIN private.platform_subscription_plans p ON p.id=pv.plan_id
+WHERE p.code='growth';
+`);
+  assert.equal(versions, "draft,active");
 });
