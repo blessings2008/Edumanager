@@ -22,6 +22,17 @@ export type ParentPinSetter = (input: { studentIdNumber: string; activationHash:
 export type SchoolPlatformSubscriptionReader = (input: { schoolId: string; accessToken: string }) => Promise<unknown>;
 export type PlatformSubscriptionPlansReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
 export type PlatformSchoolSubscriptionsReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
+export type PlatformSubscriptionPlanCreator = (input: {
+  actorAuthUserId: string; requestId: string; code: string; displayName: string; description?: string;
+}) => Promise<unknown>;
+export type PlatformSubscriptionPlanVersionCreator = (input: {
+  actorAuthUserId: string; requestId: string; planId: string; currency: string;
+  amount: number | null; billingInterval: "monthly" | "termly" | "annual";
+  entitlements: Record<string, unknown>; limits: Record<string, unknown>;
+}) => Promise<unknown>;
+export type PlatformSubscriptionPlanVersionActivator = (input: {
+  actorAuthUserId: string; requestId: string; planVersionId: string; effectiveFrom: string;
+}) => Promise<unknown>;
 
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
@@ -49,6 +60,9 @@ export interface ApiDependencies {
   readSchoolPlatformSubscription?: SchoolPlatformSubscriptionReader;
   listPlatformSubscriptionPlans?: PlatformSubscriptionPlansReader;
   listPlatformSchoolSubscriptions?: PlatformSchoolSubscriptionsReader;
+  createPlatformSubscriptionPlan?: PlatformSubscriptionPlanCreator;
+  createPlatformSubscriptionPlanVersion?: PlatformSubscriptionPlanVersionCreator;
+  activatePlatformSubscriptionPlanVersion?: PlatformSubscriptionPlanVersionActivator;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -146,6 +160,95 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       reply.code(403).send({ error: "Forbidden", message: "You do not have permission to read school records." });
     }
   };
+
+  const platformUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const platformBillingIntervals = ["monthly", "termly", "annual"] as const;
+
+  app.post("/api/v1/platform/subscription-plans", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const body = request.body;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    if (!isRecord(body) || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
+      || typeof body.code !== "string" || !/^[a-z0-9][a-z0-9_-]{1,47}$/.test(body.code)
+      || typeof body.displayName !== "string" || body.displayName.trim().length < 2 || body.displayName.trim().length > 100
+      || (body.description !== undefined && body.description !== null && typeof body.description !== "string")) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid request ID, plan code and display name." });
+    }
+    const creator = dependencies.createPlatformSubscriptionPlan;
+    if (!creator) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing administration is not configured." });
+    try {
+      const data = await creator({
+        actorAuthUserId: principal.authUserId, requestId: body.requestId,
+        code: body.code, displayName: body.displayName.trim(),
+        ...(typeof body.description === "string" && body.description.trim() ? { description: body.description.trim() } : {}),
+      });
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription plan creation failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Plan creation failed. Retry with the same request ID." });
+    }
+  });
+
+  app.post("/api/v1/platform/subscription-plans/:planId/versions", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const { planId } = request.params as { planId?: unknown };
+    const body = request.body;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    if (typeof planId !== "string" || !platformUuid.test(planId) || !isRecord(body)
+      || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
+      || typeof body.currency !== "string" || !/^[A-Za-z]{3}$/.test(body.currency)
+      || (body.amount !== null && (typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount < 0))
+      || typeof body.billingInterval !== "string" || !platformBillingIntervals.includes(body.billingInterval as typeof platformBillingIntervals[number])
+      || (body.entitlements !== undefined && !isRecord(body.entitlements))
+      || (body.limits !== undefined && !isRecord(body.limits))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid currency, optional price, billing interval and object-based entitlements and limits." });
+    }
+    const creator = dependencies.createPlatformSubscriptionPlanVersion;
+    if (!creator) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing administration is not configured." });
+    try {
+      const data = await creator({
+        actorAuthUserId: principal.authUserId, requestId: body.requestId, planId,
+        currency: body.currency.toUpperCase(), amount: body.amount as number | null,
+        billingInterval: body.billingInterval as typeof platformBillingIntervals[number],
+        entitlements: isRecord(body.entitlements) ? body.entitlements : {},
+        limits: isRecord(body.limits) ? body.limits : {},
+      });
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription plan version creation failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Plan version creation failed. Retry with the same request ID." });
+    }
+  });
+
+  app.post("/api/v1/platform/subscription-plan-versions/:versionId/activate", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const { versionId } = request.params as { versionId?: unknown };
+    const body = request.body;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    if (typeof versionId !== "string" || !platformUuid.test(versionId) || !isRecord(body)
+      || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
+      || typeof body.effectiveFrom !== "string" || !Number.isFinite(Date.parse(body.effectiveFrom))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid request ID and effective date." });
+    }
+    const activator = dependencies.activatePlatformSubscriptionPlanVersion;
+    if (!activator) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing administration is not configured." });
+    try {
+      const data = await activator({
+        actorAuthUserId: principal.authUserId, requestId: body.requestId,
+        planVersionId: versionId, effectiveFrom: body.effectiveFrom,
+      });
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription plan activation failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Plan activation failed. Retry with the same request ID." });
+    }
+  });
 
   app.get("/api/v1/platform/subscription-plans", { preHandler: requireAuthentication }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
