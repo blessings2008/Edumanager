@@ -1,0 +1,127 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import { buildApp, type ApiDependencies } from "../src/app.js";
+
+const config = {
+  port: 4000,
+  host: "127.0.0.1",
+  webOrigins: ["http://localhost:5173"],
+  trustedProxies: [],
+};
+const userId = "10000000-0000-4000-8000-000000000001";
+const authUserId = "20000000-0000-4000-8000-000000000001";
+const schoolId = "30000000-0000-4000-8000-000000000001";
+const membershipId = "40000000-0000-4000-8000-000000000001";
+
+function tenantDependencies(role = "school_admin", overrides: Partial<ApiDependencies> = {}): ApiDependencies {
+  return {
+    authenticateRequest: async () => ({
+      userId, authUserId, userStatus: "active", accessToken: "valid.subscription.access.token",
+    }),
+    resolveTenantContext: async (input) => ({
+      userId: input.authenticatedUserId,
+      schoolId: input.requestedSchoolId,
+      membershipId,
+      role,
+    }),
+    ...overrides,
+  };
+}
+
+test("school subscription endpoint returns only the authenticated tenant's admin-visible subscription", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, tenantDependencies("school_owner", {
+    readSchoolPlatformSubscription: async (input) => {
+      calls.push(input);
+      return { subscription: { status: "active" }, invoices: [] };
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/schools/${schoolId}/subscription`,
+      headers: { authorization: "Bearer valid.subscription.access.token" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(response.json().data, { subscription: { status: "active" }, invoices: [] });
+    assert.deepEqual(calls, [{
+      schoolId,
+      accessToken: "valid.subscription.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("school subscription endpoint denies non-administrator members before reading", async () => {
+  let readerCalled = false;
+  const app = buildApp(config, false, tenantDependencies("teacher", {
+    readSchoolPlatformSubscription: async () => {
+      readerCalled = true;
+      return {};
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/schools/${schoolId}/subscription`,
+      headers: { authorization: "Bearer valid.subscription.access.token" },
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(readerCalled, false);
+  } finally {
+    await app.close();
+  }
+});
+
+test("platform subscription plan administration forwards verified Auth identity for database Founder verification", async () => {
+  const calls: string[] = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, authUserId, userStatus: "active" }),
+    listPlatformSubscriptionPlans: async (input) => {
+      calls.push(input.actorAuthUserId);
+      return [{ code: "starter", status: "draft", versions: [] }];
+    },
+  });
+  try {
+    const response = await app.inject({ method: "GET", url: "/api/v1/platform/subscription-plans" });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(response.json().data, [{ code: "starter", status: "draft", versions: [] }]);
+    assert.deepEqual(calls, [authUserId]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("platform subscription administration rejects users without a verified Auth subject", async () => {
+  let readerCalled = false;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, userStatus: "active" }),
+    listPlatformSubscriptionPlans: async () => {
+      readerCalled = true;
+      return [];
+    },
+  });
+  try {
+    const response = await app.inject({ method: "GET", url: "/api/v1/platform/subscription-plans" });
+    assert.equal(response.statusCode, 403);
+    assert.equal(readerCalled, false);
+  } finally {
+    await app.close();
+  }
+});
+
+test("platform subscription administration fails closed when its trusted adapter is unavailable", async () => {
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, authUserId, userStatus: "active" }),
+  });
+  try {
+    const response = await app.inject({ method: "GET", url: "/api/v1/platform/subscriptions" });
+    assert.equal(response.statusCode, 503);
+    assert.equal(response.headers["cache-control"], "no-store");
+  } finally {
+    await app.close();
+  }
+});
