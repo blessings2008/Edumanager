@@ -70,7 +70,7 @@ describe("RPC authorization test database safety", () => {
   it("rejects a URL without a database name", () => {
     assert.throws(
       () => assertDisposableTestDatabaseUrl("postgresql://postgres:postgres@localhost:5432/"),
-      /database .*missing//
+      /Refusing to run destructive RPC authorization setup/
     );
   });
 });
