@@ -1753,14 +1753,24 @@ COMMIT;
 SELECT has_table_privilege('authenticated','public.school_staff_compensation','SELECT')::text || ':' ||
   has_table_privilege('authenticated','public.school_staff_pay_items','SELECT')::text || ':' ||
   has_table_privilege('authenticated','public.school_payroll_runs','SELECT')::text || ':' ||
-  has_table_privilege('authenticated','public.school_payroll_run_lines','SELECT')::text || ':' ||
-  (to_regclass('public.payroll_statutory_rules') IS NULL)::text || ':' ||
-  (NOT EXISTS(SELECT 1 FROM information_schema.columns
-    WHERE table_schema='public' AND table_name='school_staff_pay_items' AND column_name='taxable'))::text || ':' ||
-  (to_regprocedure('private.calculate_malawi_monthly_paye(numeric,date)') IS NULL)::text;
+  has_table_privilege('authenticated','public.school_payroll_run_lines','SELECT')::text;
 `);
-  assert.equal(payrollTableGrants.split("\n").at(-1),"false:false:false:false:true:true:true",
-    "Payroll tables remain inaccessible and automatic tax calculation metadata is absent");
+  assert.equal(payrollTableGrants.split("\n").at(-1),"false:false:false:false",
+    "Browser roles must use finance RPCs rather than direct payroll-table reads");
+
+  const payrollTaxMetadata = runPsql(`
+SELECT (to_regclass('public.payroll_statutory_rules') IS NULL)::text || ':' ||
+  (NOT EXISTS(SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public' AND table_name='school_staff_pay_items' AND column_name='taxable'))::text;
+`);
+  assert.equal(payrollTaxMetadata.split("\n").at(-1),"true:true",
+    "Automatic tax rules and per-item taxable metadata are removed");
+
+  const legacyPayeFunction = runPsql(`
+SELECT (to_regprocedure('private.calculate_malawi_monthly_paye(numeric,date)') IS NULL)::text;
+`);
+  assert.equal(legacyPayeFunction.split("\n").at(-1),"true",
+    "The legacy automatic PAYE calculator is no longer installed");
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
