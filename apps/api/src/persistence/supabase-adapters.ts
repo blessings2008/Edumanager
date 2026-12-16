@@ -714,3 +714,63 @@ export function createPlatformSubscriptionPlansReader(config: SupabaseAdapterCon
 export function createPlatformSchoolSubscriptionsReader(config: SupabaseAdapterConfig) {
   return createPlatformAdminRpc(config, "platform_admin_list_school_subscriptions");
 }
+
+
+function createPlatformAdminCommand(config: SupabaseAdapterConfig, rpcName: string) {
+  if (!config.secretKey) throw new Error("SUPABASE_SECRET_KEY is required for platform billing administration.");
+  const fetcher = config.fetcher ?? fetch;
+  return async (actorAuthUserId: string, args: Record<string, unknown>): Promise<unknown> => {
+    if (!isUuid(actorAuthUserId)) {
+      throw Object.assign(new Error("Founder authorization required."), { statusCode: 403 });
+    }
+    const response = await fetcher(new URL(`/rest/v1/rpc/${rpcName}`, config.url), {
+      method: "POST",
+      headers: {
+        apikey: config.secretKey!,
+        Authorization: `Bearer ${config.secretKey!}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ p_actor_auth_user_id: actorAuthUserId, ...args }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw Object.assign(new Error("Founder authorization was denied."), { statusCode: response.status });
+      }
+      throw new Error("Platform subscription administration request failed.");
+    }
+    return await response.json() as unknown;
+  };
+}
+
+export function createPlatformSubscriptionPlanCreator(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_create_subscription_plan");
+  return (input: { actorAuthUserId: string; requestId: string; code: string; displayName: string; description?: string }) =>
+    command(input.actorAuthUserId, {
+      p_request_id: input.requestId, p_code: input.code,
+      p_display_name: input.displayName, p_description: input.description ?? null,
+    });
+}
+
+export function createPlatformSubscriptionPlanVersionCreator(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_create_subscription_plan_version");
+  return (input: {
+    actorAuthUserId: string; requestId: string; planId: string; currency: string;
+    amount: number | null; billingInterval: "monthly" | "termly" | "annual";
+    entitlements: Record<string, unknown>; limits: Record<string, unknown>;
+  }) => command(input.actorAuthUserId, {
+    p_request_id: input.requestId, p_plan_id: input.planId, p_currency: input.currency,
+    p_amount: input.amount, p_billing_interval: input.billingInterval,
+    p_entitlements: input.entitlements, p_limits: input.limits,
+  });
+}
+
+export function createPlatformSubscriptionPlanVersionActivator(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_activate_subscription_plan_version");
+  return (input: { actorAuthUserId: string; requestId: string; planVersionId: string; effectiveFrom: string }) =>
+    command(input.actorAuthUserId, {
+      p_request_id: input.requestId, p_plan_version_id: input.planVersionId,
+      p_effective_from: input.effectiveFrom,
+    });
+}
