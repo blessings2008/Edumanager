@@ -1,0 +1,88 @@
+.school-reports-workspace { display: grid; gap: 18px; }
+.school-reports-card { min-width: 0; }
+.school-reports-filters {
+  display: grid;
+  grid-template-columns: minmax(220px, 1fr);
+  gap: 12px;
+  margin-top: 18px;
+}
+.school-reports-attendance-filters {
+  grid-template-columns: minmax(200px, 1.4fr) repeat(2, minmax(150px, 1fr)) auto;
+  align-items: end;
+}
+.school-reports-filters label {
+  display: grid;
+  gap: 7px;
+  color: var(--text-secondary, #748094);
+  font-size: 12px;
+  font-weight: 600;
+}
+.school-reports-filters select,
+.school-reports-filters input {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  border: 1px solid var(--border-subtle, #dfe5ed);
+  border-radius: 10px;
+  background: var(--surface-input, #fff);
+  color: var(--text-primary, #172033);
+  padding: 10px 11px;
+  font: inherit;
+  font-size: 13px;
+}
+.school-reports-summary {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  margin: 18px 0;
+}
+.school-reports-summary > div {
+  display: grid;
+  gap: 6px;
+  padding: 13px;
+  border: 1px solid var(--border-subtle, #e7ebf1);
+  border-radius: 12px;
+}
+.school-reports-summary small {
+  color: var(--text-secondary, #748094);
+  font-size: 10px;
+  font-weight: 700;
+  letter-spacing: .05em;
+}
+.school-reports-summary strong { color: var(--text-primary, #172033); font-size: 19px; }
+.school-reports-table { min-width: 600px; }
+.school-reports-table td strong { color: var(--text-primary, #172033); }
+.school-reports-attendance-results { margin-top: 18px; }
+.school-reports-attendance-breakdown {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 0 0 16px;
+}
+.school-reports-attendance-breakdown span {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 10px;
+  border: 1px solid var(--border-subtle, #e7ebf1);
+  border-radius: 999px;
+  color: var(--text-secondary, #748094);
+  font-size: 11px;
+}
+.school-reports-attendance-breakdown strong { color: var(--text-primary, #172033); }
+.school-reports-note {
+  margin: 0;
+  color: var(--text-secondary, #748094);
+  font-size: 12px;
+  line-height: 1.6;
+}
+@media (max-width: 860px) {
+  .school-reports-attendance-filters { grid-template-columns: 1fr 1fr; }
+  .school-reports-attendance-filters label:first-child { grid-column: 1 / -1; }
+}
+@media (max-width: 560px) {
+  .school-reports-attendance-filters { grid-template-columns: 1fr; }
+  .school-reports-attendance-filters label:first-child { grid-column: auto; }
+  .school-reports-summary { gap: 8px; }
+  .school-reports-summary > div { padding: 10px; }
+}
