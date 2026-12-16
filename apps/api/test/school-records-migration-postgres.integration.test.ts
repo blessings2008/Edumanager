@@ -45,6 +45,9 @@ const attendanceMigration = await readFile(
 const attendanceReportingMigration = await readFile(
   new URL("../../../supabase/migrations/20261207100000_attendance_reporting.sql", import.meta.url), "utf8",
 );
+const attendanceReportsSubmittedOnlyMigration = await readFile(
+  new URL("../../../supabase/migrations/20261216180000_attendance_reports_submitted_only.sql", import.meta.url), "utf8",
+);
 const attendanceParentAlertsMigration = await readFile(
   new URL("../../../supabase/migrations/20261209150000_attendance_parent_absence_alerts.sql", import.meta.url), "utf8",
 );
@@ -224,6 +227,7 @@ GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authentica
   runPsql(financeFeeSetupMigration);
   runPsql(attendanceMigration);
   runPsql(attendanceReportingMigration);
+  runPsql(attendanceReportsSubmittedOnlyMigration);
   runPsql(attendanceParentAlertsMigration);
   runPsql(staffAttendanceMigration);
   runPsql(schoolNoticesMigration);
@@ -550,6 +554,52 @@ WHERE school_id='${schoolA}' AND attendance_record_id IN (
 `);
   assert.equal(submittedRegisterAlertCount.split("\n").at(-1),"1",
     "Submitting a previously saved draft must queue one parent alert");
+
+  runPsql(`
+INSERT INTO public.attendance_sessions (
+  school_id,class_id,academic_year_id,attendance_date,status,marked_by
+) VALUES (
+  '${schoolA}','${classA}','${yearA}','2026-05-06','draft','${userA}'
+);
+INSERT INTO public.attendance_records (school_id,session_id,student_id,status,marked_by)
+SELECT '${schoolA}',id,'${studentA}','present','${userA}'
+FROM public.attendance_sessions
+WHERE school_id='${schoolA}' AND class_id='${classA}' AND attendance_date='2026-05-06';
+`);
+  const submittedAttendanceReport = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT count(*)::text || ':' || sum(total_students)::text || ':' ||
+  sum(absent_count)::text || ':' || sum(present_count)::text
+FROM public.get_student_attendance_report(
+  '${schoolA}','${classA}','2026-05-01','2026-05-31'
+);
+COMMIT;
+`);
+  assert.equal(submittedAttendanceReport.split("\n").at(-1),"2:2:2:0",
+    "Attendance reports include submitted registers only and exclude saved drafts");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+DO $test$
+DECLARE failure_message text;
+BEGIN
+  BEGIN
+    PERFORM * FROM public.get_student_attendance_report(
+      '${schoolA}','${classA}','2026-05-01','2026-05-31'
+    );
+    RAISE EXCEPTION 'cross-school attendance report access was unexpectedly allowed';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
+    IF failure_message NOT ILIKE '%permission%' THEN RAISE; END IF;
+  END;
+END
+$test$;
+COMMIT;
+`);
 const visibleParentAlerts = runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
