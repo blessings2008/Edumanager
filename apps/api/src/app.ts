@@ -172,7 +172,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (!isRecord(body) || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
       || typeof body.code !== "string" || !/^[a-z0-9][a-z0-9_-]{1,47}$/.test(body.code)
       || typeof body.displayName !== "string" || body.displayName.trim().length < 2 || body.displayName.trim().length > 100
-      || (body.description !== undefined && body.description !== null && typeof body.description !== "string")) {
+      || (body.description !== undefined && body.description !== null && (typeof body.description !== "string" || body.description.length > 1000))) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid request ID, plan code and display name." });
     }
     const creator = dependencies.createPlatformSubscriptionPlan;
@@ -200,7 +200,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (typeof planId !== "string" || !platformUuid.test(planId) || !isRecord(body)
       || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
       || typeof body.currency !== "string" || !/^[A-Za-z]{3}$/.test(body.currency)
-      || (body.amount !== null && (typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount < 0))
+      || (body.amount !== null && (typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount < 0 || body.amount > 999999999999.99 || Math.round(body.amount * 100) !== body.amount * 100))
       || typeof body.billingInterval !== "string" || !platformBillingIntervals.includes(body.billingInterval as typeof platformBillingIntervals[number])
       || (body.entitlements !== undefined && !isRecord(body.entitlements))
       || (body.limits !== undefined && !isRecord(body.limits))) {
@@ -232,7 +232,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
     if (typeof versionId !== "string" || !platformUuid.test(versionId) || !isRecord(body)
       || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
-      || typeof body.effectiveFrom !== "string" || !Number.isFinite(Date.parse(body.effectiveFrom))) {
+      || typeof body.effectiveFrom !== "string" || !/^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(body.effectiveFrom) || !Number.isFinite(Date.parse(body.effectiveFrom))) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid request ID and effective date." });
     }
     const activator = dependencies.activatePlatformSubscriptionPlanVersion;
