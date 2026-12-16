@@ -20,6 +20,7 @@ import AcademicSubjects from "./AcademicSubjects";
 import StaffManagement from "./StaffManagement";
 import PayrollManagement from "./PayrollManagement";
 import Assessments from "./Assessments";
+import AcademicReports from "./AcademicReports";
 import OverviewDashboard from "./OverviewDashboard";
 import { getOverviewPlan, scopedValue, sectionScope, type Scoped } from "./overviewModel";
 
@@ -34,7 +35,7 @@ type SchoolClass = { id: string; name: string; level_code: string | null; stream
 type Student = { id: string; student_id_number: string; admission_number: string; first_name: string; last_name: string; other_names: string | null; date_of_birth: string | null; admission_date: string; status: string };
 type ClassEnrolment = { id: string; student_id: string; class_id: string; academic_year_id: string; status: string };
 type WorkspaceData = { years: AcademicYear[]; terms: AcademicTerm[]; classes: SchoolClass[]; students: Student[]; enrolments: ClassEnrolment[] };
-type Page = "Overview" | "Students" | "Attendance" | "Academics" | "Classes" | "Transfers" | "Schedules" | "Invitations" | "People & access" | "Finance" | "Notices" | "Settings" | "Subjects" | "Staff" | "Payroll" | "Assessments";
+type Page = "Overview" | "Students" | "Attendance" | "Academics" | "Classes" | "Transfers" | "Schedules" | "Invitations" | "People & access" | "Finance" | "Notices" | "Settings" | "Subjects" | "Staff" | "Payroll" | "Assessments" | "Academic reports";
 type LoadState = { status: "loading" } | { status: "ready"; data: WorkspaceData } | { status: "error"; message: string };
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
@@ -53,6 +54,7 @@ const nav = [
   { label: "Academics" as Page, icon: BookOpen, group: "ACADEMICS" },
   { label: "Subjects" as Page, icon: BookOpen, group: "ACADEMICS" },
   { label: "Assessments" as Page, icon: ClipboardList, group: "ACADEMICS" },
+  { label: "Academic reports" as Page, icon: FileBarChart, group: "ACADEMICS" },
   { label: "Classes" as Page, icon: Layers3, group: "ACADEMICS" },
   { label: "Invitations" as Page, icon: Mail, group: "ACCOUNT" },
   { label: "People & access" as Page, icon: Users, group: "ADMINISTRATION" },
@@ -176,7 +178,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
     || (label === "Transfers" && canManage && canReadStudents && canWriteStudents)
     || (label === "Students" && canReadStudents)
     || (label === "Attendance" && permissions.includes("attendance:read") && canReadAcademics)
-    || (["Schedules", "Academics", "Classes", "Subjects", "Assessments"].includes(label) && canReadAcademics));
+    || (["Schedules", "Academics", "Classes", "Subjects", "Assessments", "Academic reports"].includes(label) && canReadAcademics));
   const activeYear = state.status === "ready" ? state.data.years.find((year) => year.status === "active") : undefined;
   const setupComplete = !canReadAcademics || Boolean(state.status === "ready" && activeYear && state.data.classes.some((item) => item.status === "active" && item.academic_year_id === activeYear.id));
 
@@ -470,7 +472,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
               </button>
             </form>
           </section>}
-          <section className="workspace-page-heading"><div><span className="workspace-eyebrow">SCHOOL WORKSPACE</span><h1>{page === "Overview" ? `Welcome to ${selectedSchool?.name ?? "your school"}` : page}</h1><p>{page === "Overview" ? "A clear view of your school's academic records and activity."  : page === "Students" ? "Manage student profiles and admission records." : page === "Attendance" ? "Manage student and staff attendance, review reports and prepare parent absence alerts." : page === "Finance" ? "Create fee invoices, record payments and monitor outstanding balances." : page === "Academics" ? "Set up academic years and terms for your school." : page === "Transfers" ? "Verify student identities and manage school-to-school transfer requests." : page === "Schedules" ? "Create and manage uniquely numbered school timetables and schedule entries." : page === "People & access" ? "Manage school members, invitations, roles and access privileges." : page === "Notices" ? "Create, publish and manage school announcements." : page === "Settings" ? "Manage official school details and protected configuration." : page === "Subjects" ? "Manage the school subject catalogue and assign subjects to classes." : page === "Staff" ? "Manage staff profiles and leave requests." : page === "Payroll" ? "Manage confidential staff compensation, payroll runs and payslips." : page === "Assessments" ? "Create assessments, enter marks and publish school results." : page === "Invitations" ? "Invite people to your school and review pending invitations." : "Organise classes, streams and capacity."}</p></div>{setupComplete && ((page === "Students" && canWriteStudents && canReadAcademics) || (["Academics", "Classes"].includes(page) && canWriteAcademics)) && <button className="workspace-primary" onClick={() => setModal(page === "Students" ? "student" : page === "Academics" ? "year" : "class")}><Plus size={17} />{page === "Students" ? "Register student" : page === "Academics" ? "Add academic year" : "Add class"}</button>}</section>
+          <section className="workspace-page-heading"><div><span className="workspace-eyebrow">SCHOOL WORKSPACE</span><h1>{page === "Overview" ? `Welcome to ${selectedSchool?.name ?? "your school"}` : page}</h1><p>{page === "Overview" ? "A clear view of your school's academic records and activity."  : page === "Students" ? "Manage student profiles and admission records." : page === "Attendance" ? "Manage student and staff attendance, review reports and prepare parent absence alerts." : page === "Finance" ? "Create fee invoices, record payments and monitor outstanding balances." : page === "Academics" ? "Set up academic years and terms for your school." : page === "Transfers" ? "Verify student identities and manage school-to-school transfer requests." : page === "Schedules" ? "Create and manage uniquely numbered school timetables and schedule entries." : page === "People & access" ? "Manage school members, invitations, roles and access privileges." : page === "Notices" ? "Create, publish and manage school announcements." : page === "Settings" ? "Manage official school details and protected configuration." : page === "Subjects" ? "Manage the school subject catalogue and assign subjects to classes." : page === "Staff" ? "Manage staff profiles and leave requests." : page === "Payroll" ? "Manage confidential staff compensation, payroll runs and payslips." : page === "Assessments" ? "Create assessments, enter marks and publish school results." : page === "Academic reports" ? "Review and export consolidated transcripts of published student assessment results." : page === "Invitations" ? "Invite people to your school and review pending invitations." : "Organise classes, streams and capacity."}</p></div>{setupComplete && ((page === "Students" && canWriteStudents && canReadAcademics) || (["Academics", "Classes"].includes(page) && canWriteAcademics)) && <button className="workspace-primary" onClick={() => setModal(page === "Students" ? "student" : page === "Academics" ? "year" : "class")}><Plus size={17} />{page === "Students" ? "Register student" : page === "Academics" ? "Add academic year" : "Add class"}</button>}</section>
           {page === "Invitations" && <SchoolInvitations session={session} />}
           {page === "People & access" && canManageMembers && <SchoolInvitations session={session} schoolId={selectedSchoolId} canManage={canManageMembers} />}
 
@@ -507,6 +509,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
 
           {data && page === "Subjects" && <AcademicSubjects schoolId={selectedSchoolId} years={data.years} classes={data.classes} canWrite={canWriteAcademics} onNotify={setNotice} />}
           {data && page === "Assessments" && <Assessments schoolId={selectedSchoolId} years={data.years} terms={data.terms} classes={data.classes} canWrite={canWriteAcademics} canManage={canManageMembers} onNotify={setNotice} />}
+           {data && page === "Academic reports" && <AcademicReports schoolId={selectedSchoolId} students={data.students} years={data.years} terms={data.terms} canRead={canReadAcademics} />}
 
           {data && setupComplete && page === "Classes" && <section className="workspace-card"><div className="workspace-card-heading"><div><h2>Classes & streams</h2><p>{data.classes.length} classes configured</p></div>{canWriteAcademics && <button className="workspace-primary compact" disabled={!data.years.length} onClick={() => setModal("class")}><Plus size={15} /> Add class</button>}</div>{data.classes.length ? <div className="workspace-class-grid">{data.classes.map((schoolClass) => <article key={schoolClass.id}><span className="class-icon"><School size={19} /></span><strong>{schoolClass.name}</strong><small>{[schoolClass.level_code, schoolClass.stream].filter(Boolean).join(" · ") || "No stream specified"}</small><div><span>{schoolClass.capacity === null ? "Capacity not set" : `Capacity: ${schoolClass.capacity}`}</span><span className={`record-status status-${schoolClass.status}`}>{schoolClass.status}</span></div></article>)}</div> : <EmptyState title="No classes configured" detail="Create an academic year first, then add the classes your school uses." action={canWriteAcademics && data.years.length ? () => setModal("class") : undefined} actionLabel="Add class" />}</section>}
 
