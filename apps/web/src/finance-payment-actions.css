@@ -1,0 +1,90 @@
+.finance-payment-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.finance-reverse-action {
+  color: #a33b36 !important;
+  border-color: #edc7c2 !important;
+}
+.finance-receipt-heading {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 18px;
+  padding: 22px 0;
+  border-bottom: 1px solid var(--border-subtle, #e7ebf1);
+}
+.finance-receipt-heading > div { display: grid; gap: 5px; }
+.finance-receipt-heading > div > span {
+  color: var(--text-secondary, #64748b);
+  font-size: 10px;
+  font-weight: 800;
+  letter-spacing: .18em;
+}
+.finance-receipt-heading h2 {
+  margin: 0;
+  color: var(--text-primary, #172033);
+  font-size: 19px;
+  letter-spacing: .03em;
+}
+.finance-receipt-heading small { color: var(--text-secondary, #64748b); font-size: 12px; }
+.finance-receipt-heading > strong {
+  padding: 6px 10px;
+  border-radius: 999px;
+  font-size: 10px;
+  letter-spacing: .08em;
+}
+.finance-receipt-confirmed { color: #176b51; background: #e8f6ee; }
+.finance-receipt-reversed { color: #a33b36; background: #fff1ef; }
+.finance-receipt-facts {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 14px;
+  padding: 20px 0;
+}
+.finance-receipt-facts > div { display: grid; gap: 5px; min-width: 0; }
+.finance-receipt-facts small { color: var(--text-secondary, #748094); font-size: 11px; }
+.finance-receipt-facts strong { color: var(--text-primary, #172033); font-size: 13px; overflow-wrap: anywhere; text-transform: capitalize; }
+.finance-receipt-allocation { margin-top: 8px; }
+.finance-receipt-allocation h3 { margin: 0 0 10px; font-size: 14px; color: var(--text-primary, #172033); }
+.finance-receipt-note,
+.finance-receipt-footer {
+  margin: 14px 0 0;
+  color: var(--text-secondary, #64748b);
+  font-size: 12px;
+  line-height: 1.6;
+}
+.finance-receipt-footer { padding-top: 12px; border-top: 1px dashed var(--border-subtle, #dfe5ed); }
+.finance-reversal-form .finance-message { margin-bottom: 14px; }
+@media (max-width: 620px) {
+  .finance-receipt-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  .finance-receipt-heading h2 { font-size: 16px; }
+}
+@media print {
+  body * { visibility: hidden !important; }
+  .finance-receipt-print,
+  .finance-receipt-print * { visibility: visible !important; }
+  .finance-receipt-print {
+    position: absolute !important;
+    inset: 0 !important;
+    width: 100% !important;
+    margin: 0 !important;
+    padding: 24px !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    background: #fff !important;
+    color: #111 !important;
+  }
+  .finance-receipt-actions { display: none !important; }
+  .finance-receipt-print .workspace-table-wrap { overflow: visible !important; }
+  .finance-receipt-print table { width: 100% !important; }
+  .finance-receipt-print th,
+  .finance-receipt-print td,
+  .finance-receipt-print strong,
+  .finance-receipt-print p,
+  .finance-receipt-print h2,
+  .finance-receipt-print h3,
+  .finance-receipt-print small { color: #111 !important; }
+}
