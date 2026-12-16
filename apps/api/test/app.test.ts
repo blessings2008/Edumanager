@@ -1177,6 +1177,46 @@ test("GET finance invoices reads only the requested tenant and requires finance:
   }
 });
 
+test("GET finance payments reads the resolved school's register and requires finance:read", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:read"], {
+    readFinancePayments: async (input: unknown) => {
+      calls.push(input);
+      return [{ id: "a7000000-0000-4000-8000-000000000007", receipt_number: "EDU-2026-00000001", status: "confirmed" }];
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/schools/${financeSchoolId}/finance/payments?limit=25&offset=10`,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.equal(response.json().data[0].receipt_number, "EDU-2026-00000001");
+    assert.deepEqual(calls, [{
+      schoolId: financeSchoolId, limit: 25, offset: 10, accessToken: "valid.finance.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("GET finance payments denies users without finance:read before persistence", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, financeDependencies(["students:read"], {
+    readFinancePayments: async () => { calls += 1; return []; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${financeSchoolId}/finance/payments`,
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(calls, 0);
+  } finally {
+    await app.close();
+  }
+});
+
 test("GET finance invoices denies users without finance:read before persistence", async () => {
   let calls = 0;
   const app = buildApp(config, false, financeDependencies(["students:read"], {
