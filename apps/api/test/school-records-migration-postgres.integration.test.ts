@@ -1020,7 +1020,7 @@ WHERE school_id='${schoolA}' AND paid_at::date BETWEEN '2026-01-01' AND '2026-12
 `);
   assert.equal(feeCollectionReportTotals.split("\n").at(-1),sourceFeeCollectionTotals.split("\n").at(-1),
     "Fee collection report totals must reconcile to the underlying payment ledger");
-  assert.match(feeCollectionReportTotals.split("\n").at(-1), /:1:1234\.00$/,
+  assert.match(feeCollectionReportTotals.split("\n").at(-1) ?? "", /:1:1234\.00$/,
     "Reversed receipts must be reported separately and excluded from confirmed collections");
 
   runPsql(`
