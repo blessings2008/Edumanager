@@ -2059,10 +2059,11 @@ WHERE payment_id='74000000-0000-4000-8000-000000000001';
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authFinanceReader}',true);
-SELECT status || ':' || reversal_reason
-FROM jsonb_to_record(public.get_fee_payment_receipt(
+SELECT (public.get_fee_payment_receipt(
   '${schoolA}','74000000-0000-4000-8000-000000000001'
-)) AS receipt(status text,reversal_reason text);
+)->>'status') || ':' || (public.get_fee_payment_receipt(
+  '${schoolA}','74000000-0000-4000-8000-000000000001'
+)->>'reversalReason');
 COMMIT;
 `);
   assert.equal(reversedReceipt.split("\n").at(-1), "reversed:Duplicate receipt entered in error",
