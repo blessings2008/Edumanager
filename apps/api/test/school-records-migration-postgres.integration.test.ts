@@ -1340,7 +1340,7 @@ WHERE school_id='${schoolA}' AND assessment_id='${assessmentId}' AND student_id=
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
-SELECT public.save_school_grade_band('${schoolA}',null,'B','Very good',75,85,2,'Overlaps A');
+SELECT public.save_school_grade_band('${schoolA}',null,'B','Very good',95,98,2,'Overlaps A');
 COMMIT;
 `, true);
 
