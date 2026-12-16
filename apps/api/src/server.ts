@@ -23,6 +23,9 @@ import {
   createSupabaseFinanceAdjustmentReader,
   createSupabaseFinanceAdjustmentCreator,
   createSupabaseFinanceAdjustmentReviewer,
+  createSchoolPlatformSubscriptionReader,
+  createPlatformSubscriptionPlansReader,
+  createPlatformSchoolSubscriptionsReader,
 } from "./persistence/supabase-adapters.js";
 
 const config = readConfig();
@@ -54,6 +57,11 @@ const app = buildApp(config, true, supabase ? {
   readFinanceAdjustments: createSupabaseFinanceAdjustmentReader(supabase),
   createFinanceAdjustment: createSupabaseFinanceAdjustmentCreator(supabase),
   reviewFinanceAdjustment: createSupabaseFinanceAdjustmentReviewer(supabase),
+  readSchoolPlatformSubscription: createSchoolPlatformSubscriptionReader(supabase),
+  ...(supabase.secretKey ? {
+    listPlatformSubscriptionPlans: createPlatformSubscriptionPlansReader(supabase),
+    listPlatformSchoolSubscriptions: createPlatformSchoolSubscriptionsReader(supabase),
+  } : {}),
   ...(supabase.secretKey ? {
     verifyParentAccess: createSupabaseParentAccessVerifier(supabase),
     readParentPortalSession: createSupabaseParentPortalSessionReader(supabase),
