@@ -9,7 +9,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer } from "./persistence/supabase-adapters.js";
+import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
@@ -36,6 +36,7 @@ export interface ApiDependencies {
   createFinanceInvoiceDraft?: FinanceInvoiceDraftCreator;
   issueFinanceInvoice?: FinanceInvoiceIssuer;
   recordFinancePayment?: FinancePaymentRecorder;
+  readFinancePayments?: FinancePaymentReader;
   readFinanceCatalog?: FinanceCatalogReader;
   createFinanceCategory?: FinanceCategoryCreator;
   createFinanceStructure?: FinanceStructureCreator;
@@ -637,6 +638,29 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
   });
 
+
+  app.get("/api/v1/schools/:schoolId/finance/payments", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:read")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to view fee payments." });
+    }
+    const page = parseSchoolRecordPage(request.query);
+    if (!page) return reply.code(400).send({ error: "Bad Request", message: "Pagination must use limit 1–100 and offset 0–1000000." });
+    const reader = dependencies.readFinancePayments;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee payment access is not configured." });
+    try {
+      const rows = await reader({ schoolId: context.schoolId, ...page, accessToken });
+      if (!Array.isArray(rows)) throw new Error("Invalid payment response");
+      return { data: rows, pagination: page };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance payment reader failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Fee payments are temporarily unavailable." });
+    }
+  });
 
   app.get("/api/v1/schools/:schoolId/finance/adjustments", {
     preHandler: [requireAuthentication, requireTenantContext],
