@@ -177,13 +177,18 @@ SELECT public.platform_admin_create_subscription_plan_version(
 )->>'id';
 `);
 
+  const activationFunctionExists = runPsql(`
+SELECT to_regprocedure('public.platform_admin_activate_subscription_plan_version(uuid,uuid,uuid,timestamptz)') IS NOT NULL;
+`);
+  assert.equal(activationFunctionExists, "t", "The plan activation RPC must be installed by the plan administration migration.");
+
   const unpricedActivation = runPsql(`
 SET ROLE service_role;
 SET request.jwt.claims='{"role":"service_role"}';
 SELECT public.platform_admin_activate_subscription_plan_version(
- '20000000-0000-4000-8000-000000000001',
- '50000000-0000-4000-8000-000000000003',
- '${draftVersionId}',now()
+ '20000000-0000-4000-8000-000000000001'::uuid,
+ '50000000-0000-4000-8000-000000000003'::uuid,
+ '${draftVersionId}'::uuid,now()::timestamptz
 );
 `, true);
   assert.match(unpricedActivation, /explicitly configured price/i);
@@ -202,9 +207,9 @@ SELECT public.platform_admin_create_subscription_plan_version(
 SET ROLE service_role;
 SET request.jwt.claims='{"role":"service_role"}';
 SELECT public.platform_admin_activate_subscription_plan_version(
- '20000000-0000-4000-8000-000000000001',
- '50000000-0000-4000-8000-000000000005',
- '${pricedVersion}',timestamptz '2027-01-01 00:00:00+02'
+ '20000000-0000-4000-8000-000000000001'::uuid,
+ '50000000-0000-4000-8000-000000000005'::uuid,
+ '${pricedVersion}'::uuid,timestamptz '2027-01-01 00:00:00+02'
 )->>'status';
 `);
   assert.equal(activation, "active");
