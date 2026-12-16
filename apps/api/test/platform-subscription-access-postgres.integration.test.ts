@@ -121,11 +121,16 @@ SELECT public.get_my_school_platform_subscription('40000000-0000-4000-8000-00000
 `, true);
   assert.match(crossSchoolRead, /Active school membership required/i);
 
+  const adminListFunctionExists = runPsql(`
+SELECT to_regprocedure('public.platform_admin_list_subscription_plans(uuid)') IS NOT NULL;
+`);
+  assert.equal(adminListFunctionExists, "t", "The Founder plan-list RPC must be installed by the access migration.");
+
   const founderPlanList = runPsql(`
 SET ROLE service_role;
 SET request.jwt.claims='{"role":"service_role"}';
 SELECT jsonb_array_length(public.platform_admin_list_subscription_plans(
- '20000000-0000-4000-8000-000000000001'
+ '20000000-0000-4000-8000-000000000001'::uuid
 ));
 `);
   assert.equal(founderPlanList, "1");
@@ -134,7 +139,7 @@ SELECT jsonb_array_length(public.platform_admin_list_subscription_plans(
 SET ROLE service_role;
 SET request.jwt.claims='{"role":"service_role"}';
 SELECT public.platform_admin_list_subscription_plans(
- '20000000-0000-4000-8000-000000000002'
+ '20000000-0000-4000-8000-000000000002'::uuid
 );
 `, true);
   assert.match(nonFounderDenied, /Founder authorization required/i);
