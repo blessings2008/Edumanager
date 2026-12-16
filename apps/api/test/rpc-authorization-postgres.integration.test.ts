@@ -24,6 +24,56 @@ const skipReason = databaseUrl
   ? false
   : "Set EDUMANAGER_RPC_AUTHORIZATION_TEST_DATABASE_URL to run disposable PostgreSQL RPC authorization tests.";
 
+/**
+ * The setup below drops and recreates schemas. Validate the URL's database name before
+ * opening a connection or executing any SQL so a misconfigured environment cannot target
+ * an ordinary application database.
+ */
+function assertDisposableTestDatabaseUrl(value: string): string {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error("Refusing to run destructive RPC authorization setup: the test database URL is invalid.");
+  }
+
+  const databaseName = decodeURIComponent(parsed.pathname.replace(/^\\/+/, ""));
+  if (
+    (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") ||
+    !databaseName.endsWith("_test")
+  ) {
+    throw new Error(
+      `Refusing to run destructive RPC authorization setup against database "${databaseName || "(missing)"}". ` +
+      "EDUMANAGER_RPC_AUTHORIZATION_TEST_DATABASE_URL must point to a dedicated database whose name ends in _test."
+    );
+  }
+
+  return databaseName;
+}
+
+describe("RPC authorization test database safety", () => {
+  it("accepts a dedicated PostgreSQL database ending in _test", () => {
+    assert.equal(
+      assertDisposableTestDatabaseUrl("postgresql://postgres:postgres@localhost:5432/edumanager_rpc_authorization_test"),
+      "edumanager_rpc_authorization_test"
+    );
+  });
+
+  it("rejects an ordinary application database before destructive setup", () => {
+    assert.throws(
+      () => assertDisposableTestDatabaseUrl("postgresql://postgres:postgres@localhost:5432/edumanager"),
+      /must point to a dedicated database whose name ends in _test/
+    );
+  });
+
+  it("rejects a URL without a database name", () => {
+    assert.throws(
+      () => assertDisposableTestDatabaseUrl("postgresql://postgres:postgres@localhost:5432/"),
+      /database "\\(missing\\)"/
+    );
+  });
+});
+
 const migrationsDir = fileURLToPath(new URL("../../../supabase/migrations/", import.meta.url));
 const migrationFiles = readdirSync(migrationsDir).filter((name) => name.endsWith(".sql")).sort();
 
@@ -221,6 +271,8 @@ const sorted = (...values: string[]) => [...values].sort().join(",");
 describe("RPC authorization on a real PostgreSQL database (production migrations applied unmodified)", { skip: skipReason, timeout: 300_000 }, () => {
   before(() => {
     assert.ok(databaseUrl);
+    // This must remain the first operation in setup: all following SQL is destructive.
+    assertDisposableTestDatabaseUrl(databaseUrl);
     runPsql(SUPABASE_STANDINS);
     // All production migrations, in order, in one psql session. The founder identity a provisioning
     // migration points at is seeded just before it (production already has it).
