@@ -2002,7 +2002,7 @@ SELECT public.get_fee_payment_receipt(
 )->>'receiptNumber';
 COMMIT;
 `);
-  assert.equal(receiptVisibleToFinanceReader.split("\\n").at(-1), "PARENT-RCP-001",
+  assert.equal(receiptVisibleToFinanceReader.split("\n").at(-1), "PARENT-RCP-001",
     "A finance reader can retrieve the detailed receipt through the permission-checked RPC");
 
   const receiptAllocations = runPsql(`
@@ -2014,7 +2014,7 @@ SELECT jsonb_array_length(public.get_fee_payment_receipt(
 )->'allocations')::text;
 COMMIT;
 `);
-  assert.equal(receiptAllocations.split("\\n").at(-1), "1",
+  assert.equal(receiptAllocations.split("\n").at(-1), "1",
     "Receipt details include the invoice allocation and student association");
 
   runPsql(`
@@ -2037,7 +2037,7 @@ SELECT public.reverse_fee_payment(
 )->>'status';
 COMMIT;
 `);
-  assert.equal(reversedPayment.split("\\n").at(-1), "reversed",
+  assert.equal(reversedPayment.split("\n").at(-1), "reversed",
     "An authorised finance writer can reverse a confirmed receipt with a reason");
 
   const reversedBalance = runPsql(`
@@ -2045,14 +2045,14 @@ SELECT paid_total::text || ':' || outstanding_balance::text
 FROM public.student_invoice_balances
 WHERE invoice_id='71000000-0000-4000-8000-000000000001';
 `);
-  assert.equal(reversedBalance.split("\\n").at(-1), "0.00:95000.00",
+  assert.equal(reversedBalance.split("\n").at(-1), "0.00:95000.00",
     "Reversing a receipt removes its confirmed allocation from the derived invoice balance");
 
   const preservedAllocation = runPsql(`
 SELECT count(*)::text FROM public.fee_payment_allocations
 WHERE payment_id='74000000-0000-4000-8000-000000000001';
 `);
-  assert.equal(preservedAllocation.split("\\n").at(-1), "1",
+  assert.equal(preservedAllocation.split("\n").at(-1), "1",
     "Reversal preserves the original payment allocation for the audit trail");
 
   const reversedReceipt = runPsql(`
@@ -2065,7 +2065,7 @@ FROM jsonb_to_record(public.get_fee_payment_receipt(
 )) AS receipt(status text,reversal_reason text);
 COMMIT;
 `);
-  assert.equal(reversedReceipt.split("\\n").at(-1), "reversed:Duplicate receipt entered in error",
+  assert.equal(reversedReceipt.split("\n").at(-1), "reversed:Duplicate receipt entered in error",
     "The original receipt remains retrievable with its reversal reason");
 
   const reversalAudit = runPsql(`
@@ -2075,7 +2075,7 @@ WHERE school_id='${schoolA}' AND action='finance.fee_payment.reversed'
   AND entity_id='74000000-0000-4000-8000-000000000001'
   AND actor_user_id='${userA}';
 `);
-  assert.equal(reversalAudit.split("\\n").at(-1), "1",
+  assert.equal(reversalAudit.split("\n").at(-1), "1",
     "Every reversal writes an audit event identifying the actor and payment");
 
   runPsql(`
