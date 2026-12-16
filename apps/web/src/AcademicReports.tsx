@@ -102,7 +102,7 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
     downloadExcelReport({
       fileName: `academic-transcript-${selectedStudent.student_id_number || selectedStudent.admission_number}`,
       title: "Student academic transcript",
-      subtitle: `${displayStudent(selectedStudent)} · ${selectedStudent.student_id_number} · ${schoolId}`,
+      subtitle: `${displayStudent(selectedStudent)} · ${selectedStudent.student_id_number}`,
       sheets: [{
         name: "Published results",
         headers: ["Academic year", "Term", "Class", "Subject code", "Subject", "Assessment", "Type", "Date", "Result status", "Marks", "Total marks", "Percentage", "Grade", "Teacher remarks", "Published at"],
@@ -136,7 +136,7 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
       </div>
       {selectedStudent && <div className="academic-reports-student"><div><small>STUDENT</small><strong>{displayStudent(selectedStudent)}</strong></div><div><small>STUDENT ID</small><strong>{selectedStudent.student_id_number}</strong></div><div><small>ADMISSION NUMBER</small><strong>{selectedStudent.admission_number}</strong></div><div><small>STATUS</small><strong>{selectedStudent.status}</strong></div></div>}
     </section>
-    {error && <div className="finance-message finance-error"><AlertCircle size={16}/>{error}</div>}
+    {error && <div className="workspace-error"><AlertCircle size={16}/>{error}</div>}
     {studentId && <section className="workspace-card academic-reports-card">
       <div className="academic-reports-summary">
         <div><small>Published assessments</small><strong>{rows.length}</strong></div>
