@@ -39,6 +39,9 @@ const financeWriteRpcOnlyMigration = await readFile(
 const financeFeeSetupMigration = await readFile(
   new URL("../../../supabase/migrations/20261209090000_finance_fee_setup_rpcs.sql", import.meta.url), "utf8",
 );
+const feeCollectionReportingMigration = await readFile(
+  new URL("../../../supabase/migrations/20261216190000_fee_collection_reporting.sql", import.meta.url), "utf8",
+);
 const attendanceMigration = await readFile(
   new URL("../../../supabase/migrations/20261206150000_student_attendance_management.sql", import.meta.url), "utf8",
 );
@@ -225,6 +228,7 @@ GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authentica
   runPsql(financeInvoiceDraftMigration);
   runPsql(financeWriteRpcOnlyMigration);
   runPsql(financeFeeSetupMigration);
+  runPsql(feeCollectionReportingMigration);
   runPsql(attendanceMigration);
   runPsql(attendanceReportingMigration);
   runPsql(attendanceReportsSubmittedOnlyMigration);
@@ -982,6 +986,63 @@ SELECT has_function_privilege('authenticated', 'private.parent_finance_snapshot(
 `);
   assert.equal(helperExposure.split("\n").at(-1), "f",
     "The internal parent fee snapshot must not be directly callable by browser roles");
+
+  runPsql(`
+INSERT INTO public.fee_payments(
+  school_id,receipt_number,amount,currency_code,payment_method,status,payer_name,
+  paid_at,recorded_by,reversed_by,reversed_at,reversal_reason
+) VALUES (
+  '${schoolA}','EDU-2026-00999999',1234,'MWK','cash','reversed','Report test payer',
+  '2026-05-15 10:00:00+02','${userA}','${userA}','2026-05-16 10:00:00+02','Report test reversal'
+);
+`);
+
+  const feeCollectionReportTotals = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authFinanceReader}',true);
+SELECT coalesce(sum(confirmed_count),0)::text || ':' ||
+  coalesce(sum(confirmed_amount),0)::text || ':' ||
+  coalesce(sum(reversed_count),0)::text || ':' ||
+  coalesce(sum(reversed_amount),0)::text
+FROM public.get_school_fee_collection_report(
+  '${schoolA}','2026-01-01','2026-12-31'
+);
+COMMIT;
+`);
+  const sourceFeeCollectionTotals = runPsql(`
+SELECT count(*) FILTER (WHERE status='confirmed')::text || ':' ||
+  coalesce(sum(amount) FILTER (WHERE status='confirmed'),0)::text || ':' ||
+  count(*) FILTER (WHERE status='reversed')::text || ':' ||
+  coalesce(sum(amount) FILTER (WHERE status='reversed'),0)::text
+FROM public.fee_payments
+WHERE school_id='${schoolA}' AND paid_at::date BETWEEN '2026-01-01' AND '2026-12-31';
+`);
+  assert.equal(feeCollectionReportTotals.split("\n").at(-1),sourceFeeCollectionTotals.split("\n").at(-1),
+    "Fee collection report totals must reconcile to the underlying payment ledger");
+  assert.match(feeCollectionReportTotals.split("\n").at(-1), /:1:1234\.00$/,
+    "Reversed receipts must be reported separately and excluded from confirmed collections");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+DO $test$
+DECLARE failure_message text;
+BEGIN
+  BEGIN
+    PERFORM * FROM public.get_school_fee_collection_report(
+      '${schoolA}','2026-01-01','2026-12-31'
+    );
+    RAISE EXCEPTION 'cross-school fee report access was unexpectedly allowed';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
+    IF failure_message NOT ILIKE '%permission%' THEN RAISE; END IF;
+  END;
+END
+$test$;
+COMMIT;
+`);
 
   runPsql(`
 BEGIN;
