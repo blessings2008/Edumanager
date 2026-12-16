@@ -1,0 +1,184 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { AlertCircle, Download, FileSpreadsheet, LoaderCircle } from "lucide-react";
+import { supabase } from "./supabase";
+import { downloadExcelReport } from "./excel-export";
+import "./school-reports.css";
+
+type SchoolClass = { id: string; name: string; stream: string | null; status: string };
+type Student = { id: string; status: string };
+type ClassEnrolment = { student_id: string; class_id: string; academic_year_id: string; status: string };
+type AcademicYear = { id: string; name: string; status: string };
+type AttendanceReportRow = {
+  attendance_date: string; session_status: string; total_students: number;
+  present_count: number; absent_count: number; late_count: number; excused_count: number;
+  last_updated: string | null;
+};
+
+function localDateValue(date: Date) {
+  return `${date.getFullYear()}-${String(date.getMonth()+1).padStart(2,"0")}-${String(date.getDate()).padStart(2,"0")}`;
+}
+function dateLabel(value: string) {
+  const date = new Date(`${value}T12:00:00`);
+  return Number.isNaN(date.getTime()) ? value : new Intl.DateTimeFormat("en-MW", { dateStyle: "medium" }).format(date);
+}
+function isAttendanceRow(value: unknown): value is AttendanceReportRow {
+  return typeof value === "object" && value !== null
+    && typeof (value as AttendanceReportRow).attendance_date === "string"
+    && typeof (value as AttendanceReportRow).session_status === "string"
+    && typeof (value as AttendanceReportRow).total_students === "number"
+    && typeof (value as AttendanceReportRow).present_count === "number"
+    && typeof (value as AttendanceReportRow).absent_count === "number"
+    && typeof (value as AttendanceReportRow).late_count === "number"
+    && typeof (value as AttendanceReportRow).excused_count === "number";
+}
+
+export default function SchoolReports({ schoolId, classes, students, enrolments, years, canReadStudents, canReadAttendance }: {
+  schoolId: string; classes: SchoolClass[]; students: Student[]; enrolments: ClassEnrolment[]; years: AcademicYear[];
+  canReadStudents: boolean; canReadAttendance: boolean;
+}) {
+  const activeYear = years.find(year => year.status === "active") ?? null;
+  const [enrolmentYearId, setEnrolmentYearId] = useState(activeYear?.id ?? "");
+  const [attendanceClassId, setAttendanceClassId] = useState("");
+  const today = useMemo(() => localDateValue(new Date()), []);
+  const monthAgo = useMemo(() => {
+    const date = new Date(); date.setDate(date.getDate()-29); return localDateValue(date);
+  }, []);
+  const [fromDate, setFromDate] = useState(monthAgo);
+  const [toDate, setToDate] = useState(today);
+  const [attendanceRows, setAttendanceRows] = useState<AttendanceReportRow[]>([]);
+  const [attendanceLoading, setAttendanceLoading] = useState(false);
+  const [attendanceError, setAttendanceError] = useState("");
+  const [attendanceLoaded, setAttendanceLoaded] = useState(false);
+  const attendanceRequestVersion = useRef(0);
+
+  const activeStudents = useMemo(() => new Set(students.filter(student => student.status === "active").map(student => student.id)), [students]);
+  const filteredEnrolments = useMemo(() => enrolments.filter(enrolment =>
+    enrolment.status === "active"
+    && (!enrolmentYearId || enrolment.academic_year_id === enrolmentYearId)
+    && activeStudents.has(enrolment.student_id)
+  ), [enrolments, enrolmentYearId, activeStudents]);
+  const enrolmentRows = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const enrolment of filteredEnrolments) counts.set(enrolment.class_id, (counts.get(enrolment.class_id) ?? 0) + 1);
+    return classes
+      .map(item => ({ ...item, enrolmentCount: counts.get(item.id) ?? 0 }))
+      .filter(item => item.enrolmentCount > 0)
+      .sort((a,b) => a.name.localeCompare(b.name) || (a.stream ?? "").localeCompare(b.stream ?? ""));
+  }, [classes, filteredEnrolments]);
+
+  const loadAttendance = useCallback(async () => {
+    const version = ++attendanceRequestVersion.current;
+    setAttendanceError("");
+    if (!attendanceClassId) {
+      setAttendanceRows([]); setAttendanceLoaded(false); setAttendanceLoading(false);
+      return;
+    }
+    if (!supabase) {
+      setAttendanceError("Attendance reporting is unavailable."); setAttendanceRows([]); setAttendanceLoading(false);
+      return;
+    }
+    if (!fromDate || !toDate || fromDate > toDate) {
+      setAttendanceError("Choose a valid attendance date range."); setAttendanceRows([]); setAttendanceLoading(false);
+      return;
+    }
+    const days = Math.floor((new Date(`${toDate}T00:00:00`).getTime()-new Date(`${fromDate}T00:00:00`).getTime())/86400000);
+    if (days > 365) {
+      setAttendanceError("Attendance reports can cover up to 366 days."); setAttendanceRows([]); setAttendanceLoading(false);
+      return;
+    }
+    setAttendanceLoading(true); setAttendanceRows([]);
+    const { data, error } = await supabase.rpc("get_student_attendance_report", {
+      p_school_id: schoolId, p_class_id: attendanceClassId, p_from_date: fromDate, p_to_date: toDate,
+    });
+    if (version !== attendanceRequestVersion.current) return;
+    if (error) {
+      setAttendanceError("The attendance report could not be loaded. Check your attendance-report permission and try again.");
+      setAttendanceRows([]);
+    } else if (!Array.isArray(data) || !data.every(isAttendanceRow)) {
+      setAttendanceError("EduManager received an incomplete attendance report.");
+      setAttendanceRows([]);
+    } else {
+      setAttendanceRows(data as AttendanceReportRow[]);
+      setAttendanceLoaded(true);
+    }
+    setAttendanceLoading(false);
+  }, [schoolId, attendanceClassId, fromDate, toDate]);
+
+  useEffect(() => () => { attendanceRequestVersion.current += 1; }, [loadAttendance]);
+
+  const present = attendanceRows.reduce((sum,row) => sum + row.present_count, 0);
+  const absent = attendanceRows.reduce((sum,row) => sum + row.absent_count, 0);
+  const late = attendanceRows.reduce((sum,row) => sum + row.late_count, 0);
+  const excused = attendanceRows.reduce((sum,row) => sum + row.excused_count, 0);
+  const recorded = present + absent + late + excused;
+  const presentShare = recorded ? (present / recorded) * 100 : 0;
+
+  function exportEnrolments() {
+    if (!canReadStudents || !enrolmentRows.length) return;
+    downloadExcelReport({
+      fileName: "school-enrolment-summary",
+      title: "School enrolment summary",
+      subtitle: enrolmentYearId ? years.find(year => year.id === enrolmentYearId)?.name ?? "Selected academic year" : "All academic years",
+      sheets: [{
+        name: "Enrolment by class",
+        headers: ["Class", "Stream", "Active enrolments"],
+        rows: enrolmentRows.map(item => [item.name, item.stream ?? "", item.enrolmentCount]),
+        widths: [28, 18, 20],
+      }],
+    });
+  }
+
+  function exportAttendance() {
+    if (!attendanceRows.length) return;
+    const selectedClass = classes.find(item => item.id === attendanceClassId);
+    downloadExcelReport({
+      fileName: "student-attendance-report",
+      title: "Student attendance report",
+      subtitle: `${selectedClass?.name ?? "Selected class"} · ${fromDate} to ${toDate}`,
+      sheets: [{
+        name: "Daily attendance",
+        headers: ["Date", "Session status", "Students recorded", "Present", "Absent", "Late", "Excused", "Last updated"],
+        rows: attendanceRows.map(row => [row.attendance_date, row.session_status, row.total_students, row.present_count, row.absent_count, row.late_count, row.excused_count, row.last_updated ?? ""]),
+        widths: [16, 16, 18, 12, 12, 12, 12, 24],
+      }],
+    });
+  }
+
+  if (!canReadStudents && !canReadAttendance) {
+    return <section className="workspace-card"><div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>Reports are restricted</strong><p>Your account does not have permission to view school reports.</p></div></section>;
+  }
+
+  return <div className="school-reports-workspace">
+    {canReadStudents && <section className="workspace-card school-reports-card">
+      <div className="workspace-card-heading"><div><span className="workspace-eyebrow">ENROLMENT</span><h2>Enrolment summary</h2><p>Active student enrolments grouped by class for the selected academic year.</p></div><button className="workspace-secondary" onClick={exportEnrolments} disabled={!enrolmentRows.length}><Download size={14}/> Export Excel</button></div>
+      <div className="school-reports-filters"><label>Academic year<select value={enrolmentYearId} onChange={event => setEnrolmentYearId(event.target.value)}><option value="">All academic years</option>{years.map(year => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label></div>
+      <div className="school-reports-summary">
+        <div><small>Active enrolments</small><strong>{filteredEnrolments.length}</strong></div>
+        <div><small>Classes with enrolments</small><strong>{enrolmentRows.length}</strong></div>
+        <div><small>Active students represented</small><strong>{new Set(filteredEnrolments.map(item => item.student_id)).size}</strong></div>
+      </div>
+      {enrolmentRows.length ? <div className="workspace-table-wrap"><table className="school-reports-table"><thead><tr><th>CLASS</th><th>STREAM</th><th>ACTIVE ENROLMENTS</th></tr></thead><tbody>{enrolmentRows.map(item => <tr key={item.id}><td>{item.name}</td><td>{item.stream || "—"}</td><td><strong>{item.enrolmentCount}</strong></td></tr>)}</tbody></table></div> : <div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>No active enrolments found</strong><p>There are no active class enrolments for this academic year.</p></div>}
+    </section>}
+    {canReadAttendance && <section className="workspace-card school-reports-card">
+      <div className="workspace-card-heading"><div><span className="workspace-eyebrow">ATTENDANCE</span><h2>Student attendance report</h2><p>Daily attendance totals from submitted class registers. Draft registers are excluded.</p></div><button className="workspace-secondary" onClick={exportAttendance} disabled={!attendanceRows.length}><Download size={14}/> Export Excel</button></div>
+      <form className="school-reports-filters school-reports-attendance-filters" onSubmit={event => { event.preventDefault(); void loadAttendance(); }}>
+        <label>Class<select value={attendanceClassId} onChange={event => setAttendanceClassId(event.target.value)} required><option value="">Select a class</option>{classes.filter(item => item.status === "active").map(item => <option key={item.id} value={item.id}>{item.name}{item.stream ? ` · ${item.stream}` : ""}</option>)}</select></label>
+        <label>From date<input type="date" value={fromDate} max={toDate} onChange={event => setFromDate(event.target.value)} required/></label>
+        <label>To date<input type="date" value={toDate} min={fromDate} onChange={event => setToDate(event.target.value)} required/></label>
+        <button className="workspace-primary" type="submit" disabled={attendanceLoading || !attendanceClassId}>{attendanceLoading ? "Generating…" : "Generate report"}</button>
+      </form>
+      {attendanceError && <div className="workspace-error"><AlertCircle size={16}/>{attendanceError}</div>}
+      {attendanceLoading && <div className="workspace-loading"><LoaderCircle size={17}/> Generating attendance report…</div>}
+      {attendanceLoaded && !attendanceLoading && <div className="school-reports-attendance-results">
+        <div className="school-reports-summary">
+          <div><small>Submitted sessions</small><strong>{attendanceRows.length}</strong></div>
+          <div><small>Students recorded</small><strong>{recorded}</strong></div>
+          <div><small>Present share</small><strong>{presentShare.toFixed(1)}%</strong></div>
+        </div>
+        <div className="school-reports-attendance-breakdown"><span>Present <strong>{present}</strong></span><span>Absent <strong>{absent}</strong></span><span>Late <strong>{late}</strong></span><span>Excused <strong>{excused}</strong></span></div>
+        {attendanceRows.length ? <div className="workspace-table-wrap"><table className="school-reports-table"><thead><tr><th>DATE</th><th>SESSION</th><th>RECORDED</th><th>PRESENT</th><th>ABSENT</th><th>LATE</th><th>EXCUSED</th></tr></thead><tbody>{attendanceRows.map(row => <tr key={row.attendance_date}><td>{dateLabel(row.attendance_date)}</td><td>{row.session_status}</td><td>{row.total_students}</td><td>{row.present_count}</td><td>{row.absent_count}</td><td>{row.late_count}</td><td>{row.excused_count}</td></tr>)}</tbody></table></div> : <div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>No submitted registers found</strong><p>No attendance registers were submitted for the selected class and date range.</p></div>}
+      </div>}
+    </section>}
+    <p className="school-reports-note">These reports summarise recorded school data. The attendance "present share" is the proportion marked present; late and excused statuses are shown separately rather than silently counted as present.</p>
+  </div>;
+}
