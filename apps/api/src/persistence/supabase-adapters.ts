@@ -662,3 +662,55 @@ export function createFounderSchoolProvisioner(config: SupabaseAdapterConfig): F
     return await response.json() as unknown;
   };
 }
+
+
+/** School subscription reads run as the authenticated school member through RLS identity. */
+export function createSchoolPlatformSubscriptionReader(config: SupabaseAdapterConfig) {
+  const api = createDataApi(config);
+  return async (input: { schoolId: string; accessToken: string }): Promise<unknown> => {
+    if (!isUuid(input.schoolId) || input.accessToken.length < 20) {
+      throw Object.assign(new Error("A valid authenticated school context is required."), { statusCode: 403 });
+    }
+    return await api.request<unknown>("/rest/v1/rpc/get_my_school_platform_subscription", input.accessToken, {
+      method: "POST",
+      body: JSON.stringify({ p_school_id: input.schoolId }),
+    });
+  };
+}
+
+/** Platform administration RPCs use a server-only key; database Founder checks remain authoritative. */
+function createPlatformAdminRpc(config: SupabaseAdapterConfig, rpcName: string) {
+  if (!config.secretKey) throw new Error("SUPABASE_SECRET_KEY is required for platform billing administration.");
+  const fetcher = config.fetcher ?? fetch;
+  return async (actorAuthUserId: string): Promise<unknown> => {
+    if (!isUuid(actorAuthUserId)) {
+      throw Object.assign(new Error("Founder authorization required."), { statusCode: 403 });
+    }
+    const response = await fetcher(new URL(`/rest/v1/rpc/${rpcName}`, config.url), {
+      method: "POST",
+      headers: {
+        apikey: config.secretKey!,
+        Authorization: `Bearer ${config.secretKey!}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ p_actor_auth_user_id: actorAuthUserId }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw Object.assign(new Error("Founder authorization was denied."), { statusCode: response.status });
+      }
+      throw new Error("Platform subscription administration request failed.");
+    }
+    return await response.json() as unknown;
+  };
+}
+
+export function createPlatformSubscriptionPlansReader(config: SupabaseAdapterConfig) {
+  return createPlatformAdminRpc(config, "platform_admin_list_subscription_plans");
+}
+
+export function createPlatformSchoolSubscriptionsReader(config: SupabaseAdapterConfig) {
+  return createPlatformAdminRpc(config, "platform_admin_list_school_subscriptions");
+}
