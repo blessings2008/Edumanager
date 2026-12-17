@@ -9,9 +9,9 @@ const skipReason = databaseUrl
   : "Set EDUMANAGER_SUBSCRIPTION_INVOICE_TEST_DATABASE_URL to run platform invoice/payment integration tests.";
 
 const migrations = await Promise.all([
-  "20261216130000_platform_subscription_foundation.sql",
-  "20261216140000_platform_subscription_access_rpcs.sql",
-  "20261216150000_platform_subscription_plan_admin.sql",
+  "20261217072652_platform_subscription_foundation.sql",
+  "20261217072656_platform_subscription_access_rpcs.sql",
+  "20261217072701_platform_subscription_plan_admin.sql",
   "20261217100000_platform_subscription_assignment.sql",
   "20261217110000_platform_subscription_invoices_and_manual_payments.sql",
 ].map(name => readFile(new URL(`../../../supabase/migrations/${name}`, import.meta.url), "utf8")));
