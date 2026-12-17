@@ -61,24 +61,28 @@ The draft PR now contains:
 - Private schema for plans, immutable plan versions, school subscriptions, subscription invoices, payment evidence and lifecycle events.
 - A school-owner/admin-only subscription and invoice read RPC, with a matching authenticated API route.
 - Founder-only plan catalogue and school subscription overview RPCs.
-- Founder-only draft plan creation, draft version creation and explicit plan-version activation endpoints. All commands require request IDs and persist replay-safe results.
+- Founder-only draft plan creation, draft version creation, explicit plan-version activation and school subscription assignment endpoints. All mutations require request IDs and persist replay-safe results.
+- Subscription assignment requires an active priced plan version, a school, explicit start/period dates and an audit reason. The database rejects a second current subscription for the same school and records an immutable administrative event.
+- The Founder billing workspace can assign an active priced plan version to a school. Assignment does not issue an invoice or confirm payment.
 - A school Subscription page shows the school's current platform plan and subscription invoices to school owners/admins.
 - A Founder-only Platform billing workspace lists schools and subscriptions, creates draft plans and versions, and activates explicitly priced versions.
 - CI provisions a separate PostgreSQL database for subscription integration tests and pulls the PostgreSQL service from the public ECR mirror to avoid the observed Docker Hub registry failures.
 - Integration tests for schema permissions, school membership isolation, Founder checks, unpriced draft plans, activation constraints and idempotency.
 - API tests for school subscription visibility and Founder plan commands.
 
-Still not implemented: assigning subscriptions to schools, issuing platform invoices, confirming/reconciling subscription payments, school-facing UI, entitlement enforcement and lifecycle automation. No subscription has been assigned and no invoice/payment has been created.
+Implemented in the current draft branch: Founder-only invoice issuance for an active subscription's current period; invoice numbers and immutable issued line-item snapshots; explicit due date and tax amount inputs; and Founder-only manual payment confirmation with payment reference, received date, idempotency, partial-payment support and outstanding-balance checks. Invoice and payment evidence are append-only after issuance/recording. Founder invoice listing shows confirmed payment totals and outstanding balances.
+
+Still not implemented: entitlement enforcement and lifecycle automation. Manual payment confirmation records an operator-reviewed payment reference only; it does not move money or independently verify bank/mobile-money settlement. Tax is not calculated: the Founder must enter an explicit amount for each invoice. No plan prices or tax policy are approved by this code, no production migration has run, and no real invoice/payment has been created.
 
 ## Delivery sequence and acceptance gates
 
 1. **Schema and database tests:** plan versions, subscriptions, invoices, payment records and event log; foreign keys, uniqueness, immutable issued records, role denial and idempotency.
-2. **Founder administration API:** list schools/subscriptions and configure/activate plans. Assignment, renewal, invoice issuance, manual payment confirmation and lifecycle mutations remain gated on explicit billing policy and will be delivered separately. Test that non-founders are denied.
-3. **School subscription view:** current plan/status, renewal date, invoice history and payment instructions; read-only for school members.
+2. **Founder administration API:** plan configuration, assignment, invoice issuance and manual payment confirmation are implemented in draft branches. Renewal, lifecycle mutations and commercial policy remain separate gates.
+3. **School subscription view:** current plan/status and invoice history are read-only for school owners/admins.
 4. **Entitlement resolver:** one authoritative server-side decision path, separate from school member permissions; cross-school isolation tests.
-5. **Billing operations:** reconciliation, reminders, grace-period processing and suspension dry-run before any automatic enforcement.
+5. **Billing operations:** bank/provider reconciliation, reminders, grace-period processing and suspension dry-run before any automatic enforcement.
 6. **Provider adapter:** only after provider readiness and commercial/legal approval.
-7. **Production rollout:** migration review, backup/rollback plan, no school subscriptions or charges created without explicit Founder approval.
+7. **Production rollout:** migration review, backup/rollback plan, tax and invoice policy approval, and no school subscriptions or charges created without explicit Founder approval.
 
 ## Not included in this first implementation
 
