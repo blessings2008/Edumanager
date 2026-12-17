@@ -129,8 +129,8 @@ begin
   select * into target_version
   from private.platform_subscription_plan_versions
   where id=target_subscription.plan_version_id;
-  if not found or target_version.amount is null then
-    raise exception 'The assigned plan version has no configured price';
+  if not found or target_version.amount is null or target_version.amount <= 0 then
+    raise exception 'A positive configured plan price is required to issue an invoice';
   end if;
 
   select * into target_plan
