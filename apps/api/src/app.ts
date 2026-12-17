@@ -46,6 +46,7 @@ export type PlatformSubscriptionPaymentConfirmer = (input: {
   currency: string; paymentReference: string; receivedAt: string; reason: string;
 }) => Promise<unknown>;
 export type PlatformSubscriptionInvoicesReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
+export type SchoolEntitlementChecker = (input: { actorAuthUserId: string; schoolId: string; entitlementKey: string }) => Promise<unknown>;
 
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
@@ -80,6 +81,7 @@ export interface ApiDependencies {
   issuePlatformSubscriptionInvoice?: PlatformSubscriptionInvoiceIssuer;
   confirmPlatformSubscriptionPayment?: PlatformSubscriptionPaymentConfirmer;
   listPlatformSubscriptionInvoices?: PlatformSubscriptionInvoicesReader;
+  checkSchoolEntitlement?: SchoolEntitlementChecker;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -154,6 +156,57 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return;
     }
     request.tenantContext = context;
+  };
+
+  const requireSchoolEntitlement = (entitlementKey: string) => async (request: FastifyRequest, reply: FastifyReply) => {
+    const principal = request.authenticatedPrincipal;
+    const context = request.tenantContext;
+    if (!principal?.authUserId || !context) {
+      return reply.code(401).send({ error: "Unauthorized", message: "Authentication is required." });
+    }
+    const checker = dependencies.checkSchoolEntitlement;
+    if (!checker) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "Subscription access checks are not configured." });
+    }
+    try {
+      const result = await checker({
+        actorAuthUserId: principal.authUserId,
+        schoolId: context.schoolId,
+        entitlementKey,
+      });
+      if (!isRecord(result) || typeof result.allowed !== "boolean") {
+        throw new Error("Invalid subscription entitlement response");
+      }
+      if (!result.allowed) {
+        return reply.code(403).send({
+          error: "Forbidden",
+          message: "This capability is not included in the school's active EduManager subscription.",
+          code: "SUBSCRIPTION_ENTITLEMENT_REQUIRED",
+          entitlement: entitlementKey,
+        });
+      }
+    } catch (error) {
+      request.log.error({ err: error, schoolId: context.schoolId, entitlementKey }, "School subscription entitlement check failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Subscription access could not be verified." });
+    }
+  };
+
+  const schoolRecordEntitlements: Record<string, string> = {
+    "students": "students",
+    "academic-years": "academics",
+    "academic-terms": "academics",
+    "classes": "academics",
+    "student-guardians": "students",
+    "guardians": "students",
+    "enrolments": "academics",
+  };
+
+  const requireSchoolRecordEntitlement = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { resource } = request.params as { resource?: unknown };
+    if (typeof resource !== "string" || !schoolRecordEntitlements[resource]) {
+      return reply.code(404).send({ error: "Not Found", message: "The requested school-record resource does not exist." });
+    }
+    return requireSchoolEntitlement(schoolRecordEntitlements[resource])(request, reply);
   };
 
   const requireSchoolProfileRead = async (request: FastifyRequest, reply: FastifyReply) => {
@@ -421,7 +474,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.get("/api/v1/schools/:schoolId/subscription", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const principal = request.authenticatedPrincipal;
@@ -750,7 +803,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.get("/api/v1/schools/:schoolId/records/:resource", {
-    preHandler: [requireAuthentication, requireTenantContext, requireSchoolRecordsRead],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolRecordsRead, requireSchoolRecordEntitlement],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     const { resource: rawResource } = request.params as { resource?: unknown };
