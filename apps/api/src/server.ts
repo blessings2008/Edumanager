@@ -29,6 +29,7 @@ import {
   createPlatformSubscriptionPlanCreator,
   createPlatformSubscriptionPlanVersionCreator,
   createPlatformSubscriptionPlanVersionActivator,
+  createPlatformSchoolSubscriptionAssigner,
 } from "./persistence/supabase-adapters.js";
 
 const config = readConfig();
@@ -67,6 +68,7 @@ const app = buildApp(config, true, supabase ? {
     createPlatformSubscriptionPlan: createPlatformSubscriptionPlanCreator(supabase),
     createPlatformSubscriptionPlanVersion: createPlatformSubscriptionPlanVersionCreator(supabase),
     activatePlatformSubscriptionPlanVersion: createPlatformSubscriptionPlanVersionActivator(supabase),
+    assignPlatformSchoolSubscription: createPlatformSchoolSubscriptionAssigner(supabase),
   } : {}),
   ...(supabase.secretKey ? {
     verifyParentAccess: createSupabaseParentAccessVerifier(supabase),
