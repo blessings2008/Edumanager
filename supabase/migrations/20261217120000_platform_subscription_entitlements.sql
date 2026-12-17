@@ -270,3 +270,34 @@ revoke all on function public.platform_admin_set_subscription_enforcement(uuid,u
   from public,anon,authenticated;
 grant execute on function public.platform_admin_set_subscription_enforcement(uuid,uuid,boolean,text)
   to service_role;
+
+
+-- Browser/session-scoped wrapper derives identity from the verified Supabase JWT.
+-- It exposes only the caller's own entitlement decision; no caller-supplied actor ID.
+create or replace function public.platform_check_my_school_entitlement(
+  p_school_id uuid,
+  p_entitlement_key text
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = ''
+as $fn$
+declare
+  actor_auth_user_id uuid;
+begin
+  actor_auth_user_id := auth.uid();
+  if actor_auth_user_id is null then
+    raise exception 'An authenticated user is required';
+  end if;
+
+  return public.platform_check_school_entitlement(
+    actor_auth_user_id,p_school_id,p_entitlement_key
+  );
+end;
+$fn$;
+
+revoke all on function public.platform_check_my_school_entitlement(uuid,text)
+  from public,anon;
+grant execute on function public.platform_check_my_school_entitlement(uuid,text)
+  to authenticated;
