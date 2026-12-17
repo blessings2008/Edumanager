@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildApp, type ApiDependencies } from "../src/app.js";
+import { buildApp as buildApiApp, type ApiDependencies } from "../src/app.js";
 import { readConfig } from "../src/config.js";
 import { createTenantContextResolver, hasSchoolPermission } from "../../../packages/contracts/src/authorization.js";
 import { SCHOOL_ROLES, SCHOOL_STATUSES } from "../../../packages/contracts/src/identity.js";
@@ -18,6 +18,15 @@ const config = {
   trustedProxies: [],
   supabaseSecretKey: "sb_secret_test_parent_pin_pepper",
 };
+
+const buildApp = (
+  appConfig: typeof config,
+  logger: boolean | object = true,
+  dependencies: ApiDependencies = {},
+) => buildApiApp(appConfig, logger, {
+  checkSchoolEntitlement: async () => ({ allowed: true, enforcementEnabled: false, reason: "test_default" }),
+  ...dependencies,
+});
 
 test("GET /health returns a healthy API response", async () => {
   const app = buildApp(config, false);
