@@ -366,7 +366,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
       || !isMoneyAmount(body.amount) || typeof body.currency !== "string" || !/^[A-Z]{3}$/.test(body.currency)
       || typeof body.paymentReference !== "string" || body.paymentReference.trim().length < 1 || body.paymentReference.trim().length > 160
-      || !isIsoTimestamp(body.receivedAt)
+      || !isIsoTimestamp(body.receivedAt) || Date.parse(body.receivedAt) > Date.now()
       || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid invoice, positive amount, currency, payment reference, received date and audit reason." });
     }
