@@ -39,6 +39,9 @@ const financeWriteRpcOnlyMigration = await readFile(
 const financeFeeSetupMigration = await readFile(
   new URL("../../../supabase/migrations/20261209090000_finance_fee_setup_rpcs.sql", import.meta.url), "utf8",
 );
+const financePaymentActionsMigration = await readFile(
+  new URL("../../../supabase/migrations/20261216160000_fee_payment_receipts_and_reversals.sql", import.meta.url), "utf8",
+);
 const attendanceMigration = await readFile(
   new URL("../../../supabase/migrations/20261206150000_student_attendance_management.sql", import.meta.url), "utf8",
 );
@@ -219,6 +222,7 @@ GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authentica
   runPsql(financeInvoiceDraftMigration);
   runPsql(financeWriteRpcOnlyMigration);
   runPsql(financeFeeSetupMigration);
+  runPsql(financePaymentActionsMigration);
   runPsql(attendanceMigration);
   runPsql(attendanceReportingMigration);
   runPsql(attendanceParentAlertsMigration);
@@ -1986,6 +1990,112 @@ BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
 SELECT public.review_staff_leave_request('${schoolA}','${managerLeaveId}','approved',null);
+COMMIT;
+`, true);
+
+  const receiptVisibleToFinanceReader = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authFinanceReader}',true);
+SELECT public.get_fee_payment_receipt(
+  '${schoolA}','74000000-0000-4000-8000-000000000001'
+)->>'receiptNumber';
+COMMIT;
+`);
+  assert.equal(receiptVisibleToFinanceReader.split("\n").at(-1), "PARENT-RCP-001",
+    "A finance reader can retrieve the detailed receipt through the permission-checked RPC");
+
+  const receiptAllocations = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authFinanceReader}',true);
+SELECT jsonb_array_length(public.get_fee_payment_receipt(
+  '${schoolA}','74000000-0000-4000-8000-000000000001'
+)->'allocations')::text;
+COMMIT;
+`);
+  assert.equal(receiptAllocations.split("\n").at(-1), "1",
+    "Receipt details include the invoice allocation and student association");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT public.get_fee_payment_receipt(
+  '${schoolA}','74000000-0000-4000-8000-000000000001'
+);
+COMMIT;
+`, true);
+
+  const reversedPayment = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.reverse_fee_payment(
+  '${schoolA}','74000000-0000-4000-8000-000000000001',
+  'Duplicate receipt entered in error'
+)->>'status';
+COMMIT;
+`);
+  assert.equal(reversedPayment.split("\n").at(-1), "reversed",
+    "An authorised finance writer can reverse a confirmed receipt with a reason");
+
+  const reversedBalance = runPsql(`
+SELECT paid_total::text || ':' || outstanding_balance::text
+FROM public.student_invoice_balances
+WHERE invoice_id='71000000-0000-4000-8000-000000000001';
+`);
+  assert.equal(reversedBalance.split("\n").at(-1), "0.00:95000.00",
+    "Reversing a receipt removes its confirmed allocation from the derived invoice balance");
+
+  const preservedAllocation = runPsql(`
+SELECT count(*)::text FROM public.fee_payment_allocations
+WHERE payment_id='74000000-0000-4000-8000-000000000001';
+`);
+  assert.equal(preservedAllocation.split("\n").at(-1), "1",
+    "Reversal preserves the original payment allocation for the audit trail");
+
+  const reversedReceipt = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authFinanceReader}',true);
+SELECT (public.get_fee_payment_receipt(
+  '${schoolA}','74000000-0000-4000-8000-000000000001'
+)->>'status') || ':' || (public.get_fee_payment_receipt(
+  '${schoolA}','74000000-0000-4000-8000-000000000001'
+)->>'reversalReason');
+COMMIT;
+`);
+  assert.equal(reversedReceipt.split("\n").at(-1), "reversed:Duplicate receipt entered in error",
+    "The original receipt remains retrievable with its reversal reason");
+
+  const reversalAudit = runPsql(`
+SELECT count(*)::text FROM public.audit_events
+WHERE school_id='${schoolA}' AND action='finance.fee_payment.reversed'
+  AND entity_type='fee_payment'
+  AND entity_id='74000000-0000-4000-8000-000000000001'
+  AND actor_user_id='${userA}';
+`);
+  assert.equal(reversalAudit.split("\n").at(-1), "1",
+    "Every reversal writes an audit event identifying the actor and payment");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.reverse_fee_payment(
+  '${schoolA}','74000000-0000-4000-8000-000000000001','Second reversal'
+);
+COMMIT;
+`, true);
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authFinanceReader}',true);
+SELECT public.reverse_fee_payment(
+  '${schoolA}','74000000-0000-4000-8000-000000000001','Reader cannot reverse'
+);
 COMMIT;
 `, true);
 
