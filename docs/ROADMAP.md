@@ -211,3 +211,11 @@ This checkpoint is based on a read-only inspection of Supabase project `rtcpeatx
 - [ ] Obtain a fresh passing GitHub Actions result for the current default-branch head before treating the release as validated; the status endpoint returned no check entries for the inspected commit.
 
 **Release gate:** production contains school-specific records whose origin is not yet reconciled. Do not select a pilot from those records, create another school, invite the first administrator, delete data, apply further production migrations, or change production Auth/security settings without the applicable Founder approval. Malawi defaults remain MWK and Africa/Blantyre.
+
+
+### Render and authentication UX verification — 2026-12-17
+- [x] Identify the intended Render web/API services in the Tambala org account. Both track `main`, have auto-deploy enabled and are not suspended.
+- [x] Verify latest web and API deployments both run commit `59390367475315cee2f7f2858a18b95292664aa6`; Render logs report successful web build and API startup. API root HEAD/GET returned 200.
+- [ ] Configure an API health-check path after implementing and testing a dedicated readiness endpoint; current Render `healthCheckPath` is empty.
+- [ ] Reduce/split the 816.26 kB minified web entry bundle (208.91 kB gzip); Vite warns above the 500 kB threshold.
+- [ ] Review and merge invitation-only authentication UX correction in draft PR #144; the public create-account UI contradicts the Founder-controlled onboarding gate. This correction is not deployed.
