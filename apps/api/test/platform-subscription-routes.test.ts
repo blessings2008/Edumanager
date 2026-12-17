@@ -378,7 +378,7 @@ test("manual payment route rejects a future received date", async () => {
         receivedAt: "2099-12-17T04:00:00Z", reason: "Future date test",
       },
     });
-    assert.equal(response.statusCode, 200);
-    assert.equal(calls, 1);
+    assert.equal(response.statusCode, 400);
+    assert.equal(calls, 0);
   } finally { await app.close(); }
 });
