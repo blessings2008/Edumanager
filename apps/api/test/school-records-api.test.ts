@@ -19,6 +19,7 @@ function dependencies(role = "school_admin", reader?: SchoolRecordsReader, permi
       userStatus: "active" as const,
       accessToken,
     }),
+    checkSchoolEntitlement: async () => ({ allowed: true, enforcementEnabled: false, reason: "test_default" }),
     resolveTenantContext: async (input: { authenticatedUserId: string; requestedSchoolId: string }) => ({
       userId: input.authenticatedUserId,
       schoolId: input.requestedSchoolId,
