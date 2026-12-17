@@ -40,10 +40,10 @@ const financeFeeSetupMigration = await readFile(
   new URL("../../../supabase/migrations/20261209090000_finance_fee_setup_rpcs.sql", import.meta.url), "utf8",
 );
 const financePaymentActionsMigration = await readFile(
-  new URL("../../../supabase/migrations/20261216160000_fee_payment_receipts_and_reversals.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261217072705_fee_payment_receipts_and_reversals.sql", import.meta.url), "utf8",
 );
 const feeCollectionReportingMigration = await readFile(
-  new URL("../../../supabase/migrations/20261216190000_fee_collection_reporting.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261217072718_fee_collection_reporting.sql", import.meta.url), "utf8",
 );
 const attendanceMigration = await readFile(
   new URL("../../../supabase/migrations/20261206150000_student_attendance_management.sql", import.meta.url), "utf8",
@@ -52,7 +52,7 @@ const attendanceReportingMigration = await readFile(
   new URL("../../../supabase/migrations/20261207100000_attendance_reporting.sql", import.meta.url), "utf8",
 );
 const attendanceReportsSubmittedOnlyMigration = await readFile(
-  new URL("../../../supabase/migrations/20261216180000_attendance_reports_submitted_only.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261217072713_attendance_reports_submitted_only.sql", import.meta.url), "utf8",
 );
 const attendanceParentAlertsMigration = await readFile(
   new URL("../../../supabase/migrations/20261209150000_attendance_parent_absence_alerts.sql", import.meta.url), "utf8",
@@ -82,10 +82,10 @@ const parentResultsMigration = await readFile(
   new URL("../../../supabase/migrations/20261209220000_parent_portal_published_results.sql", import.meta.url), "utf8",
 );
 const publishedGradeSnapshotsMigration = await readFile(
-  new URL("../../../supabase/migrations/20261216120000_snapshot_published_result_grades.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261217072647_snapshot_published_result_grades.sql", import.meta.url), "utf8",
 );
 const academicTranscriptMigration = await readFile(
-  new URL("../../../supabase/migrations/20261216170000_student_academic_transcript.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261217072709_student_academic_transcript.sql", import.meta.url), "utf8",
 );
 const guardianManagementMigration = await readFile(
   new URL("../../../supabase/migrations/20261209230000_student_guardian_management.sql", import.meta.url), "utf8",
@@ -112,7 +112,7 @@ const payrollRemoveTaxMetadataMigration = await readFile(
   new URL("../../../supabase/migrations/20261210200000_remove_tax_metadata_from_payroll_items.sql", import.meta.url), "utf8",
 );
 const payrollReportingMigration = await readFile(
-  new URL("../../../supabase/migrations/20261216200000_payroll_reporting.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261217072725_payroll_reporting.sql", import.meta.url), "utf8",
 );
 
 function runPsql(sql: string, expectFailure = false): string {
