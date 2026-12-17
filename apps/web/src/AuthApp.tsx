@@ -196,7 +196,7 @@ export default function AuthApp() {
           <span className="auth-eyebrow">EMAIL CONFIRMATION</span>
           <h1>{confirmedByCallback ? "Your email is confirmed." : "Check your email to confirm your account."}</h1>
           <p className="auth-description">{confirmedByCallback
-            ? "Your EduManager email address has been verified. Continue to your account to accept school invitations or continue with an existing school invitation."
+            ? "Your EduManager email address has been verified. Continue to your account to accept an invitation to an existing school."
             : "Open the confirmation link sent to your email address. Once verified, return here to sign in and connect your account to a school."}</p>
           {session
             ? <button className="auth-button" onClick={() => { setCredentialMode(null); window.history.replaceState({}, document.title, window.location.origin); }}>Continue to EduManager <ArrowRight size={17} /></button>
