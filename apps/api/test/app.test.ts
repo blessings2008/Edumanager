@@ -1572,6 +1572,7 @@ test("school record routes map the requested resource to its canonical subscript
 test("school record routes fail closed when the entitlement service is unavailable", async () => {
   let reads = 0;
   const app = buildApp(config, false, {
+    enforceSchoolEntitlements: true,
     authenticateRequest: async () => ({
       userId: financeUserId, authUserId: financeUserId, userStatus: "active",
       accessToken: "valid.finance.access.token",
