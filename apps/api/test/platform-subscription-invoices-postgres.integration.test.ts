@@ -128,7 +128,7 @@ BEGIN
   payment_replay := public.platform_admin_confirm_subscription_payment(
     '20000000-0000-4000-8000-000000000001',
     '40000000-0000-4000-8000-000000000002',
-    invoice_id,50000,'MWK','BANK-REF-001',now(),'First instalment'
+    v_invoice_id,50000,'MWK','BANK-REF-001',now(),'First instalment'
   );
   IF payment_one->>'paymentId' IS DISTINCT FROM payment_replay->>'paymentId'
     OR payment_one->>'invoiceStatus' <> 'partially_paid'
