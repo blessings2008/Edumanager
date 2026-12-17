@@ -87,6 +87,7 @@ export interface ApiDependencies {
   confirmPlatformSubscriptionPayment?: PlatformSubscriptionPaymentConfirmer;
   listPlatformSubscriptionInvoices?: PlatformSubscriptionInvoicesReader;
   checkSchoolEntitlement?: SchoolEntitlementChecker;
+  enforceSchoolEntitlements?: boolean;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -164,6 +165,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   };
 
   const requireSchoolEntitlement = (entitlementKey: string) => async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!dependencies.enforceSchoolEntitlements) return;
     const principal = request.authenticatedPrincipal;
     const context = request.tenantContext;
     if (!principal?.accessToken || !context) {
