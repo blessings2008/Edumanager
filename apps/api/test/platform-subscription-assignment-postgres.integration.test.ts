@@ -117,6 +117,9 @@ $assert$;
 `);
 
   const duplicate = runPsql(`
+SET request.jwt.claim.role='service_role';
+SET request.jwt.claim.sub='20000000-0000-4000-8000-000000000001';
+SET ROLE service_role;
 SELECT public.platform_admin_assign_school_subscription(
   '20000000-0000-4000-8000-000000000001',
   '40000000-0000-4000-8000-000000000002',
