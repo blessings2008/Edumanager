@@ -55,6 +55,7 @@ const app = buildApp(config, true, supabase ? {
   readSchoolProfile: createSupabaseSchoolProfileReader(supabase),
   readSchoolRecords: createSupabaseSchoolRecordsReader(supabase),
   checkSchoolEntitlement: createSchoolEntitlementChecker(supabase),
+  enforceSchoolEntitlements: process.env.PLATFORM_SUBSCRIPTION_ENFORCEMENT_ENABLED === "true",
   listUserSchools: createSupabaseUserSchoolsReader(supabase),
   issueParentAccessCode: createSupabaseParentAccessCodeIssuer(supabase),
   revokeParentAccessCode: createSupabaseParentAccessCodeRevoker(supabase),
