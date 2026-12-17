@@ -774,3 +774,16 @@ export function createPlatformSubscriptionPlanVersionActivator(config: SupabaseA
       p_effective_from: input.effectiveFrom,
     });
 }
+
+export function createPlatformSchoolSubscriptionAssigner(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_assign_school_subscription");
+  return (input: {
+    actorAuthUserId: string; requestId: string; schoolId: string; planVersionId: string;
+    startsAt: string; periodStart: string; periodEnd: string; reason: string;
+  }) => command(input.actorAuthUserId, {
+    p_request_id: input.requestId, p_school_id: input.schoolId,
+    p_plan_version_id: input.planVersionId, p_starts_at: input.startsAt,
+    p_period_start: input.periodStart, p_period_end: input.periodEnd,
+    p_reason: input.reason,
+  });
+}
