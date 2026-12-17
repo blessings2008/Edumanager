@@ -46,7 +46,7 @@ export type PlatformSubscriptionPaymentConfirmer = (input: {
   currency: string; paymentReference: string; receivedAt: string; reason: string;
 }) => Promise<unknown>;
 export type PlatformSubscriptionInvoicesReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
-export type SchoolEntitlementChecker = (input: { actorAuthUserId: string; schoolId: string; entitlementKey: string }) => Promise<unknown>;
+export type SchoolEntitlementChecker = (input: { accessToken: string; schoolId: string; entitlementKey: string }) => Promise<unknown>;
 
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
@@ -161,7 +161,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   const requireSchoolEntitlement = (entitlementKey: string) => async (request: FastifyRequest, reply: FastifyReply) => {
     const principal = request.authenticatedPrincipal;
     const context = request.tenantContext;
-    if (!principal?.authUserId || !context) {
+    if (!principal?.accessToken || !context) {
       return reply.code(401).send({ error: "Unauthorized", message: "Authentication is required." });
     }
     const checker = dependencies.checkSchoolEntitlement;
@@ -170,7 +170,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
     try {
       const result = await checker({
-        actorAuthUserId: principal.authUserId,
+        accessToken: principal.accessToken,
         schoolId: context.schoolId,
         entitlementKey,
       });
