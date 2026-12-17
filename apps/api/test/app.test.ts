@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { buildApp, type ApiDependencies } from "../src/app.js";
+import { buildApp as buildApiApp, type ApiDependencies } from "../src/app.js";
 import { readConfig } from "../src/config.js";
+import { createParentAttemptKey } from "../src/domain/parent-access.js";
 import { createTenantContextResolver, hasSchoolPermission } from "../../../packages/contracts/src/authorization.js";
 import { SCHOOL_ROLES, SCHOOL_STATUSES } from "../../../packages/contracts/src/identity.js";
 import {
@@ -18,6 +19,15 @@ const config = {
   trustedProxies: [],
   supabaseSecretKey: "sb_secret_test_parent_pin_pepper",
 };
+
+const buildApp = (
+  appConfig: typeof config,
+  logger: boolean | object = true,
+  dependencies: ApiDependencies = {},
+) => buildApiApp(appConfig, logger, {
+  checkSchoolEntitlement: async () => ({ allowed: true, enforcementEnabled: false, reason: "test_default" }),
+  ...dependencies,
+});
 
 test("GET /health returns a healthy API response", async () => {
   const app = buildApp(config, false);
@@ -114,6 +124,7 @@ test("parent access verification returns the full dashboard after creating a sho
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/parent/access/verify",
+      remoteAddress: "192.0.2.10",
       payload: { studentIdNumber: " STU-001 ", accessCode: " 123456 " },
     });
     assert.equal(response.statusCode, 200);
@@ -124,7 +135,8 @@ test("parent access verification returns the full dashboard after creating a sho
     assert.equal(calls[0].studentIdNumber, "STU-001");
     assert.match(calls[0].codeHash, /^[0-9a-f]{64}$/);
     assert.notEqual(calls[0].codeHash, "123456");
-    assert.match(calls[0].attemptKey, /^[0-9a-f]{64}$/);
+    assert.equal(calls[0].attemptKey, createParentAttemptKey("STU-001", "192.0.2.10"));
+    assert.notEqual(calls[0].attemptKey, createParentAttemptKey("STU-001", "192.0.2.11"));
     assert.match(calls[0].sessionHash, /^[0-9a-f]{64}$/);
     assert.equal(readHash, calls[0].sessionHash);
     assert.equal(response.json().data.fees.totalBilled, 95000);
@@ -1135,7 +1147,7 @@ const financeInvoiceId = "a5000000-0000-4000-8000-000000000005";
 function financeDependencies(permissions: string[], overrides: Partial<ApiDependencies> = {}): ApiDependencies {
   return {
     authenticateRequest: async () => ({
-      userId: financeUserId, userStatus: "active", accessToken: "valid.finance.access.token",
+      userId: financeUserId, authUserId: financeUserId, userStatus: "active", accessToken: "valid.finance.access.token",
     }),
     resolveTenantContext: async (input: { authenticatedUserId: string; requestedSchoolId: string }) => ({
       userId: input.authenticatedUserId,
@@ -1169,6 +1181,46 @@ test("GET finance invoices reads only the requested tenant and requires finance:
     assert.deepEqual(calls, [{
       schoolId: financeSchoolId, limit: 25, offset: 10, accessToken: "valid.finance.access.token",
     }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("GET finance payments reads the resolved school's register and requires finance:read", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:read"], {
+    readFinancePayments: async (input: unknown) => {
+      calls.push(input);
+      return [{ id: "a7000000-0000-4000-8000-000000000007", receipt_number: "EDU-2026-00000001", status: "confirmed" }];
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/schools/${financeSchoolId}/finance/payments?limit=25&offset=10`,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.equal(response.json().data[0].receipt_number, "EDU-2026-00000001");
+    assert.deepEqual(calls, [{
+      schoolId: financeSchoolId, limit: 25, offset: 10, accessToken: "valid.finance.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("GET finance payments denies users without finance:read before persistence", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, financeDependencies(["students:read"], {
+    readFinancePayments: async () => { calls += 1; return []; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${financeSchoolId}/finance/payments`,
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(calls, 0);
   } finally {
     await app.close();
   }
@@ -1463,4 +1515,80 @@ test("Founder provisioning requires a verified session and forwards its Auth sub
   } finally {
     await app.close();
   }
+});
+
+
+test("finance routes deny an otherwise authorised user when the subscription lacks finance entitlement", async () => {
+  let reads = 0;
+  const checks: unknown[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:read"], {
+    checkSchoolEntitlement: async (input) => {
+      checks.push(input);
+      return { allowed: false, enforcementEnabled: true, reason: "entitlement_not_in_plan" };
+    },
+    readFinanceBalances: async () => { reads += 1; return []; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${financeSchoolId}/finance/invoices`,
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.json().code, "SUBSCRIPTION_ENTITLEMENT_REQUIRED");
+    assert.deepEqual(checks, [{
+      accessToken: "valid.finance.access.token", schoolId: financeSchoolId, entitlementKey: "finance",
+    }]);
+    assert.equal(reads, 0);
+  } finally { await app.close(); }
+});
+
+test("school record routes map the requested resource to its canonical subscription entitlement", async () => {
+  const checks: unknown[] = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: financeUserId, authUserId: financeUserId, userStatus: "active",
+      accessToken: "valid.finance.access.token",
+    }),
+    resolveTenantContext: async (input) => ({
+      userId: input.authenticatedUserId, schoolId: input.requestedSchoolId,
+      membershipId: "a6000000-0000-4000-8000-000000000006",
+      role: "school_admin", permissions: ["students:read", "academics:read"],
+    }),
+    checkSchoolEntitlement: async (input) => { checks.push(input); return { allowed: true }; },
+    readSchoolRecords: async () => [],
+  });
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${financeSchoolId}/records/academic-years`,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(checks, [{
+      accessToken: "valid.finance.access.token", schoolId: financeSchoolId, entitlementKey: "academics",
+    }]);
+  } finally { await app.close(); }
+});
+
+test("school record routes fail closed when the entitlement service is unavailable", async () => {
+  let reads = 0;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: financeUserId, authUserId: financeUserId, userStatus: "active",
+      accessToken: "valid.finance.access.token",
+    }),
+    resolveTenantContext: async (input) => ({
+      userId: input.authenticatedUserId, schoolId: input.requestedSchoolId,
+      membershipId: "a6000000-0000-4000-8000-000000000006",
+      role: "school_admin", permissions: ["students:read"],
+    }),
+    checkSchoolEntitlement: async () => { throw new Error("private billing outage detail"); },
+    readSchoolRecords: async () => { reads += 1; return []; },
+  });
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${financeSchoolId}/records/students`,
+    });
+    assert.equal(response.statusCode, 503);
+    assert.equal(response.json().message, "Subscription access could not be verified.");
+    assert.equal(JSON.stringify(response.json()).includes("private billing outage detail"), false);
+    assert.equal(reads, 0);
+  } finally { await app.close(); }
 });

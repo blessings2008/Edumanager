@@ -39,11 +39,20 @@ const financeWriteRpcOnlyMigration = await readFile(
 const financeFeeSetupMigration = await readFile(
   new URL("../../../supabase/migrations/20261209090000_finance_fee_setup_rpcs.sql", import.meta.url), "utf8",
 );
+const financePaymentActionsMigration = await readFile(
+  new URL("../../../supabase/migrations/20261216160000_fee_payment_receipts_and_reversals.sql", import.meta.url), "utf8",
+);
+const feeCollectionReportingMigration = await readFile(
+  new URL("../../../supabase/migrations/20261216190000_fee_collection_reporting.sql", import.meta.url), "utf8",
+);
 const attendanceMigration = await readFile(
   new URL("../../../supabase/migrations/20261206150000_student_attendance_management.sql", import.meta.url), "utf8",
 );
 const attendanceReportingMigration = await readFile(
   new URL("../../../supabase/migrations/20261207100000_attendance_reporting.sql", import.meta.url), "utf8",
+);
+const attendanceReportsSubmittedOnlyMigration = await readFile(
+  new URL("../../../supabase/migrations/20261216180000_attendance_reports_submitted_only.sql", import.meta.url), "utf8",
 );
 const attendanceParentAlertsMigration = await readFile(
   new URL("../../../supabase/migrations/20261209150000_attendance_parent_absence_alerts.sql", import.meta.url), "utf8",
@@ -72,6 +81,12 @@ const gradingScalesMigration = await readFile(
 const parentResultsMigration = await readFile(
   new URL("../../../supabase/migrations/20261209220000_parent_portal_published_results.sql", import.meta.url), "utf8",
 );
+const publishedGradeSnapshotsMigration = await readFile(
+  new URL("../../../supabase/migrations/20261216120000_snapshot_published_result_grades.sql", import.meta.url), "utf8",
+);
+const academicTranscriptMigration = await readFile(
+  new URL("../../../supabase/migrations/20261216170000_student_academic_transcript.sql", import.meta.url), "utf8",
+);
 const guardianManagementMigration = await readFile(
   new URL("../../../supabase/migrations/20261209230000_student_guardian_management.sql", import.meta.url), "utf8",
 );
@@ -89,6 +104,15 @@ const payrollVoidReplacementMigration = await readFile(
 );
 const payrollSegmentsMigration = await readFile(
   new URL("../../../supabase/migrations/20261210130000_fix_payroll_salary_segments_and_final_pay.sql", import.meta.url), "utf8",
+);
+const payrollDisableTaxMigration = await readFile(
+  new URL("../../../supabase/migrations/20261210170000_disable_automatic_tax_withholding.sql", import.meta.url), "utf8",
+);
+const payrollRemoveTaxMetadataMigration = await readFile(
+  new URL("../../../supabase/migrations/20261210200000_remove_tax_metadata_from_payroll_items.sql", import.meta.url), "utf8",
+);
+const payrollReportingMigration = await readFile(
+  new URL("../../../supabase/migrations/20261216200000_payroll_reporting.sql", import.meta.url), "utf8",
 );
 
 function runPsql(sql: string, expectFailure = false): string {
@@ -216,8 +240,11 @@ GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authentica
   runPsql(financeInvoiceDraftMigration);
   runPsql(financeWriteRpcOnlyMigration);
   runPsql(financeFeeSetupMigration);
+  runPsql(financePaymentActionsMigration);
+  runPsql(feeCollectionReportingMigration);
   runPsql(attendanceMigration);
   runPsql(attendanceReportingMigration);
+  runPsql(attendanceReportsSubmittedOnlyMigration);
   runPsql(attendanceParentAlertsMigration);
   runPsql(staffAttendanceMigration);
   runPsql(schoolNoticesMigration);
@@ -255,12 +282,17 @@ CREATE TABLE public.parent_portal_sessions (
 );
 `);
   runPsql(parentResultsMigration);
+  runPsql(publishedGradeSnapshotsMigration);
+  runPsql(academicTranscriptMigration);
   runPsql(guardianManagementMigration);
   runPsql(staffDocumentsMigration);
   runPsql(staffLeaveBalancesMigration);
   runPsql(payrollMigration);
   runPsql(payrollVoidReplacementMigration);
   runPsql(payrollSegmentsMigration);
+  runPsql(payrollDisableTaxMigration);
+  runPsql(payrollRemoveTaxMetadataMigration);
+  runPsql(payrollReportingMigration);
   const guardianRpcSecurity = runPsql(`
 SELECT n.nspname || ':' || p.prosecdef::text
 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
@@ -542,6 +574,52 @@ WHERE school_id='${schoolA}' AND attendance_record_id IN (
 `);
   assert.equal(submittedRegisterAlertCount.split("\n").at(-1),"1",
     "Submitting a previously saved draft must queue one parent alert");
+
+  runPsql(`
+INSERT INTO public.attendance_sessions (
+  school_id,class_id,academic_year_id,attendance_date,status,marked_by
+) VALUES (
+  '${schoolA}','${classA}','${yearA}','2026-05-06','draft','${userA}'
+);
+INSERT INTO public.attendance_records (school_id,session_id,student_id,status,marked_by)
+SELECT '${schoolA}',id,'${studentA}','present','${userA}'
+FROM public.attendance_sessions
+WHERE school_id='${schoolA}' AND class_id='${classA}' AND attendance_date='2026-05-06';
+`);
+  const submittedAttendanceReport = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT count(*)::text || ':' || sum(total_students)::text || ':' ||
+  sum(absent_count)::text || ':' || sum(present_count)::text
+FROM public.get_student_attendance_report(
+  '${schoolA}','${classA}','2026-05-01','2026-05-31'
+);
+COMMIT;
+`);
+  assert.equal(submittedAttendanceReport.split("\n").at(-1),"2:2:2:0",
+    "Attendance reports include submitted registers only and exclude saved drafts");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+DO $test$
+DECLARE failure_message text;
+BEGIN
+  BEGIN
+    PERFORM * FROM public.get_student_attendance_report(
+      '${schoolA}','${classA}','2026-05-01','2026-05-31'
+    );
+    RAISE EXCEPTION 'cross-school attendance report access was unexpectedly allowed';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
+    IF failure_message NOT ILIKE '%permission%' THEN RAISE; END IF;
+  END;
+END
+$test$;
+COMMIT;
+`);
 const visibleParentAlerts = runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
@@ -926,6 +1004,63 @@ SELECT has_function_privilege('authenticated', 'private.parent_finance_snapshot(
     "The internal parent fee snapshot must not be directly callable by browser roles");
 
   runPsql(`
+INSERT INTO public.fee_payments(
+  school_id,receipt_number,amount,currency_code,payment_method,status,payer_name,
+  paid_at,recorded_by,reversed_by,reversed_at,reversal_reason
+) VALUES (
+  '${schoolA}','EDU-2026-00999999',1234,'MWK','cash','reversed','Report test payer',
+  '2026-05-15 10:00:00+02','${userA}','${userA}','2026-05-16 10:00:00+02','Report test reversal'
+);
+`);
+
+  const feeCollectionReportTotals = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authFinanceReader}',true);
+SELECT coalesce(sum(confirmed_count),0)::text || ':' ||
+  coalesce(sum(confirmed_amount),0)::text || ':' ||
+  coalesce(sum(reversed_count),0)::text || ':' ||
+  coalesce(sum(reversed_amount),0)::text
+FROM public.get_school_fee_collection_report(
+  '${schoolA}','2026-01-01','2026-12-31'
+);
+COMMIT;
+`);
+  const sourceFeeCollectionTotals = runPsql(`
+SELECT count(*) FILTER (WHERE status='confirmed')::text || ':' ||
+  coalesce(sum(amount) FILTER (WHERE status='confirmed'),0)::text || ':' ||
+  count(*) FILTER (WHERE status='reversed')::text || ':' ||
+  coalesce(sum(amount) FILTER (WHERE status='reversed'),0)::text
+FROM public.fee_payments
+WHERE school_id='${schoolA}' AND paid_at::date BETWEEN '2026-01-01' AND '2026-12-31';
+`);
+  assert.equal(feeCollectionReportTotals.split("\n").at(-1),sourceFeeCollectionTotals.split("\n").at(-1),
+    "Fee collection report totals must reconcile to the underlying payment ledger");
+  assert.match(feeCollectionReportTotals.split("\n").at(-1) ?? "", /:1:1234\.00$/,
+    "Reversed receipts must be reported separately and excluded from confirmed collections");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+DO $test$
+DECLARE failure_message text;
+BEGIN
+  BEGIN
+    PERFORM * FROM public.get_school_fee_collection_report(
+      '${schoolA}','2026-01-01','2026-12-31'
+    );
+    RAISE EXCEPTION 'cross-school fee report access was unexpectedly allowed';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
+    IF failure_message NOT ILIKE '%permission%' THEN RAISE; END IF;
+  END;
+END
+$test$;
+COMMIT;
+`);
+
+  runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '${authA}', true);
@@ -1211,6 +1346,16 @@ SELECT has_table_privilege('authenticated','public.school_assessments','SELECT')
   assert.equal(assessmentTableGrants.split("\n").at(-1), "false:false",
     "Assessment and result records must be accessed through permission-checked RPCs");
 
+  const gradeBandId = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.save_school_grade_band('${schoolA}',null,'A','Excellent',80,100,1,'Top performance');
+COMMIT;
+`).split("\n").at(-1);
+  assert.match(gradeBandId ?? "", /^[0-9a-f-]{36}$/i,
+    "A school can configure its grading scale before publishing results");
+
   const assessmentId = runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
@@ -1302,7 +1447,7 @@ COMMIT;
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
-SELECT public.save_school_grade_band('${schoolA}',null,'A','Excellent',80,100,1,'Top performance');
+SELECT public.save_school_grade_band('${schoolA}','${gradeBandId}','A','Excellent',90,100,1,'Revised grading range');
 COMMIT;
 `);
   const gradeBandList = runPsql(`
@@ -1313,13 +1458,54 @@ SELECT grade_code || ':' || min_percentage::text || ':' || max_percentage::text
 FROM public.get_school_grade_bands('${schoolA}');
 COMMIT;
 `);
-  assert.equal(gradeBandList.split("\n").at(-1), "A:80.00:100.00",
+  assert.equal(gradeBandList.split("\n").at(-1), "A:90.00:100.00",
     "School grading bands can be configured and read by academic staff");
+  const publishedGradeSnapshot = runPsql(`
+SELECT coalesce(grade_code_snapshot,'<none>') || ':' || grade_snapshot_recorded::text
+FROM public.school_assessment_scores
+WHERE school_id='${schoolA}' AND assessment_id='${assessmentId}' AND student_id='${studentA}';
+`);
+  assert.equal(publishedGradeSnapshot.split("\n").at(-1), "A:true",
+    "Changing a grading band after publication must not rewrite the grade already awarded");
+
+  const studentTranscript = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT assessment_title || ':' || marks::text || ':' || percentage::text || ':' || grade_code || ':' || score_status
+FROM public.get_student_academic_transcript('${schoolA}','${studentA}','${yearA}','${termA}');
+COMMIT;
+`);
+  assert.equal(studentTranscript.split("\n").at(-1), "Term 1 English Test:80.00:80.0:A:scored",
+    "The student transcript returns published results with the grade snapshot awarded at publication");
+
+  const transcriptPermissionDenied = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+DO $test$
+DECLARE failure_message text;
+BEGIN
+  BEGIN
+    PERFORM * FROM public.get_student_academic_transcript('${schoolA}','${studentA}',null,null);
+    RAISE EXCEPTION 'cross-school transcript access was unexpectedly allowed';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
+    IF failure_message NOT ILIKE '%permission%' THEN RAISE; END IF;
+  END;
+END
+$test$;
+SELECT 'denied';
+COMMIT;
+`);
+  assert.equal(transcriptPermissionDenied.split("\n").at(-1), "denied",
+    "Transcript access is restricted to users with academic-read permission in the same school");
+
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
-SELECT public.save_school_grade_band('${schoolA}',null,'B','Very good',75,85,2,'Overlaps A');
+SELECT public.save_school_grade_band('${schoolA}',null,'B','Very good',95,98,2,'Overlaps A');
 COMMIT;
 `, true);
 
@@ -1499,6 +1685,17 @@ SELECT public.save_school_assessment_scores('${schoolA}','${incompleteAssessment
 COMMIT;
 `, true);
 
+  const transcriptUnpublishedExcluded = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT count(*)::text FROM public.get_student_academic_transcript('${schoolA}','${studentA}',null,null)
+WHERE assessment_title='Incomplete English Test';
+COMMIT;
+`);
+  assert.equal(transcriptUnpublishedExcluded.split("\n").at(-1), "0",
+    "Draft and unpublished assessments never appear in the academic transcript");
+
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
@@ -1574,9 +1771,9 @@ BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
 SELECT public.save_school_staff_compensation('${schoolA}','${teacherMembership}','400000','2026-01-01',null);
-SELECT public.save_school_staff_pay_item('${schoolA}','${teacherMembership}',null,'Housing allowance','allowance',50000,true,'2026-01-01',null,true);
-SELECT public.save_school_staff_pay_item('${schoolA}','${teacherMembership}',null,'Staff loan','employee_deduction',10000,false,'2026-01-01',null,true);
-SELECT public.save_school_staff_pay_item('${schoolA}','${teacherMembership}',null,'Employer pension top-up','employer_contribution',20000,false,'2026-01-01',null,true);
+SELECT public.save_school_staff_pay_item('${schoolA}','${teacherMembership}',null,'Housing allowance','allowance',50000,'2026-01-01',null,true);
+SELECT public.save_school_staff_pay_item('${schoolA}','${teacherMembership}',null,'Staff loan','employee_deduction',10000,'2026-01-01',null,true);
+SELECT public.save_school_staff_pay_item('${schoolA}','${teacherMembership}',null,'Employer pension top-up','employer_contribution',20000,'2026-01-01',null,true);
 COMMIT;
 `);
   const payrollSalary = runPsql(`
@@ -1600,14 +1797,14 @@ COMMIT;
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
-SELECT basic_salary::text || ':' || allowances::text || ':' || taxable_pay::text || ':' ||
+SELECT basic_salary::text || ':' || allowances::text || ':' || gross_pay::text || ':' || taxable_pay::text || ':' ||
   paye::text || ':' || employee_deductions::text || ':' || employer_contributions::text || ':' || net_pay::text
 FROM public.get_school_payroll_run_lines('${schoolA}','${payrollRunId}')
 WHERE membership_id='${teacherMembership}';
 COMMIT;
 `);
-  assert.equal(payslipValues.split("\n").at(-1),"400000.00:50000.00:450000.00:84000.00:10000.00:20000.00:356000.00",
-    "Monthly PAYE and net pay are calculated progressively and captured in the payslip snapshot");
+  assert.equal(payslipValues.split("\n").at(-1),"400000.00:50000.00:450000.00:0.00:0.00:10000.00:20000.00:440000.00",
+    "Gross pay, employee deductions, employer contributions and net pay are snapshotted without automatic tax withholding");
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
@@ -1634,6 +1831,49 @@ SELECT status || ':' || payment_reference FROM public.school_payroll_runs
 WHERE school_id='${schoolA}' AND id='${payrollRunId}';
 `);
   assert.equal(paidPayroll.split("\n").at(-1),"paid:TEST-PAYROLL-REF","Approved payroll can be marked paid with an auditable reference");
+
+  const payrollReport = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT period_start::text || ':' || period_end::text || ':' || run_status || ':' ||
+  currency || ':' || employee_count::text || ':' || total_gross::text || ':' ||
+  total_employee_deductions::text || ':' || total_employer_contributions::text || ':' ||
+  total_net::text
+FROM public.get_school_payroll_report('${schoolA}','2026-06-01','2026-06-30');
+COMMIT;
+`);
+  const payrollReportSource = runPsql(`
+SELECT period_start::text || ':' || period_end::text || ':' || status || ':' ||
+  currency || ':' || employee_count::text || ':' || total_gross::text || ':' ||
+  total_employee_deductions::text || ':' || total_employer_contributions::text || ':' ||
+  total_net::text
+FROM public.school_payroll_runs
+WHERE school_id='${schoolA}' AND period_start='2026-06-01';
+`);
+  assert.equal(payrollReport.split("\n").at(-1),payrollReportSource.split("\n").at(-1),
+    "Aggregated payroll report totals reconcile to the authorised payroll run ledger");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+DO $test$
+DECLARE failure_message text;
+BEGIN
+  BEGIN
+    PERFORM * FROM public.get_school_payroll_report(
+      '${schoolA}','2026-06-01','2026-06-30'
+    );
+    RAISE EXCEPTION 'cross-school payroll report access was unexpectedly allowed';
+  EXCEPTION WHEN OTHERS THEN
+    GET STACKED DIAGNOSTICS failure_message = MESSAGE_TEXT;
+    IF failure_message NOT ILIKE '%permission%' THEN RAISE; END IF;
+  END;
+END
+$test$;
+COMMIT;
+`);
   const voidedJulyRun = runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
@@ -1709,8 +1949,8 @@ FROM public.get_school_payroll_run_lines('${schoolA}','${finalPayRunId}')
 WHERE membership_id='${teacherMembership}';
 COMMIT;
 `);
-  assert.equal(finalPay.split("\n").at(-1),"298387.10:330645.16:48193.55:276000.00",
-    "Payroll sums each salary rate segment and includes an ended employee's final-pay period");
+  assert.equal(finalPay.split("\n").at(-1),"298387.10:0.00:0.00:324193.55",
+    "Payroll sums salary segments and prorated pay items for an ended employee without automatic tax withholding");
 
   runPsql(`
 BEGIN;
@@ -1724,11 +1964,24 @@ COMMIT;
 SELECT has_table_privilege('authenticated','public.school_staff_compensation','SELECT')::text || ':' ||
   has_table_privilege('authenticated','public.school_staff_pay_items','SELECT')::text || ':' ||
   has_table_privilege('authenticated','public.school_payroll_runs','SELECT')::text || ':' ||
-  has_table_privilege('authenticated','public.school_payroll_run_lines','SELECT')::text || ':' ||
-  has_table_privilege('authenticated','public.payroll_statutory_rules','UPDATE')::text;
+  has_table_privilege('authenticated','public.school_payroll_run_lines','SELECT')::text;
 `);
-  assert.equal(payrollTableGrants.split("\n").at(-1),"false:false:false:false:false",
-    "Payroll tables are not directly accessible to authenticated clients");
+  assert.equal(payrollTableGrants.split("\n").at(-1),"false:false:false:false",
+    "Browser roles must use finance RPCs rather than direct payroll-table reads");
+
+  const payrollTaxMetadata = runPsql(`
+SELECT (to_regclass('public.payroll_statutory_rules') IS NULL)::text || ':' ||
+  (NOT EXISTS(SELECT 1 FROM information_schema.columns
+    WHERE table_schema='public' AND table_name='school_staff_pay_items' AND column_name='taxable'))::text;
+`);
+  assert.equal(payrollTaxMetadata.split("\n").at(-1),"true:true",
+    "Automatic tax rules and per-item taxable metadata are removed");
+
+  const legacyPayeFunction = runPsql(`
+SELECT (to_regprocedure('private.calculate_malawi_monthly_paye(numeric,date)') IS NULL)::text;
+`);
+  assert.equal(legacyPayeFunction.split("\n").at(-1),"true",
+    "The legacy automatic PAYE calculator is no longer installed");
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
@@ -1965,6 +2218,112 @@ BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
 SELECT public.review_staff_leave_request('${schoolA}','${managerLeaveId}','approved',null);
+COMMIT;
+`, true);
+
+  const receiptVisibleToFinanceReader = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authFinanceReader}',true);
+SELECT public.get_fee_payment_receipt(
+  '${schoolA}','74000000-0000-4000-8000-000000000001'
+)->>'receiptNumber';
+COMMIT;
+`);
+  assert.equal(receiptVisibleToFinanceReader.split("\n").at(-1), "PARENT-RCP-001",
+    "A finance reader can retrieve the detailed receipt through the permission-checked RPC");
+
+  const receiptAllocations = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authFinanceReader}',true);
+SELECT jsonb_array_length(public.get_fee_payment_receipt(
+  '${schoolA}','74000000-0000-4000-8000-000000000001'
+)->'allocations')::text;
+COMMIT;
+`);
+  assert.equal(receiptAllocations.split("\n").at(-1), "1",
+    "Receipt details include the invoice allocation and student association");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT public.get_fee_payment_receipt(
+  '${schoolA}','74000000-0000-4000-8000-000000000001'
+);
+COMMIT;
+`, true);
+
+  const reversedPayment = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.reverse_fee_payment(
+  '${schoolA}','74000000-0000-4000-8000-000000000001',
+  'Duplicate receipt entered in error'
+)->>'status';
+COMMIT;
+`);
+  assert.equal(reversedPayment.split("\n").at(-1), "reversed",
+    "An authorised finance writer can reverse a confirmed receipt with a reason");
+
+  const reversedBalance = runPsql(`
+SELECT paid_total::text || ':' || outstanding_balance::text
+FROM public.student_invoice_balances
+WHERE invoice_id='71000000-0000-4000-8000-000000000001';
+`);
+  assert.equal(reversedBalance.split("\n").at(-1), "0.00:95000.00",
+    "Reversing a receipt removes its confirmed allocation from the derived invoice balance");
+
+  const preservedAllocation = runPsql(`
+SELECT count(*)::text FROM public.fee_payment_allocations
+WHERE payment_id='74000000-0000-4000-8000-000000000001';
+`);
+  assert.equal(preservedAllocation.split("\n").at(-1), "1",
+    "Reversal preserves the original payment allocation for the audit trail");
+
+  const reversedReceipt = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authFinanceReader}',true);
+SELECT (public.get_fee_payment_receipt(
+  '${schoolA}','74000000-0000-4000-8000-000000000001'
+)->>'status') || ':' || (public.get_fee_payment_receipt(
+  '${schoolA}','74000000-0000-4000-8000-000000000001'
+)->>'reversalReason');
+COMMIT;
+`);
+  assert.equal(reversedReceipt.split("\n").at(-1), "reversed:Duplicate receipt entered in error",
+    "The original receipt remains retrievable with its reversal reason");
+
+  const reversalAudit = runPsql(`
+SELECT count(*)::text FROM public.audit_events
+WHERE school_id='${schoolA}' AND action='finance.fee_payment.reversed'
+  AND entity_type='fee_payment'
+  AND entity_id='74000000-0000-4000-8000-000000000001'
+  AND actor_user_id='${userA}';
+`);
+  assert.equal(reversalAudit.split("\n").at(-1), "1",
+    "Every reversal writes an audit event identifying the actor and payment");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.reverse_fee_payment(
+  '${schoolA}','74000000-0000-4000-8000-000000000001','Second reversal'
+);
+COMMIT;
+`, true);
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authFinanceReader}',true);
+SELECT public.reverse_fee_payment(
+  '${schoolA}','74000000-0000-4000-8000-000000000001','Reader cannot reverse'
+);
 COMMIT;
 `, true);
 

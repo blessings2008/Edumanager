@@ -418,6 +418,57 @@ export type FinancePaymentRecorder = (input: {
   notes: string;
   accessToken: string;
 }) => Promise<unknown | null>;
+export type FinancePaymentReader = (input: {
+  schoolId: string; limit: number; offset: number; accessToken: string;
+}) => Promise<unknown[] | null>;
+export type FinanceReceiptReader = (input: {
+  schoolId: string; paymentId: string; accessToken: string;
+}) => Promise<unknown | null>;
+export type FinancePaymentReverser = (input: {
+  schoolId: string; paymentId: string; reason: string; accessToken: string;
+}) => Promise<unknown | null>;
+
+
+
+export function createSupabaseFinanceReceiptReader(config: SupabaseAdapterConfig): FinanceReceiptReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, paymentId, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(paymentId) || accessToken.length < 20) return null;
+    return await api.request<unknown>("/rest/v1/rpc/get_fee_payment_receipt", accessToken, {
+      method: "POST",
+      body: JSON.stringify({ p_school_id: schoolId, p_payment_id: paymentId }),
+    });
+  };
+}
+
+export function createSupabaseFinancePaymentReverser(config: SupabaseAdapterConfig): FinancePaymentReverser {
+  const api = createDataApi(config);
+  return async ({ schoolId, paymentId, reason, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(paymentId) || accessToken.length < 20
+      || reason.trim().length < 3 || reason.trim().length > 500) return null;
+    return await api.request<unknown>("/rest/v1/rpc/reverse_fee_payment", accessToken, {
+      method: "POST",
+      body: JSON.stringify({ p_school_id: schoolId, p_payment_id: paymentId, p_reason: reason.trim() }),
+    });
+  };
+}
+
+export function createSupabaseFinancePaymentReader(config: SupabaseAdapterConfig): FinancePaymentReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, limit, offset, accessToken }) => {
+    if (!isUuid(schoolId) || accessToken.length < 20) return null;
+    const params = new URLSearchParams({
+      select: "id,receipt_number,amount,currency_code,payment_method,status,payer_name,reference,notes,paid_at,created_at,reversal_reason,reversed_at",
+      school_id: `eq.${schoolId}`,
+      order: "paid_at.desc,created_at.desc",
+      limit: String(limit),
+      offset: String(offset),
+    });
+    const rows = await api.request<unknown>(`/rest/v1/fee_payments?${params.toString()}`, accessToken);
+    return Array.isArray(rows) ? rows : null;
+  };
+}
+
 export type FinanceBalanceReader = (input: {
   schoolId: string;
   limit: number;
@@ -658,6 +709,197 @@ export function createFounderSchoolProvisioner(config: SupabaseAdapterConfig): F
         throw Object.assign(new Error("Founder authorization was denied."), { statusCode: response.status });
       }
       throw new Error("Founder school creation failed.");
+    }
+    return await response.json() as unknown;
+  };
+}
+
+
+/** School subscription reads run as the authenticated school member through RLS identity. */
+export function createSchoolPlatformSubscriptionReader(config: SupabaseAdapterConfig) {
+  const api = createDataApi(config);
+  return async (input: { schoolId: string; accessToken: string }): Promise<unknown> => {
+    if (!isUuid(input.schoolId) || input.accessToken.length < 20) {
+      throw Object.assign(new Error("A valid authenticated school context is required."), { statusCode: 403 });
+    }
+    return await api.request<unknown>("/rest/v1/rpc/get_my_school_platform_subscription", input.accessToken, {
+      method: "POST",
+      body: JSON.stringify({ p_school_id: input.schoolId }),
+    });
+  };
+}
+
+/** Platform administration RPCs use a server-only key; database Founder checks remain authoritative. */
+function createPlatformAdminRpc(config: SupabaseAdapterConfig, rpcName: string) {
+  if (!config.secretKey) throw new Error("SUPABASE_SECRET_KEY is required for platform billing administration.");
+  const fetcher = config.fetcher ?? fetch;
+  return async (actorAuthUserId: string): Promise<unknown> => {
+    if (!isUuid(actorAuthUserId)) {
+      throw Object.assign(new Error("Founder authorization required."), { statusCode: 403 });
+    }
+    const response = await fetcher(new URL(`/rest/v1/rpc/${rpcName}`, config.url), {
+      method: "POST",
+      headers: {
+        apikey: config.secretKey!,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ p_actor_auth_user_id: actorAuthUserId }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw Object.assign(new Error("Founder authorization was denied."), { statusCode: response.status });
+      }
+      throw new Error("Platform subscription administration request failed.");
+    }
+    return await response.json() as unknown;
+  };
+}
+
+export function createPlatformSubscriptionPlansReader(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminRpc(config, "platform_admin_list_subscription_plans");
+  return (input: { actorAuthUserId: string }) => command(input.actorAuthUserId);
+}
+
+export function createPlatformSchoolSubscriptionsReader(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminRpc(config, "platform_admin_list_school_subscriptions");
+  return (input: { actorAuthUserId: string }) => command(input.actorAuthUserId);
+}
+
+
+function createPlatformAdminCommand(config: SupabaseAdapterConfig, rpcName: string) {
+  if (!config.secretKey) throw new Error("SUPABASE_SECRET_KEY is required for platform billing administration.");
+  const fetcher = config.fetcher ?? fetch;
+  return async (actorAuthUserId: string, args: Record<string, unknown>): Promise<unknown> => {
+    if (!isUuid(actorAuthUserId)) {
+      throw Object.assign(new Error("Founder authorization required."), { statusCode: 403 });
+    }
+    const response = await fetcher(new URL(`/rest/v1/rpc/${rpcName}`, config.url), {
+      method: "POST",
+      headers: {
+        apikey: config.secretKey!,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ p_actor_auth_user_id: actorAuthUserId, ...args }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw Object.assign(new Error("Founder authorization was denied."), { statusCode: response.status });
+      }
+      throw new Error("Platform subscription administration request failed.");
+    }
+    return await response.json() as unknown;
+  };
+}
+
+export function createPlatformSubscriptionPlanCreator(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_create_subscription_plan");
+  return (input: { actorAuthUserId: string; requestId: string; code: string; displayName: string; description?: string }) =>
+    command(input.actorAuthUserId, {
+      p_request_id: input.requestId, p_code: input.code,
+      p_display_name: input.displayName, p_description: input.description ?? null,
+    });
+}
+
+export function createPlatformSubscriptionPlanVersionCreator(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_create_subscription_plan_version");
+  return (input: {
+    actorAuthUserId: string; requestId: string; planId: string; currency: string;
+    amount: number | null; billingInterval: "monthly" | "termly" | "annual";
+    entitlements: Record<string, unknown>; limits: Record<string, unknown>;
+  }) => command(input.actorAuthUserId, {
+    p_request_id: input.requestId, p_plan_id: input.planId, p_currency: input.currency,
+    p_amount: input.amount, p_billing_interval: input.billingInterval,
+    p_entitlements: input.entitlements, p_limits: input.limits,
+  });
+}
+
+export function createPlatformSubscriptionPlanVersionActivator(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_activate_subscription_plan_version");
+  return (input: { actorAuthUserId: string; requestId: string; planVersionId: string; effectiveFrom: string }) =>
+    command(input.actorAuthUserId, {
+      p_request_id: input.requestId, p_plan_version_id: input.planVersionId,
+      p_effective_from: input.effectiveFrom,
+    });
+}
+
+export function createPlatformSchoolSubscriptionAssigner(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_assign_school_subscription");
+  return (input: {
+    actorAuthUserId: string; requestId: string; schoolId: string; planVersionId: string;
+    startsAt: string; periodStart: string; periodEnd: string; reason: string;
+  }) => command(input.actorAuthUserId, {
+    p_request_id: input.requestId, p_school_id: input.schoolId,
+    p_plan_version_id: input.planVersionId, p_starts_at: input.startsAt,
+    p_period_start: input.periodStart, p_period_end: input.periodEnd,
+    p_reason: input.reason,
+  });
+}
+
+export function createPlatformSubscriptionInvoiceIssuer(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_issue_subscription_invoice");
+  return (input: {
+    actorAuthUserId: string; requestId: string; subscriptionId: string;
+    dueAt: string; taxAmount: string; reason: string;
+  }) => command(input.actorAuthUserId, {
+    p_request_id: input.requestId, p_subscription_id: input.subscriptionId,
+    p_due_at: input.dueAt, p_tax_amount: input.taxAmount, p_reason: input.reason,
+  });
+}
+
+export function createPlatformSubscriptionPaymentConfirmer(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_confirm_subscription_payment");
+  return (input: {
+    actorAuthUserId: string; requestId: string; invoiceId: string; amount: string;
+    currency: string; paymentReference: string; receivedAt: string; reason: string;
+  }) => command(input.actorAuthUserId, {
+    p_request_id: input.requestId, p_invoice_id: input.invoiceId,
+    p_amount: input.amount, p_currency: input.currency,
+    p_payment_reference: input.paymentReference, p_received_at: input.receivedAt,
+    p_reason: input.reason,
+  });
+}
+
+export function createPlatformSubscriptionInvoicesReader(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminRpc(config, "platform_admin_list_subscription_invoices");
+  return (input: { actorAuthUserId: string }) => command(input.actorAuthUserId);
+}
+
+
+/**
+ * Subscription entitlement checks run with the authenticated user's JWT.
+ * The database wrapper derives auth.uid() itself; no browser-supplied actor ID
+ * or service-role key is used for this read-only decision.
+ */
+export function createSchoolEntitlementChecker(config: SupabaseAdapterConfig) {
+  const fetcher = config.fetcher ?? fetch;
+  return async (input: { accessToken: string; schoolId: string; entitlementKey: string }): Promise<unknown> => {
+    if (input.accessToken.length < 20 || !isUuid(input.schoolId)
+      || !/^[a-z][a-z0-9_-]{0,63}$/.test(input.entitlementKey)) {
+      throw Object.assign(new Error("An authenticated user, school and entitlement key are required."), { statusCode: 400 });
+    }
+    const response = await fetcher(new URL("/rest/v1/rpc/platform_check_my_school_entitlement", config.url), {
+      method: "POST",
+      headers: {
+        apikey: config.publishableKey,
+        authorization: `Bearer ${input.accessToken}`,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        p_school_id: input.schoolId,
+        p_entitlement_key: input.entitlementKey,
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw Object.assign(new Error("School subscription access was denied."), { statusCode: response.status });
+      }
+      throw new Error("School subscription access could not be verified.");
     }
     return await response.json() as unknown;
   };

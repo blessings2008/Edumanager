@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { AlertCircle, CheckCircle2, CircleDollarSign, Download, FilePlus2, RefreshCw, ReceiptText, Wallet } from "lucide-react";
 import { downloadExcelReport } from "./excel-export";
+import "./finance-payment-actions.css";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
@@ -17,6 +18,13 @@ type Invoice = {
 };
 type DraftInvoice = { invoice_id: string; invoice_number: string; status: string; currency_code: string; studentName: string; amount: number };
 type FeeAdjustment = { id: string; invoice_id: string; adjustment_type: string; amount: number; reason: string; status: string; created_at: string; review_note: string };
+type FeePayment = { id: string; receipt_number: string; amount: number; currency_code: string; payment_method: string; status: string; payer_name: string; reference: string; notes: string; paid_at: string; created_at: string; reversal_reason: string; reversed_at: string | null };
+type FeePaymentReceipt = {
+  id: string; receiptNumber: string; amount: number; currencyCode: string; paymentMethod: string;
+  status: string; payerName: string; reference: string; notes: string; paidAt: string; recordedAt: string;
+  recordedBy: string; reversedAt: string | null; reversalReason: string;
+  allocations: { invoiceId: string; invoiceNumber: string; studentId: string; studentName: string; amount: number }[];
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -39,6 +47,15 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   students: StudentOption[]; years: YearOption[]; classes: ClassOption[]; enrolments: EnrolmentOption[];
 }) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
+  const [payments, setPayments] = useState<FeePayment[]>([]);
+  const [paymentsLoading, setPaymentsLoading] = useState(false);
+  const [paymentsError, setPaymentsError] = useState("");
+  const [selectedReceipt, setSelectedReceipt] = useState<FeePaymentReceipt | null>(null);
+  const [receiptLoading, setReceiptLoading] = useState(false);
+  const [receiptError, setReceiptError] = useState("");
+  const [reversalPayment, setReversalPayment] = useState<FeePayment | null>(null);
+  const [reversalReason, setReversalReason] = useState("");
+  const receiptRequestVersion = useRef(0);
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [invoiceFilter, setInvoiceFilter] = useState<"all" | "outstanding" | "paid" | "overdue">("all");
   const [loading, setLoading] = useState(true);
@@ -73,6 +90,8 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   const [notes, setNotes] = useState("");
   const [paymentAmount, setPaymentAmount] = useState("");
   const [paymentMethod, setPaymentMethod] = useState("cash");
+  const [paymentDate, setPaymentDate] = useState(schoolToday());
+  const [paymentNotes, setPaymentNotes] = useState("");
   const [payerName, setPayerName] = useState("");
   const [reference, setReference] = useState("");
   const [adjustments, setAdjustments] = useState<FeeAdjustment[]>([]);
@@ -80,6 +99,12 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   const [adjustmentType, setAdjustmentType] = useState("discount");
   const [adjustmentAmount, setAdjustmentAmount] = useState("");
   const [adjustmentReason, setAdjustmentReason] = useState("");
+
+  useEffect(() => {
+    receiptRequestVersion.current += 1;
+    setSelectedReceipt(null); setReceiptError(""); setReceiptLoading(false);
+    setReversalPayment(null); setReversalReason("");
+  }, [schoolId, accessToken]);
 
   const activeYear = useMemo(() => years.find(year => year.status === "active") ?? years[0], [years]);
   const applicableStructures = useMemo(() => structures.filter(item => item.status === "active"
@@ -172,6 +197,40 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => { void loadInvoices(); }, [loadInvoices]);
+
+  const loadPayments = useCallback(async () => {
+    if (!canRead) { setPayments([]); return; }
+    setPaymentsLoading(true); setPaymentsError("");
+    try {
+      const allPayments: FeePayment[] = [];
+      let complete = false;
+      for (let offset = 0; offset < 10000; offset += 100) {
+        const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/payments?limit=100&offset=${offset}`, {
+          headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+        });
+        if (!response.ok) throw new Error(response.status === 403 ? "Your account does not have permission to view payment records." : "Payment records could not be loaded.");
+        const body: unknown = await response.json();
+        if (!isRecord(body) || !Array.isArray(body.data)) throw new Error("The payment register response was incomplete.");
+        const rows = body.data.filter((row): row is FeePayment => isRecord(row)
+          && typeof row.id === "string" && typeof row.receipt_number === "string"
+          && typeof row.amount === "number" && typeof row.currency_code === "string"
+          && typeof row.payment_method === "string" && typeof row.status === "string"
+          && typeof row.payer_name === "string" && typeof row.reference === "string"
+          && typeof row.notes === "string" && typeof row.paid_at === "string"
+          && typeof row.created_at === "string" && typeof row.reversal_reason === "string"
+          && (typeof row.reversed_at === "string" || row.reversed_at === null));
+        if (rows.length !== body.data.length) throw new Error("EduManager received an invalid payment record.");
+        allPayments.push(...rows);
+        if (body.data.length < 100) { complete = true; break; }
+      }
+      if (!complete) throw new Error("This school has more than 10,000 payment records. Please narrow the register before continuing.");
+      setPayments(allPayments);
+    } catch (error) {
+      setPaymentsError(error instanceof Error ? error.message : "Payment records could not be loaded.");
+    } finally { setPaymentsLoading(false); }
+  }, [schoolId, accessToken, canRead]);
+
+  useEffect(() => { void loadPayments(); }, [loadPayments]);
 
   const loadAdjustments = useCallback(async () => {
     if (!canRead) { setAdjustments([]); return; }
@@ -362,6 +421,52 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     finally { setBusy(false); }
   }
 
+  async function viewPaymentReceipt(payment: FeePayment) {
+    const requestVersion = ++receiptRequestVersion.current;
+    setReceiptLoading(true); setReceiptError(""); setSelectedReceipt(null);
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/payments/${encodeURIComponent(payment.id)}/receipt`, {
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+        cache: "no-store",
+      });
+      const body: unknown = await response.json();
+      if (!response.ok || !isRecord(body) || !isRecord(body.data) || !Array.isArray(body.data.allocations)) {
+        throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Receipt details could not be loaded.");
+      }
+      if (requestVersion === receiptRequestVersion.current) setSelectedReceipt(body.data as unknown as FeePaymentReceipt);
+    } catch (error) {
+      if (requestVersion === receiptRequestVersion.current) setReceiptError(error instanceof Error ? error.message : "Receipt details could not be loaded.");
+    } finally { if (requestVersion === receiptRequestVersion.current) setReceiptLoading(false); }
+  }
+
+  async function submitPaymentReversal(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!reversalPayment) return;
+    const reason = reversalReason.trim();
+    if (reason.length < 3 || reason.length > 500) {
+      setActionError("Enter a reversal reason between 3 and 500 characters.");
+      return;
+    }
+    setBusy(true); setActionError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/payments/${encodeURIComponent(reversalPayment.id)}/reverse`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ reason }),
+      });
+      const body: unknown = await response.json();
+      if (!response.ok || !isRecord(body) || !isRecord(body.data) || body.data.status !== "reversed") {
+        throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The receipt could not be reversed.");
+      }
+      setNotice(`Receipt ${reversalPayment.receipt_number} reversed. The original record remains available for audit.`);
+      setReversalPayment(null); setReversalReason("");
+      await Promise.all([loadInvoices(), loadPayments()]);
+      if (selectedReceipt?.id === reversalPayment.id) await viewPaymentReceipt({ ...reversalPayment, status: "reversed" });
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "The receipt could not be reversed.");
+    } finally { setBusy(false); }
+  }
+
   async function recordPayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!paymentInvoice) return;
     setBusy(true); setActionError(""); setNotice("");
@@ -372,7 +477,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/payments`, {
         method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ invoiceId: paymentInvoice.invoice_id, amount: parsedAmount, paymentMethod, payerName, reference }),
+        body: JSON.stringify({ invoiceId: paymentInvoice.invoice_id, amount: parsedAmount, paymentMethod, payerName, reference, paidAt: paymentDate || null, notes: paymentNotes }),
       });
       const body: unknown = await response.json();
       if (!response.ok || !isRecord(body) || !isRecord(body.data)) {
@@ -380,8 +485,8 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
       }
       const receipt = typeof body.data.receipt_number === "string" ? body.data.receipt_number : "Receipt issued";
       setNotice(`Payment recorded successfully. Receipt: ${receipt}.`);
-      setPaymentInvoice(null); setPaymentAmount(""); setPayerName(""); setReference("");
-      await loadInvoices();
+      setPaymentInvoice(null); setPaymentAmount(""); setPayerName(""); setReference(""); setPaymentDate(schoolToday()); setPaymentNotes("");
+      await Promise.all([loadInvoices(), loadPayments()]);
     } catch (error) { setActionError(error instanceof Error ? error.message : "The payment could not be recorded."); }
     finally { setBusy(false); }
   }
@@ -454,6 +559,41 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
         : <div className="workspace-empty"><span><ReceiptText size={21} /></span><strong>No issued invoices yet</strong><p>Once your school creates and issues fee invoices, balances and payments will appear here. EduManager does not display sample finance figures.</p>{canWrite && <button onClick={() => { setShowCreate(true); setSelectedYear(activeYear?.id ?? ""); }}><FilePlus2 size={15} /> Create first invoice</button>}</div>}
     </section>
 
+    <section className="workspace-card finance-invoice-card">
+      <div className="workspace-card-heading"><div><h2>Payment register</h2><p>Recorded school-fee receipts, including reversed entries. Original records remain visible for audit purposes.</p></div><button className="workspace-secondary" onClick={() => void loadPayments()} disabled={paymentsLoading}><RefreshCw size={14}/> Refresh</button></div>
+      {paymentsError && <div className="finance-message finance-error"><AlertCircle size={16}/>{paymentsError}</div>}
+      {paymentsLoading ? <div className="workspace-loading"><span className="loading-spinner"/>Loading payment records…</div>
+        : payments.length ? <div className="workspace-table-wrap"><table><thead><tr><th>RECEIPT</th><th>DATE</th><th>PAYER</th><th>METHOD</th><th>REFERENCE</th><th>AMOUNT</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>{payments.map(payment => <tr key={payment.id}><td><strong>{payment.receipt_number}</strong>{payment.notes && <small className="finance-student-id">{payment.notes}</small>}</td><td>{new Date(payment.paid_at).toLocaleDateString("en-MW",{timeZone:"Africa/Blantyre"})}</td><td>{payment.payer_name || "—"}</td><td>{payment.payment_method.replace("_"," ")}</td><td>{payment.reference || "—"}</td><td>{formatMoney(payment.amount,payment.currency_code)}</td><td><strong>{payment.status}</strong>{payment.reversal_reason && <small className="finance-student-id">{payment.reversal_reason}</small>}</td><td><div className="finance-payment-actions"><button className="finance-table-action" onClick={() => void viewPaymentReceipt(payment)} disabled={receiptLoading}>View receipt</button>{canWrite && payment.status === "confirmed" && <button className="finance-table-action finance-reverse-action" onClick={() => { setReversalPayment(payment); setReversalReason(""); setActionError(""); }}>Reverse</button>}</div></td></tr>)}</tbody></table></div>
+        : <div className="finance-empty-note">No fee payments have been recorded yet.</div>}
+    </section>
+
+    {receiptError && <div className="finance-message finance-error"><AlertCircle size={16}/>{receiptError}<button className="workspace-secondary" onClick={() => setReceiptError("")}>Dismiss</button></div>}
+    {receiptLoading && <section className="workspace-card finance-form-card"><div className="workspace-loading"><span className="loading-spinner"/>Loading receipt details…</div></section>}
+    {selectedReceipt && <section className="workspace-card finance-form-card finance-receipt-print">
+      <div className="workspace-card-heading finance-receipt-actions"><div><h2>Payment receipt</h2><p>Original receipt record and invoice allocation details.</p></div><div className="finance-form-actions"><button className="workspace-secondary" onClick={() => window.print()}><ReceiptText size={14}/> Print receipt</button><button className="workspace-secondary" onClick={() => setSelectedReceipt(null)}>Close</button></div></div>
+      {selectedReceipt.status === "reversed" && <div className="finance-message finance-error"><AlertCircle size={16}/>This receipt has been reversed. It is retained for audit and is not a refund confirmation.</div>}
+      <div className="finance-receipt-heading"><div><span>EDUMANAGER</span><h2>OFFICIAL PAYMENT RECEIPT</h2><small>{selectedReceipt.receiptNumber}</small></div><strong className={selectedReceipt.status === "reversed" ? "finance-receipt-reversed" : "finance-receipt-confirmed"}>{selectedReceipt.status.toUpperCase()}</strong></div>
+      <div className="finance-receipt-facts">
+        <div><small>Amount received</small><strong>{formatMoney(selectedReceipt.amount, selectedReceipt.currencyCode)}</strong></div>
+        <div><small>Payment date</small><strong>{new Date(selectedReceipt.paidAt).toLocaleString("en-MW",{timeZone:"Africa/Blantyre"})}</strong></div>
+        <div><small>Payment method</small><strong>{selectedReceipt.paymentMethod.replace("_"," ")}</strong></div>
+        <div><small>Recorded by</small><strong>{selectedReceipt.recordedBy}</strong></div>
+        <div><small>Payer</small><strong>{selectedReceipt.payerName || "—"}</strong></div>
+        <div><small>Reference</small><strong>{selectedReceipt.reference || "—"}</strong></div>
+      </div>
+      <div className="finance-receipt-allocation"><h3>Invoice allocation</h3><div className="workspace-table-wrap"><table><thead><tr><th>INVOICE</th><th>STUDENT</th><th>ALLOCATED</th></tr></thead><tbody>{selectedReceipt.allocations.map(item => <tr key={item.invoiceId}><td>{item.invoiceNumber}</td><td>{item.studentName || item.studentId}</td><td>{formatMoney(item.amount, selectedReceipt.currencyCode)}</td></tr>)}</tbody></table></div></div>
+      {selectedReceipt.notes && <p className="finance-receipt-note"><strong>Notes:</strong> {selectedReceipt.notes}</p>}
+      {selectedReceipt.status === "reversed" && <p className="finance-receipt-note"><strong>Reversal reason:</strong> {selectedReceipt.reversalReason}<br/><strong>Reversed at:</strong> {selectedReceipt.reversedAt ? new Date(selectedReceipt.reversedAt).toLocaleString("en-MW",{timeZone:"Africa/Blantyre"}) : "—"}</p>}
+      <p className="finance-receipt-footer">This receipt records a payment entered by the school. It does not independently confirm bank settlement or a mobile-money provider transaction.</p>
+    </section>}
+    {reversalPayment && <section className="workspace-card finance-form-card finance-reversal-form">
+      <div className="workspace-card-heading"><div><h2>Reverse receipt</h2><p>{reversalPayment.receipt_number} · {formatMoney(reversalPayment.amount, reversalPayment.currency_code)}</p></div><button className="workspace-secondary" onClick={() => setReversalPayment(null)}>Close</button></div>
+      <div className="finance-message finance-error"><AlertCircle size={16}/>This is an accounting correction only. It will remove the payment from the invoice's paid balance while preserving the original receipt and audit history. It does not refund money to the payer.</div>
+      <form className="finance-form" onSubmit={submitPaymentReversal}>
+        <label>Reason for reversal<textarea required minLength={3} maxLength={500} rows={3} value={reversalReason} onChange={event => setReversalReason(event.target.value)} placeholder="Explain why this receipt must be reversed."/></label>
+        <div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy || reversalReason.trim().length < 3}>{busy ? "Reversing…" : "Confirm receipt reversal"}</button></div>
+      </form>
+    </section>}
     {showCreate && <section className="workspace-card finance-form-card"><div className="workspace-card-heading"><div><h2>Create a fee invoice</h2><p>Start with a draft. Review it before issuing it to the student account.</p></div><button className="workspace-secondary" onClick={() => setShowCreate(false)}>Close</button></div>
       {(!students.length || !years.length) ? <p className="finance-read-only-note">An active student and academic year are required. Make sure your account has student-record access and the school has completed its academic setup.</p>
         : <form className="finance-form" onSubmit={createDraft}>
@@ -475,6 +615,8 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
         <label>Payment method<select value={paymentMethod} onChange={event => setPaymentMethod(event.target.value)}><option value="cash">Cash</option><option value="bank_transfer">Bank transfer</option><option value="mobile_money">Mobile money</option><option value="cheque">Cheque</option><option value="other">Other</option></select></label>
         <label>Payer name (optional)<input maxLength={160} value={payerName} onChange={event => setPayerName(event.target.value)} /></label>
         <label>Reference (optional)<input maxLength={160} value={reference} onChange={event => setReference(event.target.value)} /></label>
+        <label>Payment date<input required type="date" value={paymentDate} max={schoolToday()} onChange={event => setPaymentDate(event.target.value)} /></label>
+        <label>Notes (optional)<textarea maxLength={1000} value={paymentNotes} onChange={event => setPaymentNotes(event.target.value)} rows={3} /></label>
         <div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy}>{busy ? "Recording…" : "Record payment"}</button></div>
       </form>
     </section>}
