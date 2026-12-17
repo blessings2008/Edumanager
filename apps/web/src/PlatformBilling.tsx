@@ -201,7 +201,7 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
       }
       const dueAt = new Date(invoiceDueAt);
       if (Number.isNaN(dueAt.getTime())) throw new Error("Enter a valid invoice due date.");
-      if (!/^(?:0|[1-9]\\d{0,11})(?:\\.\\d{1,2})?$/.test(invoiceTaxAmount)) throw new Error("Tax amount must be a non-negative amount with up to two decimal places.");
+      if (!/^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(invoiceTaxAmount)) throw new Error("Tax amount must be a non-negative amount with up to two decimal places.");
       const result = await request<{ invoiceNumber: string }>("/api/v1/platform/subscription-invoices/issue", accessToken, {
         method: "POST",
         body: JSON.stringify({
@@ -225,7 +225,7 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
       if (!paymentReceivedAt || !paymentAmount || !paymentReference.trim()) throw new Error("Enter the amount, payment reference and date received.");
       const receivedAt = new Date(paymentReceivedAt);
       if (Number.isNaN(receivedAt.getTime()) || receivedAt.getTime() > Date.now()) throw new Error("Received date must be valid and cannot be in the future.");
-      if (!/^(?:0|[1-9]\\d{0,11})(?:\\.\\d{1,2})?$/.test(paymentAmount) || Number(paymentAmount) <= 0) throw new Error("Payment amount must be positive and have up to two decimal places.");
+      if (!/^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(paymentAmount) || Number(paymentAmount) <= 0) throw new Error("Payment amount must be positive and have up to two decimal places.");
       const result = await request<{ invoiceStatus: string; outstanding: number }>(
         `/api/v1/platform/subscription-invoices/${encodeURIComponent(invoice.id)}/payments/confirm`, accessToken, {
           method: "POST",
