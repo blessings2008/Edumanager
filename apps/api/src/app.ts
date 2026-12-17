@@ -33,6 +33,10 @@ export type PlatformSubscriptionPlanVersionCreator = (input: {
 export type PlatformSubscriptionPlanVersionActivator = (input: {
   actorAuthUserId: string; requestId: string; planVersionId: string; effectiveFrom: string;
 }) => Promise<unknown>;
+export type PlatformSchoolSubscriptionAssigner = (input: {
+  actorAuthUserId: string; requestId: string; schoolId: string; planVersionId: string;
+  startsAt: string; periodStart: string; periodEnd: string; reason: string;
+}) => Promise<unknown>;
 
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
@@ -63,6 +67,7 @@ export interface ApiDependencies {
   createPlatformSubscriptionPlan?: PlatformSubscriptionPlanCreator;
   createPlatformSubscriptionPlanVersion?: PlatformSubscriptionPlanVersionCreator;
   activatePlatformSubscriptionPlanVersion?: PlatformSubscriptionPlanVersionActivator;
+  assignPlatformSchoolSubscription?: PlatformSchoolSubscriptionAssigner;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -247,6 +252,43 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       request.log.error({ err: error }, "Platform subscription plan activation failed");
       const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
       return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Plan activation failed. Retry with the same request ID." });
+    }
+  });
+
+  app.post("/api/v1/platform/subscriptions/assign", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const body = request.body;
+    const isoDate = (value: unknown): value is string => typeof value === "string"
+      && /^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(?:\\.\\d{1,3})?(?:Z|[+-]\\d{2}:\\d{2})$/.test(value)
+      && Number.isFinite(Date.parse(value));
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    if (!isRecord(body) || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
+      || typeof body.schoolId !== "string" || !platformUuid.test(body.schoolId)
+      || typeof body.planVersionId !== "string" || !platformUuid.test(body.planVersionId)
+      || !isoDate(body.startsAt) || !isoDate(body.periodStart) || !isoDate(body.periodEnd)
+      || Date.parse(body.startsAt) > Date.parse(body.periodStart)
+      || Date.parse(body.periodEnd) <= Date.parse(body.periodStart)
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid school, active plan version, explicit start and billing-period dates, and an audit reason." });
+    }
+    const assigner = dependencies.assignPlatformSchoolSubscription;
+    if (!assigner) return reply.code(503).send({ error: "Service Unavailable", message: "Platform subscription assignment is not configured." });
+    try {
+      const data = await assigner({
+        actorAuthUserId: principal.authUserId, requestId: body.requestId,
+        schoolId: body.schoolId, planVersionId: body.planVersionId,
+        startsAt: body.startsAt, periodStart: body.periodStart, periodEnd: body.periodEnd,
+        reason: body.reason.trim(),
+      });
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Platform school subscription assignment failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 422).send({
+        error: denied ? "Forbidden" : "Unprocessable Entity",
+        message: denied ? "Founder authorization required." : "The subscription could not be assigned. Verify the active plan version, school and existing subscription.",
+      });
     }
   });
 
