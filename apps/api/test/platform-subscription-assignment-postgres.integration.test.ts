@@ -49,6 +49,7 @@ CREATE SCHEMA public AUTHORIZATION CURRENT_USER;
 CREATE SCHEMA private AUTHORIZATION CURRENT_USER;
 CREATE SCHEMA auth AUTHORIZATION CURRENT_USER;
 GRANT ALL ON SCHEMA public, private, auth TO CURRENT_USER;
+GRANT USAGE ON SCHEMA public TO service_role;
 CREATE TABLE public.schools (
   id uuid primary key, name text not null, school_number text,
   status text not null default 'active', created_at timestamptz not null default now()
