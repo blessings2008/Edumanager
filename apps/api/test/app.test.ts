@@ -1504,7 +1504,7 @@ test("finance routes deny an otherwise authorised user when the subscription lac
     assert.equal(response.statusCode, 403);
     assert.equal(response.json().code, "SUBSCRIPTION_ENTITLEMENT_REQUIRED");
     assert.deepEqual(checks, [{
-      actorAuthUserId: financeUserId, schoolId: financeSchoolId, entitlementKey: "finance",
+      accessToken: "valid.finance.access.token", schoolId: financeSchoolId, entitlementKey: "finance",
     }]);
     assert.equal(reads, 0);
   } finally { await app.close(); }
@@ -1531,7 +1531,7 @@ test("school record routes map the requested resource to its canonical subscript
     });
     assert.equal(response.statusCode, 200);
     assert.deepEqual(checks, [{
-      actorAuthUserId: financeUserId, schoolId: financeSchoolId, entitlementKey: "academics",
+      accessToken: "valid.finance.access.token", schoolId: financeSchoolId, entitlementKey: "academics",
     }]);
   } finally { await app.close(); }
 });
