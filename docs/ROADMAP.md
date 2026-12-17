@@ -193,3 +193,29 @@ Admissions, online exams/CBT, timetables, assignments, library, payroll, transpo
 - [ ] Complete Founder review and approve the production migration separately.
 - [ ] Design a separate audited, Founder-authorized provisioning path before enabling pilot setup.
 - [ ] Apply the reviewed migration to production only after explicit approval.
+
+
+## Live production readiness checkpoint — 2026-12-17
+
+This checkpoint is based on a read-only inspection of Supabase project `rtcpeatxwuisefdymocp` and the repository default branch. It supersedes older roadmap notes that describe production as having only the initial migration or an empty school schema.
+
+- [x] Confirm live migration history: 71 migrations applied; latest `20261217072026_fix_student_transfer_expiry_and_enumeration`.
+- [x] Inventory public schema: 50 base tables.
+- [x] Obtain aggregate counts without retrieving student/guardian row contents: 2 schools, 2 users, 3 memberships, 2 students, 2 guardians, 2 student-guardian links, 1 class enrolment, 1 invitation and 13 audit events.
+- [ ] Reconcile the origin and authorization of the two existing school records. They are not evidence of a Founder-selected pilot school. Preserve records until reviewed; no new provisioning is authorized.
+- [ ] Review 65 authenticated-executable SECURITY DEFINER functions individually; validate caller identity, membership, permission, school scope, ownership and fixed search path. Do not blanket-revoke.
+- [ ] Review 32 RLS-enabled/no-policy tables and document the intended server-only or policy-controlled access path for each.
+- [ ] Enable Supabase leaked-password protection through an approved Auth configuration change.
+- [ ] Independently verify Render web/API service revisions, health and logs; this run could not verify them through public web inspection or an unambiguous connected Render account.
+- [ ] Run a controlled end-to-end smoke test using an explicitly authorized non-production tenant; do not create production school data for testing.
+- [ ] Obtain a fresh passing GitHub Actions result for the current default-branch head before treating the release as validated; the status endpoint returned no check entries for the inspected commit.
+
+**Release gate:** production contains school-specific records whose origin is not yet reconciled. Do not select a pilot from those records, create another school, invite the first administrator, delete data, apply further production migrations, or change production Auth/security settings without the applicable Founder approval. Malawi defaults remain MWK and Africa/Blantyre.
+
+
+### Render and authentication UX verification — 2026-12-17
+- [x] Identify the intended Render web/API services in the Tambala org account. Both track `main`, have auto-deploy enabled and are not suspended.
+- [x] Verify latest web and API deployments both run commit `59390367475315cee2f7f2858a18b95292664aa6`; Render logs report successful web build and API startup. API root HEAD/GET returned 200.
+- [ ] Configure an API health-check path after implementing and testing a dedicated readiness endpoint; current Render `healthCheckPath` is empty.
+- [ ] Reduce/split the 816.26 kB minified web entry bundle (208.91 kB gzip); Vite warns above the 500 kB threshold.
+- [ ] Review and merge invitation-only authentication UX correction in draft PR #144; the public create-account UI contradicts the Founder-controlled onboarding gate. This correction is not deployed.

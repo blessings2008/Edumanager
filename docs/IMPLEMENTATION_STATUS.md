@@ -253,3 +253,43 @@ The first pilot school and first administrator remain Founder-controlled decisio
 A read-only production SQL inspection confirmed that both the public and private current/legacy school-onboarding routines are `SECURITY DEFINER` functions. The production database grants `EXECUTE` to `authenticated` on all four routines, including the legacy onboarding RPC. The v2 function can create a school, an active `school_owner` membership, an academic year, and an initial class without checking Founder approval.
 
 The no-membership UI gate is now paired with a repository migration that revokes `EXECUTE` from `PUBLIC`, `anon`, and `authenticated` on all four current/legacy public/private routines, while retaining explicit `service_role` access for a future server-side Founder-authorized workflow. A dedicated PostgreSQL integration test checks role privileges and verifies that authenticated calls are rejected while service-role calls remain possible. These changes are committed on the open draft provisioning PR and require CI and review. They have **not** been applied to production; the live RPC exposure remains until the Founder approves and the migration is applied.
+
+
+## Live production reconciliation — 2026-12-17
+
+This dated addendum is based on read-only inspection of the connected Supabase project `rtcpeatxwuisefdymocp`. It supersedes earlier historical statements in this file that describe production as having only the initial tenancy migration or an empty school schema. Those statements describe earlier snapshots and must not be treated as current production state.
+
+### Verified live database snapshot
+- Supabase migration history contains **71 applied migrations**. The latest is `20261217072026_fix_student_transfer_expiry_and_enumeration`.
+- The public schema contains **50 base tables**.
+- Aggregate row counts: `schools` 2; `users` 2; `school_memberships` 3; `students` 2; `guardians` 2; `student_guardians` 2; `class_enrolments` 1; `school_invitations` 1; `audit_events` 13.
+- Counts were obtained using read-only aggregate queries. No student or guardian row contents were retrieved.
+- The database is **not empty** and contains school-specific records. Their origin and authorization have not been established. Do not treat either existing school as the selected pilot, alter/delete the records, or provision additional school data until the Founder has reconciled their origin and explicitly authorizes the next action.
+
+### Current Supabase security advisor snapshot
+Observed at 2026-12-17 07:21 UTC:
+- 32 RLS-enabled tables have no policies. This normally denies direct access through RLS; it is not by itself proof of exposure. Their intended server-side access paths still require review.
+- 65 SECURITY DEFINER functions are executable by `authenticated`. Review each function body, ownership, fixed `search_path`, caller identity checks, membership/permission enforcement and school scoping. Do not revoke privileges indiscriminately because some RPCs are intentional application write paths.
+- Leaked-password protection is disabled. Enablement is an Auth security setting that remains pending an approved operational change.
+
+### Application and release verification limits
+- The repository default branch was inspected at commit `59390367475315cee2f7f2858a18b95292664aa6` (2026-12-17). The combined GitHub commit-status endpoint returned no status entries for that SHA; this is not evidence of a passing CI run.
+- The current repository implementation includes connected API-backed school records and Finance paths, alongside several preview-only modules. Consult the module-specific sections above; do not describe all visible screens as production-persistent workflows.
+- Public web inspection could not retrieve the Render web or API URLs during this run. The Render connector account selection was ambiguous among multiple linked Render accounts, so service deployment revisions, health and logs were not independently verified.
+- No production migration, Auth setting, grant, policy, data row, Render setting or deployment was changed during this verification.
+
+### Required follow-up
+1. Reconcile the origin and authorization of the two existing production school records without exposing personal data or modifying them.
+2. Review the 65 SECURITY DEFINER functions by risk and call path; add direct-RPC permission-denial and cross-school tests for high-impact functions.
+3. Review the 32 no-policy tables and document whether each is intentionally service-only or needs a narrowly scoped policy.
+4. Enable leaked-password protection through an approved Auth configuration change and verify the resulting setting.
+5. Re-verify Render services and run a controlled application smoke test with an authorized non-production tenant before calling the platform pilot-ready.
+
+
+### Render and authentication UX follow-up — 2026-12-17
+- Render service inventory and service details identify the intended production web service (`edumanager-web-mvtd`, static site) and API service (`edumanager-api-live`, Node web service). Both track `main` with automatic deploys enabled and were not suspended at inspection.
+- Both services deployed commit `59390367475315cee2f7f2858a18b95292664aa6` on 2026-12-17. The web deployment completed at 06:22:28 UTC; the API deployment completed at 06:22:56 UTC. API startup logs show the service listening and Render's root HEAD/GET checks returning HTTP 200.
+- The API Render `healthCheckPath` is empty. Add a dedicated readiness endpoint and configure it only after its dependency semantics are defined and tested.
+- The web build completed, but Vite emitted a chunk-size warning: the main JavaScript asset was 816.26 kB minified (208.91 kB gzip), above the 500 kB warning threshold. Code splitting is a pending frontend performance task.
+- Source review found that the deployed authentication screen still offered public self-registration and stated that anyone could create an account/register a school, despite the invitation-only product gate. Draft PR #144 removes that UI path while preserving sign-in, recovery and existing-school invitation handling; it is not merged or deployed.
+- GitHub workflow-run lookup returned no PR run for the documentation branch at the time of this addendum. Local checks were not run.
