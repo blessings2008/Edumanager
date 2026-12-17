@@ -819,26 +819,26 @@ export function createPlatformSubscriptionInvoicesReader(config: SupabaseAdapter
 
 
 /**
- * Subscription entitlement checks use a server-only key. The database function
- * independently verifies the authenticated user has active membership in the school.
+ * Subscription entitlement checks run with the authenticated user's JWT.
+ * The database wrapper derives auth.uid() itself; no browser-supplied actor ID
+ * or service-role key is used for this read-only decision.
  */
 export function createSchoolEntitlementChecker(config: SupabaseAdapterConfig) {
-  if (!config.secretKey) throw new Error("SUPABASE_SECRET_KEY is required for subscription entitlement checks.");
   const fetcher = config.fetcher ?? fetch;
-  return async (input: { actorAuthUserId: string; schoolId: string; entitlementKey: string }): Promise<unknown> => {
-    if (!isUuid(input.actorAuthUserId) || !isUuid(input.schoolId)
+  return async (input: { accessToken: string; schoolId: string; entitlementKey: string }): Promise<unknown> => {
+    if (input.accessToken.length < 20 || !isUuid(input.schoolId)
       || !/^[a-z][a-z0-9_-]{0,63}$/.test(input.entitlementKey)) {
-      throw Object.assign(new Error("A valid user, school and entitlement key are required."), { statusCode: 400 });
+      throw Object.assign(new Error("An authenticated user, school and entitlement key are required."), { statusCode: 400 });
     }
-    const response = await fetcher(new URL("/rest/v1/rpc/platform_check_school_entitlement", config.url), {
+    const response = await fetcher(new URL("/rest/v1/rpc/platform_check_my_school_entitlement", config.url), {
       method: "POST",
       headers: {
-        apikey: config.secretKey!,
+        apikey: config.publishableKey,
+        authorization: `Bearer ${input.accessToken}`,
         Accept: "application/json",
         "Content-Type": "application/json",
       },
       body: JSON.stringify({
-        p_actor_auth_user_id: input.actorAuthUserId,
         p_school_id: input.schoolId,
         p_entitlement_key: input.entitlementKey,
       }),
