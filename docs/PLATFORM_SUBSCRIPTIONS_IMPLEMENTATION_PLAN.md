@@ -61,14 +61,16 @@ The draft PR now contains:
 - Private schema for plans, immutable plan versions, school subscriptions, subscription invoices, payment evidence and lifecycle events.
 - A school-owner/admin-only subscription and invoice read RPC, with a matching authenticated API route.
 - Founder-only plan catalogue and school subscription overview RPCs.
-- Founder-only draft plan creation, draft version creation and explicit plan-version activation endpoints. All commands require request IDs and persist replay-safe results.
+- Founder-only draft plan creation, draft version creation, explicit plan-version activation and school subscription assignment endpoints. All mutations require request IDs and persist replay-safe results.
+- Subscription assignment requires an active priced plan version, a school, explicit start/period dates and an audit reason. The database rejects a second current subscription for the same school and records an immutable administrative event.
+- The Founder billing workspace can assign an active priced plan version to a school. Assignment does not issue an invoice or confirm payment.
 - A school Subscription page shows the school's current platform plan and subscription invoices to school owners/admins.
 - A Founder-only Platform billing workspace lists schools and subscriptions, creates draft plans and versions, and activates explicitly priced versions.
 - CI provisions a separate PostgreSQL database for subscription integration tests and pulls the PostgreSQL service from the public ECR mirror to avoid the observed Docker Hub registry failures.
 - Integration tests for schema permissions, school membership isolation, Founder checks, unpriced draft plans, activation constraints and idempotency.
 - API tests for school subscription visibility and Founder plan commands.
 
-Still not implemented: assigning subscriptions to schools, issuing platform invoices, confirming/reconciling subscription payments, school-facing UI, entitlement enforcement and lifecycle automation. No subscription has been assigned and no invoice/payment has been created.
+Still not implemented: issuing platform invoices, confirming/reconciling subscription payments, entitlement enforcement and lifecycle automation. Assignment is available only through the Founder workspace and does not trigger billing. No subscription has been assigned and no invoice/payment has been created.
 
 ## Delivery sequence and acceptance gates
 
