@@ -48,7 +48,7 @@ declare
 begin
   if p_actor_auth_user_id is null or p_school_id is null
     or p_entitlement_key is null
-    or p_entitlement_key !~ '^[a-z][a-z0-9_-]{0,63}
+    or p_entitlement_key !~ ('^[a-z][a-z0-9_-]{0,63}' || chr(36))
   then
     raise exception 'A verified user, school and valid entitlement key are required';
   end if;
