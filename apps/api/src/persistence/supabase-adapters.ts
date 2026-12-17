@@ -816,3 +816,40 @@ export function createPlatformSubscriptionInvoicesReader(config: SupabaseAdapter
   const command = createPlatformAdminRpc(config, "platform_admin_list_subscription_invoices");
   return (input: { actorAuthUserId: string }) => command(input.actorAuthUserId);
 }
+
+
+/**
+ * Subscription entitlement checks use a server-only key. The database function
+ * independently verifies the authenticated user has active membership in the school.
+ */
+export function createSchoolEntitlementChecker(config: SupabaseAdapterConfig) {
+  if (!config.secretKey) throw new Error("SUPABASE_SECRET_KEY is required for subscription entitlement checks.");
+  const fetcher = config.fetcher ?? fetch;
+  return async (input: { actorAuthUserId: string; schoolId: string; entitlementKey: string }): Promise<unknown> => {
+    if (!isUuid(input.actorAuthUserId) || !isUuid(input.schoolId)
+      || !/^[a-z][a-z0-9_-]{0,63}$/.test(input.entitlementKey)) {
+      throw Object.assign(new Error("A valid user, school and entitlement key are required."), { statusCode: 400 });
+    }
+    const response = await fetcher(new URL("/rest/v1/rpc/platform_check_school_entitlement", config.url), {
+      method: "POST",
+      headers: {
+        apikey: config.secretKey!,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({
+        p_actor_auth_user_id: input.actorAuthUserId,
+        p_school_id: input.schoolId,
+        p_entitlement_key: input.entitlementKey,
+      }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) {
+      if (response.status === 401 || response.status === 403) {
+        throw Object.assign(new Error("School subscription access was denied."), { statusCode: response.status });
+      }
+      throw new Error("School subscription access could not be verified.");
+    }
+    return await response.json() as unknown;
+  };
+}
