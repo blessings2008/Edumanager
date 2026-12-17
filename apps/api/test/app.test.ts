@@ -26,18 +26,6 @@ const buildApp = (
 ) => buildApiApp(appConfig, logger, {
   checkSchoolEntitlement: async () => ({ allowed: true, enforcementEnabled: false, reason: "test_default" }),
   ...dependencies,
-  ...(dependencies.authenticateRequest ? {
-    authenticateRequest: async (request) => {
-      const principal = await dependencies.authenticateRequest!(request);
-      if (typeof principal === "object" && principal !== null && !Array.isArray(principal)) {
-        const value = principal as Record<string, unknown>;
-        if (typeof value.authUserId !== "string" && typeof value.userId === "string") {
-          return { ...value, authUserId: value.userId };
-        }
-      }
-      return principal;
-    },
-  } : {}),
 });
 
 test("GET /health returns a healthy API response", async () => {
