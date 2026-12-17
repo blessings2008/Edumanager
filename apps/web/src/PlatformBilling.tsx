@@ -79,6 +79,12 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
   const [entitlementsText, setEntitlementsText] = useState("{}");
   const [limitsText, setLimitsText] = useState("{}");
   const [effectiveFrom, setEffectiveFrom] = useState("");
+  const [assignmentSchoolId, setAssignmentSchoolId] = useState("");
+  const [assignmentPlanVersionId, setAssignmentPlanVersionId] = useState("");
+  const [assignmentStartsAt, setAssignmentStartsAt] = useState("");
+  const [assignmentPeriodStart, setAssignmentPeriodStart] = useState("");
+  const [assignmentPeriodEnd, setAssignmentPeriodEnd] = useState("");
+  const [assignmentReason, setAssignmentReason] = useState("");
   const loadGeneration = useRef(0);
 
   const load = useCallback(async () => {
@@ -167,6 +173,36 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
     } finally { setSaving(false); }
   }
 
+  async function assignSubscription(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setSaving(true); setError(""); setNotice("");
+    try {
+      if (!assignmentSchoolId || !assignmentPlanVersionId || !assignmentStartsAt || !assignmentPeriodStart || !assignmentPeriodEnd) {
+        throw new Error("Choose a school, an active priced plan version and all billing dates.");
+      }
+      const startsAt = new Date(assignmentStartsAt);
+      const periodStart = new Date(assignmentPeriodStart);
+      const periodEnd = new Date(assignmentPeriodEnd);
+      if ([startsAt, periodStart, periodEnd].some(date => Number.isNaN(date.getTime()))
+        || startsAt > periodStart || periodEnd <= periodStart) {
+        throw new Error("The billing period must end after it starts, and the subscription start cannot be after the period start.");
+      }
+      const result = await request<{ subscriptionId: string }>("/api/v1/platform/subscriptions/assign", accessToken, {
+        method: "POST",
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(), schoolId: assignmentSchoolId,
+          planVersionId: assignmentPlanVersionId, startsAt: startsAt.toISOString(),
+          periodStart: periodStart.toISOString(), periodEnd: periodEnd.toISOString(),
+          reason: assignmentReason.trim(),
+        }),
+      });
+      setNotice(`Subscription assigned successfully. Reference: ${result.subscriptionId}`);
+      setAssignmentReason("");
+      setRefreshKey(value => value + 1);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Subscription assignment failed.");
+    } finally { setSaving(false); }
+  }
+
   if (loading) return <section className="workspace-card platform-billing-state"><span className="workspace-eyebrow">SUBSCRIPTION</span><p>Loading subscription information…</p></section>;
 
   if (mode === "school") {
@@ -204,6 +240,28 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
         <div><small>Active subscriptions</small><strong>{schools.filter(item => item.subscription?.status === "active").length}</strong></div>
       </div>
       <div className="platform-billing-school-list">{schools.map(school => <article key={school.schoolId}><div><strong>{school.schoolName}</strong><small>{school.schoolNumber || school.schoolId} · {school.schoolStatus}</small></div>{school.subscription ? <div className="platform-billing-school-plan"><span>{school.subscription.planName}</span><small>{school.subscription.status} · {formatAmount(school.subscription.amount, school.subscription.currency)}</small></div> : <span className="platform-billing-status status-draft">No subscription</span>}</article>)}</div>
+    </section>
+    <section className="workspace-card platform-billing-card">
+      <div className="workspace-card-heading"><div><h2>Assign a subscription</h2><p>Assign an active, priced plan version to a school. Dates and the reason are recorded in the audit trail. This does not issue an invoice or confirm payment.</p></div></div>
+      <form className="platform-billing-form" onSubmit={assignSubscription}>
+        <label>School<select value={assignmentSchoolId} onChange={event => setAssignmentSchoolId(event.target.value)} required>
+          <option value="">Choose a school</option>
+          {schools.filter(school => !school.subscription).map(school => <option key={school.schoolId} value={school.schoolId}>{school.schoolName} · {school.schoolNumber || school.schoolId}</option>)}
+        </select></label>
+        <label>Active priced plan version<select value={assignmentPlanVersionId} onChange={event => setAssignmentPlanVersionId(event.target.value)} required>
+          <option value="">Choose a plan version</option>
+          {plans.flatMap(plan => plan.versions.filter(version => version.status === "active" && version.amount !== null).map(version =>
+            <option key={version.id} value={version.id}>{plan.name} v{version.version} · {formatAmount(version.amount, version.currency)} / {version.billingInterval}</option>
+          ))}
+        </select></label>
+        <div className="platform-billing-form-row">
+          <label>Subscription starts<input type="datetime-local" value={assignmentStartsAt} onChange={event => setAssignmentStartsAt(event.target.value)} required /></label>
+          <label>Billing period starts<input type="datetime-local" value={assignmentPeriodStart} onChange={event => setAssignmentPeriodStart(event.target.value)} required /></label>
+          <label>Billing period ends<input type="datetime-local" value={assignmentPeriodEnd} onChange={event => setAssignmentPeriodEnd(event.target.value)} required /></label>
+        </div>
+        <label>Reason for assignment<textarea value={assignmentReason} onChange={event => setAssignmentReason(event.target.value)} minLength={3} maxLength={500} rows={2} required /></label>
+        <button className="workspace-primary" type="submit" disabled={saving || !schools.some(school => !school.subscription) || !plans.some(plan => plan.versions.some(version => version.status === "active" && version.amount !== null))}><CheckCircle2 size={15}/> Assign subscription</button>
+      </form>
     </section>
     <div className="platform-billing-admin-grid">
       <section className="workspace-card platform-billing-card">
