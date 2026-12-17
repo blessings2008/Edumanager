@@ -129,7 +129,7 @@ begin
     );
   end if;
 
-  has_entitlement := coalesce(target_version.entitlements -> p_entitlement_key = 'true'::jsonb,false);
+  has_entitlement := coalesce(target_version.entitlements @> jsonb_build_object(p_entitlement_key,true),false);
   if not has_entitlement then
     return jsonb_build_object(
       'allowed',false,'enforcementEnabled',true,
