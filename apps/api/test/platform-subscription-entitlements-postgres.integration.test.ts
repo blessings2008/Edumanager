@@ -151,6 +151,18 @@ END
 $assert$;
 `);
 
+  const jwtBoundResult = runPsql(`
+SET request.jwt.claim.role='authenticated';
+SET request.jwt.claim.sub='20000000-0000-4000-8000-000000000001';
+SET ROLE authenticated;
+SELECT (public.platform_check_my_school_entitlement(
+  '10000000-0000-4000-8000-000000000001','attendance'
+)->>'allowed') || ':' || (public.platform_check_my_school_entitlement(
+  '10000000-0000-4000-8000-000000000001','attendance'
+)->>'reason');
+`);
+  assert.equal(jwtBoundResult, "false:subscription_inactive");
+
   const nonMember = runPsql(`
 SET request.jwt.claim.role='service_role';
 SET request.jwt.claim.sub='20000000-0000-4000-8000-000000000001';
