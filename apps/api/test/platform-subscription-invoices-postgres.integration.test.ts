@@ -98,7 +98,7 @@ SET ROLE service_role;
 
 DO $assert$
 DECLARE invoice_result jsonb; replay_result jsonb; payment_one jsonb; payment_replay jsonb;
-  payment_two jsonb; invoice_id uuid; paid_status text; paid_total numeric;
+  payment_two jsonb; v_invoice_id uuid; paid_status text; paid_total numeric;
 BEGIN
   invoice_result := public.platform_admin_issue_subscription_invoice(
     '20000000-0000-4000-8000-000000000001',
@@ -118,12 +118,12 @@ BEGIN
   IF invoice_result->>'total' <> '125000.00' THEN
     RAISE EXCEPTION 'Invoice total does not match configured plan price';
   END IF;
-  invoice_id := (invoice_result->>'invoiceId')::uuid;
+  v_invoice_id := (invoice_result->>'invoiceId')::uuid;
 
   payment_one := public.platform_admin_confirm_subscription_payment(
     '20000000-0000-4000-8000-000000000001',
     '40000000-0000-4000-8000-000000000002',
-    invoice_id,50000,'MWK','BANK-REF-001',now(),'First instalment'
+    v_invoice_id,50000,'MWK','BANK-REF-001',now(),'First instalment'
   );
   payment_replay := public.platform_admin_confirm_subscription_payment(
     '20000000-0000-4000-8000-000000000001',
@@ -138,17 +138,17 @@ BEGIN
   payment_two := public.platform_admin_confirm_subscription_payment(
     '20000000-0000-4000-8000-000000000001',
     '40000000-0000-4000-8000-000000000003',
-    invoice_id,75000,'MWK','BANK-REF-002',now(),'Final instalment'
+    v_invoice_id,75000,'MWK','BANK-REF-002',now(),'Final instalment'
   );
   IF payment_two->>'invoiceStatus' <> 'paid' OR payment_two->>'outstanding' <> '0.00' THEN
     RAISE EXCEPTION 'Final payment did not settle the invoice ledger';
   END IF;
 
-  SELECT status INTO paid_status FROM private.platform_subscription_invoices WHERE id=invoice_id;
+  SELECT status INTO paid_status FROM private.platform_subscription_invoices WHERE id=v_invoice_id;
   SELECT sum(amount) INTO paid_total FROM private.platform_subscription_payments
-    WHERE invoice_id=invoice_id AND status='confirmed';
+    WHERE invoice_id=v_invoice_id AND status='confirmed';
   IF paid_status <> 'paid' OR paid_total <> 125000 OR
-    (SELECT count(*) FROM private.platform_subscription_payments WHERE invoice_id=invoice_id) <> 2
+    (SELECT count(*) FROM private.platform_subscription_payments WHERE invoice_id=v_invoice_id) <> 2
   THEN RAISE EXCEPTION 'Invoice and payment ledger did not reconcile'; END IF;
 END
 $assert$;
