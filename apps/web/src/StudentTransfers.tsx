@@ -56,9 +56,13 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
     setBusy(false);
     if (rpcError) { setError(rpcError.message); return; }
     const row = Array.isArray(data) ? data[0] : data;
-    if (!row?.student_id_number) { setError("The transfer was accepted, but the student summary could not be loaded."); return; }
+    if (row?.transfer_status === "expired") {
+      setError("This transfer reference has expired. Ask the source school to create a new reference.");
+      return;
+    }
+    if (!row?.student_id_number) { setError("The transfer could not be verified. Please check the reference and try again."); return; }
     setSummary(row as TransferSummary);
-    setMessage("Transfer reference verified and accepted. The student's permanent ID has been confirmed.");
+    setMessage("Transfer reference verified. This confirms the student's identity and the receiving school's consent; enrolment and records handover remain separate steps.");
   }
 
   async function decline() {
@@ -72,7 +76,7 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
   }
 
   return <section className="workspace-card" style={{ maxWidth: 900 }}>
-    <div className="workspace-card-heading"><div><h2><ArrowLeftRight size={19} style={{ verticalAlign: "middle", marginRight: 8 }} />Student transfers</h2><p>Verify student identity between schools using a secure, expiring transfer reference.</p></div><ShieldCheck size={22} /></div>
+    <div className="workspace-card-heading"><div><h2><ArrowLeftRight size={19} style={{ verticalAlign: "middle", marginRight: 8 }} />Student transfers</h2><p>Verify student identity between schools using a secure, expiring reference. Acceptance confirms consent; it does not move the student's enrolment.</p></div><ShieldCheck size={22} /></div>
     {!canManage && <div className="workspace-form-error">Only school owners and administrators can manage student transfers.</div>}
     {message && <div className="workspace-notice" role="status">{message}</div>}
     {error && <div className="workspace-form-error" role="alert">{error}</div>}
@@ -91,12 +95,12 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
     <form onSubmit={accept} className="workspace-transfer-form">
       <label>Transfer reference<input value={transferCode} onChange={(event) => setTransferCode(event.target.value.toUpperCase())} placeholder="e.g. TR-XXXXXXXXXX" required disabled={!canManage || busy} /></label>
       <div className="workspace-transfer-actions">
-        <button className="workspace-primary" type="submit" disabled={!canManage || busy}>{busy ? "Verifying…" : "Verify and accept"}</button>
+        <button className="workspace-primary" type="submit" disabled={!canManage || busy}>{busy ? "Verifying…" : "Verify transfer reference"}</button>
         <button className="workspace-secondary" type="button" onClick={() => void decline()} disabled={!canManage || busy || !transferCode.trim()}>Decline request</button>
       </div>
     </form>
     {summary && <div className="workspace-onboarding-panel" style={{ marginTop: 18 }}>
-      <CheckCircle2 size={22} /><h3>Student identity confirmed</h3>
+      <CheckCircle2 size={22} /><h3>Student identity verified</h3>
       <p><strong>{summary.student_name}</strong></p>
       <p>Permanent ID: <strong>{summary.student_id_number}</strong></p>
       <p>Previous school: {summary.source_school_name}</p>
