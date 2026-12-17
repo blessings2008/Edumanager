@@ -49,12 +49,12 @@ CREATE SCHEMA private AUTHORIZATION CURRENT_USER;
 CREATE SCHEMA auth AUTHORIZATION CURRENT_USER;
 GRANT ALL ON SCHEMA public,private,auth TO CURRENT_USER;
 GRANT USAGE ON SCHEMA public TO service_role;
-CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $
+CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $auth_jwt$
   SELECT jsonb_build_object('role', current_setting('request.jwt.claim.role', true))
-$;
-CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $
+$auth_jwt$;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE AS $auth_uid$
   SELECT nullif(current_setting('request.jwt.claim.sub', true), '')::uuid
-$;
+$auth_uid$;
 CREATE TABLE public.schools (
   id uuid primary key,name text not null,school_number text,status text not null default 'active',
   created_at timestamptz not null default now()
