@@ -251,21 +251,3 @@ test("school entitlement adapter rejects malformed school IDs, keys and missing 
   }));
   assert.equal(calls, 0);
 });
-
-test("school entitlement adapter rejects malformed identities and keys before making a request", async () => {
-  let calls = 0;
-  const checker = createSchoolEntitlementChecker({
-    ...baseConfig, fetcher: async () => { calls += 1; return new Response("{}", { status: 200 }); },
-  });
-  await assert.rejects(checker({
-    actorAuthUserId: "not-a-uuid",
-    schoolId: "40000000-0000-4000-8000-000000000001",
-    entitlementKey: "finance",
-  }));
-  await assert.rejects(checker({
-    actorAuthUserId: "20000000-0000-4000-8000-000000000001",
-    schoolId: "40000000-0000-4000-8000-000000000001",
-    entitlementKey: "finance;delete",
-  }));
-  assert.equal(calls, 0);
-});
