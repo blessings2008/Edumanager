@@ -301,3 +301,4 @@ revoke all on function public.platform_check_my_school_entitlement(uuid,text)
   from public,anon;
 grant execute on function public.platform_check_my_school_entitlement(uuid,text)
   to authenticated;
+grant usage on schema public to authenticated;
