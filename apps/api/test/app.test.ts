@@ -1522,6 +1522,7 @@ test("finance routes deny an otherwise authorised user when the subscription lac
   let reads = 0;
   const checks: unknown[] = [];
   const app = buildApp(config, false, financeDependencies(["finance:read"], {
+    enforceSchoolEntitlements: true,
     checkSchoolEntitlement: async (input) => {
       checks.push(input);
       return { allowed: false, enforcementEnabled: true, reason: "entitlement_not_in_plan" };
@@ -1544,6 +1545,7 @@ test("finance routes deny an otherwise authorised user when the subscription lac
 test("school record routes map the requested resource to its canonical subscription entitlement", async () => {
   const checks: unknown[] = [];
   const app = buildApp(config, false, {
+    enforceSchoolEntitlements: true,
     authenticateRequest: async () => ({
       userId: financeUserId, authUserId: financeUserId, userStatus: "active",
       accessToken: "valid.finance.access.token",
@@ -1590,5 +1592,31 @@ test("school record routes fail closed when the entitlement service is unavailab
     assert.equal(response.json().message, "Subscription access could not be verified.");
     assert.equal(JSON.stringify(response.json()).includes("private billing outage detail"), false);
     assert.equal(reads, 0);
+  } finally { await app.close(); }
+});
+
+test("subscription entitlement API checks remain bypassed by default until rollout is explicitly enabled", async () => {
+  let checks = 0;
+  let reads = 0;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: financeUserId, authUserId: financeUserId, userStatus: "active",
+      accessToken: "valid.finance.access.token",
+    }),
+    resolveTenantContext: async (input) => ({
+      userId: input.authenticatedUserId, schoolId: input.requestedSchoolId,
+      membershipId: "a6000000-0000-4000-8000-000000000006",
+      role: "school_admin", permissions: ["students:read"],
+    }),
+    checkSchoolEntitlement: async () => { checks += 1; return { allowed: false }; },
+    readSchoolRecords: async () => { reads += 1; return []; },
+  });
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${financeSchoolId}/records/students`,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(checks, 0);
+    assert.equal(reads, 1);
   } finally { await app.close(); }
 });
