@@ -72,14 +72,16 @@ The draft PR now contains:
 
 Implemented in the current draft branch: Founder-only invoice issuance for an active subscription's current period; invoice numbers and immutable issued line-item snapshots; explicit due date and tax amount inputs; and Founder-only manual payment confirmation with payment reference, received date, idempotency, partial-payment support and outstanding-balance checks. Invoice and payment evidence are append-only after issuance/recording. Founder invoice listing shows confirmed payment totals and outstanding balances.
 
-Still not implemented: entitlement enforcement and lifecycle automation. Manual payment confirmation records an operator-reviewed payment reference only; it does not move money or independently verify bank/mobile-money settlement. Tax is not calculated: the Founder must enter an explicit amount for each invoice. No plan prices or tax policy are approved by this code, no production migration has run, and no real invoice/payment has been created.
+The entitlement evaluator is now included in this draft branch. It verifies active school membership and, when its rollout switch is explicitly enabled, checks school status, subscription status, current billing-period boundaries and the plan version's feature flags. The enforcement switch is initialized OFF and remains OFF; the migration does not change existing school access. The evaluator is not yet attached to individual API module routes. Feature-to-module key mapping, entitlement limit enforcement and a controlled school-by-school rollout remain outstanding. No lifecycle automation is implemented.
+
+Manual payment confirmation records an operator-reviewed payment reference only; it does not move money or independently verify bank/mobile-money settlement. Tax is not calculated: the Founder must enter an explicit amount for each invoice. No plan prices or tax policy are approved by this code, no production migration has run, and no real invoice/payment has been created.
 
 ## Delivery sequence and acceptance gates
 
 1. **Schema and database tests:** plan versions, subscriptions, invoices, payment records and event log; foreign keys, uniqueness, immutable issued records, role denial and idempotency.
 2. **Founder administration API:** plan configuration, assignment, invoice issuance and manual payment confirmation are implemented in draft branches. Renewal, lifecycle mutations and commercial policy remain separate gates.
 3. **School subscription view:** current plan/status and invoice history are read-only for school owners/admins.
-4. **Entitlement resolver:** one authoritative server-side decision path, separate from school member permissions; cross-school isolation tests.
+4. **Entitlement resolver:** database evaluator and default-off Founder rollout switch are implemented in this draft branch with PostgreSQL coverage. Next: map approved feature keys to API module route groups, enforce quantitative limits, and test cross-school isolation at the API boundary. Do not enable the switch before this work and product policy review.
 5. **Billing operations:** bank/provider reconciliation, reminders, grace-period processing and suspension dry-run before any automatic enforcement.
 6. **Provider adapter:** only after provider readiness and commercial/legal approval.
 7. **Production rollout:** migration review, backup/rollback plan, tax and invoice policy approval, and no school subscriptions or charges created without explicit Founder approval.
