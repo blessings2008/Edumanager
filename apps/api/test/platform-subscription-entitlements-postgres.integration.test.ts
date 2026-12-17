@@ -48,7 +48,7 @@ CREATE SCHEMA public AUTHORIZATION CURRENT_USER;
 CREATE SCHEMA private AUTHORIZATION CURRENT_USER;
 CREATE SCHEMA auth AUTHORIZATION CURRENT_USER;
 GRANT ALL ON SCHEMA public,private,auth TO CURRENT_USER;
-GRANT USAGE ON SCHEMA public TO service_role;
+GRANT USAGE ON SCHEMA public TO service_role,authenticated;
 CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE AS $auth_jwt$
   SELECT jsonb_build_object('role', current_setting('request.jwt.claim.role', true))
 $auth_jwt$;
