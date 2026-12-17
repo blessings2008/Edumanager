@@ -68,7 +68,7 @@ The API now invokes the trusted entitlement evaluator for:
 - The allow-listed school-record endpoint: `students` maps to `students`; academic years, terms, classes and enrolments map to `academics`; guardian-related resources map to `students`.
 - Every school finance API route, using the `finance` key.
 
-The API checker uses the server-only Supabase secret and sends the authenticated principal and resolved tenant school to the database evaluator. It fails closed with a service-unavailable response if the evaluator is missing, malformed or unavailable. A plan denial returns a stable subscription-entitlement 403. The existing school permission checks remain separate.
+The API checker uses the caller's verified Supabase JWT and the publishable key. A JWT-bound database wrapper derives the caller with `auth.uid()` and checks the resolved tenant school; no actor ID is accepted from the browser and no service-role secret is needed for this read-only check. It fails closed with a service-unavailable response if the evaluator is missing, malformed or unavailable. A plan denial returns a stable subscription-entitlement 403. The existing school permission checks remain separate.
 
 This is deliberately partial coverage. The direct Supabase/RPC calls listed above are not yet protected by subscription entitlements. Parent portal operations are also not yet wired to the evaluator. The default-off switch means this API middleware currently preserves existing access, but it is ready to deny these API-backed capabilities if a Founder later enables enforcement. Do not enable the global switch while direct database paths remain unprotected.
 
