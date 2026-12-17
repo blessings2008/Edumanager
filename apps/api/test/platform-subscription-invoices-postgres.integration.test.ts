@@ -13,7 +13,7 @@ const migrations = await Promise.all([
   "20261217072656_platform_subscription_access_rpcs.sql",
   "20261217072701_platform_subscription_plan_admin.sql",
   "20261217072730_platform_subscription_assignment.sql",
-  "20261217110000_platform_subscription_invoices_and_manual_payments.sql",
+  "20261217072735_platform_subscription_invoices_and_manual_payments.sql",
 ].map(name => readFile(new URL(`../../../supabase/migrations/${name}`, import.meta.url), "utf8")));
 
 function runPsql(sql: string, expectFailure = false): string {
