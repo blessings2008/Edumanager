@@ -284,3 +284,12 @@ Observed at 2026-12-17 07:21 UTC:
 3. Review the 32 no-policy tables and document whether each is intentionally service-only or needs a narrowly scoped policy.
 4. Enable leaked-password protection through an approved Auth configuration change and verify the resulting setting.
 5. Re-verify Render services and run a controlled application smoke test with an authorized non-production tenant before calling the platform pilot-ready.
+
+
+### Render and authentication UX follow-up — 2026-12-17
+- Render service inventory and service details identify the intended production web service (`edumanager-web-mvtd`, static site) and API service (`edumanager-api-live`, Node web service). Both track `main` with automatic deploys enabled and were not suspended at inspection.
+- Both services deployed commit `59390367475315cee2f7f2858a18b95292664aa6` on 2026-12-17. The web deployment completed at 06:22:28 UTC; the API deployment completed at 06:22:56 UTC. API startup logs show the service listening and Render's root HEAD/GET checks returning HTTP 200.
+- The API Render `healthCheckPath` is empty. Add a dedicated readiness endpoint and configure it only after its dependency semantics are defined and tested.
+- The web build completed, but Vite emitted a chunk-size warning: the main JavaScript asset was 816.26 kB minified (208.91 kB gzip), above the 500 kB warning threshold. Code splitting is a pending frontend performance task.
+- Source review found that the deployed authentication screen still offered public self-registration and stated that anyone could create an account/register a school, despite the invitation-only product gate. Draft PR #144 removes that UI path while preserving sign-in, recovery and existing-school invitation handling; it is not merged or deployed.
+- GitHub workflow-run lookup returned no PR run for the documentation branch at the time of this addendum. Local checks were not run.
