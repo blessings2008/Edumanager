@@ -9,7 +9,7 @@ const skipReason = databaseUrl
   : "Set EDUMANAGER_SUBSCRIPTIONS_SCHEMA_TEST_DATABASE_URL to run platform subscription migration tests.";
 
 const migration = await readFile(
-  new URL("../../../supabase/migrations/20261216130000_platform_subscription_foundation.sql", import.meta.url),
+  new URL("../../../supabase/migrations/20261217072652_platform_subscription_foundation.sql", import.meta.url),
   "utf8",
 );
 
