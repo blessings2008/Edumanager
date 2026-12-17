@@ -102,7 +102,12 @@ BEGIN
     RAISE EXCEPTION 'Default-off rollout switch must preserve existing school access';
   END IF;
 
-  UPDATE private.platform_subscription_settings SET subscription_enforcement_enabled=true WHERE singleton=true;
+  PERFORM public.platform_admin_set_subscription_enforcement(
+    '20000000-0000-4000-8000-000000000001',
+    '40000000-0000-4000-8000-000000000001',
+    true,
+    'Founder-approved entitlement rollout test'
+  );
 
   result := public.platform_check_school_entitlement(
     '20000000-0000-4000-8000-000000000001',
@@ -110,6 +115,11 @@ BEGIN
   );
   IF NOT (result @> '{"allowed":true,"reason":"entitlement_granted"}'::jsonb) THEN
     RAISE EXCEPTION 'Configured entitlement should be granted to an active member';
+  END IF;
+
+  IF (SELECT count(*) FROM private.platform_subscription_events
+      WHERE action='platform.subscription.enforcement.changed') <> 1 THEN
+    RAISE EXCEPTION 'Enforcement change must be audited exactly once';
   END IF;
 
   result := public.platform_check_school_entitlement(
