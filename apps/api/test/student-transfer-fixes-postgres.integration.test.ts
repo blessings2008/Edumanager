@@ -9,7 +9,7 @@ const skipReason = databaseUrl
   : "Set EDUMANAGER_TRANSFER_FIX_TEST_DATABASE_URL to run student-transfer PostgreSQL migration tests.";
 
 const migration = await readFile(
-  new URL("../../../supabase/migrations/20261217130000_fix_student_transfer_expiry_and_enumeration.sql", import.meta.url),
+  new URL("../../../supabase/migrations/20261217072026_fix_student_transfer_expiry_and_enumeration.sql", import.meta.url),
   "utf8",
 );
 
