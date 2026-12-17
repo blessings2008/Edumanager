@@ -51,7 +51,7 @@ const app = buildApp(config, true, supabase ? {
   resolveTenantContext: createSupabaseTenantContextResolver(supabase),
   readSchoolProfile: createSupabaseSchoolProfileReader(supabase),
   readSchoolRecords: createSupabaseSchoolRecordsReader(supabase),
-  ...(supabase.secretKey ? { checkSchoolEntitlement: createSchoolEntitlementChecker(supabase) } : {}),
+  checkSchoolEntitlement: createSchoolEntitlementChecker(supabase),
   listUserSchools: createSupabaseUserSchoolsReader(supabase),
   issueParentAccessCode: createSupabaseParentAccessCodeIssuer(supabase),
   revokeParentAccessCode: createSupabaseParentAccessCodeRevoker(supabase),
