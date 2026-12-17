@@ -787,3 +787,32 @@ export function createPlatformSchoolSubscriptionAssigner(config: SupabaseAdapter
     p_reason: input.reason,
   });
 }
+
+export function createPlatformSubscriptionInvoiceIssuer(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_issue_subscription_invoice");
+  return (input: {
+    actorAuthUserId: string; requestId: string; subscriptionId: string;
+    dueAt: string; taxAmount: string; reason: string;
+  }) => command(input.actorAuthUserId, {
+    p_request_id: input.requestId, p_subscription_id: input.subscriptionId,
+    p_due_at: input.dueAt, p_tax_amount: input.taxAmount, p_reason: input.reason,
+  });
+}
+
+export function createPlatformSubscriptionPaymentConfirmer(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_confirm_subscription_payment");
+  return (input: {
+    actorAuthUserId: string; requestId: string; invoiceId: string; amount: string;
+    currency: string; paymentReference: string; receivedAt: string; reason: string;
+  }) => command(input.actorAuthUserId, {
+    p_request_id: input.requestId, p_invoice_id: input.invoiceId,
+    p_amount: input.amount, p_currency: input.currency,
+    p_payment_reference: input.paymentReference, p_received_at: input.receivedAt,
+    p_reason: input.reason,
+  });
+}
+
+export function createPlatformSubscriptionInvoicesReader(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminRpc(config, "platform_admin_list_subscription_invoices");
+  return (input: { actorAuthUserId: string }) => command(input.actorAuthUserId);
+}

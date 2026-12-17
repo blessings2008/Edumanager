@@ -277,3 +277,108 @@ test("subscription assignment rejects missing billing dates and does not call th
     await app.close();
   }
 });
+
+
+test("Founder can issue a platform invoice with explicit due date, tax amount and reason", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, authUserId, userStatus: "active" }),
+    issuePlatformSubscriptionInvoice: async (input) => {
+      calls.push(input);
+      return { invoiceId: "80000000-0000-4000-8000-000000000001", invoiceNumber: "EDU-2026-000001" };
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST", url: "/api/v1/platform/subscription-invoices/issue",
+      payload: {
+        requestId: "60000000-0000-4000-8000-000000000006",
+        subscriptionId: "70000000-0000-4000-8000-000000000001",
+        dueAt: "2027-01-15T12:00:00Z", taxAmount: "0.00",
+        reason: "Approved invoice tax treatment",
+      },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().data.invoiceNumber, "EDU-2026-000001");
+    assert.deepEqual(calls[0], {
+      actorAuthUserId: authUserId,
+      requestId: "60000000-0000-4000-8000-000000000006",
+      subscriptionId: "70000000-0000-4000-8000-000000000001",
+      dueAt: "2027-01-15T12:00:00Z",
+      taxAmount: "0.00",
+      reason: "Approved invoice tax treatment",
+    });
+  } finally { await app.close(); }
+});
+
+test("invoice issuance rejects omitted tax treatment and does not call the adapter", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, authUserId, userStatus: "active" }),
+    issuePlatformSubscriptionInvoice: async () => { calls += 1; return {}; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST", url: "/api/v1/platform/subscription-invoices/issue",
+      payload: {
+        requestId: "60000000-0000-4000-8000-000000000007",
+        subscriptionId: "70000000-0000-4000-8000-000000000001",
+        dueAt: "2027-01-15T12:00:00Z", reason: "No tax decision",
+      },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(calls, 0);
+  } finally { await app.close(); }
+});
+
+test("Founder can confirm a manual platform subscription payment", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, authUserId, userStatus: "active" }),
+    confirmPlatformSubscriptionPayment: async (input) => {
+      calls.push(input);
+      return { invoiceStatus: "partially_paid", outstanding: "50000.00" };
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/platform/subscription-invoices/80000000-0000-4000-8000-000000000001/payments/confirm",
+      payload: {
+        requestId: "60000000-0000-4000-8000-000000000008",
+        amount: "75000.00", currency: "MWK", paymentReference: "BANK-REF-001",
+        receivedAt: "2026-12-17T04:00:00Z", reason: "Bank statement reviewed",
+      },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().data.invoiceStatus, "partially_paid");
+    assert.deepEqual(calls[0], {
+      actorAuthUserId: authUserId,
+      requestId: "60000000-0000-4000-8000-000000000008",
+      invoiceId: "80000000-0000-4000-8000-000000000001",
+      amount: "75000.00", currency: "MWK", paymentReference: "BANK-REF-001",
+      receivedAt: "2026-12-17T04:00:00Z", reason: "Bank statement reviewed",
+    });
+  } finally { await app.close(); }
+});
+
+test("manual payment route rejects a future received date", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, authUserId, userStatus: "active" }),
+    confirmPlatformSubscriptionPayment: async () => { calls += 1; return {}; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/platform/subscription-invoices/80000000-0000-4000-8000-000000000001/payments/confirm",
+      payload: {
+        requestId: "60000000-0000-4000-8000-000000000009",
+        amount: "100.00", currency: "MWK", paymentReference: "FUTURE",
+        receivedAt: "2099-12-17T04:00:00Z", reason: "Future date test",
+      },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(calls, 0);
+  } finally { await app.close(); }
+});

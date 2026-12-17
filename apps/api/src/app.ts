@@ -37,6 +37,15 @@ export type PlatformSchoolSubscriptionAssigner = (input: {
   actorAuthUserId: string; requestId: string; schoolId: string; planVersionId: string;
   startsAt: string; periodStart: string; periodEnd: string; reason: string;
 }) => Promise<unknown>;
+export type PlatformSubscriptionInvoiceIssuer = (input: {
+  actorAuthUserId: string; requestId: string; subscriptionId: string; dueAt: string;
+  taxAmount: string; reason: string;
+}) => Promise<unknown>;
+export type PlatformSubscriptionPaymentConfirmer = (input: {
+  actorAuthUserId: string; requestId: string; invoiceId: string; amount: string;
+  currency: string; paymentReference: string; receivedAt: string; reason: string;
+}) => Promise<unknown>;
+export type PlatformSubscriptionInvoicesReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
 
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
@@ -68,6 +77,9 @@ export interface ApiDependencies {
   createPlatformSubscriptionPlanVersion?: PlatformSubscriptionPlanVersionCreator;
   activatePlatformSubscriptionPlanVersion?: PlatformSubscriptionPlanVersionActivator;
   assignPlatformSchoolSubscription?: PlatformSchoolSubscriptionAssigner;
+  issuePlatformSubscriptionInvoice?: PlatformSubscriptionInvoiceIssuer;
+  confirmPlatformSubscriptionPayment?: PlatformSubscriptionPaymentConfirmer;
+  listPlatformSubscriptionInvoices?: PlatformSubscriptionInvoicesReader;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -288,6 +300,92 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return reply.code(denied ? 403 : 422).send({
         error: denied ? "Forbidden" : "Unprocessable Entity",
         message: denied ? "Founder authorization required." : "The subscription could not be assigned. Verify the active plan version, school and existing subscription.",
+      });
+    }
+  });
+
+  const isIsoTimestamp = (value: unknown): value is string => typeof value === "string"
+    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+    && Number.isFinite(Date.parse(value));
+  const isMoneyAmount = (value: unknown, allowZero = false): value is string =>
+    typeof value === "string" && /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(value)
+    && (allowZero || Number(value) > 0);
+
+  app.get("/api/v1/platform/subscription-invoices", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    const reader = dependencies.listPlatformSubscriptionInvoices;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform invoice reporting is not configured." });
+    try {
+      return { data: await reader({ actorAuthUserId: principal.authUserId }) };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription invoice lookup failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Platform invoices are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/platform/subscription-invoices/issue", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const body = request.body;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    if (!isRecord(body) || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
+      || typeof body.subscriptionId !== "string" || !platformUuid.test(body.subscriptionId)
+      || !isIsoTimestamp(body.dueAt) || !isMoneyAmount(body.taxAmount, true)
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a subscription, explicit due date, tax amount (including zero if approved), and audit reason." });
+    }
+    const issuer = dependencies.issuePlatformSubscriptionInvoice;
+    if (!issuer) return reply.code(503).send({ error: "Service Unavailable", message: "Platform invoice issuance is not configured." });
+    try {
+      const data = await issuer({
+        actorAuthUserId: principal.authUserId, requestId: body.requestId,
+        subscriptionId: body.subscriptionId, dueAt: body.dueAt,
+        taxAmount: body.taxAmount, reason: body.reason.trim(),
+      });
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription invoice issuance failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 422).send({
+        error: denied ? "Forbidden" : "Unprocessable Entity",
+        message: denied ? "Founder authorization required." : "The invoice could not be issued. Check the subscription period, plan price and whether an invoice already exists.",
+      });
+    }
+  });
+
+  app.post("/api/v1/platform/subscription-invoices/:invoiceId/payments/confirm", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const body = request.body;
+    const { invoiceId } = request.params as { invoiceId?: string };
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    if (!invoiceId || !platformUuid.test(invoiceId) || !isRecord(body)
+      || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
+      || !isMoneyAmount(body.amount) || typeof body.currency !== "string" || !/^[A-Z]{3}$/.test(body.currency)
+      || typeof body.paymentReference !== "string" || body.paymentReference.trim().length < 1 || body.paymentReference.trim().length > 160
+      || !isIsoTimestamp(body.receivedAt) || Date.parse(body.receivedAt) > Date.now()
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid invoice, positive amount, currency, payment reference, received date and audit reason." });
+    }
+    const confirmer = dependencies.confirmPlatformSubscriptionPayment;
+    if (!confirmer) return reply.code(503).send({ error: "Service Unavailable", message: "Manual subscription payment confirmation is not configured." });
+    try {
+      const data = await confirmer({
+        actorAuthUserId: principal.authUserId, requestId: body.requestId,
+        invoiceId, amount: body.amount, currency: body.currency,
+        paymentReference: body.paymentReference.trim(), receivedAt: body.receivedAt,
+        reason: body.reason.trim(),
+      });
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription payment confirmation failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 422).send({
+        error: denied ? "Forbidden" : "Unprocessable Entity",
+        message: denied ? "Founder authorization required." : "The payment could not be confirmed. Check the invoice balance, currency and payment evidence.",
       });
     }
   });
