@@ -33,6 +33,7 @@ import {
   createPlatformSubscriptionInvoiceIssuer,
   createPlatformSubscriptionPaymentConfirmer,
   createPlatformSubscriptionInvoicesReader,
+  createSchoolEntitlementChecker,
 } from "./persistence/supabase-adapters.js";
 
 const config = readConfig();
@@ -50,6 +51,7 @@ const app = buildApp(config, true, supabase ? {
   resolveTenantContext: createSupabaseTenantContextResolver(supabase),
   readSchoolProfile: createSupabaseSchoolProfileReader(supabase),
   readSchoolRecords: createSupabaseSchoolRecordsReader(supabase),
+  ...(supabase.secretKey ? { checkSchoolEntitlement: createSchoolEntitlementChecker(supabase) } : {}),
   listUserSchools: createSupabaseUserSchoolsReader(supabase),
   issueParentAccessCode: createSupabaseParentAccessCodeIssuer(supabase),
   revokeParentAccessCode: createSupabaseParentAccessCodeRevoker(supabase),
