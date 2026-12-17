@@ -200,7 +200,7 @@ test("manual payment adapter uses the server secret and forwards payment evidenc
 });
 
 
-test("school entitlement adapter uses the server secret and forwards the verified principal and school", async () => {
+test("school entitlement adapter uses the caller JWT and derives identity in the database", async () => {
   let receivedUrl = "";
   let receivedInit: RequestInit | undefined;
   const checker = createSchoolEntitlementChecker({
@@ -214,19 +214,42 @@ test("school entitlement adapter uses the server secret and forwards the verifie
     },
   });
   const result = await checker({
-    actorAuthUserId: "20000000-0000-4000-8000-000000000001",
+    accessToken: "valid.school.access.token.value",
     schoolId: "40000000-0000-4000-8000-000000000001",
     entitlementKey: "finance",
   });
-  assert.equal(receivedUrl, "https://example-project.supabase.co/rest/v1/rpc/platform_check_school_entitlement");
-  assert.equal(new Headers(receivedInit?.headers).get("apikey"), "sb_secret_test_key");
-  assert.equal(new Headers(receivedInit?.headers).get("authorization"), null);
+  assert.equal(receivedUrl, "https://example-project.supabase.co/rest/v1/rpc/platform_check_my_school_entitlement");
+  const headers = new Headers(receivedInit?.headers);
+  assert.equal(headers.get("apikey"), "sb_publishable_test_key");
+  assert.equal(headers.get("authorization"), "Bearer valid.school.access.token.value");
   assert.deepEqual(JSON.parse(String(receivedInit?.body)), {
-    p_actor_auth_user_id: "20000000-0000-4000-8000-000000000001",
     p_school_id: "40000000-0000-4000-8000-000000000001",
     p_entitlement_key: "finance",
   });
   assert.deepEqual(result, { allowed: true, enforcementEnabled: false, reason: "enforcement_disabled" });
+});
+
+test("school entitlement adapter rejects malformed school IDs, keys and missing caller tokens", async () => {
+  let calls = 0;
+  const checker = createSchoolEntitlementChecker({
+    ...baseConfig, fetcher: async () => { calls += 1; return new Response("{}", { status: 200 }); },
+  });
+  await assert.rejects(checker({
+    accessToken: "valid.school.access.token.value",
+    schoolId: "not-a-uuid",
+    entitlementKey: "finance",
+  }));
+  await assert.rejects(checker({
+    accessToken: "valid.school.access.token.value",
+    schoolId: "40000000-0000-4000-8000-000000000001",
+    entitlementKey: "finance;delete",
+  }));
+  await assert.rejects(checker({
+    accessToken: "short",
+    schoolId: "40000000-0000-4000-8000-000000000001",
+    entitlementKey: "finance",
+  }));
+  assert.equal(calls, 0);
 });
 
 test("school entitlement adapter rejects malformed identities and keys before making a request", async () => {
