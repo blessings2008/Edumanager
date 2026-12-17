@@ -208,3 +208,72 @@ test("plan version activation requires an explicit effective date", async () => 
     await app.close();
   }
 });
+
+
+test("Founder can assign an active priced plan version with explicit billing dates and an audit reason", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, authUserId, userStatus: "active" }),
+    assignPlatformSchoolSubscription: async (input) => {
+      calls.push(input);
+      return { subscriptionId: "80000000-0000-4000-8000-000000000001", status: "active" };
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/platform/subscriptions/assign",
+      payload: {
+        requestId: "60000000-0000-4000-8000-000000000004",
+        schoolId: "30000000-0000-4000-8000-000000000001",
+        planVersionId: "70000000-0000-4000-8000-000000000001",
+        startsAt: "2026-12-17T08:00:00Z",
+        periodStart: "2026-12-17T08:00:00Z",
+        periodEnd: "2027-03-17T08:00:00Z",
+        reason: "Approved school subscription",
+      },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().data.status, "active");
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0], {
+      actorAuthUserId: authUserId,
+      requestId: "60000000-0000-4000-8000-000000000004",
+      schoolId: "30000000-0000-4000-8000-000000000001",
+      planVersionId: "70000000-0000-4000-8000-000000000001",
+      startsAt: "2026-12-17T08:00:00Z",
+      periodStart: "2026-12-17T08:00:00Z",
+      periodEnd: "2027-03-17T08:00:00Z",
+      reason: "Approved school subscription",
+    });
+  } finally {
+    await app.close();
+  }
+});
+
+test("subscription assignment rejects missing billing dates and does not call the adapter", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, authUserId, userStatus: "active" }),
+    assignPlatformSchoolSubscription: async () => { calls += 1; return {}; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/platform/subscriptions/assign",
+      payload: {
+        requestId: "60000000-0000-4000-8000-000000000005",
+        schoolId: "30000000-0000-4000-8000-000000000001",
+        planVersionId: "70000000-0000-4000-8000-000000000001",
+        startsAt: "2026-12-17T08:00:00Z",
+        periodStart: "2026-12-17T08:00:00Z",
+        periodEnd: "2026-12-17T08:00:00Z",
+        reason: "Invalid period",
+      },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(calls, 0);
+  } finally {
+    await app.close();
+  }
+});
