@@ -19,6 +19,7 @@ function dependencies(role = "school_admin", reader?: SchoolRecordsReader, permi
       userStatus: "active" as const,
       accessToken,
     }),
+    checkSchoolEntitlement: async () => ({ allowed: true, enforcementEnabled: false, reason: "test_default" }),
     resolveTenantContext: async (input: { authenticatedUserId: string; requestedSchoolId: string }) => ({
       userId: input.authenticatedUserId,
       schoolId: input.requestedSchoolId,
@@ -41,7 +42,7 @@ test("school-record route returns paginated rows through the authenticated tenan
       method: "GET",
       url: `/api/v1/schools/${schoolId}/records/students?limit=10&offset=20`,
     });
-    assert.equal(response.statusCode, 200);
+    assert.equal(response.statusCode, 200, JSON.stringify(response.json()));
     assert.deepEqual(response.json(), {
       data: [{ id: "student-1", admission_number: "DSA-001" }],
       pagination: { limit: 10, offset: 20 },
@@ -95,7 +96,7 @@ test("school-record route honours the effective profile permissions", async () =
   const teacher = buildApp(config, false, dependencies("teacher", async () => [], ["school:read","academics:read"]));
   try {
     const response = await teacher.inject({ method: "GET", url: `/api/v1/schools/${schoolId}/records/students` });
-    assert.equal(response.statusCode, 200);
+    assert.equal(response.statusCode, 200, JSON.stringify(response.json()));
   } finally { await teacher.close(); }
 });
 

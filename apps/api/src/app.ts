@@ -21,6 +21,35 @@ export type ParentPinSetter = (input: { studentIdNumber: string; activationHash:
 export type FinanceReceiptReader = (input: { schoolId: string; paymentId: string; accessToken: string }) => Promise<unknown | null>;
 export type FinancePaymentReverser = (input: { schoolId: string; paymentId: string; reason: string; accessToken: string }) => Promise<unknown | null>;
 
+export type SchoolPlatformSubscriptionReader = (input: { schoolId: string; accessToken: string }) => Promise<unknown>;
+export type PlatformSubscriptionPlansReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
+export type PlatformSchoolSubscriptionsReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
+export type PlatformSubscriptionPlanCreator = (input: {
+  actorAuthUserId: string; requestId: string; code: string; displayName: string; description?: string;
+}) => Promise<unknown>;
+export type PlatformSubscriptionPlanVersionCreator = (input: {
+  actorAuthUserId: string; requestId: string; planId: string; currency: string;
+  amount: number | null; billingInterval: "monthly" | "termly" | "annual";
+  entitlements: Record<string, unknown>; limits: Record<string, unknown>;
+}) => Promise<unknown>;
+export type PlatformSubscriptionPlanVersionActivator = (input: {
+  actorAuthUserId: string; requestId: string; planVersionId: string; effectiveFrom: string;
+}) => Promise<unknown>;
+export type PlatformSchoolSubscriptionAssigner = (input: {
+  actorAuthUserId: string; requestId: string; schoolId: string; planVersionId: string;
+  startsAt: string; periodStart: string; periodEnd: string; reason: string;
+}) => Promise<unknown>;
+export type PlatformSubscriptionInvoiceIssuer = (input: {
+  actorAuthUserId: string; requestId: string; subscriptionId: string; dueAt: string;
+  taxAmount: string; reason: string;
+}) => Promise<unknown>;
+export type PlatformSubscriptionPaymentConfirmer = (input: {
+  actorAuthUserId: string; requestId: string; invoiceId: string; amount: string;
+  currency: string; paymentReference: string; receivedAt: string; reason: string;
+}) => Promise<unknown>;
+export type PlatformSubscriptionInvoicesReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
+export type SchoolEntitlementChecker = (input: { accessToken: string; schoolId: string; entitlementKey: string }) => Promise<unknown>;
+
 export interface ApiDependencies {
   authenticateRequest?: AuthenticationAdapter;
   provisionSchoolAsFounder?: FounderSchoolProvisioner;
@@ -47,6 +76,17 @@ export interface ApiDependencies {
   readFinanceAdjustments?: FinanceAdjustmentReader;
   createFinanceAdjustment?: FinanceAdjustmentCreator;
   reviewFinanceAdjustment?: FinanceAdjustmentReviewer;
+  readSchoolPlatformSubscription?: SchoolPlatformSubscriptionReader;
+  listPlatformSubscriptionPlans?: PlatformSubscriptionPlansReader;
+  listPlatformSchoolSubscriptions?: PlatformSchoolSubscriptionsReader;
+  createPlatformSubscriptionPlan?: PlatformSubscriptionPlanCreator;
+  createPlatformSubscriptionPlanVersion?: PlatformSubscriptionPlanVersionCreator;
+  activatePlatformSubscriptionPlanVersion?: PlatformSubscriptionPlanVersionActivator;
+  assignPlatformSchoolSubscription?: PlatformSchoolSubscriptionAssigner;
+  issuePlatformSubscriptionInvoice?: PlatformSubscriptionInvoiceIssuer;
+  confirmPlatformSubscriptionPayment?: PlatformSubscriptionPaymentConfirmer;
+  listPlatformSubscriptionInvoices?: PlatformSubscriptionInvoicesReader;
+  checkSchoolEntitlement?: SchoolEntitlementChecker;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -123,6 +163,57 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     request.tenantContext = context;
   };
 
+  const requireSchoolEntitlement = (entitlementKey: string) => async (request: FastifyRequest, reply: FastifyReply) => {
+    const principal = request.authenticatedPrincipal;
+    const context = request.tenantContext;
+    if (!principal?.accessToken || !context) {
+      return reply.code(401).send({ error: "Unauthorized", message: "Authentication is required." });
+    }
+    const checker = dependencies.checkSchoolEntitlement;
+    if (!checker) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "Subscription access checks are not configured." });
+    }
+    try {
+      const result = await checker({
+        accessToken: principal.accessToken,
+        schoolId: context.schoolId,
+        entitlementKey,
+      });
+      if (!isRecord(result) || typeof result.allowed !== "boolean") {
+        throw new Error("Invalid subscription entitlement response");
+      }
+      if (!result.allowed) {
+        return reply.code(403).send({
+          error: "Forbidden",
+          message: "This capability is not included in the school's active EduManager subscription.",
+          code: "SUBSCRIPTION_ENTITLEMENT_REQUIRED",
+          entitlement: entitlementKey,
+        });
+      }
+    } catch (error) {
+      request.log.error({ err: error, schoolId: context.schoolId, entitlementKey }, "School subscription entitlement check failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Subscription access could not be verified." });
+    }
+  };
+
+  const schoolRecordEntitlements: Record<string, string> = {
+    "students": "students",
+    "academic-years": "academics",
+    "academic-terms": "academics",
+    "classes": "academics",
+    "student-guardians": "students",
+    "guardians": "students",
+    "enrolments": "academics",
+  };
+
+  const requireSchoolRecordEntitlement = async (request: FastifyRequest, reply: FastifyReply) => {
+    const { resource } = request.params as { resource?: unknown };
+    if (typeof resource !== "string" || !schoolRecordEntitlements[resource]) {
+      return reply.code(404).send({ error: "Not Found", message: "The requested school-record resource does not exist." });
+    }
+    return requireSchoolEntitlement(schoolRecordEntitlements[resource])(request, reply);
+  };
+
   const requireSchoolProfileRead = async (request: FastifyRequest, reply: FastifyReply) => {
     const context = request.tenantContext;
     if (!context) {
@@ -144,6 +235,269 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       reply.code(403).send({ error: "Forbidden", message: "You do not have permission to read school records." });
     }
   };
+
+  const platformUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+  const platformBillingIntervals = ["monthly", "termly", "annual"] as const;
+
+  app.post("/api/v1/platform/subscription-plans", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const body = request.body;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    if (!isRecord(body) || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
+      || typeof body.code !== "string" || !/^[a-z0-9][a-z0-9_-]{1,47}$/.test(body.code)
+      || typeof body.displayName !== "string" || body.displayName.trim().length < 2 || body.displayName.trim().length > 100
+      || (body.description !== undefined && body.description !== null && (typeof body.description !== "string" || body.description.length > 1000))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid request ID, plan code and display name." });
+    }
+    const creator = dependencies.createPlatformSubscriptionPlan;
+    if (!creator) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing administration is not configured." });
+    try {
+      const data = await creator({
+        actorAuthUserId: principal.authUserId, requestId: body.requestId,
+        code: body.code, displayName: body.displayName.trim(),
+        ...(typeof body.description === "string" && body.description.trim() ? { description: body.description.trim() } : {}),
+      });
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription plan creation failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Plan creation failed. Retry with the same request ID." });
+    }
+  });
+
+  app.post("/api/v1/platform/subscription-plans/:planId/versions", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const { planId } = request.params as { planId?: unknown };
+    const body = request.body;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    if (typeof planId !== "string" || !platformUuid.test(planId) || !isRecord(body)
+      || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
+      || typeof body.currency !== "string" || !/^[A-Za-z]{3}$/.test(body.currency)
+      || (body.amount !== null && (typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount < 0 || body.amount > 999999999999.99 || Math.round(body.amount * 100) !== body.amount * 100))
+      || typeof body.billingInterval !== "string" || !platformBillingIntervals.includes(body.billingInterval as typeof platformBillingIntervals[number])
+      || (body.entitlements !== undefined && !isRecord(body.entitlements))
+      || (body.limits !== undefined && !isRecord(body.limits))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid currency, optional price, billing interval and object-based entitlements and limits." });
+    }
+    const creator = dependencies.createPlatformSubscriptionPlanVersion;
+    if (!creator) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing administration is not configured." });
+    try {
+      const data = await creator({
+        actorAuthUserId: principal.authUserId, requestId: body.requestId, planId,
+        currency: body.currency.toUpperCase(), amount: body.amount as number | null,
+        billingInterval: body.billingInterval as typeof platformBillingIntervals[number],
+        entitlements: isRecord(body.entitlements) ? body.entitlements : {},
+        limits: isRecord(body.limits) ? body.limits : {},
+      });
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription plan version creation failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Plan version creation failed. Retry with the same request ID." });
+    }
+  });
+
+  app.post("/api/v1/platform/subscription-plan-versions/:versionId/activate", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const { versionId } = request.params as { versionId?: unknown };
+    const body = request.body;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    if (typeof versionId !== "string" || !platformUuid.test(versionId) || !isRecord(body)
+      || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
+      || typeof body.effectiveFrom !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(body.effectiveFrom) || !Number.isFinite(Date.parse(body.effectiveFrom))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid request ID and effective date." });
+    }
+    const activator = dependencies.activatePlatformSubscriptionPlanVersion;
+    if (!activator) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing administration is not configured." });
+    try {
+      const data = await activator({
+        actorAuthUserId: principal.authUserId, requestId: body.requestId,
+        planVersionId: versionId, effectiveFrom: body.effectiveFrom,
+      });
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription plan activation failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Plan activation failed. Retry with the same request ID." });
+    }
+  });
+
+  app.post("/api/v1/platform/subscriptions/assign", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const body = request.body;
+    const isoDate = (value: unknown): value is string => typeof value === "string"
+      && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+      && Number.isFinite(Date.parse(value));
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    if (!isRecord(body) || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
+      || typeof body.schoolId !== "string" || !platformUuid.test(body.schoolId)
+      || typeof body.planVersionId !== "string" || !platformUuid.test(body.planVersionId)
+      || !isoDate(body.startsAt) || !isoDate(body.periodStart) || !isoDate(body.periodEnd)
+      || Date.parse(body.startsAt) > Date.parse(body.periodStart)
+      || Date.parse(body.periodEnd) <= Date.parse(body.periodStart)
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid school, active plan version, explicit start and billing-period dates, and an audit reason." });
+    }
+    const assigner = dependencies.assignPlatformSchoolSubscription;
+    if (!assigner) return reply.code(503).send({ error: "Service Unavailable", message: "Platform subscription assignment is not configured." });
+    try {
+      const data = await assigner({
+        actorAuthUserId: principal.authUserId, requestId: body.requestId,
+        schoolId: body.schoolId, planVersionId: body.planVersionId,
+        startsAt: body.startsAt, periodStart: body.periodStart, periodEnd: body.periodEnd,
+        reason: body.reason.trim(),
+      });
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Platform school subscription assignment failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 422).send({
+        error: denied ? "Forbidden" : "Unprocessable Entity",
+        message: denied ? "Founder authorization required." : "The subscription could not be assigned. Verify the active plan version, school and existing subscription.",
+      });
+    }
+  });
+
+  const isIsoTimestamp = (value: unknown): value is string => typeof value === "string"
+    && /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(value)
+    && Number.isFinite(Date.parse(value));
+  const isMoneyAmount = (value: unknown, allowZero = false): value is string =>
+    typeof value === "string" && /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(value)
+    && (allowZero || Number(value) > 0);
+
+  app.get("/api/v1/platform/subscription-invoices", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    const reader = dependencies.listPlatformSubscriptionInvoices;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform invoice reporting is not configured." });
+    try {
+      return { data: await reader({ actorAuthUserId: principal.authUserId }) };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription invoice lookup failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Platform invoices are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/platform/subscription-invoices/issue", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const body = request.body;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    if (!isRecord(body) || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
+      || typeof body.subscriptionId !== "string" || !platformUuid.test(body.subscriptionId)
+      || !isIsoTimestamp(body.dueAt) || !isMoneyAmount(body.taxAmount, true)
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a subscription, explicit due date, tax amount (including zero if approved), and audit reason." });
+    }
+    const issuer = dependencies.issuePlatformSubscriptionInvoice;
+    if (!issuer) return reply.code(503).send({ error: "Service Unavailable", message: "Platform invoice issuance is not configured." });
+    try {
+      const data = await issuer({
+        actorAuthUserId: principal.authUserId, requestId: body.requestId,
+        subscriptionId: body.subscriptionId, dueAt: body.dueAt,
+        taxAmount: body.taxAmount, reason: body.reason.trim(),
+      });
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription invoice issuance failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 422).send({
+        error: denied ? "Forbidden" : "Unprocessable Entity",
+        message: denied ? "Founder authorization required." : "The invoice could not be issued. Check the subscription period, plan price and whether an invoice already exists.",
+      });
+    }
+  });
+
+  app.post("/api/v1/platform/subscription-invoices/:invoiceId/payments/confirm", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const body = request.body;
+    const { invoiceId } = request.params as { invoiceId?: string };
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    if (!invoiceId || !platformUuid.test(invoiceId) || !isRecord(body)
+      || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
+      || !isMoneyAmount(body.amount) || typeof body.currency !== "string" || !/^[A-Z]{3}$/.test(body.currency)
+      || typeof body.paymentReference !== "string" || body.paymentReference.trim().length < 1 || body.paymentReference.trim().length > 160
+      || !isIsoTimestamp(body.receivedAt) || Date.parse(body.receivedAt) > Date.now()
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid invoice, positive amount, currency, payment reference, received date and audit reason." });
+    }
+    const confirmer = dependencies.confirmPlatformSubscriptionPayment;
+    if (!confirmer) return reply.code(503).send({ error: "Service Unavailable", message: "Manual subscription payment confirmation is not configured." });
+    try {
+      const data = await confirmer({
+        actorAuthUserId: principal.authUserId, requestId: body.requestId,
+        invoiceId, amount: body.amount, currency: body.currency,
+        paymentReference: body.paymentReference.trim(), receivedAt: body.receivedAt,
+        reason: body.reason.trim(),
+      });
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription payment confirmation failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 422).send({
+        error: denied ? "Forbidden" : "Unprocessable Entity",
+        message: denied ? "Founder authorization required." : "The payment could not be confirmed. Check the invoice balance, currency and payment evidence.",
+      });
+    }
+  });
+
+  app.get("/api/v1/platform/subscription-plans", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    const reader = dependencies.listPlatformSubscriptionPlans;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing administration is not configured." });
+    try {
+      return { data: await reader({ actorAuthUserId: principal.authUserId }) };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription plan lookup failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Platform billing is temporarily unavailable." });
+    }
+  });
+
+  app.get("/api/v1/platform/subscriptions", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    const reader = dependencies.listPlatformSchoolSubscriptions;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing administration is not configured." });
+    try {
+      return { data: await reader({ actorAuthUserId: principal.authUserId }) };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform subscription overview lookup failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Platform billing is temporarily unavailable." });
+    }
+  });
+
+  app.get("/api/v1/schools/:schoolId/subscription", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const context = request.tenantContext;
+    if (!principal?.accessToken || !context) return reply.code(401).send({ error: "Unauthorized", message: "Authentication is required." });
+    if (context.role !== "school_owner" && context.role !== "school_admin") {
+      return reply.code(403).send({ error: "Forbidden", message: "Only school owners and administrators can view subscription details." });
+    }
+    const reader = dependencies.readSchoolPlatformSubscription;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "School subscription details are not configured." });
+    try {
+      return { data: await reader({ schoolId: context.schoolId, accessToken: principal.accessToken }) };
+    } catch (error) {
+      request.log.error({ err: error }, "School platform subscription lookup failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "You do not have access to this school's subscription." : "Subscription details are temporarily unavailable." });
+    }
+  });
 
   app.post("/api/v1/platform/schools", { preHandler: requireAuthentication }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
@@ -454,7 +808,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.get("/api/v1/schools/:schoolId/records/:resource", {
-    preHandler: [requireAuthentication, requireTenantContext, requireSchoolRecordsRead],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolRecordsRead, requireSchoolRecordEntitlement],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     const { resource: rawResource } = request.params as { resource?: unknown };
@@ -492,7 +846,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 
   app.get("/api/v1/schools/:schoolId/finance/invoices", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     reply.header("Cache-Control", "no-store");
@@ -517,7 +871,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/invoices", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -574,7 +928,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/invoices/:invoiceId/issue", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -599,7 +953,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/payments", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -726,7 +1080,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.get("/api/v1/schools/:schoolId/finance/adjustments", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     reply.header("Cache-Control", "no-store");
@@ -749,7 +1103,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/invoices/:invoiceId/adjustments", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -785,7 +1139,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/adjustments/:adjustmentId/review", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -818,7 +1172,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.get("/api/v1/schools/:schoolId/finance/catalog", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     reply.header("Cache-Control", "no-store");
@@ -839,7 +1193,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/categories", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -869,7 +1223,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/structures", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
