@@ -8,6 +8,7 @@ import {
   createPlatformSubscriptionPaymentConfirmer,
   createPlatformSubscriptionInvoicesReader,
   createSchoolPlatformSubscriptionReader,
+  createSchoolEntitlementChecker,
 } from "../src/persistence/supabase-adapters.js";
 
 const baseConfig = {
@@ -196,4 +197,52 @@ test("manual payment adapter uses the server secret and forwards payment evidenc
     p_reason: "Statement checked",
   });
   assert.deepEqual(result, { invoiceStatus: "paid" });
+});
+
+
+test("school entitlement adapter uses the server secret and forwards the verified principal and school", async () => {
+  let receivedUrl = "";
+  let receivedInit: RequestInit | undefined;
+  const checker = createSchoolEntitlementChecker({
+    ...baseConfig,
+    fetcher: async (input, init) => {
+      receivedUrl = String(input);
+      receivedInit = init;
+      return new Response(JSON.stringify({
+        allowed: true, enforcementEnabled: false, reason: "enforcement_disabled",
+      }), { status: 200 });
+    },
+  });
+  const result = await checker({
+    actorAuthUserId: "20000000-0000-4000-8000-000000000001",
+    schoolId: "40000000-0000-4000-8000-000000000001",
+    entitlementKey: "finance",
+  });
+  assert.equal(receivedUrl, "https://example-project.supabase.co/rest/v1/rpc/platform_check_school_entitlement");
+  assert.equal(new Headers(receivedInit?.headers).get("apikey"), "sb_secret_test_key");
+  assert.equal(new Headers(receivedInit?.headers).get("authorization"), null);
+  assert.deepEqual(JSON.parse(String(receivedInit?.body)), {
+    p_actor_auth_user_id: "20000000-0000-4000-8000-000000000001",
+    p_school_id: "40000000-0000-4000-8000-000000000001",
+    p_entitlement_key: "finance",
+  });
+  assert.deepEqual(result, { allowed: true, enforcementEnabled: false, reason: "enforcement_disabled" });
+});
+
+test("school entitlement adapter rejects malformed identities and keys before making a request", async () => {
+  let calls = 0;
+  const checker = createSchoolEntitlementChecker({
+    ...baseConfig, fetcher: async () => { calls += 1; return new Response("{}", { status: 200 }); },
+  });
+  await assert.rejects(checker({
+    actorAuthUserId: "not-a-uuid",
+    schoolId: "40000000-0000-4000-8000-000000000001",
+    entitlementKey: "finance",
+  }));
+  await assert.rejects(checker({
+    actorAuthUserId: "20000000-0000-4000-8000-000000000001",
+    schoolId: "40000000-0000-4000-8000-000000000001",
+    entitlementKey: "finance;delete",
+  }));
+  assert.equal(calls, 0);
 });
