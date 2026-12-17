@@ -98,7 +98,7 @@ BEGIN
     '20000000-0000-4000-8000-000000000001',
     '10000000-0000-4000-8000-000000000001','attendance'
   );
-  IF result->>'allowed' <> 'true' OR result->>'reason' <> 'enforcement_disabled' THEN
+  IF NOT (result @> '{"allowed":true,"reason":"enforcement_disabled"}'::jsonb) THEN
     RAISE EXCEPTION 'Default-off rollout switch must preserve existing school access';
   END IF;
 
@@ -108,7 +108,7 @@ BEGIN
     '20000000-0000-4000-8000-000000000001',
     '10000000-0000-4000-8000-000000000001','attendance'
   );
-  IF result->>'allowed' <> 'true' OR result->>'reason' <> 'entitlement_granted' THEN
+  IF NOT (result @> '{"allowed":true,"reason":"entitlement_granted"}'::jsonb) THEN
     RAISE EXCEPTION 'Configured entitlement should be granted to an active member';
   END IF;
 
@@ -116,7 +116,7 @@ BEGIN
     '20000000-0000-4000-8000-000000000001',
     '10000000-0000-4000-8000-000000000001','finance'
   );
-  IF result->>'allowed' <> 'false' OR result->>'reason' <> 'entitlement_not_in_plan' THEN
+  IF NOT (result @> '{"allowed":false,"reason":"entitlement_not_in_plan"}'::jsonb) THEN
     RAISE EXCEPTION 'A feature absent from the plan must be denied';
   END IF;
 
@@ -128,7 +128,7 @@ BEGIN
     '20000000-0000-4000-8000-000000000001',
     '10000000-0000-4000-8000-000000000001','attendance'
   );
-  IF result->>'allowed' <> 'false' OR result->>'reason' <> 'subscription_inactive' THEN
+  IF NOT (result @> '{"allowed":false,"reason":"subscription_inactive"}'::jsonb) THEN
     RAISE EXCEPTION 'A subscription before its billing period must be denied';
   END IF;
 END
