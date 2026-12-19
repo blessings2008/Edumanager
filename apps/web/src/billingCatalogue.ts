@@ -185,23 +185,46 @@ export function catalogueTargets(): CatalogueTarget[] {
   return targets;
 }
 
-export type PlanLike = { code: string; versions: { id: string; status: string; amount: number | null; currency: string; billingInterval: string }[] };
+export type PlanLike = { code: string; versions: {
+  id: string; status: string; amount: number | null; currency: string; billingInterval: string;
+  entitlements?: Record<string, unknown>; limits?: Record<string, unknown>;
+}[] };
 export type VersionLike = PlanLike["versions"][number];
 
-/** An existing version (any status) that already realises a catalogue target, so setup never duplicates it. */
+function sameRecord(actual: Record<string, unknown> | undefined, expected: Record<string, unknown>): boolean {
+  if (!actual) return false;
+  const actualKeys = Object.keys(actual).sort();
+  const expectedKeys = Object.keys(expected).sort();
+  return actualKeys.length === expectedKeys.length
+    && actualKeys.every((key, index) => key === expectedKeys[index] && actual[key] === expected[key]);
+}
+function matchesCatalogueTarget(version: VersionLike, target: CatalogueTarget): boolean {
+  return version.currency === CURRENCY
+    && version.billingInterval === target.interval
+    && version.amount === target.amount
+    && sameRecord(version.entitlements, target.entitlements)
+    && sameRecord(version.limits, target.limits);
+}
+
+/** Return a usable matching version; retired/archived versions and mismatched entitlements or limits never count. */
 export function findTargetVersion(plans: PlanLike[], target: CatalogueTarget): VersionLike | null {
   const plan = plans.find((item) => item.code === target.planCode);
-  return plan?.versions.find((v) => v.currency === CURRENCY && v.billingInterval === target.interval && v.amount === target.amount) ?? null;
+  const matches = plan?.versions.filter((version) =>
+    matchesCatalogueTarget(version, target) && ["active", "draft"].includes(version.status),
+  ) ?? [];
+  return matches.find((version) => version.status === "active") ?? matches[0] ?? null;
 }
 /** The active version a school would be assigned for this plan, student population and billing cycle. */
 export function activeVersionFor(plans: PlanLike[], plan: PlanCode, students: number, cycle: BillingCycle): VersionLike | null {
   const amount = cyclePrice(plan, students, cycle);
   if (amount === null) return null;
-  const found = plans.find((item) => item.code === plan)?.versions.find((v) => v.status === "active" && v.currency === CURRENCY && v.billingInterval === cycle && v.amount === amount);
-  return found ?? null;
+  const target = catalogueTargets().find((item) => item.planCode === plan && item.interval === cycle && item.amount === amount);
+  if (!target) return null;
+  const found = findTargetVersion(plans, target);
+  return found?.status === "active" ? found : null;
 }
 export type SetupStep = { kind: "create-plan"; planCode: PlanCode } | { kind: "create-version"; target: CatalogueTarget } | { kind: "activate-version"; target: CatalogueTarget };
-/** What still has to be done to realise the agreed catalogue. Empty when everything exists and is active. */
+/** What still has to be done to realise the agreed catalogue. Empty only when every exact version is active. */
 export function catalogueSetupSteps(plans: PlanLike[]): SetupStep[] {
   const steps: SetupStep[] = [];
   for (const planCode of PLAN_CODES) if (!plans.some((plan) => plan.code === planCode)) steps.push({ kind: "create-plan", planCode });
@@ -253,4 +276,51 @@ export function plainStatus(status: string): string {
     overdue: "Overdue", void: "Void", draft: "Draft", retired: "Retired", archived: "Archived",
   };
   return labels[status] ?? status.replaceAll("_", " ");
+}
+
+// ---- Assignment wizard and overview helpers ---------------------------------------------------------------
+
+export function bracketById(id: BracketId): Bracket { return BRACKETS.find((bracket) => bracket.id === id) as Bracket; }
+/** Any student count inside the bracket prices identically, so the bracket's lower bound stands in for it. */
+export function bracketPricingStudents(id: BracketId): number { return bracketById(id).min; }
+
+/** Which per-term add-ons can still be bought on a plan (the others are already included). */
+export function eligibleAddOns(plan: PlanCode): { parentPortal: boolean; mobileMoney: boolean } {
+  return { parentPortal: !addOnIncluded("parentPortal", plan), mobileMoney: !addOnIncluded("mobileMoney", plan) };
+}
+
+/**
+ * A short, plain-text record of the add-ons agreed with a school. The backend has no add-on storage and invoices bill only the
+ * plan price, so this note is written into the existing audit reason. It is a record, not a charge. Empty when nothing was selected.
+ */
+export function addOnNote(input: { plan: PlanCode; parentPortal?: boolean; mobileMoney?: boolean; extraCampuses?: number; trainingSessions?: number }): string {
+  const parts: string[] = [];
+  if (input.parentPortal && !addOnIncluded("parentPortal", input.plan)) parts.push("Parent portal");
+  if (input.mobileMoney && !addOnIncluded("mobileMoney", input.plan)) parts.push("Mobile-money collection");
+  const campuses = count(input.extraCampuses);
+  if (campuses) parts.push(`${campuses} additional campus${campuses === 1 ? "" : "es"}`);
+  const sessions = count(input.trainingSessions);
+  if (sessions) parts.push(`${sessions} training session${sessions === 1 ? "" : "s"}`);
+  return parts.length ? `Add-ons agreed (recorded only, not invoiced): ${parts.join(", ")}.` : "";
+}
+
+export type PaidInvoiceLike = { status: string; currency: string; paidTotal: number };
+/** Money recorded as received, per currency (never mixed). Void invoices are ignored. */
+export function revenueCollected(invoices: PaidInvoiceLike[]): { currency: string; amount: number }[] {
+  const totals = new Map<string, number>();
+  for (const invoice of invoices) {
+    if (invoice.status === "void" || !(invoice.paidTotal > 0)) continue;
+    totals.set(invoice.currency, Math.round(((totals.get(invoice.currency) ?? 0) + invoice.paidTotal) * 100) / 100);
+  }
+  return [...totals.entries()].map(([currency, amount]) => ({ currency, amount }));
+}
+
+/** Subscriptions that are set up but whose billing period has not started yet. The backend has no separate "pending" status. */
+export function pendingSubscriptions<T extends SchoolLike>(schools: T[], now: number): T[] {
+  return schools.filter((school) => {
+    const sub = school.subscription;
+    if (!sub || !["active", "trialing"].includes(sub.status) || !sub.periodStart) return false;
+    const start = Date.parse(sub.periodStart);
+    return Number.isFinite(start) && start > now;
+  });
 }

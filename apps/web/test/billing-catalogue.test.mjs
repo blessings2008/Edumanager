@@ -126,7 +126,7 @@ test("setup steps create only what is missing and activate drafts", () => {
   const complete = c.catalogueTargets().reduce((acc, t) => {
     let plan = acc.find((p) => p.code === t.planCode);
     if (!plan) { plan = { code: t.planCode, versions: [] }; acc.push(plan); }
-    plan.versions.push({ id: `${t.planCode}-${t.amount}-${t.interval}`, status: "active", amount: t.amount, currency: "MWK", billingInterval: t.interval });
+    plan.versions.push({ id: `${t.planCode}-${t.amount}-${t.interval}`, status: "active", amount: t.amount, currency: "MWK", billingInterval: t.interval, entitlements: t.entitlements, limits: t.limits });
     return acc;
   }, []);
   assert.deepEqual(c.catalogueSetupSteps(complete), []);
@@ -139,9 +139,9 @@ test("setup steps create only what is missing and activate drafts", () => {
 
 test("active version lookup needs plan, interval, currency and exact price", () => {
   const plans = [{ code: "standard", versions: [
-    { id: "a", status: "active", amount: 400000, currency: "MWK", billingInterval: "termly" },
-    { id: "b", status: "draft", amount: 220000, currency: "MWK", billingInterval: "termly" },
-    { id: "c", status: "active", amount: 400000, currency: "USD", billingInterval: "annual" },
+    { id: "a", status: "active", amount: 400000, currency: "MWK", billingInterval: "termly", entitlements: c.planEntitlements("standard"), limits: { maxStudents: 500 } },
+    { id: "b", status: "draft", amount: 220000, currency: "MWK", billingInterval: "termly", entitlements: c.planEntitlements("standard"), limits: { maxStudents: 200 } },
+    { id: "c", status: "active", amount: 400000, currency: "USD", billingInterval: "annual", entitlements: c.planEntitlements("standard"), limits: { maxStudents: 500 } },
   ] }];
   assert.equal(c.activeVersionFor(plans, "standard", 300, "termly").id, "a");
   assert.equal(c.activeVersionFor(plans, "standard", 100, "termly"), null, "draft versions are not assignable");
@@ -175,10 +175,60 @@ test("attention lists: schools without a plan and active subscriptions with no i
   assert.deepEqual(c.subscriptionsNeedingInvoice(schools, [inv({ subscriptionId: "s1", billingPeriodStart: "2026-01-01T00:00:00Z" })]).map((x) => x.schoolId), ["b", "c"]);
 });
 
+
+test("catalogue setup ignores retired, archived and metadata-mismatched versions", () => {
+  const target = c.catalogueTargets().find((item) => item.planCode === "basic" && item.bracket.id === "upto200" && item.interval === "termly");
+  const plan = { code: "basic", versions: [
+    { id: "retired", status: "retired", amount: target.amount, currency: "MWK", billingInterval: "termly", entitlements: target.entitlements, limits: target.limits },
+    { id: "archived", status: "archived", amount: target.amount, currency: "MWK", billingInterval: "termly", entitlements: target.entitlements, limits: target.limits },
+    { id: "wrong-limits", status: "active", amount: target.amount, currency: "MWK", billingInterval: "termly", entitlements: target.entitlements, limits: { maxStudents: 9999 } },
+  ] };
+  assert.equal(c.findTargetVersion([plan], target), null);
+  const steps = c.catalogueSetupSteps([plan]);
+  assert.ok(steps.some((step) => step.kind === "create-version" && step.target.planCode === "basic" && step.target.bracket.id === "upto200" && step.target.interval === "termly"));
+});
+
+test("catalogue setup accepts only exact active or draft versions and prefers active", () => {
+  const target = c.catalogueTargets().find((item) => item.planCode === "basic" && item.bracket.id === "upto200" && item.interval === "termly");
+  const plan = { code: "basic", versions: [
+    { id: "draft", status: "draft", amount: target.amount, currency: "MWK", billingInterval: "termly", entitlements: target.entitlements, limits: target.limits },
+    { id: "active", status: "active", amount: target.amount, currency: "MWK", billingInterval: "termly", entitlements: target.entitlements, limits: target.limits },
+  ] };
+  assert.equal(c.findTargetVersion([plan], target).id, "active");
+  assert.equal(c.activeVersionFor([plan], "basic", 100, "termly").id, "active");
+});
+
 test("plain-language labels", () => {
   assert.equal(c.plainStatus("past_due"), "Payment overdue");
   assert.equal(c.plainStatus("issued"), "Awaiting payment");
   assert.equal(c.plainStatus("something_new"), "something new");
   assert.deepEqual(c.entitlementLabels({ students: true, finance: false, mobile_money: true }), ["Student management", "Mobile-money collection"]);
   assert.deepEqual(c.entitlementLabels(null), []);
+});
+
+test("eligible add-ons and the audit note only mention what is actually chargeable", () => {
+  assert.deepEqual(c.eligibleAddOns("basic"), { parentPortal: true, mobileMoney: true });
+  assert.deepEqual(c.eligibleAddOns("standard"), { parentPortal: false, mobileMoney: true });
+  assert.deepEqual(c.eligibleAddOns("premium"), { parentPortal: false, mobileMoney: false });
+  assert.equal(c.addOnNote({ plan: "standard" }), "");
+  assert.equal(c.addOnNote({ plan: "premium", parentPortal: true, mobileMoney: true }), "", "included add-ons are not recorded as extras");
+  assert.equal(c.addOnNote({ plan: "basic", parentPortal: true, extraCampuses: 1, trainingSessions: 2 }),
+    "Add-ons agreed (recorded only, not invoiced): Parent portal, 1 additional campus, 2 training sessions.");
+  assert.equal(c.bracketPricingStudents("201to500"), 201);
+  for (const b of c.PRICED_BRACKETS) assert.equal(c.termPrice("basic", c.bracketPricingStudents(b.id)), c.TERM_PRICES.basic[b.id]);
+});
+
+test("revenue collected is per currency and ignores void and unpaid invoices", () => {
+  const r = c.revenueCollected([
+    { status: "paid", currency: "MWK", paidTotal: 400000 }, { status: "partially_paid", currency: "MWK", paidTotal: 100000.5 },
+    { status: "void", currency: "MWK", paidTotal: 999 }, { status: "issued", currency: "MWK", paidTotal: 0 }, { status: "paid", currency: "USD", paidTotal: 20 },
+  ]);
+  assert.deepEqual(r.sort((a, b) => a.currency.localeCompare(b.currency)), [{ currency: "MWK", amount: 500000.5 }, { currency: "USD", amount: 20 }]);
+  assert.deepEqual(c.revenueCollected([]), []);
+});
+
+test("pending subscriptions start in the future; there is no separate pending status", () => {
+  const sub = (id, status, periodStart) => ({ schoolId: id, subscription: { id, status, periodStart, periodEnd: "2027-12-31T00:00:00Z" } });
+  const schools = [sub("a", "active", "2027-01-05T00:00:00Z"), sub("b", "active", "2026-09-01T00:00:00Z"), sub("c", "suspended", "2027-01-05T00:00:00Z"), { schoolId: "d", subscription: null }, sub("e", "active", null)];
+  assert.deepEqual(c.pendingSubscriptions(schools, Date.parse("2026-12-17T00:00:00Z")).map((x) => x.schoolId), ["a"]);
 });

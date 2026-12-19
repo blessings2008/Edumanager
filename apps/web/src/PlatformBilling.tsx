@@ -3,10 +3,12 @@ import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { RefreshCw, ShieldCheck, ReceiptText, Plus, CheckCircle2 } from "lucide-react";
 import {
   ADD_ON_PRICES, ANNUAL_DISCOUNT_PERCENT, BRACKETS, CURRENCY, PLAN_CODES, PLAN_NAMES, PLAN_OWN_FEATURES, PRICED_BRACKETS, TERM_PRICES,
-  activeVersionFor, addOnIncluded, allPlanFeatures, annualFromTerm, billingSummary, bracketForStudents, buildQuote, catalogueSetupSteps,
-  cyclePrice, entitlementLabels, formatMwk, includedPlan, isOverdue, plainStatus, schoolsWithoutSubscription, subscriptionsNeedingInvoice,
+  activeVersionFor, addOnIncluded, addOnNote, allPlanFeatures, annualFromTerm, billingSummary, bracketById, bracketPricingStudents,
+  buildQuote, catalogueSetupSteps, cyclePrice, eligibleAddOns, entitlementLabels, findTargetVersion, formatMwk, includedPlan, isOverdue, pendingSubscriptions,
+  plainStatus, revenueCollected, schoolsWithoutSubscription, subscriptionsNeedingInvoice,
 } from "./billingCatalogue";
-import type { BillingCycle, PlanCode, SetupStep } from "./billingCatalogue";
+import type { BillingCycle, BracketId, PlanCode, SetupStep } from "./billingCatalogue";
+import { malawiDateTime, malawiDayBoundary } from "./billingDates";
 import "./platform-billing.css";
 
 /*
@@ -44,7 +46,7 @@ type SchoolSubscription = {
   plan: { code: string; name: string; currency: string; amount: number | null; billingInterval: string; entitlements: Record<string, unknown>; limits: Record<string, unknown> };
 };
 type SchoolSubscriptionData = { subscription: SchoolSubscription | null; invoices: SchoolInvoice[] };
-type Tab = "overview" | "schools" | "invoices" | "packages";
+type Tab = "overview" | "plans" | "assign" | "invoices" | "schools";
 type Run = (task: () => Promise<string | void>, fallbackError: string) => Promise<boolean>;
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -53,7 +55,7 @@ function record(value: unknown): value is Record<string, unknown> {
 function formatDate(value: string | null | undefined): string {
   if (!value) return "Not set";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "Not set" : new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
+  return Number.isNaN(date.getTime()) ? "Not set" : new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "Africa/Blantyre" }).format(date);
 }
 function formatAmount(amount: number | null, currency: string): string {
   if (amount === null || !Number.isFinite(amount)) return "Price not configured";
@@ -63,9 +65,6 @@ function formatAmount(amount: number | null, currency: string): string {
 function intervalLabel(interval: string): string {
   return interval === "termly" ? "per term" : interval === "annual" ? "per year" : interval === "monthly" ? "per month" : interval;
 }
-/** A calendar date picked by the user, as the start (00:00) or end (23:59:59) of that local day. */
-function dayBoundary(value: string, end: boolean): Date { return new Date(`${value}T${end ? "23:59:59" : "00:00:00"}`); }
-
 async function request<T>(path: string, accessToken: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
@@ -224,8 +223,8 @@ type PlatformViewProps = {
   error: string; notice: string; saving: boolean; run: Run; focusSchool: string; setFocusSchool: (id: string) => void; onRefresh: () => void;
 };
 const TABS: { id: Tab; label: string }[] = [
-  { id: "overview", label: "Overview" }, { id: "schools", label: "Schools" },
-  { id: "invoices", label: "Invoices" }, { id: "packages", label: "Packages & pricing" },
+  { id: "overview", label: "Overview" }, { id: "plans", label: "Plans" }, { id: "assign", label: "Assign" },
+  { id: "invoices", label: "Invoices" }, { id: "schools", label: "School billing" },
 ];
 
 function PlatformView(props: PlatformViewProps) {
@@ -255,9 +254,10 @@ function PlatformView(props: PlatformViewProps) {
     {notice && <p className="platform-billing-notice" role="status"><CheckCircle2 size={16} />{notice}</p>}
     <div id={`pb-panel-${tab}`} role="tabpanel" aria-labelledby={`pb-tab-${tab}`} className="pb-panel">
       {tab === "overview" && <OverviewTab {...props} />}
-      {tab === "schools" && <SchoolsTab {...props} />}
+      {tab === "plans" && <PlansTab {...props} />}
+      {tab === "assign" && <AssignTab {...props} />}
       {tab === "invoices" && <InvoicesTab {...props} />}
-      {tab === "packages" && <PackagesTab {...props} />}
+      {tab === "schools" && <SchoolsTab {...props} />}
     </div>
   </div>;
 }
@@ -265,20 +265,29 @@ function PlatformView(props: PlatformViewProps) {
 function OverviewTab({ schools, invoices, setTab, setFocusSchool }: PlatformViewProps) {
   const now = Date.now();
   const summary = useMemo(() => billingSummary(invoices, now), [invoices, now]);
+  const collected = useMemo(() => revenueCollected(invoices), [invoices]);
   const unassigned = schoolsWithoutSubscription(schools);
   const needInvoice = subscriptionsNeedingInvoice(schools, invoices);
+  const pending = pendingSubscriptions(schools, now);
   const overdue = invoices.filter((invoice) => isOverdue(invoice, now));
   const active = schools.filter((school) => school.subscription?.status === "active").length;
+  const unpaidCount = invoices.filter((invoice) => invoice.status !== "void" && invoice.outstanding > 0).length;
   const nothing = !unassigned.length && !needInvoice.length && !overdue.length;
   const open = (id: string, target: Tab) => { setFocusSchool(id); setTab(target); };
+  if (schools.length === 0) return <section className="workspace-card platform-billing-card">
+    <div className="platform-billing-empty"><ShieldCheck size={26} /><strong>No schools to bill yet</strong>
+      <p>Schools appear here once they are registered on EduManager. You can already review the agreed packages and prices under Plans.</p>
+      <button className="workspace-secondary" type="button" onClick={() => setTab("plans")}>View plans</button></div>
+  </section>;
   return <>
     <section className="pb-tiles" aria-label="Billing summary">
-      <div><small>Active subscriptions</small><strong>{active}</strong><span>of {schools.length} schools</span></div>
-      <div><small>Schools without a plan</small><strong>{unassigned.length}</strong><span>need setting up</span></div>
-      <div><small>Outstanding</small>{summary.outstanding.length
-        ? summary.outstanding.map((item) => <strong key={item.currency}>{formatAmount(item.amount, item.currency)}</strong>)
-        : <strong>Nothing owed</strong>}<span>across issued invoices</span></div>
-      <div><small>Overdue invoices</small><strong>{summary.overdue}</strong><span>past their due date</span></div>
+      <div><small>Active subscriptions</small><strong>{active}</strong><span>of {schools.length} school{schools.length === 1 ? "" : "s"}</span></div>
+      <div><small>Pending subscriptions</small><strong>{pending.length}</strong><span>{pending.length ? "start in a future period" : "none waiting to start"}</span></div>
+      <div><small>Outstanding invoices</small><strong>{unpaidCount}</strong>
+        <span>{summary.outstanding.length ? summary.outstanding.map((item) => formatAmount(item.amount, item.currency)).join(" · ") + " owed" : "nothing owed"}</span></div>
+      <div><small>Payments recorded</small>{collected.length
+        ? collected.map((item) => <strong key={item.currency}>{formatAmount(item.amount, item.currency)}</strong>)
+        : <strong>None yet</strong>}<span>manual records; not independently verified settlements</span></div>
     </section>
     <section className="workspace-card platform-billing-card">
       <div className="workspace-card-heading"><div><h2>Needs attention</h2><p>The next things to do, most important first.</p></div></div>
@@ -289,17 +298,20 @@ function OverviewTab({ schools, invoices, setTab, setFocusSchool }: PlatformView
           {needInvoice.map((school) => <li key={`i-${school.schoolId}`}><div><strong>{school.schoolName}</strong><span>No invoice yet for the current period ({school.subscription?.planName})</span></div>
             <button type="button" className="workspace-secondary" onClick={() => open(school.schoolId, "schools")}>Issue invoice</button></li>)}
           {unassigned.map((school) => <li key={`u-${school.schoolId}`}><div><strong>{school.schoolName}</strong><span>No plan assigned yet</span></div>
-            <button type="button" className="workspace-secondary" onClick={() => open(school.schoolId, "schools")}>Assign plan</button></li>)}
+            <button type="button" className="workspace-secondary" onClick={() => open(school.schoolId, "assign")}>Assign plan</button></li>)}
         </ul>}
     </section>
   </>;
 }
 
+/* ───────────── Schools: billing details for one school ───────────── */
+
 function SchoolsTab({ schools, plans, invoices, run, saving, accessToken, focusSchool, setFocusSchool, setTab }: PlatformViewProps) {
+  void plans;
   const [query, setQuery] = useState("");
   const filtered = schools.filter((school) => `${school.schoolName} ${school.schoolNumber ?? ""}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <section className="workspace-card platform-billing-card">
-    <div className="workspace-card-heading"><div><h2>Schools</h2><p>Choose a school to assign a plan or issue an invoice.</p></div></div>
+    <div className="workspace-card-heading"><div><h2>School billing</h2><p>Choose a school to see its plan, billing period and invoice history.</p></div></div>
     <Field label="Search schools"><input type="search" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="School name or number" /></Field>
     {filtered.length === 0 ? <div className="platform-billing-empty"><strong>{schools.length ? "No schools match" : "No schools listed"}</strong></div>
       : <ul className="pb-school-list">{filtered.map((school) => {
@@ -311,85 +323,25 @@ function SchoolsTab({ schools, plans, invoices, run, saving, accessToken, focusS
             <span className="pb-school-plan">{sub ? <><strong>{sub.planName}</strong><small>{formatAmount(sub.amount, sub.currency)} {intervalLabel(sub.billingInterval)}</small></> : <small>No plan</small>}</span>
             {sub ? <StatusPill status={sub.status} /> : <span className="platform-billing-status">Not set up</span>}
           </button>
-          {open && <div className="pb-school-panel">
-            {sub ? <ActiveSchoolPanel school={school} invoices={invoices} run={run} saving={saving} accessToken={accessToken} setTab={setTab} />
-              : <AssignForm school={school} plans={plans} run={run} saving={saving} accessToken={accessToken} setTab={setTab} />}
-          </div>}
+          {open && <div className="pb-school-panel"><SchoolDetail school={school} invoices={invoices} run={run} saving={saving} accessToken={accessToken} setTab={setTab} /></div>}
         </li>;
       })}</ul>}
   </section>;
 }
 
-function AssignForm({ school, plans, run, saving, accessToken, setTab }: { school: SchoolSummary; plans: Plan[]; run: Run; saving: boolean; accessToken: string; setTab: (tab: Tab) => void }) {
-  const [plan, setPlan] = useState<PlanCode>("standard");
-  const [students, setStudents] = useState("");
-  const [cycle, setCycle] = useState<BillingCycle>("termly");
-  const [periodStart, setPeriodStart] = useState("");
-  const [periodEnd, setPeriodEnd] = useState("");
-  const [customVersionId, setCustomVersionId] = useState("");
-  const [reason, setReason] = useState("");
-  const count = Number(students);
-  const bracket = students ? bracketForStudents(count) : null;
-  const custom = bracket?.id === "over1000";
-  const price = bracket && !custom ? cyclePrice(plan, count, cycle) : null;
-  const catalogueVersion = bracket && !custom ? activeVersionFor(plans, plan, count, cycle) : null;
-  const customVersions = plans.flatMap((item) => item.versions.filter((v) => v.status === "active" && v.amount !== null).map((v) => ({ plan: item, version: v })));
-  const chosenCustom = customVersions.find((item) => item.version.id === customVersionId);
-  const versionId = custom ? customVersionId : catalogueVersion?.id ?? "";
-  const dates = periodStart && periodEnd ? { start: dayBoundary(periodStart, false), end: dayBoundary(periodEnd, true) } : null;
-  const datesOk = !!dates && dates.end > dates.start;
-  const ready = !!versionId && datesOk && reason.trim().length >= 3;
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!ready || !dates) return;
-    void run(async () => {
-      const result = await request<{ subscriptionId: string }>("/api/v1/platform/subscriptions/assign", accessToken, {
-        method: "POST",
-        body: JSON.stringify({
-          requestId: crypto.randomUUID(), schoolId: school.schoolId, planVersionId: versionId,
-          startsAt: dates.start.toISOString(), periodStart: dates.start.toISOString(), periodEnd: dates.end.toISOString(), reason: reason.trim(),
-        }),
-      });
-      return `Plan assigned to ${school.schoolName}. Reference: ${result.subscriptionId}. No invoice has been issued yet.`;
-    }, "Subscription assignment failed.");
-  }
-
-  return <form className="pb-form" onSubmit={submit}>
-    <h3>Assign a plan to {school.schoolName}</h3>
-    <div className="pb-form-grid">
-      <Field label="Plan"><select value={plan} onChange={(event) => setPlan(event.target.value as PlanCode)}>{PLAN_CODES.map((code) => <option key={code} value={code}>{PLAN_NAMES[code]}</option>)}</select></Field>
-      <Field label="Number of students" hint={bracket ? bracket.label : "Sets the price bracket"}><input type="number" inputMode="numeric" min={1} step={1} value={students} onChange={(event) => setStudents(event.target.value)} required /></Field>
-      <Field label="Billing"><select value={cycle} onChange={(event) => setCycle(event.target.value as BillingCycle)}><option value="termly">Per term</option><option value="annual">Annual (3 terms, {ANNUAL_DISCOUNT_PERCENT}% off)</option></select></Field>
-    </div>
-    {students && !bracket && <p className="platform-billing-alert" role="alert">Enter a whole number of students, 1 or more.</p>}
-    {price !== null && <p className="pb-price-line"><strong>{formatMwk(price)}</strong> {cycle === "annual" ? "per year" : "per term"}</p>}
-    {price !== null && !catalogueVersion && <p className="platform-billing-alert" role="status">This package is not active in the catalogue yet. <button type="button" className="pb-link" onClick={() => setTab("packages")}>Set up the agreed packages</button> first.</p>}
-    {custom && <>
-      <p className="platform-billing-notice" role="status">Schools above 1,000 students need a custom quotation. Create or choose the plan version agreed for this school.</p>
-      <Field label="Custom plan version"><select value={customVersionId} onChange={(event) => setCustomVersionId(event.target.value)} required>
-        <option value="">Choose an active version</option>
-        {customVersions.map(({ plan: item, version }) => <option key={version.id} value={version.id}>{item.name} v{version.version} · {formatAmount(version.amount, version.currency)} {intervalLabel(version.billingInterval)}</option>)}
-      </select></Field>
-    </>}
-    <div className="pb-form-grid pb-two">
-      <Field label="Billing period starts"><input type="date" value={periodStart} onChange={(event) => setPeriodStart(event.target.value)} required /></Field>
-      <Field label="Billing period ends"><input type="date" value={periodEnd} onChange={(event) => setPeriodEnd(event.target.value)} required /></Field>
-    </div>
-    {dates && !datesOk && <p className="platform-billing-alert" role="alert">The period must end after it starts.</p>}
-    <Field label="Reason (kept in the audit trail)"><textarea value={reason} onChange={(event) => setReason(event.target.value)} minLength={3} maxLength={500} rows={2} required /></Field>
-    {ready && <p className="pb-confirm">You are about to assign <strong>{custom ? `${chosenCustom?.plan.name ?? "custom"} (custom)` : PLAN_NAMES[plan]}</strong> to <strong>{school.schoolName}</strong> from {formatDate(dates?.start.toISOString())} to {formatDate(dates?.end.toISOString())}. This does not issue an invoice or record a payment.</p>}
-    <button className="workspace-primary" type="submit" disabled={saving || !ready}><CheckCircle2 size={15} /> Assign plan</button>
-  </form>;
-}
-
-function ActiveSchoolPanel({ school, invoices, run, saving, accessToken, setTab }: { school: SchoolSummary; invoices: PlatformInvoice[]; run: Run; saving: boolean; accessToken: string; setTab: (tab: Tab) => void }) {
-  const sub = school.subscription!;
+function SchoolDetail({ school, invoices, run, saving, accessToken, setTab }: { school: SchoolSummary; invoices: PlatformInvoice[]; run: Run; saving: boolean; accessToken: string; setTab: (tab: Tab) => void }) {
+  const sub = school.subscription;
   const [dueAt, setDueAt] = useState("");
   const [tax, setTax] = useState("");
   const [reason, setReason] = useState("");
-  const mine = invoices.filter((invoice) => invoice.subscriptionId === sub.id);
-  const canIssue = sub.status === "active" && !!sub.periodStart && !!sub.periodEnd;
+  if (!sub) return <div className="platform-billing-empty">
+    <ShieldCheck size={22} /><strong>{school.schoolName} has no plan yet</strong>
+    <p>Assign Basic, Standard or Premium to start billing this school.</p>
+    <button className="workspace-primary" type="button" onClick={() => setTab("assign")}>Assign a plan</button>
+  </div>;
+  const subscriptionId = sub.id;
+  const mine = invoices.filter((invoice) => invoice.subscriptionId === subscriptionId);
+  const canIssue = sub.status === "active" && !!sub.periodStart && !!sub.periodEnd && !mine.some((invoice) => invoice.billingPeriodStart && sub.periodStart && Date.parse(invoice.billingPeriodStart) === Date.parse(sub.periodStart));
   const taxOk = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(tax);
   const ready = canIssue && !!dueAt && taxOk && reason.trim().length >= 3;
 
@@ -397,26 +349,34 @@ function ActiveSchoolPanel({ school, invoices, run, saving, accessToken, setTab 
     event.preventDefault();
     if (!ready) return;
     void run(async () => {
-      const due = dayBoundary(dueAt, true);
+      const due = malawiDayBoundary(dueAt, true);
       if (Number.isNaN(due.getTime())) throw new Error("Enter a valid invoice due date.");
       const result = await request<{ invoiceNumber: string }>("/api/v1/platform/subscription-invoices/issue", accessToken, {
         method: "POST",
-        body: JSON.stringify({ requestId: crypto.randomUUID(), subscriptionId: sub.id, dueAt: due.toISOString(), taxAmount: tax, reason: reason.trim() }),
+        body: JSON.stringify({ requestId: crypto.randomUUID(), subscriptionId, dueAt: due.toISOString(), taxAmount: tax, reason: reason.trim() }),
       });
       setDueAt(""); setTax(""); setReason("");
       return `Invoice ${result.invoiceNumber} issued.`;
     }, "Invoice issuance failed.");
   }
   return <div className="pb-form">
-    <h3>{sub.planName} · {school.schoolName}</h3>
+    <div className="pb-plan-head"><div><strong className="pb-plan-name">{sub.planName}</strong><span className="pb-muted">{formatAmount(sub.amount, sub.currency)} {intervalLabel(sub.billingInterval)}</span></div><StatusPill status={sub.status} /></div>
     <div className="platform-billing-facts">
-      <div><small>Price</small><strong>{formatAmount(sub.amount, sub.currency)} {intervalLabel(sub.billingInterval)}</strong></div>
-      <div><small>Current period</small><strong>{formatDate(sub.periodStart)} – {formatDate(sub.periodEnd)}</strong></div>
-      <div><small>Status</small><strong>{plainStatus(sub.status)}</strong></div>
+      <div><small>Current plan</small><strong>{sub.planName}</strong></div>
+      <div><small>Subscription period</small><strong>{formatDate(sub.periodStart)} – {formatDate(sub.periodEnd)}</strong></div>
+      <div><small>Billing</small><strong>{intervalLabel(sub.billingInterval)}</strong></div>
+    </div>
+    <div className="pb-callout"><strong>Add-ons</strong><p>The billing system does not store add-ons yet, so they can't be listed here or charged on an invoice. Add-ons agreed at assignment are written into the audit note only.</p></div>
+    <div>
+      <h3>Invoices and payments</h3>
+      {mine.length ? <ul className="pb-history">{mine.map((invoice) => <li key={invoice.id}>
+        <div className="pb-history-head"><span><strong>{invoice.invoiceNumber}</strong><small>{formatDate(invoice.billingPeriodStart)} – {formatDate(invoice.billingPeriodEnd)} · due {formatDate(invoice.dueAt)}</small></span>
+          <span className="pb-row-end"><strong>{formatAmount(invoice.total, invoice.currency)}</strong><StatusPill status={invoice.status} /></span></div>
+        {invoice.payments.length > 0 && <ul className="pb-mini-list">{invoice.payments.map((payment) => <li key={payment.id}><span>Paid {formatDate(payment.receivedAt)} · ref {payment.reference || "none"}</span><span>{formatAmount(payment.amount, payment.currency)}</span></li>)}</ul>}
+      </li>)}</ul> : <p className="platform-billing-muted">No invoices for this school yet.</p>}
+      {mine.length > 0 && <button type="button" className="pb-link pb-link-block" onClick={() => setTab("invoices")}>Go to invoices to record a payment</button>}
     </div>
     <p className="platform-billing-muted">Plan changes, renewals, cancellation and suspension are not available yet. They need backend support and an approved policy.</p>
-    {mine.length > 0 && <div><h3>Invoices</h3><ul className="pb-mini-list">{mine.map((invoice) => <li key={invoice.id}><span>{invoice.invoiceNumber} · {formatDate(invoice.billingPeriodStart)} – {formatDate(invoice.billingPeriodEnd)}</span><span>{formatAmount(invoice.total, invoice.currency)} · {plainStatus(invoice.status)}</span></li>)}</ul>
-      <button type="button" className="pb-link" onClick={() => setTab("invoices")}>Go to invoices to record a payment</button></div>}
     {canIssue && <form className="pb-form" onSubmit={submit}>
       <h3>Issue an invoice for the current period</h3>
       <div className="pb-form-grid pb-two">
@@ -430,6 +390,164 @@ function ActiveSchoolPanel({ school, invoices, run, saving, accessToken, setTab 
   </div>;
 }
 
+/* ───────────── Assign a subscription: guided workflow ───────────── */
+
+function Choice({ name, value, checked, onChange, title, detail, badge }: { name: string; value: string; checked: boolean; onChange: (value: string) => void; title: string; detail?: string; badge?: string }) {
+  return <label className={`pb-choice${checked ? " is-checked" : ""}`}>
+    <input type="radio" name={name} value={value} checked={checked} onChange={() => onChange(value)} />
+    <span><strong>{title}</strong>{detail && <small>{detail}</small>}</span>{badge && <em>{badge}</em>}
+  </label>;
+}
+
+function QuoteBreakdown({ quote }: { quote: ReturnType<typeof buildQuote> }) {
+  if (quote.custom) return <p className="platform-billing-notice" role="status">{quote.reason}</p>;
+  return <div className="pb-quote" aria-live="polite">
+    <p className="pb-muted">Estimate only. The current billing API invoices the plan price only; add-ons shown here are not stored or invoiced yet.</p>
+    <ul>{quote.lines.map((line) => <li key={line.key}><span><strong>{line.label}</strong><small>{line.detail}</small></span><span>{formatMwk(line.amount)}</span></li>)}</ul>
+    {quote.cycle === "annual" && <ul><li><span><strong>Three terms</strong><small>Recurring items × 3</small></span><span>{formatMwk(quote.recurringBeforeDiscount)}</span></li>
+      <li className="pb-discount"><span><strong>Annual discount</strong><small>{ANNUAL_DISCOUNT_PERCENT}% off recurring items</small></span><span>− {formatMwk(quote.annualDiscount)}</span></li></ul>}
+    <p className="pb-quote-total"><span>{quote.cycle === "annual" ? "Recurring total per year" : "Recurring total per term"}</span><strong>{formatMwk(quote.recurringTotal)}</strong></p>
+    {quote.oneOffTotal > 0 && <p className="pb-quote-total"><span>One-off (training)</span><strong>{formatMwk(quote.oneOffTotal)}</strong></p>}
+    <ul className="pb-rules">{quote.notices.map((text) => <li key={text}>{text}</li>)}</ul>
+  </div>;
+}
+
+function AssignTab({ schools, plans, run, saving, accessToken, focusSchool, setTab }: PlatformViewProps) {
+  const eligible = schools.filter((school) => !school.subscription);
+  const focused = schools.find((school) => school.schoolId === focusSchool);
+  const [schoolId, setSchoolId] = useState(focused && !focused.subscription ? focused.schoolId : "");
+  const [plan, setPlan] = useState<PlanCode>("standard");
+  const [bracketId, setBracketId] = useState<BracketId | "">("");
+  const [cycle, setCycle] = useState<BillingCycle>("termly");
+  const [parentPortal, setParentPortal] = useState(false);
+  const [mobileMoney, setMobileMoney] = useState(false);
+  const [campuses, setCampuses] = useState("");
+  const [training, setTraining] = useState("");
+  const [periodStart, setPeriodStart] = useState("");
+  const [periodEnd, setPeriodEnd] = useState("");
+  const [customVersionId, setCustomVersionId] = useState("");
+  const [reason, setReason] = useState("");
+  const [reviewing, setReviewing] = useState(false);
+
+  const school = schools.find((item) => item.schoolId === schoolId);
+  const students = bracketId ? bracketPricingStudents(bracketId) : 0;
+  const custom = bracketId === "over1000";
+  const eligibleAdd = eligibleAddOns(plan);
+  const choice = { plan, parentPortal: parentPortal && eligibleAdd.parentPortal, mobileMoney: mobileMoney && eligibleAdd.mobileMoney, extraCampuses: Number(campuses) || 0, trainingSessions: Number(training) || 0 };
+  const quote = buildQuote({ ...choice, students, cycle });
+  const note = addOnNote(choice);
+  const catalogueVersion = bracketId && !custom ? activeVersionFor(plans, plan, students, cycle) : null;
+  const customVersions = plans.filter((item) => item.code === plan).flatMap((item) =>
+    item.versions.filter((version) => version.status === "active" && version.amount !== null
+      && version.currency === CURRENCY && version.billingInterval === cycle)
+      .map((version) => ({ plan: item, version })),
+  );
+  const chosenCustom = customVersions.find((item) => item.version.id === customVersionId);
+  const versionId = custom ? chosenCustom?.version.id ?? "" : catalogueVersion?.id ?? "";
+  const dates = periodStart && periodEnd ? { start: malawiDayBoundary(periodStart, false), end: malawiDayBoundary(periodEnd, true) } : null;
+  const datesOk = !!dates && dates.end > dates.start;
+  const ready = !!school && !!bracketId && !!versionId && (!custom || !!chosenCustom) && datesOk && reason.trim().length >= 3;
+  const planPrice = (code: PlanCode) => bracketId && !custom ? cyclePrice(code, bracketPricingStudents(bracketId), cycle) : null;
+
+  function confirmAssign() {
+    if (!ready || !dates || !school) return;
+    void run(async () => {
+      const result = await request<{ subscriptionId: string }>("/api/v1/platform/subscriptions/assign", accessToken, {
+        method: "POST",
+        body: JSON.stringify({
+          requestId: crypto.randomUUID(), schoolId: school.schoolId, planVersionId: versionId,
+          startsAt: dates.start.toISOString(), periodStart: dates.start.toISOString(), periodEnd: dates.end.toISOString(),
+          reason: `${reason.trim()}${note ? ` ${note}` : ""}`.slice(0, 500),
+        }),
+      });
+      setReviewing(false); setSchoolId(""); setBracketId(""); setReason(""); setPeriodStart(""); setPeriodEnd("");
+      setParentPortal(false); setMobileMoney(false); setCampuses(""); setTraining("");
+      return `Plan assigned to ${school.schoolName}. Reference: ${result.subscriptionId}. No invoice has been issued yet. Issue one from School billing.`;
+    }, "Subscription assignment failed.");
+  }
+
+  if (eligible.length === 0) return <section className="workspace-card platform-billing-card"><div className="platform-billing-empty">
+    <ShieldCheck size={24} /><strong>{schools.length ? "Every school already has a plan" : "No schools to assign yet"}</strong>
+    <p>{schools.length ? "Plan changes are not available yet. They need a replacement workflow in the backend." : "Schools appear here once they are registered on EduManager."}</p>
+    <button className="workspace-secondary" type="button" onClick={() => setTab("schools")}>View school billing</button></div></section>;
+
+  if (reviewing && ready && school && dates) return <section className="workspace-card platform-billing-card">
+    <div className="workspace-card-heading"><div><span className="workspace-eyebrow">STEP 7 OF 7</span><h2>Review and confirm</h2><p>Check everything below. Nothing is saved until you confirm.</p></div></div>
+    <dl className="pb-review">
+      <div><dt>School</dt><dd>{school.schoolName}</dd></div>
+      <div><dt>Plan</dt><dd>{custom ? `${chosenCustom?.plan.name ?? "Custom"} (custom quotation)` : PLAN_NAMES[plan]}</dd></div>
+      <div><dt>Student population</dt><dd>{bracketById(bracketId as BracketId).label}</dd></div>
+      <div><dt>Billing</dt><dd>{cycle === "annual" ? `Annual (3 terms, ${ANNUAL_DISCOUNT_PERCENT}% discount)` : "Per term"}</dd></div>
+      <div><dt>Billing period</dt><dd>{formatDate(dates.start.toISOString())} – {formatDate(dates.end.toISOString())}</dd></div>
+      <div><dt>Add-ons</dt><dd>{note ? note.replace("Add-ons agreed (recorded only, not invoiced): ", "") : "None"}</dd></div>
+      <div><dt>Reason</dt><dd>{reason.trim()}</dd></div>
+    </dl>
+    {custom ? <p className="pb-price-line"><strong>{formatAmount(chosenCustom?.version.amount ?? null, chosenCustom?.version.currency ?? CURRENCY)}</strong> {intervalLabel(chosenCustom?.version.billingInterval ?? "")}</p> : <QuoteBreakdown quote={quote} />}
+    <p className="pb-confirm">Confirming assigns this plan to {school.schoolName} and records it in the audit trail. It does <strong>not</strong> issue an invoice or record a payment. The invoice will bill the plan price only; add-ons are noted but not charged by the system.</p>
+    <div className="pb-actions">
+      <button className="workspace-secondary" type="button" onClick={() => setReviewing(false)} disabled={saving}>Back to edit</button>
+      <button className="workspace-primary" type="button" onClick={confirmAssign} disabled={saving}><CheckCircle2 size={15} /> Confirm and assign</button>
+    </div>
+  </section>;
+
+  return <div className="pb-assign">
+    <section className="workspace-card platform-billing-card pb-steps">
+      <div className="workspace-card-heading"><div><h2>Assign a subscription</h2><p>Follow the steps. The price is calculated from the agreed pricing.</p></div></div>
+      <ol className="pb-step-list">
+        <li><h3><span>1</span>School</h3>
+          <Field label="School without a plan"><select value={schoolId} onChange={(event) => setSchoolId(event.target.value)}>
+            <option value="">Choose a school</option>{eligible.map((item) => <option key={item.schoolId} value={item.schoolId}>{item.schoolName}{item.schoolNumber ? ` · ${item.schoolNumber}` : ""}</option>)}</select></Field></li>
+        <li><h3><span>2</span>Plan</h3>
+          <div className="pb-choices pb-three" role="radiogroup" aria-label="Plan">{PLAN_CODES.map((code) => {
+            const price = planPrice(code);
+            return <Choice key={code} name="plan" value={code} checked={plan === code} onChange={(v) => { setPlan(v as PlanCode); setCustomVersionId(""); }} title={PLAN_NAMES[code]}
+              detail={price !== null ? `${formatMwk(price)} ${cycle === "annual" ? "per year" : "per term"}` : `From ${formatMwk(TERM_PRICES[code].upto200)} per term`} />;
+          })}</div></li>
+        <li><h3><span>3</span>Student population</h3>
+          <div className="pb-choices" role="radiogroup" aria-label="Student population">{BRACKETS.map((bracket) => <Choice key={bracket.id} name="bracket" value={bracket.id} checked={bracketId === bracket.id} onChange={(v) => setBracketId(v as BracketId)} title={bracket.label.replace(" students", "")} detail={bracket.id === "over1000" ? "Custom quotation" : "students"} />)}</div></li>
+        <li><h3><span>4</span>Billing frequency</h3>
+          <div className="pb-choices pb-two-up" role="radiogroup" aria-label="Billing frequency">
+            <Choice name="cycle" value="termly" checked={cycle === "termly"} onChange={() => { setCycle("termly"); setCustomVersionId(""); }} title="Termly" detail="Billed per academic term" />
+            <Choice name="cycle" value="annual" checked={cycle === "annual"} onChange={() => { setCycle("annual"); setCustomVersionId(""); }} title="Annual" detail="Three terms in one invoice" badge={`Save ${ANNUAL_DISCOUNT_PERCENT}%`} /></div></li>
+        <li><h3><span>5</span>Add-ons <small>optional</small></h3>
+          <div className="pb-addons-list">
+            {eligibleAdd.parentPortal ? <label className="pb-check"><input type="checkbox" checked={parentPortal} onChange={(event) => setParentPortal(event.target.checked)} /><span>Parent portal ({formatMwk(ADD_ON_PRICES.parentPortal)} per term)</span></label> : <p className="pb-muted">Parent portal is already included in {PLAN_NAMES[plan]}.</p>}
+            {eligibleAdd.mobileMoney ? <label className="pb-check"><input type="checkbox" checked={mobileMoney} onChange={(event) => setMobileMoney(event.target.checked)} /><span>Mobile-money collection ({formatMwk(ADD_ON_PRICES.mobileMoney)} per term, excluding provider charges)</span></label> : <p className="pb-muted">Mobile-money collection is already included in {PLAN_NAMES[plan]}.</p>}
+            <div className="pb-form-grid pb-two">
+              <Field label={`Additional campuses (${formatMwk(ADD_ON_PRICES.campus)} per term each)`}><input type="number" inputMode="numeric" min={0} step={1} value={campuses} onChange={(event) => setCampuses(event.target.value)} /></Field>
+              <Field label={`Training sessions (${formatMwk(ADD_ON_PRICES.trainingSession)} each)`}><input type="number" inputMode="numeric" min={0} step={1} value={training} onChange={(event) => setTraining(event.target.value)} /></Field>
+            </div>
+            <p className="pb-muted">Important: selected add-ons are recorded in the assignment audit note only. EduManager cannot yet store or invoice them. SMS, payment-provider, setup and data-migration charges require separate quotations.</p>
+          </div></li>
+        <li><h3><span>6</span>Billing period and reason</h3>
+          {custom && <>
+            <p className="platform-billing-notice" role="status">Schools above 1,000 students need a custom quotation. Choose an active {PLAN_NAMES[plan]} version with {cycle} billing (create it under Plans → Advanced).</p>
+            <Field label="Custom plan version"><select value={customVersionId} onChange={(event) => setCustomVersionId(event.target.value)}>
+              <option value="">Choose a matching active version</option>
+              {customVersions.map(({ version }) => <option key={version.id} value={version.id}>v{version.version} · {formatAmount(version.amount, version.currency)} {intervalLabel(version.billingInterval)}</option>)}</select></Field></>}
+          <div className="pb-form-grid pb-two">
+            <Field label="Billing period starts"><input type="date" value={periodStart} onChange={(event) => setPeriodStart(event.target.value)} /></Field>
+            <Field label="Billing period ends"><input type="date" value={periodEnd} onChange={(event) => setPeriodEnd(event.target.value)} /></Field>
+          </div>
+          {dates && !datesOk && <p className="platform-billing-alert" role="alert">The period must end after it starts.</p>}
+          <Field label="Reason (kept in the audit trail)"><textarea value={reason} onChange={(event) => setReason(event.target.value)} minLength={3} maxLength={300} rows={2} /></Field></li>
+      </ol>
+    </section>
+    <aside className="workspace-card platform-billing-card pb-summary" aria-label="Price summary">
+      <div className="workspace-card-heading"><div><h2>Price summary</h2><p>{school ? school.schoolName : "Choose a school to begin"}</p></div></div>
+      {!bracketId ? <p className="pb-muted">Choose a student population to see the price.</p> : custom ? <QuoteBreakdown quote={quote} /> : <QuoteBreakdown quote={quote} />}
+      {bracketId && !custom && !catalogueVersion && <p className="platform-billing-alert" role="status">This package is not active in the catalogue yet. <button type="button" className="pb-link" onClick={() => setTab("plans")}>Set up the agreed packages</button> first.</p>}
+      {custom && !chosenCustom && <p className="platform-billing-alert" role="status">Choose an active custom version for {PLAN_NAMES[plan]} with {cycle} billing. Other plans and billing intervals cannot be assigned here.</p>}
+       {custom && chosenCustom && <p className="pb-price-line"><strong>{formatAmount(chosenCustom.version.amount, chosenCustom.version.currency)}</strong> {intervalLabel(chosenCustom.version.billingInterval)}</p>}
+       {note && <p className="pb-muted">{note}</p>}
+      <button className="workspace-primary" type="button" disabled={!ready || saving} onClick={() => setReviewing(true)}>Review assignment</button>
+      {!ready && <p className="pb-muted">Complete steps 1–6 to review.</p>}
+    </aside>
+  </div>;
+}
+
+/* ───────────── Invoices and payments ───────────── */
+
 function InvoicesTab({ invoices, run, saving, accessToken }: PlatformViewProps) {
   const [filter, setFilter] = useState<"all" | "outstanding" | "overdue" | "paid">("outstanding");
   const [open, setOpen] = useState("");
@@ -440,33 +558,42 @@ function InvoicesTab({ invoices, run, saving, accessToken }: PlatformViewProps) 
     if (filter === "overdue") return isOverdue(invoice, now);
     return invoice.status !== "void" && invoice.outstanding > 0;
   });
-  return <section className="workspace-card platform-billing-card">
-    <div className="workspace-card-heading"><div><h2>Platform invoices</h2><p>Invoices issued to schools for EduManager. Payments here are manual records, not verified bank or mobile-money settlements.</p></div></div>
-    <Field label="Show"><select value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)}>
-      <option value="outstanding">Awaiting payment</option><option value="overdue">Overdue</option><option value="paid">Paid</option><option value="all">All invoices</option></select></Field>
-    {shown.length === 0 ? <div className="platform-billing-empty"><ReceiptText size={22} /><strong>{invoices.length ? "No invoices in this view" : "No invoices have been issued"}</strong></div>
-      : <ul className="pb-school-list">{shown.map((invoice) => {
-        const expanded = open === invoice.id;
-        const payable = invoice.outstanding > 0 && ["issued", "partially_paid", "overdue"].includes(invoice.status);
-        return <li key={invoice.id} className={expanded ? "is-open" : ""}>
-          <button type="button" className="pb-school-row" aria-expanded={expanded} onClick={() => setOpen(expanded ? "" : invoice.id)}>
-            <span className="pb-school-main"><strong>{invoice.invoiceNumber}</strong><small>{invoice.schoolName} · due {formatDate(invoice.dueAt)}</small></span>
-            <span className="pb-school-plan"><strong>{formatAmount(invoice.total, invoice.currency)}</strong><small>{invoice.outstanding > 0 ? `${formatAmount(invoice.outstanding, invoice.currency)} owed` : "Settled"}</small></span>
-            <StatusPill status={isOverdue(invoice, now) && invoice.status !== "overdue" ? "overdue" : invoice.status} />
-          </button>
-          {expanded && <div className="pb-school-panel">
-            <div className="platform-billing-facts">
-              <div><small>Period</small><strong>{formatDate(invoice.billingPeriodStart)} – {formatDate(invoice.billingPeriodEnd)}</strong></div>
-              <div><small>Tax</small><strong>{formatAmount(invoice.taxAmount, invoice.currency)}</strong></div>
-              <div><small>Paid so far</small><strong>{formatAmount(invoice.paidTotal, invoice.currency)}</strong></div>
-            </div>
-            <h3>Payments</h3>
-            {invoice.payments.length ? <ul className="pb-mini-list">{invoice.payments.map((payment) => <li key={payment.id}><span>{payment.reference || "No reference"} · {formatDate(payment.receivedAt)}</span><span>{formatAmount(payment.amount, payment.currency)}</span></li>)}</ul> : <p className="platform-billing-muted">No payments recorded yet.</p>}
-            {payable && <PaymentForm invoice={invoice} run={run} saving={saving} accessToken={accessToken} />}
-          </div>}
-        </li>;
-      })}</ul>}
-  </section>;
+  const selected = invoices.find((invoice) => invoice.id === open) ?? null;
+  const statusOf = (invoice: PlatformInvoice) => (isOverdue(invoice, now) && invoice.status !== "overdue" ? "overdue" : invoice.status);
+  const latestRef = (invoice: PlatformInvoice) => invoice.payments.find((payment) => payment.reference)?.reference ?? "—";
+  return <>
+    <section className="workspace-card platform-billing-card">
+      <div className="workspace-card-heading"><div><h2>Invoices and payments</h2><p>Invoices issued to schools for EduManager. Payments are manual records, not verified bank or mobile-money settlements.</p></div></div>
+      <Field label="Show"><select value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)}>
+        <option value="outstanding">Awaiting payment</option><option value="overdue">Overdue</option><option value="paid">Paid</option><option value="all">All invoices</option></select></Field>
+      {shown.length === 0 ? <div className="platform-billing-empty"><ReceiptText size={22} /><strong>{invoices.length ? "No invoices in this view" : "No invoices have been issued"}</strong>
+        <p>{invoices.length ? "Try another filter." : "Issue an invoice from School billing once a school has an active plan."}</p></div> : <>
+        <div className="pb-table-wrap pb-desktop-only"><table className="platform-billing-table"><thead><tr>
+          <th scope="col">Invoice</th><th scope="col">School</th><th scope="col">Due</th><th scope="col">Amount</th><th scope="col">Paid</th><th scope="col">Status</th><th scope="col">Payment reference</th></tr></thead>
+          <tbody>{shown.map((invoice) => <tr key={invoice.id} className={open === invoice.id ? "is-selected" : ""}>
+            <td><button type="button" className="pb-link pb-cell-button" aria-expanded={open === invoice.id} onClick={() => setOpen(open === invoice.id ? "" : invoice.id)}>{invoice.invoiceNumber}</button></td>
+            <td>{invoice.schoolName}</td><td>{formatDate(invoice.dueAt)}</td><td>{formatAmount(invoice.total, invoice.currency)}</td>
+            <td>{formatAmount(invoice.paidTotal, invoice.currency)}</td><td><StatusPill status={statusOf(invoice)} /></td><td>{latestRef(invoice)}</td></tr>)}</tbody></table></div>
+        <div className="pb-cards pb-mobile-only">{shown.map((invoice) => <button type="button" key={invoice.id} className="pb-row-card pb-row-button" aria-expanded={open === invoice.id} onClick={() => setOpen(open === invoice.id ? "" : invoice.id)}>
+          <span><strong>{invoice.invoiceNumber}</strong><small>{invoice.schoolName}</small><small>Due {formatDate(invoice.dueAt)}</small></span>
+          <span className="pb-row-end"><strong>{formatAmount(invoice.total, invoice.currency)}</strong><small>{invoice.outstanding > 0 ? `${formatAmount(invoice.outstanding, invoice.currency)} owed` : "Settled"}</small><StatusPill status={statusOf(invoice)} /></span>
+        </button>)}</div></>}
+    </section>
+    {selected && <section className="workspace-card platform-billing-card" aria-label={`Invoice ${selected.invoiceNumber}`}>
+      <div className="workspace-card-heading"><div><h2>{selected.invoiceNumber}</h2><p>{selected.schoolName}</p></div><button className="workspace-secondary" type="button" onClick={() => setOpen("")}>Close</button></div>
+      <div className="platform-billing-facts">
+        <div><small>Billing period</small><strong>{formatDate(selected.billingPeriodStart)} – {formatDate(selected.billingPeriodEnd)}</strong></div>
+        <div><small>Due</small><strong>{formatDate(selected.dueAt)}</strong></div>
+        <div><small>Tax</small><strong>{formatAmount(selected.taxAmount, selected.currency)}</strong></div>
+        <div><small>Total</small><strong>{formatAmount(selected.total, selected.currency)}</strong></div>
+        <div><small>Paid so far</small><strong>{formatAmount(selected.paidTotal, selected.currency)}</strong></div>
+        <div><small>Still owed</small><strong>{formatAmount(selected.outstanding, selected.currency)}</strong></div>
+      </div>
+      <h3 className="pb-h3">Payments recorded</h3>
+      {selected.payments.length ? <ul className="pb-mini-list">{selected.payments.map((payment) => <li key={payment.id}><span>{formatDate(payment.receivedAt)} · reference {payment.reference || "none"}</span><span>{formatAmount(payment.amount, payment.currency)}</span></li>)}</ul> : <p className="platform-billing-muted">No payments recorded yet.</p>}
+      {selected.outstanding > 0 && ["issued", "partially_paid", "overdue"].includes(selected.status) && <PaymentForm key={selected.id} invoice={selected} run={run} saving={saving} accessToken={accessToken} />}
+    </section>}
+  </>;
 }
 
 function PaymentForm({ invoice, run, saving, accessToken }: { invoice: PlatformInvoice; run: Run; saving: boolean; accessToken: string }) {
@@ -476,7 +603,7 @@ function PaymentForm({ invoice, run, saving, accessToken }: { invoice: PlatformI
   const [reason, setReason] = useState("");
   const amountOk = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(amount) && Number(amount) > 0;
   const overpaid = amountOk && Number(amount) > invoice.outstanding;
-  const received = receivedAt ? new Date(receivedAt) : null;
+  const received = receivedAt ? malawiDateTime(receivedAt) : null;
   const dateOk = !!received && !Number.isNaN(received.getTime()) && received.getTime() <= Date.now();
   const ready = amountOk && !overpaid && dateOk && reference.trim().length > 0 && reason.trim().length >= 3;
 
@@ -498,7 +625,7 @@ function PaymentForm({ invoice, run, saving, accessToken }: { invoice: PlatformI
     <p className="platform-billing-muted">Record money you have actually received. Part payments are allowed. Currency: {invoice.currency}.</p>
     <div className="pb-form-grid pb-two">
       <Field label={`Amount received (${invoice.currency})`} hint={`Up to ${formatAmount(invoice.outstanding, invoice.currency)}`}><input type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required /></Field>
-      <Field label="Date and time received"><input type="datetime-local" value={receivedAt} onChange={(event) => setReceivedAt(event.target.value)} required /></Field>
+      <Field label="Date and time received (Malawi time)"><input type="datetime-local" value={receivedAt} onChange={(event) => setReceivedAt(event.target.value)} required /></Field>
     </div>
     {overpaid && <p className="platform-billing-alert" role="alert">That is more than the amount owed on this invoice.</p>}
     {receivedAt && !dateOk && <p className="platform-billing-alert" role="alert">The received date must be valid and not in the future.</p>}
@@ -510,35 +637,49 @@ function PaymentForm({ invoice, run, saving, accessToken }: { invoice: PlatformI
 
 /* ───────────────────────────── Packages & pricing ───────────────────────────── */
 
-function PackagesTab({ plans, run, saving, accessToken }: PlatformViewProps) {
+function PlansTab({ plans, run, saving, accessToken, onRefresh }: PlatformViewProps) {
   return <>
-    <PriceTable />
+    <PlanCards />
+    <ComparisonMatrix />
     <QuoteCalculator />
-    <CatalogueSetup plans={plans} run={run} saving={saving} accessToken={accessToken} />
+    <CatalogueSetup plans={plans} run={run} saving={saving} accessToken={accessToken} onRefresh={onRefresh} />
     <AdvancedPlans plans={plans} run={run} saving={saving} accessToken={accessToken} />
   </>;
 }
 
-function PriceTable() {
+function PlanCards() {
   return <section className="workspace-card platform-billing-card">
-    <div className="workspace-card-heading"><div><h2>Packages and prices</h2><p>Price per academic term. The student population sets the bracket.</p></div></div>
-    <div className="pb-plan-cards">{PLAN_CODES.map((code) => <article key={code} className="pb-plan-card">
-      <h3>{PLAN_NAMES[code]}</h3>
-      <p className="pb-muted">{includedPlan(code) ? `Everything in ${PLAN_NAMES[includedPlan(code) as PlanCode]}, plus:` : "Includes:"}</p>
-      <ul>{PLAN_OWN_FEATURES[code].map((feature) => <li key={feature}><CheckCircle2 size={15} aria-hidden="true" />{feature}</li>)}</ul>
-    </article>)}</div>
-    <div className="pb-table-wrap"><table className="platform-billing-table">
-      <caption className="pb-sr-only">Price per academic term by student population</caption>
-      <thead><tr><th scope="col">Students</th>{PLAN_CODES.map((code) => <th key={code} scope="col">{PLAN_NAMES[code]}</th>)}</tr></thead>
-      <tbody>
-        {PRICED_BRACKETS.map((bracket) => <tr key={bracket.id}><th scope="row">{bracket.label.replace(" students", "")}</th>{PLAN_CODES.map((code) => <td key={code}>{formatMwk(TERM_PRICES[code][bracket.id as keyof typeof TERM_PRICES.basic])}</td>)}</tr>)}
-        <tr><th scope="row">{BRACKETS[3]!.label.replace(" students", "")}</th>{PLAN_CODES.map((code) => <td key={code}>Custom</td>)}</tr>
-      </tbody></table></div>
+    <div className="workspace-card-heading"><div><span className="workspace-eyebrow">PLAN CATALOGUE</span><h2>Basic, Standard and Premium</h2><p>Prices are per academic term, set by the school's student population. Annual billing is three terms less {ANNUAL_DISCOUNT_PERCENT}%.</p></div></div>
+    <div className="pb-plan-cards">{PLAN_CODES.map((code) => {
+      const base = includedPlan(code);
+      return <article key={code} className={`pb-plan-card pb-plan-${code}`}>
+        <header><h3>{PLAN_NAMES[code]}</h3><p className="pb-from">From <strong>{formatMwk(TERM_PRICES[code].upto200)}</strong> <span>per term</span></p></header>
+        <p className="pb-muted">{base ? `Everything in ${PLAN_NAMES[base]}, plus:` : "Includes:"}</p>
+        <ul className="pb-features">{PLAN_OWN_FEATURES[code].map((feature) => <li key={feature}><CheckCircle2 size={15} aria-hidden="true" />{feature}</li>)}</ul>
+        <dl className="pb-bracket-prices">{PRICED_BRACKETS.map((bracket) => {
+          const term = TERM_PRICES[code][bracket.id as keyof typeof TERM_PRICES.basic];
+          return <div key={bracket.id}><dt>{bracket.label.replace(" students", "")}</dt><dd><strong>{formatMwk(term)}</strong><small>{formatMwk(annualFromTerm(term))} a year</small></dd></div>;
+        })}<div><dt>Above 1,000</dt><dd><strong>Custom</strong><small>individual quotation</small></dd></div></dl>
+      </article>;
+    })}</div>
     <ul className="pb-rules">
-      <li><strong>Annual billing</strong> is three terms less {ANNUAL_DISCOUNT_PERCENT}% (for example Standard, 201–500: {formatMwk(annualFromTerm(TERM_PRICES.standard["201to500"]))} a year).</li>
-      <li><strong>Add-ons</strong> (only charged when selected): Parent portal for Basic {formatMwk(ADD_ON_PRICES.parentPortal)} per term · Mobile-money collection {formatMwk(ADD_ON_PRICES.mobileMoney)} per term, excluding provider charges · Additional campus {formatMwk(ADD_ON_PRICES.campus)} per term per campus · Training {formatMwk(ADD_ON_PRICES.trainingSession)} per session · SMS at provider cost + 20%.</li>
+      <li><strong>Add-on rates (quoted separately; not yet stored or invoiced by EduManager):</strong> Parent portal for Basic {formatMwk(ADD_ON_PRICES.parentPortal)} per term · Mobile-money collection {formatMwk(ADD_ON_PRICES.mobileMoney)} per term, excluding provider charges · Additional campus {formatMwk(ADD_ON_PRICES.campus)} per term per campus · Training {formatMwk(ADD_ON_PRICES.trainingSession)} per session · SMS at provider cost + 20%.</li>
       <li><strong>Quoted separately:</strong> setup and data-migration fees (individual quotations; waivers need approval). SMS and payment-provider charges are always separate. Schools keep their data when they change plan.</li>
     </ul>
+  </section>;
+}
+
+function ComparisonMatrix() {
+  const features = allPlanFeatures("premium");
+  return <section className="workspace-card platform-billing-card">
+    <div className="workspace-card-heading"><div><h2>What each plan includes</h2><p>Each plan includes everything in the one before it.</p></div></div>
+    <div className="pb-table-wrap"><table className="platform-billing-table pb-matrix">
+      <caption className="pb-sr-only">Features included in each plan</caption>
+      <thead><tr><th scope="col">Feature</th>{PLAN_CODES.map((code) => <th key={code} scope="col">{PLAN_NAMES[code]}</th>)}</tr></thead>
+      <tbody>{features.map((feature) => <tr key={feature}><th scope="row">{feature}</th>{PLAN_CODES.map((code) => {
+        const has = allPlanFeatures(code).includes(feature);
+        return <td key={code}>{has ? <><CheckCircle2 size={16} aria-hidden="true" className="pb-yes" /><span className="pb-sr-only">Included</span></> : <><span aria-hidden="true" className="pb-no">—</span><span className="pb-sr-only">Not included</span></>}</td>;
+      })}</tr>)}</tbody></table></div>
   </section>;
 }
 
@@ -570,19 +711,12 @@ function QuoteCalculator() {
           <Field label={`Training sessions (${formatMwk(ADD_ON_PRICES.trainingSession)} each)`}><input type="number" inputMode="numeric" min={0} step={1} value={training} onChange={(event) => setTraining(event.target.value)} /></Field>
         </div>
       </fieldset>
-      {quote.custom ? <p className="platform-billing-notice" role="status">{quote.reason}</p> : <div className="pb-quote" aria-live="polite">
-        <ul>{quote.lines.map((line) => <li key={line.key}><span><strong>{line.label}</strong><small>{line.detail}</small></span><span>{formatMwk(line.amount)}</span></li>)}</ul>
-        {quote.cycle === "annual" && <ul><li><span><strong>Three terms</strong><small>Recurring items × 3</small></span><span>{formatMwk(quote.recurringBeforeDiscount)}</span></li>
-          <li><span><strong>Annual discount</strong><small>{ANNUAL_DISCOUNT_PERCENT}% off recurring items</small></span><span>− {formatMwk(quote.annualDiscount)}</span></li></ul>}
-        <p className="pb-quote-total"><span>{quote.cycle === "annual" ? "Recurring total per year" : "Recurring total per term"}</span><strong>{formatMwk(quote.recurringTotal)}</strong></p>
-        {quote.oneOffTotal > 0 && <p className="pb-quote-total"><span>One-off (training)</span><strong>{formatMwk(quote.oneOffTotal)}</strong></p>}
-        <ul className="pb-rules">{quote.notices.map((text) => <li key={text}>{text}</li>)}</ul>
-      </div>}
+      <QuoteBreakdown quote={quote} />
     </div>
   </section>;
 }
 
-function CatalogueSetup({ plans, run, saving, accessToken }: { plans: Plan[]; run: Run; saving: boolean; accessToken: string }) {
+function CatalogueSetup({ plans, run, saving, accessToken, onRefresh }: { plans: Plan[]; run: Run; saving: boolean; accessToken: string; onRefresh: () => void }) {
   const [effectiveFrom, setEffectiveFrom] = useState("");
   const [confirm, setConfirm] = useState(false);
   const [progress, setProgress] = useState("");
@@ -594,11 +728,12 @@ function CatalogueSetup({ plans, run, saving, accessToken }: { plans: Plan[]; ru
     event.preventDefault();
     if (!ready) return;
     void run(async () => {
-      const effective = dayBoundary(effectiveFrom, false);
+      // This control is type="date", so interpret it as the start of that calendar day in Malawi.
+      const effective = malawiDayBoundary(effectiveFrom, false);
+      if (Number.isNaN(effective.getTime())) throw new Error("Enter a valid effective date.");
       const planIds = new Map(plans.map((plan) => [plan.code, plan.id]));
       const versionIds = new Map<string, string>();
       const keyOf = (step: Extract<SetupStep, { target: unknown }>) => `${step.target.planCode}|${step.target.interval}|${step.target.amount}`;
-      for (const plan of plans) for (const version of plan.versions) versionIds.set(`${plan.code}|${version.billingInterval}|${version.amount}`, version.id);
       let completed = 0;
       try {
         for (const step of steps) {
@@ -618,8 +753,10 @@ function CatalogueSetup({ plans, run, saving, accessToken }: { plans: Plan[]; ru
             });
             versionIds.set(keyOf(step), created.id);
           } else {
-            const versionId = versionIds.get(keyOf(step));
-            if (!versionId) throw new Error("A plan version to activate could not be found.");
+            const createdVersionId = versionIds.get(keyOf(step));
+            const existingVersion = findTargetVersion(plans, step.target);
+            const versionId = createdVersionId ?? (existingVersion?.status === "draft" ? existingVersion.id : "");
+            if (!versionId) throw new Error("A matching draft package version to activate could not be found. Refresh the catalogue and retry.");
             await request<PlanVersion>(`/api/v1/platform/subscription-plan-versions/${versionId}/activate`, accessToken, {
               method: "POST", body: JSON.stringify({ requestId: crypto.randomUUID(), effectiveFrom: effective.toISOString() }),
             });
@@ -627,7 +764,7 @@ function CatalogueSetup({ plans, run, saving, accessToken }: { plans: Plan[]; ru
           completed += 1;
         }
       } catch (reason) {
-        setProgress(`Stopped after ${completed} of ${steps.length} steps. Nothing is duplicated if you run setup again.`);
+        setProgress(`Stopped after ${completed} of ${steps.length} steps. Some records may already have been saved. Refresh the catalogue before retrying; setup will inspect saved records and continue from there.`);
         throw reason;
       }
       setProgress(""); setConfirm(false);
@@ -642,7 +779,7 @@ function CatalogueSetup({ plans, run, saving, accessToken }: { plans: Plan[]; ru
         <p className="pb-muted">{steps.length} step{steps.length === 1 ? "" : "s"} remaining. This writes to the live catalogue. It assigns no schools and issues no invoices. Subscription enforcement stays off.</p>
         <Field label="Prices take effect from" hint="Must be on or before the date a school's plan starts."><input type="date" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} required /></Field>
         <label className="pb-check"><input type="checkbox" checked={confirm} onChange={(event) => setConfirm(event.target.checked)} /><span>I confirm these are the approved prices and packages.</span></label>
-        {progress && <p className="platform-billing-notice" role="status">{progress}</p>}
+        {progress && <div><p className="platform-billing-notice" role="status">{progress}</p><button type="button" className="workspace-secondary" onClick={onRefresh}>Refresh catalogue</button></div>}
         <button className="workspace-primary" type="submit" disabled={saving || !ready}><Plus size={15} /> Set up packages</button>
       </form>}
     <p className="platform-billing-muted">The plan list only records features for now. Access is not restricted by plan while enforcement is off.</p>
@@ -697,7 +834,7 @@ function AdvancedPlans({ plans, run, saving, accessToken }: { plans: Plan[]; run
     if (!effectiveFrom) return;
     void run(async () => {
       await request<PlanVersion>(`/api/v1/platform/subscription-plan-versions/${versionId}/activate`, accessToken, {
-        method: "POST", body: JSON.stringify({ requestId: crypto.randomUUID(), effectiveFrom: new Date(effectiveFrom).toISOString() }),
+        method: "POST", body: JSON.stringify({ requestId: crypto.randomUUID(), effectiveFrom: malawiDateTime(effectiveFrom).toISOString() }),
       });
       return "Plan version activated. Existing subscriptions retain their original plan version.";
     }, "Plan activation failed.");
@@ -708,7 +845,7 @@ function AdvancedPlans({ plans, run, saving, accessToken }: { plans: Plan[]; run
       <summary>Advanced: custom plans and every plan version</summary>
       <p className="pb-muted">For custom quotations (above 1,000 students) and any version outside the agreed packages. Versions cannot be edited once created. Activate only after the price has been approved.</p>
       <h3>Plan catalogue</h3>
-      <Field label="Effective date and time for activation"><input type="datetime-local" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} /></Field>
+      <Field label="Effective date and time for activation (Malawi time)"><input type="datetime-local" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} /></Field>
       {plans.length ? <ul className="pb-catalogue">{plans.map((plan) => <li key={plan.id}>
         <div className="pb-catalogue-head"><span><strong>{plan.name}</strong><small>{plan.code} · {plan.description || "No description"}</small></span><StatusPill status={plan.status} /></div>
         <ul className="pb-mini-list">{plan.versions.map((version) => <li key={version.id}>
