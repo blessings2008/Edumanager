@@ -29,9 +29,9 @@ test("accepted transfer creates a destination student, carries academic history,
     create schema public;
     create schema auth;
     create schema private;
-    do $ begin create role anon; exception when duplicate_object then null; end $;
-    do $ begin create role authenticated; exception when duplicate_object then null; end $;
-    do $ begin create role service_role; exception when duplicate_object then null; end $;
+    do $roles$ begin create role anon; exception when duplicate_object then null; end $roles$;
+    do $roles$ begin create role authenticated; exception when duplicate_object then null; end $roles$;
+    do $roles$ begin create role service_role; exception when duplicate_object then null; end $roles$;
     create sequence public.test_student_id_seq;
 
     create function auth.uid() returns uuid language sql stable
