@@ -4,7 +4,7 @@ import { RefreshCw, ShieldCheck, ReceiptText, Plus, CheckCircle2 } from "lucide-
 import {
   ADD_ON_PRICES, ANNUAL_DISCOUNT_PERCENT, BRACKETS, CURRENCY, PLAN_CODES, PLAN_NAMES, PLAN_OWN_FEATURES, PRICED_BRACKETS, TERM_PRICES,
   activeVersionFor, addOnIncluded, addOnNote, allPlanFeatures, annualFromTerm, billingSummary, bracketById, bracketPricingStudents,
-  buildQuote, catalogueSetupSteps, cyclePrice, eligibleAddOns, entitlementLabels, formatMwk, includedPlan, isOverdue, pendingSubscriptions,
+  buildQuote, catalogueSetupSteps, cyclePrice, eligibleAddOns, entitlementLabels, findTargetVersion, formatMwk, includedPlan, isOverdue, pendingSubscriptions,
   plainStatus, revenueCollected, schoolsWithoutSubscription, subscriptionsNeedingInvoice,
 } from "./billingCatalogue";
 import type { BillingCycle, BracketId, PlanCode, SetupStep } from "./billingCatalogue";
@@ -734,7 +734,6 @@ function CatalogueSetup({ plans, run, saving, accessToken, onRefresh }: { plans:
       const planIds = new Map(plans.map((plan) => [plan.code, plan.id]));
       const versionIds = new Map<string, string>();
       const keyOf = (step: Extract<SetupStep, { target: unknown }>) => `${step.target.planCode}|${step.target.interval}|${step.target.amount}`;
-      for (const plan of plans) for (const version of plan.versions) versionIds.set(`${plan.code}|${version.billingInterval}|${version.amount}`, version.id);
       let completed = 0;
       try {
         for (const step of steps) {
@@ -754,8 +753,10 @@ function CatalogueSetup({ plans, run, saving, accessToken, onRefresh }: { plans:
             });
             versionIds.set(keyOf(step), created.id);
           } else {
-            const versionId = versionIds.get(keyOf(step));
-            if (!versionId) throw new Error("A plan version to activate could not be found.");
+            const createdVersionId = versionIds.get(keyOf(step));
+            const existingVersion = findTargetVersion(plans, step.target);
+            const versionId = createdVersionId ?? (existingVersion?.status === "draft" ? existingVersion.id : "");
+            if (!versionId) throw new Error("A matching draft package version to activate could not be found. Refresh the catalogue and retry.");
             await request<PlanVersion>(`/api/v1/platform/subscription-plan-versions/${versionId}/activate`, accessToken, {
               method: "POST", body: JSON.stringify({ requestId: crypto.randomUUID(), effectiveFrom: effective.toISOString() }),
             });
