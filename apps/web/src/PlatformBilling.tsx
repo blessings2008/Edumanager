@@ -45,7 +45,8 @@ type SchoolSubscription = {
   graceUntil: string | null; cancelAtPeriodEnd: boolean;
   plan: { code: string; name: string; currency: string; amount: number | null; billingInterval: string; entitlements: Record<string, unknown>; limits: Record<string, unknown> };
 };
-type SchoolSubscriptionData = { subscription: SchoolSubscription | null; invoices: SchoolInvoice[] };
+type SchoolTrial = { isTrial: boolean; grantedAt: string; expiresAt: string; daysRemaining: number; expired: boolean };
+type SchoolSubscriptionData = { subscription: SchoolSubscription | null; trial: SchoolTrial | null; invoices: SchoolInvoice[] };
 type Tab = "overview" | "plans" | "assign" | "invoices" | "schools";
 type Run = (task: () => Promise<string | void>, fallbackError: string) => Promise<boolean>;
 
@@ -166,6 +167,7 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
 
 function SchoolSubscriptionView({ data, error, onRefresh }: { data: SchoolSubscriptionData | null; error: string; onRefresh: () => void }) {
   const subscription = data?.subscription ?? null;
+  const trial = data?.trial ?? null;
   const features = subscription
     ? (() => {
       const labels = entitlementLabels(subscription.plan.entitlements);
@@ -188,6 +190,7 @@ function SchoolSubscriptionView({ data, error, onRefresh }: { data: SchoolSubscr
         <button className="workspace-secondary" type="button" onClick={onRefresh}><RefreshCw size={14} /> Refresh</button>
       </div>
       {subscription ? <>
+        {trial?.isTrial && <div className={`platform-billing-trial ${trial.expired ? "is-expired" : ""}`} role="status"><div><strong>{trial.expired ? "Your free trial has ended" : `${trial.daysRemaining} ${trial.daysRemaining === 1 ? "day" : "days"} left in your free trial`}</strong><p>{trial.expired ? "Your school's records remain safe and have not been deleted. Contact Tambala Technologies to activate a paid plan." : `Your 30-day Premium trial ends on ${formatDate(trial.expiresAt)}. You have full Premium access during the trial.`}</p></div><span>30-DAY TRIAL</span></div>}
         {attention[subscription.status] && <p className="platform-billing-alert" role="status">{attention[subscription.status]}</p>}
         <div className="pb-plan-head">
           <div><strong className="pb-plan-name">{subscription.plan.name}</strong><span className="pb-muted">{formatAmount(subscription.plan.amount, subscription.plan.currency)} {intervalLabel(subscription.plan.billingInterval)}</span></div>
