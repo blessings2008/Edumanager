@@ -182,3 +182,30 @@ test("plain-language labels", () => {
   assert.deepEqual(c.entitlementLabels({ students: true, finance: false, mobile_money: true }), ["Student management", "Mobile-money collection"]);
   assert.deepEqual(c.entitlementLabels(null), []);
 });
+
+test("eligible add-ons and the audit note only mention what is actually chargeable", () => {
+  assert.deepEqual(c.eligibleAddOns("basic"), { parentPortal: true, mobileMoney: true });
+  assert.deepEqual(c.eligibleAddOns("standard"), { parentPortal: false, mobileMoney: true });
+  assert.deepEqual(c.eligibleAddOns("premium"), { parentPortal: false, mobileMoney: false });
+  assert.equal(c.addOnNote({ plan: "standard" }), "");
+  assert.equal(c.addOnNote({ plan: "premium", parentPortal: true, mobileMoney: true }), "", "included add-ons are not recorded as extras");
+  assert.equal(c.addOnNote({ plan: "basic", parentPortal: true, extraCampuses: 1, trainingSessions: 2 }),
+    "Add-ons agreed (recorded only, not invoiced): Parent portal, 1 additional campus, 2 training sessions.");
+  assert.equal(c.bracketPricingStudents("201to500"), 201);
+  for (const b of c.PRICED_BRACKETS) assert.equal(c.termPrice("basic", c.bracketPricingStudents(b.id)), c.TERM_PRICES.basic[b.id]);
+});
+
+test("revenue collected is per currency and ignores void and unpaid invoices", () => {
+  const r = c.revenueCollected([
+    { status: "paid", currency: "MWK", paidTotal: 400000 }, { status: "partially_paid", currency: "MWK", paidTotal: 100000.5 },
+    { status: "void", currency: "MWK", paidTotal: 999 }, { status: "issued", currency: "MWK", paidTotal: 0 }, { status: "paid", currency: "USD", paidTotal: 20 },
+  ]);
+  assert.deepEqual(r.sort((a, b) => a.currency.localeCompare(b.currency)), [{ currency: "MWK", amount: 500000.5 }, { currency: "USD", amount: 20 }]);
+  assert.deepEqual(c.revenueCollected([]), []);
+});
+
+test("pending subscriptions start in the future; there is no separate pending status", () => {
+  const sub = (id, status, periodStart) => ({ schoolId: id, subscription: { id, status, periodStart, periodEnd: "2027-12-31T00:00:00Z" } });
+  const schools = [sub("a", "active", "2027-01-05T00:00:00Z"), sub("b", "active", "2026-09-01T00:00:00Z"), sub("c", "suspended", "2027-01-05T00:00:00Z"), { schoolId: "d", subscription: null }, sub("e", "active", null)];
+  assert.deepEqual(c.pendingSubscriptions(schools, Date.parse("2026-12-17T00:00:00Z")).map((x) => x.schoolId), ["a"]);
+});

@@ -254,3 +254,50 @@ export function plainStatus(status: string): string {
   };
   return labels[status] ?? status.replaceAll("_", " ");
 }
+
+// ---- Assignment wizard and overview helpers ---------------------------------------------------------------
+
+export function bracketById(id: BracketId): Bracket { return BRACKETS.find((bracket) => bracket.id === id) as Bracket; }
+/** Any student count inside the bracket prices identically, so the bracket's lower bound stands in for it. */
+export function bracketPricingStudents(id: BracketId): number { return bracketById(id).min; }
+
+/** Which per-term add-ons can still be bought on a plan (the others are already included). */
+export function eligibleAddOns(plan: PlanCode): { parentPortal: boolean; mobileMoney: boolean } {
+  return { parentPortal: !addOnIncluded("parentPortal", plan), mobileMoney: !addOnIncluded("mobileMoney", plan) };
+}
+
+/**
+ * A short, plain-text record of the add-ons agreed with a school. The backend has no add-on storage and invoices bill only the
+ * plan price, so this note is written into the existing audit reason. It is a record, not a charge. Empty when nothing was selected.
+ */
+export function addOnNote(input: { plan: PlanCode; parentPortal?: boolean; mobileMoney?: boolean; extraCampuses?: number; trainingSessions?: number }): string {
+  const parts: string[] = [];
+  if (input.parentPortal && !addOnIncluded("parentPortal", input.plan)) parts.push("Parent portal");
+  if (input.mobileMoney && !addOnIncluded("mobileMoney", input.plan)) parts.push("Mobile-money collection");
+  const campuses = count(input.extraCampuses);
+  if (campuses) parts.push(`${campuses} additional campus${campuses === 1 ? "" : "es"}`);
+  const sessions = count(input.trainingSessions);
+  if (sessions) parts.push(`${sessions} training session${sessions === 1 ? "" : "s"}`);
+  return parts.length ? `Add-ons agreed (recorded only, not invoiced): ${parts.join(", ")}.` : "";
+}
+
+export type PaidInvoiceLike = { status: string; currency: string; paidTotal: number };
+/** Money recorded as received, per currency (never mixed). Void invoices are ignored. */
+export function revenueCollected(invoices: PaidInvoiceLike[]): { currency: string; amount: number }[] {
+  const totals = new Map<string, number>();
+  for (const invoice of invoices) {
+    if (invoice.status === "void" || !(invoice.paidTotal > 0)) continue;
+    totals.set(invoice.currency, Math.round(((totals.get(invoice.currency) ?? 0) + invoice.paidTotal) * 100) / 100);
+  }
+  return [...totals.entries()].map(([currency, amount]) => ({ currency, amount }));
+}
+
+/** Subscriptions that are set up but whose billing period has not started yet. The backend has no separate "pending" status. */
+export function pendingSubscriptions<T extends SchoolLike>(schools: T[], now: number): T[] {
+  return schools.filter((school) => {
+    const sub = school.subscription;
+    if (!sub || !["active", "trialing"].includes(sub.status) || !sub.periodStart) return false;
+    const start = Date.parse(sub.periodStart);
+    return Number.isFinite(start) && start > now;
+  });
+}
