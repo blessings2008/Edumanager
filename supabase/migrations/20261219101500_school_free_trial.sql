@@ -46,7 +46,7 @@ new_version as (
     p.id,
     1,
     'MWK',
-    null,
+    0,
     'annual',
     jsonb_build_object(
       'students.records', true,
@@ -104,6 +104,10 @@ begin
   if exists (
     select 1 from private.school_trial_grants g
     where g.school_id = new.school_id
+  ) or exists (
+    select 1 from private.school_subscriptions ss
+    where ss.school_id = new.school_id
+      and ss.status not in ('cancelled', 'expired')
   ) then
     return new;
   end if;
