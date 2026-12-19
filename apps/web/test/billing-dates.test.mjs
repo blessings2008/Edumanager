@@ -37,3 +37,9 @@ test("invalid dates and times are rejected", () => {
   assert.ok(Number.isNaN(dates.malawiDayBoundary("2026-02-30", false).getTime()));
   assert.ok(Number.isNaN(dates.malawiDateTime("2026-12-19T25:90").getTime()));
 });
+
+test("catalogue setup treats its date-only effective-from input as a Malawi calendar date", async () => {
+  const billingUi = await readFile(new URL("../src/PlatformBilling.tsx", import.meta.url), "utf8");
+  assert.match(billingUi, /const effective = malawiDayBoundary\\(effectiveFrom, false\\)/);
+  assert.doesNotMatch(billingUi, /const effective = malawiDateTime\\(effectiveFrom\\)/);
+});
