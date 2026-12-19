@@ -25,6 +25,8 @@ type HandoverResult = {
   guardian_count: number;
 };
 type HandoverDetails = {
+  destinationStudentIdNumber?: string;
+  destinationAdmissionNumber?: string;
   academicHistory?: {
     sourceSchool?: string;
     assessments?: Array<{ assessment: string; assessmentDate: string; academicYear: string; subject: string; marks: number | null; totalMarks: number; grade: string | null; scoreStatus: string }>;
@@ -99,7 +101,24 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
     }
     if (!row?.student_id_number) { setError("The transfer could not be verified. Please check the reference and try again."); return; }
     setSummary(row as TransferSummary);
-    setMessage("Transfer accepted. Select the destination class below to complete the records handover.");
+    if (row.transfer_status === "completed") {
+      const { data: details } = await supabase.rpc("get_student_transfer_handover", { p_transfer_code: transferCode.trim() });
+      if (details && typeof details === "object") {
+        const record = details as HandoverDetails;
+        setHandoverDetails(record);
+        setHandoverResult({
+          transfer_status: "completed",
+          destination_student_id_number: record.destinationStudentIdNumber ?? "",
+          destination_admission_number: record.destinationAdmissionNumber ?? "",
+          academic_records_count: record.academicHistory?.assessments?.length ?? 0,
+          attendance_records_count: record.academicHistory?.attendance?.length ?? 0,
+          guardian_count: Array.isArray((record as { guardians?: unknown[] }).guardians) ? (record as { guardians: unknown[] }).guardians.length : 0,
+        });
+      }
+    }
+    setMessage(row.transfer_status === "completed"
+      ? "This transfer has already been handed over. The destination student and academic history are shown below."
+      : "Transfer accepted. Select the destination class below to complete the records handover.");
   }
 
   async function completeHandover() {
