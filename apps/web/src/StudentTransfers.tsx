@@ -24,6 +24,14 @@ type HandoverResult = {
   attendance_records_count: number;
   guardian_count: number;
 };
+type HandoverDetails = {
+  academicHistory?: {
+    sourceSchool?: string;
+    assessments?: Array<{ assessment: string; assessmentDate: string; academicYear: string; subject: string; marks: number | null; totalMarks: number; grade: string | null; scoreStatus: string }>;
+    attendance?: Array<{ date: string; status: string; class: string; stream: string | null }>;
+    enrolments?: Array<{ class: string; stream: string | null; academicYear: string; startDate: string; endDate: string | null; status: string }>;
+  };
+};
 
 export default function StudentTransfers({ schoolId, canManage }: { schoolId: string; canManage: boolean }) {
   const [schoolNumber, setSchoolNumber] = useState("");
@@ -36,6 +44,7 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
   const [destinationYears, setDestinationYears] = useState<DestinationYear[]>([]);
   const [selectedClassId, setSelectedClassId] = useState("");
   const [handoverResult, setHandoverResult] = useState<HandoverResult | null>(null);
+  const [handoverDetails, setHandoverDetails] = useState<HandoverDetails | null>(null);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
@@ -79,7 +88,7 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
   async function accept(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !canManage) return;
-    setBusy(true); setError(""); setMessage(""); setSummary(null); setHandoverResult(null);
+    setBusy(true); setError(""); setMessage(""); setSummary(null); setHandoverResult(null); setHandoverDetails(null);
     const { data, error: rpcError } = await supabase.rpc("accept_student_transfer", { p_transfer_code: transferCode.trim() });
     setBusy(false);
     if (rpcError) { setError(rpcError.message); return; }
@@ -111,6 +120,8 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
       return;
     }
     setHandoverResult(row);
+    const { data: details } = await supabase.rpc("get_student_transfer_handover", { p_transfer_code: transferCode.trim() });
+    if (details && typeof details === "object") setHandoverDetails(details as HandoverDetails);
     setMessage("Records handover completed. The student now has a new record and enrolment in this school.");
   }
 
@@ -123,6 +134,7 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
     setMessage("Transfer request declined.");
     setSummary(null);
     setHandoverResult(null);
+    setHandoverDetails(null);
   }
 
   const selectedClass = destinationClasses.find(item => item.id === selectedClassId);
@@ -182,6 +194,21 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
         <p>Attendance records transferred: {handoverResult.attendance_records_count}</p>
         <p>Guardian links created: {handoverResult.guardian_count}</p>
         <p>The previous school's financial records remain there.</p>
+        {handoverDetails?.academicHistory?.sourceSchool && <p>Academic record supplied by: <strong>{handoverDetails.academicHistory.sourceSchool}</strong></p>}
+        {!!handoverDetails?.academicHistory?.assessments?.length && <>
+          <h4>Published academic results</h4>
+          <div style={{ overflowX: "auto" }}><table><thead><tr><th>Assessment</th><th>Date</th><th>Subject</th><th>Score</th><th>Grade</th></tr></thead><tbody>
+            {handoverDetails.academicHistory.assessments.map((item, index) => <tr key={index}><td>{item.assessment}</td><td>{item.assessmentDate}</td><td>{item.subject}</td><td>{item.scoreStatus === "scored" ? `${item.marks ?? "—"} / ${item.totalMarks}` : item.scoreStatus}</td><td>{item.grade ?? "—"}</td></tr>)}
+          </tbody></table></div>
+        </>}
+        {!!handoverDetails?.academicHistory?.attendance?.length && <>
+          <h4>Submitted attendance history</h4>
+          <p>{handoverDetails.academicHistory.attendance.length} attendance records preserved from the previous school.</p>
+        </>}
+        {!!handoverDetails?.academicHistory?.enrolments?.length && <>
+          <h4>Previous enrolments</h4>
+          <ul>{handoverDetails.academicHistory.enrolments.map((item, index) => <li key={index}>{item.class}{item.stream ? ` — ${item.stream}` : ""}, {item.academicYear} ({item.status})</li>)}</ul>
+        </>}
       </div>}
     </div>}
     <p className="workspace-setup-help" style={{ marginTop: 20 }}>Privacy and finance: only an authorised administrator at the receiving school can complete handover. The previous school retains its original student record and all fee records. The receiving school gets a new student ID, a new enrolment, copied guardian details, and a read-only snapshot of published academic results and submitted attendance.</p>
