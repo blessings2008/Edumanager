@@ -258,3 +258,14 @@
 .pb-table-wrap { position: relative; }
 .pb-quote-total strong { white-space: nowrap; }
 .pb-quote-total > span { min-width: 0; }
+
+
+/* School free-trial countdown */
+.platform-billing-trial { display:flex; align-items:flex-start; justify-content:space-between; gap:16px; padding:15px 16px; border:1px solid #c7d9ce; border-radius:var(--atlas-radius, 8px); background:#edf5ef; color:#173f2d; }
+.platform-billing-trial strong { display:block; font-size:15px; }
+.platform-billing-trial p { margin:5px 0 0; font-size:13px; line-height:1.5; color:#405b4c; }
+.platform-billing-trial > span { flex:none; font-size:10px; font-weight:700; letter-spacing:.08em; padding:5px 8px; border-radius:999px; background:#dcebe0; }
+.platform-billing-trial.is-expired { background:#fdf0ee; border-color:#efc7c2; color:#8a2d28; }
+.platform-billing-trial.is-expired p { color:#704541; }
+.platform-billing-trial.is-expired > span { background:#f8ded9; }
+@media (max-width:560px) { .platform-billing-trial { flex-direction:column; } }
