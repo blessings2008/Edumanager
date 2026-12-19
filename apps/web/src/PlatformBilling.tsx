@@ -8,6 +8,7 @@ import {
   plainStatus, revenueCollected, schoolsWithoutSubscription, subscriptionsNeedingInvoice,
 } from "./billingCatalogue";
 import type { BillingCycle, BracketId, PlanCode, SetupStep } from "./billingCatalogue";
+import { malawiDateTime, malawiDayBoundary } from "./billingDates";
 import "./platform-billing.css";
 
 /*
@@ -54,7 +55,7 @@ function record(value: unknown): value is Record<string, unknown> {
 function formatDate(value: string | null | undefined): string {
   if (!value) return "Not set";
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? "Not set" : new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(date);
+  return Number.isNaN(date.getTime()) ? "Not set" : new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeZone: "Africa/Blantyre" }).format(date);
 }
 function formatAmount(amount: number | null, currency: string): string {
   if (amount === null || !Number.isFinite(amount)) return "Price not configured";
@@ -64,9 +65,6 @@ function formatAmount(amount: number | null, currency: string): string {
 function intervalLabel(interval: string): string {
   return interval === "termly" ? "per term" : interval === "annual" ? "per year" : interval === "monthly" ? "per month" : interval;
 }
-/** A calendar date picked by the user, as the start (00:00) or end (23:59:59) of that local day. */
-function dayBoundary(value: string, end: boolean): Date { return new Date(`${value}T${end ? "23:59:59" : "00:00:00"}`); }
-
 async function request<T>(path: string, accessToken: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_URL}${path}`, {
     ...init,
@@ -351,7 +349,7 @@ function SchoolDetail({ school, invoices, run, saving, accessToken, setTab }: { 
     event.preventDefault();
     if (!ready) return;
     void run(async () => {
-      const due = dayBoundary(dueAt, true);
+      const due = malawiDayBoundary(dueAt, true);
       if (Number.isNaN(due.getTime())) throw new Error("Enter a valid invoice due date.");
       const result = await request<{ invoiceNumber: string }>("/api/v1/platform/subscription-invoices/issue", accessToken, {
         method: "POST",
@@ -446,7 +444,7 @@ function AssignTab({ schools, plans, run, saving, accessToken, focusSchool, setT
   );
   const chosenCustom = customVersions.find((item) => item.version.id === customVersionId);
   const versionId = custom ? chosenCustom?.version.id ?? "" : catalogueVersion?.id ?? "";
-  const dates = periodStart && periodEnd ? { start: dayBoundary(periodStart, false), end: dayBoundary(periodEnd, true) } : null;
+  const dates = periodStart && periodEnd ? { start: malawiDayBoundary(periodStart, false), end: malawiDayBoundary(periodEnd, true) } : null;
   const datesOk = !!dates && dates.end > dates.start;
   const ready = !!school && !!bracketId && !!versionId && (!custom || !!chosenCustom) && datesOk && reason.trim().length >= 3;
   const planPrice = (code: PlanCode) => bracketId && !custom ? cyclePrice(code, bracketPricingStudents(bracketId), cycle) : null;
@@ -605,7 +603,7 @@ function PaymentForm({ invoice, run, saving, accessToken }: { invoice: PlatformI
   const [reason, setReason] = useState("");
   const amountOk = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(amount) && Number(amount) > 0;
   const overpaid = amountOk && Number(amount) > invoice.outstanding;
-  const received = receivedAt ? new Date(receivedAt) : null;
+  const received = receivedAt ? malawiDateTime(receivedAt) : null;
   const dateOk = !!received && !Number.isNaN(received.getTime()) && received.getTime() <= Date.now();
   const ready = amountOk && !overpaid && dateOk && reference.trim().length > 0 && reason.trim().length >= 3;
 
@@ -627,7 +625,7 @@ function PaymentForm({ invoice, run, saving, accessToken }: { invoice: PlatformI
     <p className="platform-billing-muted">Record money you have actually received. Part payments are allowed. Currency: {invoice.currency}.</p>
     <div className="pb-form-grid pb-two">
       <Field label={`Amount received (${invoice.currency})`} hint={`Up to ${formatAmount(invoice.outstanding, invoice.currency)}`}><input type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required /></Field>
-      <Field label="Date and time received"><input type="datetime-local" value={receivedAt} onChange={(event) => setReceivedAt(event.target.value)} required /></Field>
+      <Field label="Date and time received (Malawi time)"><input type="datetime-local" value={receivedAt} onChange={(event) => setReceivedAt(event.target.value)} required /></Field>
     </div>
     {overpaid && <p className="platform-billing-alert" role="alert">That is more than the amount owed on this invoice.</p>}
     {receivedAt && !dateOk && <p className="platform-billing-alert" role="alert">The received date must be valid and not in the future.</p>}
@@ -730,7 +728,7 @@ function CatalogueSetup({ plans, run, saving, accessToken, onRefresh }: { plans:
     event.preventDefault();
     if (!ready) return;
     void run(async () => {
-      const effective = dayBoundary(effectiveFrom, false);
+      const effective = malawiDateTime(effectiveFrom);
       const planIds = new Map(plans.map((plan) => [plan.code, plan.id]));
       const versionIds = new Map<string, string>();
       const keyOf = (step: Extract<SetupStep, { target: unknown }>) => `${step.target.planCode}|${step.target.interval}|${step.target.amount}`;
@@ -834,7 +832,7 @@ function AdvancedPlans({ plans, run, saving, accessToken }: { plans: Plan[]; run
     if (!effectiveFrom) return;
     void run(async () => {
       await request<PlanVersion>(`/api/v1/platform/subscription-plan-versions/${versionId}/activate`, accessToken, {
-        method: "POST", body: JSON.stringify({ requestId: crypto.randomUUID(), effectiveFrom: new Date(effectiveFrom).toISOString() }),
+        method: "POST", body: JSON.stringify({ requestId: crypto.randomUUID(), effectiveFrom: malawiDateTime(effectiveFrom).toISOString() }),
       });
       return "Plan version activated. Existing subscriptions retain their original plan version.";
     }, "Plan activation failed.");
@@ -845,7 +843,7 @@ function AdvancedPlans({ plans, run, saving, accessToken }: { plans: Plan[]; run
       <summary>Advanced: custom plans and every plan version</summary>
       <p className="pb-muted">For custom quotations (above 1,000 students) and any version outside the agreed packages. Versions cannot be edited once created. Activate only after the price has been approved.</p>
       <h3>Plan catalogue</h3>
-      <Field label="Effective date and time for activation"><input type="datetime-local" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} /></Field>
+      <Field label="Effective date and time for activation (Malawi time)"><input type="datetime-local" value={effectiveFrom} onChange={(event) => setEffectiveFrom(event.target.value)} /></Field>
       {plans.length ? <ul className="pb-catalogue">{plans.map((plan) => <li key={plan.id}>
         <div className="pb-catalogue-head"><span><strong>{plan.name}</strong><small>{plan.code} · {plan.description || "No description"}</small></span><StatusPill status={plan.status} /></div>
         <ul className="pb-mini-list">{plan.versions.map((version) => <li key={version.id}>
