@@ -728,7 +728,9 @@ function CatalogueSetup({ plans, run, saving, accessToken, onRefresh }: { plans:
     event.preventDefault();
     if (!ready) return;
     void run(async () => {
-      const effective = malawiDateTime(effectiveFrom);
+      // This control is type="date", so interpret it as the start of that calendar day in Malawi.
+      const effective = malawiDayBoundary(effectiveFrom, false);
+      if (Number.isNaN(effective.getTime())) throw new Error("Enter a valid effective date.");
       const planIds = new Map(plans.map((plan) => [plan.code, plan.id]));
       const versionIds = new Map<string, string>();
       const keyOf = (step: Extract<SetupStep, { target: unknown }>) => `${step.target.planCode}|${step.target.interval}|${step.target.amount}`;
