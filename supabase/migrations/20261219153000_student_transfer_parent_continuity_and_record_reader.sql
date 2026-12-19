@@ -483,6 +483,7 @@ begin
         accepted_by = actor_profile_id,
         accepted_at = now()
     where id = request_row.id;
+    request_row.status := 'accepted';
   end if;
 
   return query
