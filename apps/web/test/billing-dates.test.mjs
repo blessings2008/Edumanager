@@ -40,6 +40,6 @@ test("invalid dates and times are rejected", () => {
 
 test("catalogue setup treats its date-only effective-from input as a Malawi calendar date", async () => {
   const billingUi = await readFile(new URL("../src/PlatformBilling.tsx", import.meta.url), "utf8");
-  assert.match(billingUi, /const effective = malawiDayBoundary\\(effectiveFrom, false\\)/);
-  assert.doesNotMatch(billingUi, /const effective = malawiDateTime\\(effectiveFrom\\)/);
+  assert.match(billingUi, /const effective = malawiDayBoundary\(effectiveFrom, false\)/);
+  assert.doesNotMatch(billingUi, /const effective = malawiDateTime\(effectiveFrom\)/);
 });
