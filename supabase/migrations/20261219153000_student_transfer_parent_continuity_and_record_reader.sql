@@ -408,6 +408,94 @@ revoke all on function private.parent_finance_snapshot(uuid,uuid) from public,an
 revoke all on function public.get_parent_portal_session(text) from public,anon,authenticated;
 grant execute on function public.get_parent_portal_session(text) to service_role;
 
+create or replace function public.accept_student_transfer(p_transfer_code text)
+returns table(
+  student_id_number text,
+  student_name text,
+  source_school_name text,
+  transfer_status text
+)
+language plpgsql
+security definer
+set search_path to 'public', 'pg_temp'
+as $function$
+declare
+  actor_id uuid := auth.uid();
+  actor_profile_id uuid;
+  request_row public.student_transfer_requests%rowtype;
+begin
+  if actor_id is null then raise exception 'Authentication is required'; end if;
+
+  select u.id into actor_profile_id
+  from public.users u
+  where u.auth_user_id = actor_id and u.status = 'active';
+
+  if actor_profile_id is null then
+    raise exception 'An active EduManager profile is required';
+  end if;
+
+  select *
+  into request_row
+  from public.student_transfer_requests r
+  where r.transfer_code = upper(btrim(p_transfer_code))
+  for update;
+
+  if request_row.id is null then
+    raise exception 'Transfer reference was not found';
+  end if;
+
+  if not exists (
+    select 1
+    from public.school_memberships m
+    where m.user_id = actor_profile_id
+      and m.school_id = request_row.destination_school_id
+      and m.status = 'active'
+      and m.role in ('school_owner', 'school_admin')
+  ) or not private.has_school_permission(request_row.destination_school_id, 'students:write') then
+    raise exception 'Only school owners or administrators with student write permission can accept this transfer';
+  end if;
+
+  if request_row.status not in ('pending','accepted','completed') then
+    raise exception 'This transfer request is no longer pending';
+  end if;
+
+  if request_row.status = 'pending' and request_row.expires_at <= now() then
+    update public.student_transfer_requests
+    set status = 'expired'
+    where id = request_row.id;
+
+    -- Return an explicit expired result instead of raising after the UPDATE.
+    -- An exception would roll back the status change in PostgreSQL.
+    return query
+    select s.student_id_number,
+           concat_ws(' ', s.first_name, s.other_names, s.last_name),
+           source.name,
+           'expired'::text
+    from public.students s
+    join public.schools source on source.id = request_row.source_school_id
+    where s.id = request_row.student_id;
+    return;
+  end if;
+
+  if request_row.status = 'pending' then
+    update public.student_transfer_requests
+    set status = 'accepted',
+        accepted_by = actor_profile_id,
+        accepted_at = now()
+    where id = request_row.id;
+  end if;
+
+  return query
+  select s.student_id_number,
+         concat_ws(' ', s.first_name, s.other_names, s.last_name),
+         source.name,
+         request_row.status
+  from public.students s
+  join public.schools source on source.id = request_row.source_school_id
+  where s.id = request_row.student_id;
+end;
+$function$;
+
 create or replace function public.get_student_transfer_handover(p_transfer_code text)
 returns jsonb
 language plpgsql
@@ -449,6 +537,8 @@ begin
     'status',transfer_row.status,
     'handedOverAt',transfer_row.handed_over_at,
     'destinationStudentId',transfer_row.destination_student_id,
+    'destinationStudentIdNumber',(select s.student_id_number from public.students s where s.id=transfer_row.destination_student_id and s.school_id=transfer_row.destination_school_id),
+    'destinationAdmissionNumber',(select s.admission_number from public.students s where s.id=transfer_row.destination_student_id and s.school_id=transfer_row.destination_school_id),
     'academicHistory',transfer_row.academic_history_snapshot,
     'guardians',transfer_row.guardian_snapshot,
     'financialRecordsTransferred',false
