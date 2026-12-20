@@ -3,6 +3,7 @@ import { AlertCircle, Download, FileSpreadsheet, LoaderCircle, Search } from "lu
 import { supabase } from "./supabase";
 import { downloadExcelReport } from "./excel-export";
 import "./academic-reports.css";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 
 type StudentOption = {
   id: string; student_id_number: string; admission_number: string;
@@ -151,7 +152,7 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
         <div><small>Scored</small><strong>{scoredCount}</strong></div>
         <div><small>Absent / exempt</small><strong>{statusCount}</strong></div>
       </div>
-      {loading ? <div className="workspace-loading"><LoaderCircle size={17} className="assessment-spin"/> Loading published results…</div>
+      {loading ? <WorkspaceContentSkeleton />
         : rows.length ? <div className="workspace-table-wrap"><table className="academic-reports-table"><thead><tr><th>YEAR / TERM</th><th>SUBJECT</th><th>ASSESSMENT</th><th>DATE</th><th>RESULT</th><th>PERCENTAGE</th><th>GRADE</th><th>REMARKS</th></tr></thead><tbody>{rows.map(row => <tr key={row.assessment_id}><td><strong>{row.academic_year_name}</strong><small>{row.term_name}</small></td><td><strong>{row.subject_code}</strong><small>{row.subject_name}</small></td><td><strong>{row.assessment_title}</strong><small>{row.assessment_type}</small></td><td>{dateLabel(row.assessment_date)}</td><td>{row.score_status === "scored" ? `${row.marks} / ${row.total_marks}` : row.score_status}</td><td>{row.percentage === null ? "—" : `${row.percentage.toFixed(1)}%`}</td><td>{row.grade_code || "—"}</td><td>{row.remarks || "—"}</td></tr>)}</tbody></table></div>
         : <div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>No published results found</strong><p>Only published assessment results appear in this transcript. Draft assessments and unpublished marks are excluded.</p></div>}
       <p className="academic-reports-note">This transcript reports each published assessment separately. It does not calculate final term averages, subject weighting or class positions because no school-approved weighting policy is configured yet.</p>
