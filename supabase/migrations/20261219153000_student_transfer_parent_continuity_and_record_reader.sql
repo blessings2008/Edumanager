@@ -337,7 +337,7 @@ begin
             'subject',s.name,
             'score',case when sc.score_status='scored'
               then round((sc.marks/a.total_marks)*100,1) else null end,
-            'grade',grade.grade_code,
+            'grade',case when sc.grade_snapshot_recorded then sc.grade_code_snapshot else grade.grade_code end,
             'remark',case
               when sc.score_status='absent' then 'Absent'
               when sc.score_status='exempt' then 'Exempt'
