@@ -510,7 +510,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
           <td><span className={`attendance-alert-status ${row.alert_status}`}>{row.alert_status.replaceAll("_", " ")}</span></td>
         </tr>)}</tbody>
       </table></div>}
-    </> : !activeYear || !activeClasses.length ? <div className="attendance-empty"><ClipboardCheck size={28} /><strong>No active class available</strong><span>Create an active academic year and class before taking attendance.</span></div> : tab === "register" ? loading ? <div className="attendance-loading"><LoaderCircle size={19} /> Loading class register…</div> : !rows.length ? <div className="attendance-empty"><Users size={28} /><strong>No students enrolled in this class</strong><span>Only active students with an enrolment covering the selected date appear here.</span></div> : <>
+    </> : !activeYear || !activeClasses.length ? <div className="attendance-empty"><ClipboardCheck size={28} /><strong>No active class available</strong><span>Create an active academic year and class before taking attendance.</span></div> : tab === "register" ? loading ? <WorkspaceContentSkeleton /> : !rows.length ? <div className="attendance-empty"><Users size={28} /><strong>No students enrolled in this class</strong><span>Only active students with an enrolment covering the selected date appear here.</span></div> : <>
       <div className="attendance-stats">
         <article><strong>{rows.length}</strong><span>Students</span></article>
         <article className="present"><strong>{counts.present}</strong><span>Present</span></article>
