@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import { AlertTriangle, Download, FileText, LoaderCircle, Trash2, Upload, X } from "lucide-react";
 import { supabase } from "./supabase";
 import "./staff-documents.css";
-import { WorkspaceContentSkeleton } from "./Skeleton";
 
 type StaffDocument = {
   document_id: string;
