@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { RefreshCw, ShieldCheck, ReceiptText, Plus, CheckCircle2 } from "lucide-react";
 import {
@@ -10,7 +11,6 @@ import {
 import type { BillingCycle, BracketId, PlanCode, SetupStep } from "./billingCatalogue";
 import { malawiDateTime, malawiDayBoundary } from "./billingDates";
 import "./platform-billing.css";
-import { WorkspaceContentSkeleton } from "./Skeleton";
 
 /*
  * Platform billing = what schools pay Tambala Technologies for using EduManager.
