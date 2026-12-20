@@ -41,7 +41,7 @@ test("transferred source-school parent can activate, restore historical fees/res
     create table public.users(id uuid primary key,auth_user_id uuid not null unique,status text not null);
     create table public.school_memberships(user_id uuid,school_id uuid,status text,role text);
     create table public.students(
-      id uuid primary key,school_id uuid not null,student_id_number text not null,
+      id uuid primary key,school_id uuid not null,student_id_number text not null,admission_number text not null,
       first_name text not null,other_names text,last_name text,status text not null
     );
     create table public.guardians(id uuid primary key,school_id uuid not null,full_name text);
@@ -119,9 +119,9 @@ test("transferred source-school parent can activate, restore historical fees/res
       ('10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','active','school_owner'),
       ('10000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000002','active','school_admin');
     insert into public.students values
-      ('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','P/001/001','Amina',null,'Learner','transferred');
+      ('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','P/001/001','ADM-001','Amina',null,'Learner','transferred');
     insert into public.students values
-      ('31000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002','P/002/001','Bina',null,'Learner','active');
+      ('31000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002','P/002/001','ADM-002','Bina',null,'Learner','active');
     insert into public.guardians values
       ('40000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','Guardian One');
     insert into public.student_guardians values
