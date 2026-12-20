@@ -68,10 +68,10 @@ const RATE_WINDOW_MS = 60_000;
 function ratePolicy(method: string, route: string): RatePolicy {
   // Render may expose a shared proxy address unless its proxy CIDRs are explicitly trusted.
   // Keep this network guard deliberately high; the per-student limit remains strict.
-  if (/\\/api\\/v1\\/parent\\/access\\/(verify|setup)/.test(route)) return { name: "parent-auth", ipLimit: 10_000, subjectLimit: 5 };
-  if (/\\/parent\\/session/.test(route) && method === "DELETE") return { name: "parent-session", ipLimit: 120, subjectLimit: 10 };
+  if (route.includes("/api/v1/parent/access/verify") || route.includes("/api/v1/parent/access/setup")) return { name: "parent-auth", ipLimit: 10_000, subjectLimit: 5 };
+  if (route.includes("/parent/session") && method === "DELETE") return { name: "parent-session", ipLimit: 120, subjectLimit: 10 };
   if (/parent-access-code|parent-access-codes/.test(route)) return { name: "parent-code", ipLimit: 300, subjectLimit: 10 };
-  if (/\\/finance\\//.test(route) && !["GET", "HEAD", "OPTIONS"].includes(method)) return { name: "finance-write", ipLimit: 180, subjectLimit: 60 };
+  if (route.includes("/finance/") && !["GET", "HEAD", "OPTIONS"].includes(method)) return { name: "finance-write", ipLimit: 180, subjectLimit: 60 };
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) return { name: "write", ipLimit: 300, subjectLimit: 120 };
   return { name: "read", ipLimit: 600, subjectLimit: 300 };
 }
