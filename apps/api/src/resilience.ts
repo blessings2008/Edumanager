@@ -66,10 +66,12 @@ type RatePolicy = { name: string; ipLimit: number; subjectLimit: number };
 const RATE_WINDOW_MS = 60_000;
 
 function ratePolicy(method: string, route: string): RatePolicy {
-  if (/\/api\/v1\/parent\/access\/(verify|setup)/.test(route)) return { name: "parent-auth", ipLimit: 300, subjectLimit: 5 };
-  if (/\/parent\/session/.test(route) && method === "DELETE") return { name: "parent-session", ipLimit: 120, subjectLimit: 10 };
+  // Render may expose a shared proxy address unless its proxy CIDRs are explicitly trusted.
+  // Keep this network guard deliberately high; the per-student limit remains strict.
+  if (/\\/api\\/v1\\/parent\\/access\\/(verify|setup)/.test(route)) return { name: "parent-auth", ipLimit: 10_000, subjectLimit: 5 };
+  if (/\\/parent\\/session/.test(route) && method === "DELETE") return { name: "parent-session", ipLimit: 120, subjectLimit: 10 };
   if (/parent-access-code|parent-access-codes/.test(route)) return { name: "parent-code", ipLimit: 300, subjectLimit: 10 };
-  if (/\/finance\//.test(route) && !["GET", "HEAD", "OPTIONS"].includes(method)) return { name: "finance-write", ipLimit: 180, subjectLimit: 60 };
+  if (/\\/finance\\//.test(route) && !["GET", "HEAD", "OPTIONS"].includes(method)) return { name: "finance-write", ipLimit: 180, subjectLimit: 60 };
   if (["POST", "PUT", "PATCH", "DELETE"].includes(method)) return { name: "write", ipLimit: 300, subjectLimit: 120 };
   return { name: "read", ipLimit: 600, subjectLimit: 300 };
 }
@@ -82,6 +84,7 @@ function digest(value: string): string {
 export function registerRateLimiting(app: FastifyInstance): void {
   const buckets = new Map<string, Bucket>();
   let requestsSinceCleanup = 0;
+  let cleanupIterator = buckets.entries();
 
   const consume = (key: string, limit: number, reply: FastifyReply): boolean => {
     const now = Date.now();
@@ -91,15 +94,27 @@ export function registerRateLimiting(app: FastifyInstance): void {
       buckets.set(key, bucket);
     }
     bucket.count += 1;
+    const resetInSeconds = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
     reply.header("RateLimit-Remaining", String(Math.max(0, limit - bucket.count)));
-    reply.header("RateLimit-Reset", String(Math.ceil(bucket.resetAt / 1000)));
+    reply.header("RateLimit-Reset", String(resetInSeconds));
     requestsSinceCleanup += 1;
-    if (requestsSinceCleanup >= 256 || buckets.size > 10_000) {
-      for (const [entry, value] of buckets) if (value.resetAt <= now) buckets.delete(entry);
+
+    // Examine at most 256 entries per sweep. Never scan the whole map on a hot request.
+    if (requestsSinceCleanup >= 256) {
+      for (let index = 0; index < 256; index += 1) {
+        const next = cleanupIterator.next();
+        if (next.done) {
+          cleanupIterator = buckets.entries();
+          break;
+        }
+        const [entry, value] = next.value;
+        if (value.resetAt <= now) buckets.delete(entry);
+      }
       requestsSinceCleanup = 0;
     }
+
     if (bucket.count <= limit) return true;
-    reply.header("Retry-After", String(Math.max(1, Math.ceil((bucket.resetAt - now) / 1000))));
+    reply.header("Retry-After", String(resetInSeconds));
     reply.code(429).send({
       error: "Too Many Requests",
       message: "Too many requests. Please wait a moment and try again.",
