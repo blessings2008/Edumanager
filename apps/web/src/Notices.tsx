@@ -246,7 +246,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
 
       {error && <div className="notice-error"><strong>Something needs attention</strong><span>{error}</span></div>}
 
-      {loading ? <div className="notice-empty"><LoaderCircle className="notice-spin" size={22}/><strong>Loading notices</strong><span>Getting the latest school announcements…</span></div>
+      {loading ? <WorkspaceContentSkeleton />
         : filtered.length === 0 ? <div className="notice-empty">
           <span className="notice-empty-icon"><BellRing size={22}/></span>
           <strong>{query || category !== "all" || tab !== "all" ? "No matching notices" : "No notices yet"}</strong>
@@ -323,6 +323,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
       </section>
     </div>}
   </section>;
+import { WorkspaceContentSkeleton } from "./Skeleton";
 }
 
 export default Notices;
