@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { AlertTriangle, Download, FileText, LoaderCircle, Trash2, Upload, X } from "lucide-react";
 import { supabase } from "./supabase";
 import "./staff-documents.css";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 
 type StaffDocument = {
   document_id: string;
@@ -192,7 +193,7 @@ export default function StaffDocuments({ schoolId, membershipId, staffName, onCl
 
       {error && <div className="workspace-form-error"><AlertTriangle size={14}/>{error}</div>}
       <div className="staff-document-list">
-        {loading ? <div className="staff-empty"><LoaderCircle className="staff-spin" size={18}/> Loading documents…</div>
+        {loading ? <WorkspaceContentSkeleton />
           : documents.length ? documents.map((document) => <article key={document.document_id}>
             <span className="staff-document-icon"><FileText size={17}/></span>
             <div className="staff-document-info">
