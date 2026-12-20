@@ -91,6 +91,8 @@ export function registerRateLimiting(app: FastifyInstance): void {
       buckets.set(key, bucket);
     }
     bucket.count += 1;
+    reply.header("RateLimit-Remaining", String(Math.max(0, limit - bucket.count)));
+    reply.header("RateLimit-Reset", String(Math.ceil(bucket.resetAt / 1000)));
     requestsSinceCleanup += 1;
     if (requestsSinceCleanup >= 256 || buckets.size > 10_000) {
       for (const [entry, value] of buckets) if (value.resetAt <= now) buckets.delete(entry);
