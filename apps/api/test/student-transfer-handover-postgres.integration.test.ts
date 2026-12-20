@@ -120,19 +120,24 @@ test("accepted transfer creates a destination student, carries academic history,
 
     insert into public.schools values
       ('20000000-0000-4000-8000-000000000001','001','active','Source Academy'),
-      ('20000000-0000-4000-8000-000000000002','002','active','Destination Academy');
+      ('20000000-0000-4000-8000-000000000002','002','active','Destination Academy'),
+      ('20000000-0000-4000-8000-000000000003','003','active','Second Destination Academy');
     insert into public.users values
       ('10000000-0000-4000-8000-000000000001','11000000-0000-4000-8000-000000000001','active'),
-      ('10000000-0000-4000-8000-000000000002','11000000-0000-4000-8000-000000000002','active');
+      ('10000000-0000-4000-8000-000000000002','11000000-0000-4000-8000-000000000002','active'),
+      ('10000000-0000-4000-8000-000000000003','11000000-0000-4000-8000-000000000003','active');
     insert into public.school_memberships values
       ('10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','active','school_owner'),
-      ('10000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000002','active','school_admin');
+      ('10000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000002','active','school_admin'),
+      ('10000000-0000-4000-8000-000000000003','20000000-0000-4000-8000-000000000003','active','school_admin');
     insert into public.academic_years values
       ('40000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','2026','2026-01-01','2026-12-31','active'),
-      ('40000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000002','2026','2026-01-01','2026-12-31','active');
+      ('40000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000002','2026','2026-01-01','2026-12-31','active'),
+      ('40000000-0000-4000-8000-000000000003','20000000-0000-4000-8000-000000000003','2026','2026-01-01','2026-12-31','active');
     insert into public.school_classes values
       ('50000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','40000000-0000-4000-8000-000000000001','Form 1','A','active'),
-      ('50000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000002','40000000-0000-4000-8000-000000000002','Form 2','B','active');
+      ('50000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000002','40000000-0000-4000-8000-000000000002','Form 2','B','active'),
+      ('50000000-0000-4000-8000-000000000003','20000000-0000-4000-8000-000000000003','40000000-0000-4000-8000-000000000003','Form 3','C','active');
     insert into public.students(id,school_id,student_id_number,admission_number,first_name,last_name,status,original_stage_code)
     values('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','P/001/001','ADM-SRC-001','Test','Learner','active','P');
     insert into public.class_enrolments(school_id,student_id,class_id,academic_year_id,start_date,status)
@@ -148,7 +153,9 @@ test("accepted transfer creates a destination student, carries academic history,
     insert into public.attendance_records values('91000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','90000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','present','');
     insert into public.student_invoices values('a1000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','INV-SOURCE-001');
     insert into public.student_transfer_requests(student_id,source_school_id,destination_school_id,transfer_code,status,requested_by,accepted_by,accepted_at)
-    values('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002','TR-HANDOVER-001','accepted','10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002',now());
+    values
+      ('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002','TR-HANDOVER-001','accepted','10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000002',now()),
+      ('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000003','TR-HANDOVER-002','accepted','10000000-0000-4000-8000-000000000001','10000000-0000-4000-8000-000000000003',now());
 
     ${migration}
 
@@ -162,6 +169,17 @@ test("accepted transfer creates a destination student, carries academic history,
       invoice_count integer;
       snapshot jsonb;
     begin
+      -- The source-school administrator must not complete the receiving school's handover.
+      perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000001',true);
+      begin
+        perform * from public.complete_student_transfer(
+          'TR-HANDOVER-001','50000000-0000-4000-8000-000000000002','40000000-0000-4000-8000-000000000002'
+        );
+        raise exception 'Source-school administrator unexpectedly completed destination handover';
+      exception when others then
+        if sqlerrm = 'Source-school administrator unexpectedly completed destination handover' then raise; end if;
+      end;
+
       perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000002',true);
       select * into result from public.complete_student_transfer(
         'TR-HANDOVER-001','50000000-0000-4000-8000-000000000002','40000000-0000-4000-8000-000000000002'
@@ -188,6 +206,20 @@ test("accepted transfer creates a destination student, carries academic history,
       );
       if (select count(*) from public.students where school_id='20000000-0000-4000-8000-000000000002') <> 1 then
         raise exception 'Repeated handover created a duplicate destination student';
+      end if;
+
+      -- A different accepted transfer must not create a second destination record.
+      perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000003',true);
+      begin
+        perform * from public.complete_student_transfer(
+          'TR-HANDOVER-002','50000000-0000-4000-8000-000000000003','40000000-0000-4000-8000-000000000003'
+        );
+        raise exception 'Student was handed over to a second destination';
+      exception when others then
+        if sqlerrm = 'Student was handed over to a second destination' then raise; end if;
+      end;
+      if (select count(*) from public.students where school_id='20000000-0000-4000-8000-000000000003') <> 0 then
+        raise exception 'Second destination student was unexpectedly created';
       end if;
     end
     $test$;
