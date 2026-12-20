@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceContentSkeleton } from "./Skeleton";
-import { AlertCircle, Download, FileSpreadsheet, LoaderCircle, Search } from "lucide-react";
+import { AlertCircle, Download, FileSpreadsheet, Search } from "lucide-react";
 import { supabase } from "./supabase";
 import { downloadExcelReport } from "./excel-export";
 import "./academic-reports.css";
