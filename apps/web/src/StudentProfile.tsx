@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent } from "react";
 import { ArrowLeft, Pencil, Save, X, History, UserRound, GraduationCap, KeyRound, Copy } from "lucide-react";
 import { supabase } from "./supabase";
@@ -96,6 +97,5 @@ export default function StudentProfile({studentId,schoolId,classes,years,canEdit
    {!editing&&<StudentGuardianManager key={studentId} studentId={studentId} schoolId={schoolId} guardians={guardians} canEdit={canEdit} onSaved={()=>{setParentCode("");setParentCodeError("");setNotice("Guardian records updated successfully.");void load();onUpdated?.();}}/>}
    {canEdit&&!editing&&student.status==="active"&&<section className="student-placement-panel"><div><h3><GraduationCap size={16}/> Update class placement</h3><p>Move the student to another class while keeping the previous enrolment in the history.</p></div><div className="workspace-form-row"><label>Academic year<select value={selectedYearId} onChange={e=>{setSelectedYearId(e.target.value);setSelectedClassId("");}}><option value="">Select year</option>{years.filter(y=>y.status==="active").map(y=><option key={y.id} value={y.id}>{y.name}</option>)}</select></label><label>Class<select value={selectedClassId} onChange={e=>setSelectedClassId(e.target.value)}><option value="">Select class</option>{availableClasses.map(c=><option key={c.id} value={c.id}>{c.name}{c.stream?" · "+c.stream:""}</option>)}</select></label></div><label>Effective date<input type="date" value={classStartDate} onChange={e=>setClassStartDate(e.target.value)}/></label>{classError&&<div className="workspace-form-error">{classError}</div>}<button className="workspace-primary compact" onClick={changeClass} disabled={classSaving||!selectedClassId||!selectedYearId||selectedClassId===String(activeEnrolment?.class_id??"")}>{classSaving?"Updating placement…":"Save class placement"}</button></section>}
   </>}
-import { WorkspaceContentSkeleton } from "./Skeleton";
  </section>;
 }
