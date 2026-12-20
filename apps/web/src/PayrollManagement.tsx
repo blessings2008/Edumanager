@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { Check, LoaderCircle, Plus, RefreshCw, ShieldCheck, Wallet, X } from "lucide-react";
 import { supabase } from "./supabase";
 import "./payroll-management.css";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 
 type Staff = { membership_id:string; full_name:string; employee_number:string|null; job_title:string|null; employment_status:string; monthly_basic_salary:number|null; compensation_effective_from:string|null };
 type PayItem = { id:string; item_name:string; item_type:string; amount:number; effective_from:string; effective_to:string|null; is_active:boolean };
@@ -111,7 +112,7 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
     <div className="payroll-intro"><div><span className="workspace-eyebrow">CONFIDENTIAL · SCHOOL HR</span><h2>Payroll & payslips</h2><p>Manage monthly compensation, prepare payroll and review payslips. Currency: MWK.</p></div><button className="workspace-secondary" onClick={()=>void load()}><RefreshCw size={14}/> Refresh</button></div>
     <div className="payroll-tabs"><button className={tab==="compensation"?"active":""} onClick={()=>setTab("compensation")}>Compensation & items</button><button className={tab==="runs"?"active":""} onClick={()=>setTab("runs")}>Payroll runs <small>{runs.length}</small></button></div>
     {error&&<div className="workspace-error"><strong>Payroll needs attention</strong><p>{error}</p></div>}
-    {loading?<div className="staff-empty"><LoaderCircle className="staff-spin" size={18}/> Loading confidential payroll records…</div>:tab==="compensation"?<>
+    {loading?<WorkspaceContentSkeleton />:tab==="compensation"?<>
       <section className="workspace-card payroll-card"><div className="workspace-card-heading"><div><h2>Staff compensation</h2><p>Salary rates are effective-dated; previous rates remain in the history.</p></div></div>
         {staff.length?<><label className="payroll-staff-select">Staff member<select value={selectedStaff} onChange={e=>setSelectedStaff(e.target.value)}>{staff.map(s=><option key={s.membership_id} value={s.membership_id}>{s.full_name}{s.employee_number?" · "+s.employee_number:""}</option>)}</select></label>
         {selected&&<div className="payroll-current"><span>Current monthly basic salary</span><strong>{selected.monthly_basic_salary===null?"Not configured":money(selected.monthly_basic_salary)}</strong><small>{selected.compensation_effective_from?"Effective "+selected.compensation_effective_from:"No active compensation record"}</small></div>}
