@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent } from "react";
 import { Check, LoaderCircle, Plus, RefreshCw, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { supabase } from "./supabase";
 import "./staff-leave-balances.css";
-import { WorkspaceContentSkeleton } from "./Skeleton";
 
 type StaffOption = { membership_id: string; full_name: string; employee_number: string | null };
 type Policy = {
