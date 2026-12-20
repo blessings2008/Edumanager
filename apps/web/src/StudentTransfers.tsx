@@ -157,7 +157,6 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
   }
 
   const selectedClass = destinationClasses.find(item => item.id === selectedClassId);
-  const selectedYear = destinationYears.find(year => year.id === selectedClass?.academic_year_id);
 
   return <section className="workspace-card" style={{ maxWidth: 900 }}>
     <div className="workspace-card-heading"><div><h2><ArrowLeftRight size={19} style={{ verticalAlign: "middle", marginRight: 8 }} />Student transfers</h2><p>Verify student identity, accept the transfer, then securely hand over the academic record and create a new enrolment.</p></div><ShieldCheck size={22} /></div>
