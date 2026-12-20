@@ -299,7 +299,7 @@ begin
     and status='active';
 
   update public.students
-  set status='transferred'
+  set status='transferred',updated_at=now()
   where id=request_row.student_id and school_id=request_row.source_school_id;
 
   update public.student_transfer_requests
