@@ -74,7 +74,8 @@ test("transferred source-school parent can activate, restore historical fees/res
       assessment_date date,published_at timestamptz,created_at timestamptz,total_marks numeric
     );
     create table public.school_assessment_scores(
-      school_id uuid,assessment_id uuid,student_id uuid,score_status text,marks numeric,remarks text
+      school_id uuid,assessment_id uuid,student_id uuid,score_status text,marks numeric,remarks text,
+      grade_code_snapshot text,grade_snapshot_recorded boolean not null default false
     );
     create table public.academic_years(id uuid,school_id uuid,name text);
     create table public.school_subjects(id uuid,school_id uuid,name text);
@@ -108,9 +109,12 @@ test("transferred source-school parent can activate, restore historical fees/res
     insert into public.school_subjects values ('70000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','Mathematics');
     insert into public.school_assessments values
       ('80000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','published','Midterm','60000000-0000-4000-8000-000000000001','70000000-0000-4000-8000-000000000001','2026-05-01',now(),now(),100);
-    insert into public.school_assessment_scores values
-      ('20000000-0000-4000-8000-000000000001','80000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','scored',82,'Good progress');
-    insert into public.school_grade_bands values ('20000000-0000-4000-8000-000000000001','B',80,89.99,2);
+    insert into public.school_assessment_scores(school_id,assessment_id,student_id,score_status,marks,remarks,grade_code_snapshot,grade_snapshot_recorded) values
+      ('20000000-0000-4000-8000-000000000001','80000000-0000-4000-8000-000000000001','30000000-0000-4000-8000-000000000001','scored',82,'Good progress','A',true);
+    -- Current grading bands would yield C, but the published historical grade is A.
+    insert into public.school_grade_bands values
+      ('20000000-0000-4000-8000-000000000001','B',90,100,1),
+      ('20000000-0000-4000-8000-000000000001','C',80,89.99,2);
     insert into public.school_notices values
       ('20000000-0000-4000-8000-000000000001','published','parents_guardians','Term notice','Welcome back','general',true,now(),now());
 
@@ -150,13 +154,27 @@ test("transferred source-school parent can activate, restore historical fees/res
       if jsonb_array_length(restored->'results') <> 1 then
         raise exception 'Published historical result missing: %',restored->'results';
       end if;
+      if restored#>>'{results,0,subjects,0,grade}' <> 'A' then
+        raise exception 'Published grade snapshot was recalculated instead of preserved: %',restored->'results';
+      end if;
       if jsonb_array_length(restored->'notices') <> 1 then
         raise exception 'Parent notice missing: %',restored->'notices';
       end if;
 
+      -- Expired sessions must not restore even when the access code is still active.
+      update public.parent_portal_sessions set expires_at=now()-interval '1 second' where token_hash=session_hash;
+      if public.get_parent_portal_session(session_hash) is not null then
+        raise exception 'Expired parent session was restored';
+      end if;
+
+      -- A fresh session is created, then revoking its access code must invalidate it.
+      verified := public.verify_parent_access('P/001/001',repeat('d',64),attempt_key,repeat('9',64));
+      if coalesce((verified->>'verified')::boolean,false) is not true then
+        raise exception 'Parent could not create a second session for revocation test';
+      end if;
       update public.parent_access_codes set status='revoked'
       where id='50000000-0000-4000-8000-000000000001';
-      if public.get_parent_portal_session(session_hash) is not null then
+      if public.get_parent_portal_session(repeat('9',64)) is not null then
         raise exception 'Revoked parent access code left a live session';
       end if;
 
