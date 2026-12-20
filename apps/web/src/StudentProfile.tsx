@@ -69,7 +69,7 @@ export default function StudentProfile({studentId,schoolId,classes,years,canEdit
  const fullName=student?[student.first_name,student.other_names,student.last_name].filter(Boolean).join(" "):"Student";
  return <section className="workspace-card student-profile-card">
   <button className="workspace-back-button" onClick={onBack}><ArrowLeft size={16}/> Back to student register</button>
-  {loading?<div className="workspace-loading">Loading student profile…</div>:!student?<div className="workspace-error">{error||"Student not found."}</div>:<>
+  {loading?<WorkspaceContentSkeleton />:!student?<div className="workspace-error">{error||"Student not found."}</div>:<>
    {notice&&<div className="workspace-notice" role="status">{notice}<button onClick={()=>setNotice("")}><X size={15}/></button></div>}
    <div className="student-profile-heading"><div><span className="workspace-eyebrow">STUDENT PROFILE</span><h2>{fullName}</h2><p>{value("student_id_number")} · Admission No. {value("admission_number")}</p></div><div className="student-profile-actions"><span className={"record-status status-"+String(student.status)}>{String(student.status)}</span>{canEdit&&!editing&&<button className="workspace-primary compact" onClick={()=>setEditing(true)}><Pencil size={14}/> Edit profile</button>}</div></div>
    {error&&<div className="workspace-form-error" role="alert">{error}</div>}
@@ -96,5 +96,6 @@ export default function StudentProfile({studentId,schoolId,classes,years,canEdit
    {!editing&&<StudentGuardianManager key={studentId} studentId={studentId} schoolId={schoolId} guardians={guardians} canEdit={canEdit} onSaved={()=>{setParentCode("");setParentCodeError("");setNotice("Guardian records updated successfully.");void load();onUpdated?.();}}/>}
    {canEdit&&!editing&&student.status==="active"&&<section className="student-placement-panel"><div><h3><GraduationCap size={16}/> Update class placement</h3><p>Move the student to another class while keeping the previous enrolment in the history.</p></div><div className="workspace-form-row"><label>Academic year<select value={selectedYearId} onChange={e=>{setSelectedYearId(e.target.value);setSelectedClassId("");}}><option value="">Select year</option>{years.filter(y=>y.status==="active").map(y=><option key={y.id} value={y.id}>{y.name}</option>)}</select></label><label>Class<select value={selectedClassId} onChange={e=>setSelectedClassId(e.target.value)}><option value="">Select class</option>{availableClasses.map(c=><option key={c.id} value={c.id}>{c.name}{c.stream?" · "+c.stream:""}</option>)}</select></label></div><label>Effective date<input type="date" value={classStartDate} onChange={e=>setClassStartDate(e.target.value)}/></label>{classError&&<div className="workspace-form-error">{classError}</div>}<button className="workspace-primary compact" onClick={changeClass} disabled={classSaving||!selectedClassId||!selectedYearId||selectedClassId===String(activeEnrolment?.class_id??"")}>{classSaving?"Updating placement…":"Save class placement"}</button></section>}
   </>}
+import { WorkspaceContentSkeleton } from "./Skeleton";
  </section>;
 }
