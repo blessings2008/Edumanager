@@ -3,20 +3,29 @@ import { test } from "node:test";
 import Fastify from "fastify";
 import { registerRateLimiting, withCircuitBreakers } from "../src/resilience.js";
 
-test("parent access endpoints are rate limited with a retry hint", async () => {
+test("parent access is limited per student while allowing other students behind the same network", async () => {
   const app = Fastify();
   registerRateLimiting(app);
   app.post("/api/v1/parent/access/verify", async () => ({ ok: true }));
   await app.ready();
+  const request = (studentIdNumber: string) => app.inject({
+    method: "POST",
+    url: "/api/v1/parent/access/verify",
+    remoteAddress: "198.51.100.10",
+    payload: { studentIdNumber, accessCode: "1234" },
+  });
   try {
     for (let index = 0; index < 5; index += 1) {
-      const response = await app.inject({ method: "POST", url: "/api/v1/parent/access/verify", remoteAddress: "198.51.100.10" });
+      const response = await request("STUDENT-001");
       assert.equal(response.statusCode, 200);
     }
-    const limited = await app.inject({ method: "POST", url: "/api/v1/parent/access/verify", remoteAddress: "198.51.100.10" });
+    const limited = await request("STUDENT-001");
     assert.equal(limited.statusCode, 429);
     assert.equal(limited.json().code, "RATE_LIMITED");
     assert.ok(Number(limited.headers["retry-after"]) > 0);
+
+    const otherStudent = await request("STUDENT-002");
+    assert.equal(otherStudent.statusCode, 200);
   } finally {
     await app.close();
   }
