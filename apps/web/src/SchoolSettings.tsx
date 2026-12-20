@@ -138,7 +138,7 @@ export default function SchoolSettings({ schoolId, onNotify }: {
     await loadSettings();
   };
 
-  if (loading) return <section className="school-settings-card"><div className="school-settings-loading"><LoaderCircle className="school-settings-spin" size={20}/> Loading school settings…</div></section>;
+  if (loading) return <WorkspaceContentSkeleton />;
   if (!record) return <section className="school-settings-card"><div className="school-settings-error"><strong>School settings unavailable</strong><p>{error}</p><button className="workspace-secondary" onClick={() => void loadSettings()}><RefreshCw size={14}/> Try again</button></div></section>;
 
   return <div className="school-settings-layout">
@@ -177,4 +177,5 @@ export default function SchoolSettings({ schoolId, onNotify }: {
       <section className="school-settings-card"><div className="school-settings-section"><strong>Change history</strong></div><p>Every successful profile update is recorded in the school audit history. The last recorded update was {new Date(record.updated_at).toLocaleString()}.</p></section>
     </aside>
   </div>;
+import { WorkspaceContentSkeleton } from "./Skeleton";
 }
