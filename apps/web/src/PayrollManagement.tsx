@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent } from "react";
-import { Check, LoaderCircle, Plus, RefreshCw, ShieldCheck, Wallet, X } from "lucide-react";
+import { Check, Plus, RefreshCw, ShieldCheck, Wallet, X } from "lucide-react";
 import { supabase } from "./supabase";
 import "./payroll-management.css";
 
