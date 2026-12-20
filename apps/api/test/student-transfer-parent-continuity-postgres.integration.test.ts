@@ -123,6 +123,7 @@ test("transferred source-school parent can activate, restore historical fees/res
       restored jsonb;
       session_hash text := repeat('b',64);
       attempt_key text := repeat('c',64);
+      attempt_number integer;
     begin
       if has_function_privilege('anon','public.verify_parent_access(text,text,text,text)','execute')
         or has_function_privilege('authenticated','public.verify_parent_access(text,text,text,text)','execute')
@@ -164,6 +165,22 @@ test("transferred source-school parent can activate, restore historical fees/res
         or not has_function_privilege('service_role','public.get_parent_portal_session(text)','execute') then
         raise exception 'Parent session function grants are too broad or missing service role';
       end if;
+      -- Five failed attempts from one opaque attempt key must trigger lockout.
+      for attempt_number in 1..5 loop
+        verified := public.verify_parent_access(
+          'P/001/001',repeat('e',64),repeat('f',64),repeat('1',64)
+        );
+      end loop;
+      if coalesce((verified->>'limited')::boolean,false) is not true then
+        raise exception 'Parent sign-in did not enforce the five-attempt lockout: %',verified;
+      end if;
+      if not exists (
+        select 1 from public.parent_portal_attempts
+        where attempt_key=repeat('f',64) and attempts >= 5 and blocked_until > now()
+      ) then
+        raise exception 'Parent lockout state was not persisted';
+      end if;
+
     end
     $test$;
   `;
