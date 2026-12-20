@@ -3,6 +3,7 @@ import { AlertCircle, Download, FileSpreadsheet, LoaderCircle } from "lucide-rea
 import { supabase } from "./supabase";
 import { downloadExcelReport } from "./excel-export";
 import "./school-reports.css";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 
 type SchoolClass = { id: string; name: string; stream: string | null; status: string };
 type Student = { id: string; status: string };
@@ -372,7 +373,7 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
         <button className="workspace-primary" type="submit" disabled={payrollLoading}>{payrollLoading ? "Generating…" : "Generate report"}</button>
       </form>
       {payrollError && <div className="workspace-error"><AlertCircle size={16}/>{payrollError}</div>}
-      {payrollLoading && <div className="workspace-loading"><LoaderCircle size={17}/> Generating payroll report…</div>}
+      {payrollLoading && <WorkspaceContentSkeleton />}
       {payrollLoaded && !payrollLoading && <>
         <div className="school-reports-summary">
           <div><small>Payroll runs</small><strong>{payrollRows.length}</strong></div>
@@ -391,7 +392,7 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
         <button className="workspace-primary" type="submit" disabled={financeLoading}>{financeLoading ? "Generating…" : "Generate report"}</button>
       </form>
       {financeError && <div className="workspace-error"><AlertCircle size={16}/>{financeError}</div>}
-      {financeLoading && <div className="workspace-loading"><LoaderCircle size={17}/> Generating fee collection report…</div>}
+      {financeLoading && <WorkspaceContentSkeleton />}
       {financeLoaded && !financeLoading && <div className="school-reports-attendance-results">
         {financeTotals.length ? <div className="school-reports-summary">{financeTotals.map(total => <div key={total.currency}><small>{total.currency} confirmed collections</small><strong>{total.confirmedAmount.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})}</strong><small>{total.confirmedCount} receipts · {total.reversedCount} reversed ({total.reversedAmount.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})} reversed)</small></div>)}</div> : <div className="workspace-empty"><span><FileSpreadsheet size={20}/></span><strong>No fee payments found</strong><p>No recorded payments were found for the selected date range.</p></div>}
         {financeRows.length > 0 && <div className="workspace-table-wrap"><table className="school-reports-table"><thead><tr><th>DATE</th><th>CURRENCY</th><th>METHOD</th><th>CONFIRMED</th><th>CONFIRMED AMOUNT</th><th>REVERSED</th><th>REVERSED AMOUNT</th></tr></thead><tbody>{financeRows.map((row,index) => <tr key={`${row.payment_date}-${row.currency_code}-${row.payment_method}-${index}`}><td>{dateLabel(row.payment_date)}</td><td>{row.currency_code}</td><td>{row.payment_method.replace("_"," ")}</td><td>{row.confirmed_count}</td><td>{row.confirmed_amount.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})}</td><td>{row.reversed_count}</td><td>{row.reversed_amount.toLocaleString("en-MW",{minimumFractionDigits:2,maximumFractionDigits:2})}</td></tr>)}</tbody></table></div>}
@@ -407,7 +408,7 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
         <button className="workspace-primary" type="submit" disabled={attendanceLoading || !attendanceClassId}>{attendanceLoading ? "Generating…" : "Generate report"}</button>
       </form>
       {attendanceError && <div className="workspace-error"><AlertCircle size={16}/>{attendanceError}</div>}
-      {attendanceLoading && <div className="workspace-loading"><LoaderCircle size={17}/> Generating attendance report…</div>}
+      {attendanceLoading && <WorkspaceContentSkeleton />}
       {attendanceLoaded && !attendanceLoading && <div className="school-reports-attendance-results">
         <div className="school-reports-summary">
           <div><small>Submitted sessions</small><strong>{attendanceRows.length}</strong></div>
