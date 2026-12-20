@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import { AlertCircle, Download, FileSpreadsheet, LoaderCircle } from "lucide-react";
 import { supabase } from "./supabase";
 import { downloadExcelReport } from "./excel-export";
 import "./school-reports.css";
-import { WorkspaceContentSkeleton } from "./Skeleton";
 
 type SchoolClass = { id: string; name: string; stream: string | null; status: string };
 type Student = { id: string; status: string };
