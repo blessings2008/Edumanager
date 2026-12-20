@@ -133,6 +133,6 @@ export function registerRateLimiting(app: FastifyInstance): void {
     }
     if (!subject && typeof params?.studentId === "string") subject = params.studentId;
     if (!subject) return;
-    consume(`subject:${digest(subject)}:${policy.name}`, policy.subjectLimit, reply);
+    if (!consume(`subject:${digest(subject)}:${policy.name}`, policy.subjectLimit, reply)) return;
   });
 }
