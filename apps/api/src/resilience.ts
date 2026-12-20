@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { createClient } from "redis";
 import type { FastifyInstance, FastifyRequest, FastifyReply } from "fastify";
 
 type CircuitState = "closed" | "open" | "half-open";
@@ -42,7 +43,6 @@ class CircuitBreaker {
   }
 }
 
-/** Wrap each external adapter independently so one failing dependency cannot trip unrelated adapters. */
 export function withCircuitBreakers<T extends object>(target: T): T {
   const breakers = new Map<PropertyKey, CircuitBreaker>();
   return new Proxy(target, {
@@ -64,10 +64,14 @@ export function withCircuitBreakers<T extends object>(target: T): T {
 type Bucket = { count: number; resetAt: number };
 type RatePolicy = { name: string; ipLimit: number; subjectLimit: number };
 const RATE_WINDOW_MS = 60_000;
+const REDIS_INCREMENT_SCRIPT = `
+local current = redis.call("INCR", KEYS[1])
+if current == 1 then redis.call("PEXPIRE", KEYS[1], ARGV[1]) end
+local ttl = redis.call("PTTL", KEYS[1])
+return { current, ttl }
+`;
 
 function ratePolicy(method: string, route: string): RatePolicy {
-  // Render may expose a shared proxy address unless its proxy CIDRs are explicitly trusted.
-  // Keep this network guard deliberately high; the per-student limit remains strict.
   if (route.includes("/api/v1/parent/access/verify") || route.includes("/api/v1/parent/access/setup")) return { name: "parent-auth", ipLimit: 10_000, subjectLimit: 5 };
   if (route.includes("/parent/session") && method === "DELETE") return { name: "parent-session", ipLimit: 120, subjectLimit: 10 };
   if (/parent-access-code|parent-access-codes/.test(route)) return { name: "parent-code", ipLimit: 300, subjectLimit: 10 };
@@ -80,40 +84,66 @@ function digest(value: string): string {
   return createHash("sha256").update(value, "utf8").digest("hex").slice(0, 24);
 }
 
-/** In-process fixed-window store; replace with shared storage before running multiple API instances. */
+/** Uses shared Redis counters when REDIS_URL is configured; local buckets remain for isolated tests/dev. */
 export function registerRateLimiting(app: FastifyInstance): void {
   const buckets = new Map<string, Bucket>();
-  let requestsSinceCleanup = 0;
-  let cleanupIterator = buckets.entries();
+  const redisUrl = process.env.REDIS_URL;
+  const redis = redisUrl ? createClient({ url: redisUrl }) : null;
+  let connectPromise: Promise<void> | null = null;
 
-  const consume = (key: string, limit: number, reply: FastifyReply): boolean => {
+  if (redis) {
+    redis.on("error", (error) => app.log.error({ err: error }, "Rate-limit Redis connection error"));
+  }
+
+  const ensureRedis = async (): Promise<void> => {
+    if (!redis || redis.isReady) return;
+    if (!connectPromise) {
+      connectPromise = redis.connect().catch((error: unknown) => {
+        connectPromise = null;
+        throw error;
+      });
+    }
+    await connectPromise;
+  };
+
+  const consume = async (key: string, limit: number, reply: FastifyReply, request: FastifyRequest): Promise<boolean> => {
     const now = Date.now();
-    let bucket = buckets.get(key);
-    if (!bucket || bucket.resetAt <= now) {
-      bucket = { count: 0, resetAt: now + RATE_WINDOW_MS };
-      buckets.set(key, bucket);
-    }
-    bucket.count += 1;
-    const resetInSeconds = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
-    reply.header("RateLimit-Remaining", String(Math.max(0, limit - bucket.count)));
-    reply.header("RateLimit-Reset", String(resetInSeconds));
-    requestsSinceCleanup += 1;
+    let count: number;
+    let resetInSeconds: number;
 
-    // Examine at most 256 entries per sweep. Never scan the whole map on a hot request.
-    if (requestsSinceCleanup >= 256) {
-      for (let index = 0; index < 256; index += 1) {
-        const next = cleanupIterator.next();
-        if (next.done) {
-          cleanupIterator = buckets.entries();
-          break;
-        }
-        const [entry, value] = next.value;
-        if (value.resetAt <= now) buckets.delete(entry);
+    if (redis) {
+      try {
+        await ensureRedis();
+        const result = await redis.eval(REDIS_INCREMENT_SCRIPT, {
+          keys: [`edumanager:rate-limit:${digest(key)}`],
+          arguments: [String(RATE_WINDOW_MS)],
+        }) as [number | string, number | string];
+        count = Number(result[0]);
+        resetInSeconds = Math.max(1, Math.ceil(Number(result[1]) / 1000));
+      } catch (error) {
+        request.log.error({ err: error }, "Shared rate-limit store unavailable");
+        reply.code(503).send({
+          error: "Service Unavailable",
+          message: "Request protection is temporarily unavailable. Please retry shortly.",
+          code: "RATE_LIMIT_STORE_UNAVAILABLE",
+        });
+        return false;
       }
-      requestsSinceCleanup = 0;
+    } else {
+      let bucket = buckets.get(key);
+      if (!bucket || bucket.resetAt <= now) {
+        bucket = { count: 0, resetAt: now + RATE_WINDOW_MS };
+        buckets.set(key, bucket);
+      }
+      bucket.count += 1;
+      count = bucket.count;
+      resetInSeconds = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
     }
 
-    if (bucket.count <= limit) return true;
+    reply.header("RateLimit-Remaining", String(Math.max(0, limit - count)));
+    reply.header("RateLimit-Reset", String(resetInSeconds));
+    if (count <= limit) return true;
+
     reply.header("Retry-After", String(resetInSeconds));
     reply.code(429).send({
       error: "Too Many Requests",
@@ -127,17 +157,14 @@ export function registerRateLimiting(app: FastifyInstance): void {
     const route = request.routeOptions.url ?? request.url.split("?")[0] ?? "/";
     const policy = ratePolicy(request.method, route);
     reply.header("RateLimit-Limit", String(policy.ipLimit));
-    if (!consume(`${request.ip}:${policy.name}`, policy.ipLimit, reply)) return;
+    if (!await consume(`${request.ip}:${policy.name}`, policy.ipLimit, reply, request)) return;
 
-    // Authenticated users receive their own bucket as well as the IP-wide abuse guard.
     const authorization = request.headers.authorization;
-    if (authorization?.startsWith("Bearer ") && !consume(
-      `token:${digest(authorization.slice(7))}:${policy.name}`, policy.subjectLimit, reply,
+    if (authorization?.startsWith("Bearer ") && !await consume(
+      `token:${digest(authorization.slice(7))}:${policy.name}`, policy.subjectLimit, reply, request,
     )) return;
   });
 
-  // Body fields are available after Fastify parses the request. This prevents a
-  // shared school/network IP from becoming the only limiter for parent sign-in.
   app.addHook("preValidation", async (request: FastifyRequest, reply: FastifyReply) => {
     const route = request.routeOptions.url ?? request.url.split("?")[0] ?? "/";
     const policy = ratePolicy(request.method, route);
@@ -150,6 +177,6 @@ export function registerRateLimiting(app: FastifyInstance): void {
     }
     if (!subject && typeof params?.studentId === "string") subject = params.studentId;
     if (!subject) return;
-    if (!consume(`subject:${digest(subject)}:${policy.name}`, policy.subjectLimit, reply)) return;
+    await consume(`subject:${digest(subject)}:${policy.name}`, policy.subjectLimit, reply, request);
   });
 }
