@@ -30,3 +30,14 @@ export function PortalSkeleton() {
     </main>
   );
 }
+
+export function WorkspaceContentSkeleton() {
+  return (
+    <section className="workspace-content-skeleton" role="status" aria-label="Loading school records" aria-busy="true">
+      <div className="content-skeleton-heading"><Block style={{ width: 120, height: 10 }} /><Block style={{ width: 260, height: 28 }} /><Block style={{ width: 360, maxWidth: "85%", height: 12 }} /></div>
+      <div className="content-skeleton-metrics">{Array.from({ length: 4 }, (_, i) => <div className="skeleton-card" key={i}><Block style={{ width: "55%", height: 11 }} /><Block style={{ width: "68%", height: 26 }} /><Block style={{ width: "82%", height: 9 }} /></div>)}</div>
+      <div className="skeleton-card content-skeleton-table"><div className="content-skeleton-table-head"><Block style={{ width: 170, height: 16 }} /><Block style={{ width: 100, height: 30 }} /></div>{Array.from({ length: 7 }, (_, i) => <div className="content-skeleton-row" key={i}><Block style={{ width: "22%", height: 13 }} /><Block style={{ width: "34%", height: 13 }} /><Block style={{ width: "18%", height: 13 }} /><Block style={{ width: "12%", height: 13 }} /></div>)}</div>
+      <span className="skeleton-sr">Loading school records…</span>
+    </section>
+  );
+}
