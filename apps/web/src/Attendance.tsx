@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceContentSkeleton } from "./Skeleton";
-import { BellRing, CalendarDays, CheckCheck, ClipboardCheck, FileBarChart, LoaderCircle, RefreshCw, Save, Users, UserCheck, Download } from "lucide-react";
+import { BellRing, CalendarDays, CheckCheck, ClipboardCheck, FileBarChart, RefreshCw, Save, Users, UserCheck, Download } from "lucide-react";
 import { supabase } from "./supabase";
 import {
   cacheAttendanceRegister, getPendingAttendanceSyncs, queueAttendanceSync,
