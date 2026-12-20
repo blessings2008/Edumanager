@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent } from "react";
 import { Check, LoaderCircle, Plus, RefreshCw, ShieldCheck, Wallet, X } from "lucide-react";
 import { supabase } from "./supabase";
 import "./payroll-management.css";
-import { WorkspaceContentSkeleton } from "./Skeleton";
 
 type Staff = { membership_id:string; full_name:string; employee_number:string|null; job_title:string|null; employment_status:string; monthly_basic_salary:number|null; compensation_effective_from:string|null };
 type PayItem = { id:string; item_name:string; item_type:string; amount:number; effective_from:string; effective_to:string|null; is_active:boolean };
