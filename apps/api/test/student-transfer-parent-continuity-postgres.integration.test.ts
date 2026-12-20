@@ -176,7 +176,7 @@ test("transferred source-school parent can activate, restore historical fees/res
       end if;
       if not exists (
         select 1 from public.parent_portal_attempts
-        where attempt_key=repeat('f',64) and attempts >= 5 and blocked_until > now()
+        where public.parent_portal_attempts.attempt_key=repeat('f',64) and public.parent_portal_attempts.attempts >= 5 and public.parent_portal_attempts.blocked_until > now()
       ) then
         raise exception 'Parent lockout state was not persisted';
       end if;
