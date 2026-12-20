@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent } from "react";
 import { AlertCircle, CheckCircle2, CircleDollarSign, Download, FilePlus2, RefreshCw, ReceiptText, Wallet } from "lucide-react";
 import { downloadExcelReport } from "./excel-export";
@@ -621,5 +622,4 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
       </form>
     </section>}
   </div>;
-import { WorkspaceContentSkeleton } from "./Skeleton";
 }
