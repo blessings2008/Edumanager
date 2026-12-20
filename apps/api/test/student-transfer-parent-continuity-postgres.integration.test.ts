@@ -91,12 +91,37 @@ test("transferred source-school parent can activate, restore historical fees/res
       destination_class_id uuid,destination_academic_year_id uuid,destination_student_id uuid,
       handed_over_at timestamptz,academic_history_snapshot jsonb,guardian_snapshot jsonb
     );
+    insert into public.student_transfer_requests(
+      id,student_id,source_school_id,destination_school_id,transfer_code,status,
+      requested_by,accepted_by,created_at,expires_at,accepted_at,
+      destination_student_id,handed_over_at,academic_history_snapshot,guardian_snapshot
+    ) values (
+      '90000000-0000-4000-8000-000000000001',
+      '30000000-0000-4000-8000-000000000001',
+      '20000000-0000-4000-8000-000000000001',
+      '20000000-0000-4000-8000-000000000002',
+      'TR-READ-001','completed',
+      '10000000-0000-4000-8000-000000000001',
+      '10000000-0000-4000-8000-000000000002',
+      now(),now()+interval '14 days',now(),
+      '31000000-0000-4000-8000-000000000001',now(),
+      '{"assessments":[],"attendance":[],"enrolments":[],"sourceSchool":"Original School"}'::jsonb,
+      '[]'::jsonb
+    );
 
     insert into public.schools(id,name,status,currency_code) values
       ('20000000-0000-4000-8000-000000000001','Original School','active','MWK'),
       ('20000000-0000-4000-8000-000000000002','Receiving School','active','MWK');
+    insert into public.users values
+      ('10000000-0000-4000-8000-000000000001','11000000-0000-4000-8000-000000000001','active'),
+      ('10000000-0000-4000-8000-000000000002','11000000-0000-4000-8000-000000000002','active');
+    insert into public.school_memberships values
+      ('10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','active','school_owner'),
+      ('10000000-0000-4000-8000-000000000002','20000000-0000-4000-8000-000000000002','active','school_admin');
     insert into public.students values
       ('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','P/001/001','Amina',null,'Learner','transferred');
+    insert into public.students values
+      ('31000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000002','P/002/001','Bina',null,'Learner','active');
     insert into public.guardians values
       ('40000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','Guardian One');
     insert into public.student_guardians values
@@ -122,6 +147,7 @@ test("transferred source-school parent can activate, restore historical fees/res
 
     do $test$
     declare
+      handover jsonb;
       activated boolean;
       verified jsonb;
       restored jsonb;
@@ -129,6 +155,23 @@ test("transferred source-school parent can activate, restore historical fees/res
       attempt_key text := repeat('c',64);
       attempt_number integer;
     begin
+      -- The handover reader is destination-tenant-only, even though the source
+      -- school retains its own historic student and finance records.
+      perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000002',true);
+      handover := public.get_student_transfer_handover('TR-READ-001');
+      if handover#>>'{destinationStudentIdNumber}' <> 'P/002/001'
+        or handover->>'financialRecordsTransferred' <> 'false' then
+        raise exception 'Destination handover reader returned incorrect tenant or finance details: %',handover;
+      end if;
+      perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000001',true);
+      begin
+        perform public.get_student_transfer_handover('TR-READ-001');
+        raise exception 'Source-school administrator unexpectedly read destination handover';
+      exception when others then
+        if sqlerrm <> 'You are not authorised to view these transferred records' then raise; end if;
+      end;
+      perform set_config('request.jwt.claim.sub','',true);
+
       if has_function_privilege('anon','public.verify_parent_access(text,text,text,text)','execute')
         or has_function_privilege('authenticated','public.verify_parent_access(text,text,text,text)','execute')
         or not has_function_privilege('service_role','public.verify_parent_access(text,text,text,text)','execute') then
