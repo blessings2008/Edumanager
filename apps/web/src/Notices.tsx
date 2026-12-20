@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent } from "react";
 import {
   Megaphone, Plus, Search, Pin, CalendarDays, Users, X, Archive, Send,
@@ -323,7 +324,6 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
       </section>
     </div>}
   </section>;
-import { WorkspaceContentSkeleton } from "./Skeleton";
 }
 
 export default Notices;
