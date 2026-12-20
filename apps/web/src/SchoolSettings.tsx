@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent } from "react";
 import { Building2, LoaderCircle, RefreshCw, Save, ShieldCheck } from "lucide-react";
 import { supabase } from "./supabase";
@@ -177,5 +178,4 @@ export default function SchoolSettings({ schoolId, onNotify }: {
       <section className="school-settings-card"><div className="school-settings-section"><strong>Change history</strong></div><p>Every successful profile update is recorded in the school audit history. The last recorded update was {new Date(record.updated_at).toLocaleString()}.</p></section>
     </aside>
   </div>;
-import { WorkspaceContentSkeleton } from "./Skeleton";
 }
