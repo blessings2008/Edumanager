@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent } from "react";
 import { BookOpen, Plus, Pencil, RefreshCw, LoaderCircle, Link2, X, Trash2, Save } from "lucide-react";
 import { supabase } from "./supabase";
@@ -129,5 +130,4 @@ export default function AcademicSubjects({ schoolId, years, classes, canWrite, o
     </div>
     {formOpen&&<div className="workspace-modal-backdrop" role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget&&!saving)setFormOpen(false);}}><section className="workspace-modal academic-subject-modal" role="dialog" aria-modal="true" aria-labelledby="subject-modal-title"><div className="workspace-modal-heading"><div><span className="workspace-eyebrow">ACADEMIC SETUP</span><h2 id="subject-modal-title">{editingId?"Edit subject":"Add school subject"}</h2></div><button onClick={()=>setFormOpen(false)} aria-label="Close" disabled={saving}><X size={18}/></button></div><form onSubmit={saveSubject}><label>Subject code<input required minLength={2} maxLength={20} value={draft.code} onChange={(event)=>setDraft({...draft,code:event.target.value.toUpperCase()})} placeholder="e.g. ENG"/></label><label>Subject name<input required minLength={2} maxLength={100} value={draft.name} onChange={(event)=>setDraft({...draft,name:event.target.value})} placeholder="e.g. English Language"/></label><label>Description<textarea maxLength={500} rows={3} value={draft.description} onChange={(event)=>setDraft({...draft,description:event.target.value})} placeholder="Optional subject description"/></label><label>Status<select value={draft.status} onChange={(event)=>setDraft({...draft,status:event.target.value as SubjectDraft["status"]})}><option value="active">Active</option><option value="archived">Archived</option></select></label>{error&&<div className="workspace-form-error">{error}</div>}<div className="workspace-modal-actions"><button type="button" className="workspace-secondary" onClick={()=>setFormOpen(false)} disabled={saving}>Cancel</button><button type="submit" className="workspace-primary" disabled={saving}>{saving?<LoaderCircle className="academic-subjects-spin" size={15}/>:<Save size={15}/>} Save subject</button></div></form></section></div>}
   </>;
-import { WorkspaceContentSkeleton } from "./Skeleton";
 }
