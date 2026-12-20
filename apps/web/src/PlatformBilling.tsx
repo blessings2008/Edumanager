@@ -10,6 +10,7 @@ import {
 import type { BillingCycle, BracketId, PlanCode, SetupStep } from "./billingCatalogue";
 import { malawiDateTime, malawiDayBoundary } from "./billingDates";
 import "./platform-billing.css";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 
 /*
  * Platform billing = what schools pay Tambala Technologies for using EduManager.
@@ -152,7 +153,7 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
     } finally { setSaving(false); }
   }, []);
 
-  if (loading) return <section className="workspace-card platform-billing-state"><span className="workspace-eyebrow">SUBSCRIPTION</span><p>Loading subscription information…</p></section>;
+  if (loading) return <WorkspaceContentSkeleton />;
 
   if (mode === "school") return <SchoolSubscriptionView data={schoolData} error={error} onRefresh={() => setRefreshKey((v) => v + 1)} />;
 
