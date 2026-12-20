@@ -6,6 +6,7 @@ import { supabase } from "./supabase";
 import "./auth.css";
 import SchoolWorkspace from "./SchoolWorkspace";
 import { getAuthCallbackMode } from "./authCallback";
+import { WorkspaceSkeleton } from "./Skeleton";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
@@ -202,7 +203,7 @@ export default function AuthApp() {
     }
   }
 
-  if (!sessionReady) return <div className="auth-loading">Preparing your secure workspace…</div>;
+  if (!sessionReady) return <WorkspaceSkeleton />;
 
   if (credentialMode === "confirmation") {
     const confirmedByCallback = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("type") === "signup"
