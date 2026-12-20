@@ -132,7 +132,7 @@ begin
     and s.school_id = request_row.source_school_id
   for update;
 
-  if source_student.id is null or source_student.status not in ('active','transferred') then
+  if source_student.id is null or source_student.status <> 'active' then
     raise exception 'The source student record is not available for transfer';
   end if;
 
