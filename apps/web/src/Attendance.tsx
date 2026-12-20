@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import { BellRing, CalendarDays, CheckCheck, ClipboardCheck, FileBarChart, LoaderCircle, RefreshCw, Save, Users, UserCheck, Download } from "lucide-react";
 import { supabase } from "./supabase";
 import {
@@ -555,5 +556,4 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       </table></div>
     </>}
   </section>;
-import { WorkspaceContentSkeleton } from "./Skeleton";
 }
