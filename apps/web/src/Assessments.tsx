@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent } from "react";
-import { ClipboardList, Plus, ArrowLeft, LoaderCircle, RefreshCw, BookOpen, Users, Save, Send, LockKeyhole, RotateCcw, ShieldCheck, X, Pencil, Trash2, Download } from "lucide-react";
+import { ClipboardList, Plus, ArrowLeft, RefreshCw, BookOpen, Users, Save, Send, LockKeyhole, RotateCcw, ShieldCheck, X, Pencil, Trash2, Download } from "lucide-react";
 import { supabase } from "./supabase";
 import "./assessments.css";
 import { downloadExcelReport } from "./excel-export";
