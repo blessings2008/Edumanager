@@ -177,7 +177,7 @@ test("accepted transfer creates a destination student, carries academic history,
         );
         raise exception 'Source-school administrator unexpectedly completed destination handover';
       exception when others then
-        if sqlerrm = 'Source-school administrator unexpectedly completed destination handover' then raise; end if;
+        if sqlerrm <> 'Only an authorised destination school administrator can complete this handover' then raise; end if;
       end;
 
       perform set_config('request.jwt.claim.sub','11000000-0000-4000-8000-000000000002',true);
@@ -216,7 +216,7 @@ test("accepted transfer creates a destination student, carries academic history,
         );
         raise exception 'Student was handed over to a second destination';
       exception when others then
-        if sqlerrm = 'Student was handed over to a second destination' then raise; end if;
+        if sqlerrm <> 'The source student record is not available for transfer' then raise; end if;
       end;
       if (select count(*) from public.students where school_id='20000000-0000-4000-8000-000000000003') <> 0 then
         raise exception 'Second destination student was unexpectedly created';
