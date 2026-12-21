@@ -92,7 +92,7 @@ RESET ROLE;
   const lifecycle = runPsql(`
 SET ROLE service_role;
 DO $lifecycle$
-DECLARE created jsonb; ticket_id uuid; note_id uuid; listed jsonb; changed boolean;
+DECLARE created jsonb; v_ticket_id uuid; note_id uuid; listed jsonb; changed boolean;
 BEGIN
   created := public.platform_admin_create_support_ticket(
     '20000000-0000-4000-8000-000000000001',
@@ -100,7 +100,7 @@ BEGIN
     'Jane Admin','jane@example.invalid','technical','high',
     'Attendance register is blank','Teachers cannot see students in the attendance register.'
   );
-  ticket_id := (created->>'id')::uuid;
+  v_ticket_id := (created->>'id')::uuid;
   listed := public.platform_admin_list_support_tickets(
     '20000000-0000-4000-8000-000000000001', 'Attendance', 'new', 'high', 50, 0
   );
@@ -108,20 +108,20 @@ BEGIN
     RAISE EXCEPTION 'Created ticket was not returned by the Founder queue';
   END IF;
   note_id := public.platform_admin_add_support_note(
-    '20000000-0000-4000-8000-000000000001', ticket_id, 'Checked logs; issue reproduced.'
+    '20000000-0000-4000-8000-000000000001', v_ticket_id, 'Checked logs; issue reproduced.'
   );
   changed := public.platform_admin_update_support_ticket(
     '20000000-0000-4000-8000-000000000001', ticket_id, 'resolved', 'normal',
     'Founder', 'Attendance list now loads after the fix.', 'Retested with school admin.'
   );
   IF NOT changed OR note_id IS NULL THEN RAISE EXCEPTION 'Ticket lifecycle action failed'; END IF;
-  IF (SELECT status FROM public.platform_support_tickets WHERE id=ticket_id) <> 'resolved' THEN
+  IF (SELECT status FROM public.platform_support_tickets WHERE id=v_ticket_id) <> 'resolved' THEN
     RAISE EXCEPTION 'Ticket status was not persisted';
   END IF;
-  IF (SELECT count(*) FROM public.platform_support_notes WHERE ticket_id=ticket_id AND visibility='internal') <> 1 THEN
+  IF (SELECT count(*) FROM public.platform_support_notes WHERE platform_support_notes.ticket_id=v_ticket_id AND visibility='internal') <> 1 THEN
     RAISE EXCEPTION 'Internal note was not persisted';
   END IF;
-  IF (SELECT count(*) FROM public.audit_events WHERE entity_id=ticket_id) <> 3 THEN
+  IF (SELECT count(*) FROM public.audit_events WHERE entity_id=v_ticket_id) <> 3 THEN
     RAISE EXCEPTION 'Expected create, update and note audit events';
   END IF;
 END
