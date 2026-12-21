@@ -111,7 +111,7 @@ BEGIN
     '20000000-0000-4000-8000-000000000001', v_ticket_id, 'Checked logs; issue reproduced.'
   );
   changed := public.platform_admin_update_support_ticket(
-    '20000000-0000-4000-8000-000000000001', ticket_id, 'resolved', 'normal',
+    '20000000-0000-4000-8000-000000000001', v_ticket_id, 'resolved', 'normal',
     'Founder', 'Attendance list now loads after the fix.', 'Retested with school admin.'
   );
   IF NOT changed OR note_id IS NULL THEN RAISE EXCEPTION 'Ticket lifecycle action failed'; END IF;
