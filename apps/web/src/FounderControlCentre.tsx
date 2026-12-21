@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import type { SchoolMembership } from "./SchoolWorkspace";
-import { Activity, Building2, CreditCard, LayoutDashboard, LogOut, RefreshCw, ShieldCheck, Users, Server, ChevronRight } from "lucide-react";
+import { Activity, Building2, LayoutDashboard, LogOut, RefreshCw, ShieldCheck, Users, Server, ChevronRight } from "lucide-react";
 import PlatformBilling from "./PlatformBilling";
 import "./founder-control-centre.css";
 
