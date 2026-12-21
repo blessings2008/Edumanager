@@ -94,6 +94,32 @@ VALUES ('50000000-0000-4000-8000-000000000001','student.updated','student','6000
 `);
   runPsql(migration);
 
+  const permissions = runPsql(`
+SELECT
+  has_function_privilege('anon','public.platform_admin_control_centre_overview(uuid)','EXECUTE')::text || ':' ||
+  has_function_privilege('authenticated','public.platform_admin_control_centre_overview(uuid)','EXECUTE')::text || ':' ||
+  has_function_privilege('service_role','public.platform_admin_control_centre_overview(uuid)','EXECUTE')::text || ':' ||
+  has_function_privilege('anon','public.platform_admin_list_users(uuid,text,integer,integer)','EXECUTE')::text || ':' ||
+  has_function_privilege('authenticated','public.platform_admin_list_audit_events(uuid,text,uuid,integer,integer)','EXECUTE')::text;
+`);
+  assert.equal(permissions, "false:false:true:false:false");
+
+  const deniedFounder = runPsql(`
+SET ROLE service_role;
+DO $security$
+BEGIN
+  BEGIN
+    PERFORM public.platform_admin_control_centre_overview('20000000-0000-4000-8000-000000000099');
+    RAISE EXCEPTION 'Expected non-Founder access to be rejected';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'Founder access required' THEN RAISE; END IF;
+  END;
+END
+$security$;
+RESET ROLE;
+`);
+  assert.equal(deniedFounder, "");
+
   const result = runPsql(`
 SET ROLE service_role;
 SELECT (public.platform_admin_control_centre_overview('20000000-0000-4000-8000-000000000001')->>'subscriptionsActive')
