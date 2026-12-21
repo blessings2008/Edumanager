@@ -49,6 +49,9 @@ export type PlatformSubscriptionPaymentConfirmer = (input: {
   currency: string; paymentReference: string; receivedAt: string; reason: string;
 }) => Promise<unknown>;
 export type PlatformSubscriptionInvoicesReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
+export type PlatformControlCentreOverviewReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
+export type PlatformUserDirectoryReader = (input: { actorAuthUserId: string; search?: string; limit: number; offset: number }) => Promise<unknown>;
+export type PlatformAuditEventsReader = (input: { actorAuthUserId: string; search?: string; schoolId?: string; limit: number; offset: number }) => Promise<unknown>;
 export type SchoolEntitlementChecker = (input: { accessToken: string; schoolId: string; entitlementKey: string }) => Promise<unknown>;
 
 export interface ApiDependencies {
@@ -87,6 +90,9 @@ export interface ApiDependencies {
   issuePlatformSubscriptionInvoice?: PlatformSubscriptionInvoiceIssuer;
   confirmPlatformSubscriptionPayment?: PlatformSubscriptionPaymentConfirmer;
   listPlatformSubscriptionInvoices?: PlatformSubscriptionInvoicesReader;
+  readPlatformControlCentreOverview?: PlatformControlCentreOverviewReader;
+  listPlatformUsers?: PlatformUserDirectoryReader;
+  listPlatformAuditEvents?: PlatformAuditEventsReader;
   checkSchoolEntitlement?: SchoolEntitlementChecker;
   enforceSchoolEntitlements?: boolean;
 }
@@ -480,6 +486,68 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       request.log.error({ err: error }, "Platform subscription overview lookup failed");
       const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
       return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Platform billing is temporarily unavailable." });
+    }
+  });
+
+  app.get("/api/v1/platform/control-centre/overview", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    const reader = protectedDependencies.readPlatformControlCentreOverview;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform overview is not configured." });
+    try {
+      return { data: await reader({ actorAuthUserId: principal.authUserId }) };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform Control Centre overview lookup failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Platform overview is temporarily unavailable." });
+    }
+  });
+
+  app.get("/api/v1/platform/users", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    const query = request.query as { search?: unknown; limit?: unknown; offset?: unknown };
+    const limit = query.limit === undefined ? 50 : Number(query.limit);
+    const offset = query.offset === undefined ? 0 : Number(query.offset);
+    if ((query.search !== undefined && (typeof query.search !== "string" || query.search.length > 100))
+      || !Number.isInteger(limit) || limit < 1 || limit > 100
+      || !Number.isInteger(offset) || offset < 0 || offset > 10000) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a search of at most 100 characters, a limit from 1 to 100 and a valid offset." });
+    }
+    const reader = protectedDependencies.listPlatformUsers;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform user directory is not configured." });
+    try {
+      return { data: await reader({ actorAuthUserId: principal.authUserId, ...(typeof query.search === "string" && query.search.trim() ? { search: query.search.trim() } : {}), limit, offset }) };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform user directory lookup failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Platform user directory is temporarily unavailable." });
+    }
+  });
+
+  app.get("/api/v1/platform/audit-events", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    const query = request.query as { search?: unknown; schoolId?: unknown; limit?: unknown; offset?: unknown };
+    const limit = query.limit === undefined ? 50 : Number(query.limit);
+    const offset = query.offset === undefined ? 0 : Number(query.offset);
+    if ((query.search !== undefined && (typeof query.search !== "string" || query.search.length > 100))
+      || (query.schoolId !== undefined && (typeof query.schoolId !== "string" || !platformUuid.test(query.schoolId)))
+      || !Number.isInteger(limit) || limit < 1 || limit > 100
+      || !Number.isInteger(offset) || offset < 0 || offset > 10000) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid optional school ID, search, limit and offset." });
+    }
+    const reader = protectedDependencies.listPlatformAuditEvents;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform audit explorer is not configured." });
+    try {
+      return { data: await reader({ actorAuthUserId: principal.authUserId, ...(typeof query.search === "string" && query.search.trim() ? { search: query.search.trim() } : {}), ...(typeof query.schoolId === "string" ? { schoolId: query.schoolId } : {}), limit, offset }) };
+    } catch (error) {
+      request.log.error({ err: error }, "Platform audit event lookup failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Platform audit events are temporarily unavailable." });
     }
   });
 
