@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import type { SchoolMembership } from "./SchoolWorkspace";
-import { Activity, Building2, CreditCard, LayoutDashboard, LogOut, RefreshCw, ShieldCheck, Users, Server, ChevronRight } from "lucide-react";
+import { Activity, Building2, LayoutDashboard, LogOut, RefreshCw, ShieldCheck, Users, Server, ChevronRight } from "lucide-react";
 import PlatformBilling from "./PlatformBilling";
 import "./founder-control-centre.css";
 
@@ -12,6 +12,8 @@ type Health = { status: string; service: string; timestamp: string };
 type Overview = { schoolsTotal: number; schoolsActive: number; usersTotal: number; usersActive: number; membershipsActive: number; studentsTotal: number; subscriptionsActive: number; subscriptionsTrialing: number; auditEventsLast30Days: number };
 type PlatformUser = { userId: string; fullName: string | null; email: string; status: string; createdAt: string; memberships: Array<{ schoolId: string; schoolName: string; role: string; status: string }> };
 type PlatformAuditEvent = { id: string; schoolId: string | null; schoolName: string | null; actorUserId: string | null; actorName: string | null; actorEmail: string | null; action: string; entityType: string; entityId: string | null; createdAt: string };
+type PlatformSchool = { schoolId: string; schoolName: string; schoolNumber: string | null; schoolStatus: string; subscription: { id: string; status: string; periodStart: string | null; periodEnd: string | null; planName: string; planCode: string; currency: string; amount: number | null; billingInterval: string } | null };
+type PlatformInvoice = { id: string; invoiceNumber: string; schoolId: string; schoolName: string; status: string; currency: string; total: number; paidTotal: number; outstanding: number; dueAt: string | null; issuedAt: string | null };
 
 export default function FounderControlCentre({ session, schools, onSignOut, signingOut }: {
   session: Session; schools: SchoolMembership[]; onSignOut: () => void; signingOut: boolean;
@@ -33,6 +35,12 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
   const [health, setHealth] = useState<Health | null>(null);
   const [healthError, setHealthError] = useState("");
   const [checkingHealth, setCheckingHealth] = useState(false);
+  const [platformSchools, setPlatformSchools] = useState<PlatformSchool[]>([]);
+  const [platformInvoices, setPlatformInvoices] = useState<PlatformInvoice[]>([]);
+  const [operationsError, setOperationsError] = useState("");
+  const [schoolsLoadError, setSchoolsLoadError] = useState("");
+  const [invoicesLoadError, setInvoicesLoadError] = useState("");
+  const [operationsLoading, setOperationsLoading] = useState(true);
 
   function openSchoolWorkspace() {
     if (!selectedSchoolId) return;
@@ -98,7 +106,59 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
     }
   }
 
-  useEffect(() => { void checkHealth(); void loadOverview(); }, []);
+  async function loadOperations() {
+    setOperationsLoading(true);
+    setOperationsError("");
+    setSchoolsLoadError("");
+    setInvoicesLoadError("");
+    try {
+      // Load each operational source independently so one endpoint failure does not
+      // hide valid data from the other. Failed sources are cleared to avoid stale signals.
+      const [schoolsResult, invoicesResult] = await Promise.allSettled([
+        platformGet<PlatformSchool[]>("/api/v1/platform/subscriptions"),
+        platformGet<PlatformInvoice[]>("/api/v1/platform/subscription-invoices"),
+      ]);
+      const errors: string[] = [];
+      if (schoolsResult.status === "fulfilled") {
+        setPlatformSchools(Array.isArray(schoolsResult.value) ? schoolsResult.value : []);
+      } else {
+        setPlatformSchools([]);
+        const message = "School subscription data unavailable.";
+        setSchoolsLoadError(message);
+        errors.push(message);
+      }
+      if (invoicesResult.status === "fulfilled") {
+        setPlatformInvoices(Array.isArray(invoicesResult.value) ? invoicesResult.value : []);
+      } else {
+        setPlatformInvoices([]);
+        const message = "Platform invoice data unavailable.";
+        setInvoicesLoadError(message);
+        errors.push(message);
+      }
+      setOperationsError(errors.join(" "));
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Unable to load operational data.";
+      setOperationsError(message);
+      setSchoolsLoadError(message);
+      setInvoicesLoadError(message);
+    } finally {
+      setOperationsLoading(false);
+    }
+  }
+
+  useEffect(() => { void checkHealth(); void loadOverview(); void loadOperations(); void loadAudit("", 0, false); }, []);
+
+  const outstandingInvoices = platformInvoices.filter(invoice => ["issued", "partially_paid", "overdue"].includes(invoice.status) && invoice.outstanding > 0);
+  const overdueInvoices = platformInvoices.filter(invoice => ["issued", "partially_paid", "overdue"].includes(invoice.status) && invoice.outstanding > 0 && !!invoice.dueAt && new Date(invoice.dueAt).getTime() < Date.now());
+  const formatInvoiceBalance = (invoice: PlatformInvoice) => `${invoice.currency || "Unknown currency"} ${invoice.outstanding.toLocaleString()}`;
+  const outstandingByCurrency = outstandingInvoices.reduce<Record<string, number>>((totals, invoice) => {
+    const currency = invoice.currency || "Unknown currency";
+    totals[currency] = (totals[currency] ?? 0) + invoice.outstanding;
+    return totals;
+  }, {});
+  const outstandingSummary = operationsLoading ? "Loading invoice exposure" : Object.entries(outstandingByCurrency)
+    .map(([currency, amount]) => `${currency} ${amount.toLocaleString()}`)
+    .join(" · ") || "No outstanding balance";
 
   const nav = [
     { id: "overview" as const, label: "Overview", icon: LayoutDashboard },
@@ -126,26 +186,55 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
       <header className="founder-topbar"><div><span>EDUMANAGER / PLATFORM</span><h1>{nav.find(item => item.id === section)?.label}</h1></div><div className="founder-top-actions">{schools.length > 0 && <><select aria-label="Choose a school workspace" value={selectedSchoolId} onChange={event => setSelectedSchoolId(event.target.value)}>{schools.map(school => <option key={school.id} value={school.id}>{school.name} · {school.role.replaceAll("_"," ")}</option>)}</select><button onClick={openSchoolWorkspace} disabled={!selectedSchoolId}>Open school workspace <ChevronRight size={15}/></button></>}<span className="founder-session"><i/> Secure Founder session</span><button onClick={() => void checkHealth()} disabled={checkingHealth}><RefreshCw size={15}/> Refresh health</button></div></header>
       <div className="founder-content">
         {section === "overview" && <>
-          <section className="founder-welcome"><div><span className="founder-eyebrow">PLATFORM-WIDE OVERSIGHT</span><h2>Welcome to your Control Centre.</h2><p>Manage EduManager platform-wide while keeping your Founder identity out of ordinary school staff listings.</p></div><div className="founder-welcome-icon"><ShieldCheck size={30}/></div></section>
-          <div className="founder-metric-grid">
-            {overviewError && <p className="founder-data-error">{overviewError}</p>}
-            {overview ? <>
-              <article><span>Schools</span><strong>{overview.schoolsTotal}</strong><small>{overview.schoolsActive} active</small></article>
-              <article><span>Platform users</span><strong>{overview.usersTotal}</strong><small>{overview.usersActive} active</small></article>
-              <article><span>Students</span><strong>{overview.studentsTotal.toLocaleString()}</strong><small>Across all schools</small></article>
-              <article><span>Subscriptions</span><strong>{overview.subscriptionsActive}</strong><small>{overview.subscriptionsTrialing} on trial</small></article>
-              <article><span>Active memberships</span><strong>{overview.membershipsActive}</strong><small>School access records</small></article>
-              <article><span>Audit events</span><strong>{overview.auditEventsLast30Days}</strong><small>Last 30 days</small></article>
-            </> : !overviewError && <div className="founder-metric-loading">Loading platform totals…</div>}
+          <section className="founder-command-heading">
+            <div><span className="founder-eyebrow">FOUNDER OPERATIONS</span><h2>Platform command centre</h2><p>A live operational picture of schools, subscriptions, billing exposure and recent platform activity.</p></div>
+            <button type="button" onClick={() => { void loadOverview(); void loadOperations(); void loadAudit("", 0, false); void checkHealth(); }}><RefreshCw size={15}/> Refresh all data</button>
+          </section>
+          {(overviewError || operationsError) && <p className="founder-data-error" role="alert">{[overviewError, operationsError].filter(Boolean).join(" · ")}</p>}
+          <div className="founder-command-status">
+            <div><span className={health ? "is-up" : checkingHealth ? "is-wait" : "is-down"}/><span><strong>API</strong><small>{health ? "Responding" : healthError || "Checking"}</small></span></div>
+            <div><span className={operationsLoading ? "is-wait" : operationsError ? "is-down" : "is-up"}/><span><strong>Billing data</strong><small>{operationsLoading ? "Refreshing" : operationsError ? "Partially unavailable" : "Connected"}</small></span></div>
+            <div><span className="is-neutral"/><span><strong>Database / Redis telemetry</strong><small>Not yet exposed to Founder dashboard</small></span></div>
+            <div className="founder-command-updated"><small>Last API check</small><strong>{health?.timestamp ? new Date(health.timestamp).toLocaleTimeString() : "Not checked"}</strong></div>
           </div>
-          <div className="founder-principle-grid">
-            <article><Building2/><strong>Schools stay independent</strong><p>Each school retains its own administrators, staff, permissions and records.</p></article>
-            <article><Users/><strong>Founder stays outside rosters</strong><p>Your account is not added to school staff or ordinary membership lists.</p></article>
-            <article><CreditCard/><strong>Central billing control</strong><p>Review school subscriptions, plans, invoices and trial status centrally.</p></article>
+          <div className="founder-command-metrics">
+            <article><span>Registered schools</span><strong>{overview ? overview.schoolsTotal : "—"}</strong><small>{overview ? overview.schoolsActive + " active" : "Loading platform totals"}</small></article>
+            <article><span>Students on platform</span><strong>{overview ? overview.studentsTotal.toLocaleString() : "—"}</strong><small>Across all registered schools</small></article>
+            <article><span>Current subscriptions</span><strong>{overview ? overview.subscriptionsActive : "—"}</strong><small>{overview ? `${Math.max(0, overview.subscriptionsActive - overview.subscriptionsTrialing)} active · ${overview.subscriptionsTrialing} trialing` : "Loading platform totals"}</small></article>
+            <article><span>Outstanding platform invoices</span><strong>{operationsLoading || invoicesLoadError ? "—" : outstandingInvoices.length}</strong><small>{invoicesLoadError || outstandingSummary}</small></article>
+            <article><span>Platform users</span><strong>{overview ? overview.usersTotal : "—"}</strong><small>{overview ? overview.usersActive + " active accounts" : "Loading platform totals"}</small></article>
+            <article><span>Audit events · 30 days</span><strong>{overview ? overview.auditEventsLast30Days.toLocaleString() : "—"}</strong><small>Traceable platform activity</small></article>
           </div>
-          <section className="founder-section-heading"><div><span className="founder-eyebrow">LIVE PLATFORM DATA</span><h2>Schools & subscriptions</h2><p>Subscription records and school coverage from the platform billing service.</p></div><button onClick={() => setSection("schools")}>Open school administration <ChevronRight size={15}/></button></section>
-          <PlatformBilling accessToken={session.access_token} mode="platform"/>
-        </>}
+          <div className="founder-command-columns">
+            <section className="founder-command-panel">
+              <div className="founder-command-panel-head"><div><span className="founder-eyebrow">ACTION QUEUE</span><h3>Needs your attention</h3></div><span>{invoicesLoadError || schoolsLoadError ? "Partial · " : ""}{(() => { const overdue = overdueInvoices.length; const noPlan = platformSchools.filter(s => !s.subscription).length; const atRisk = platformSchools.filter(s => ["past_due","grace","suspended","expired"].includes(s.subscription?.status || "")).length; return overdue + noPlan + atRisk; })()} signals</span></div>
+              {operationsLoading ? <p className="founder-empty">Loading billing and school signals…</p> : <>
+                {invoicesLoadError && <p className="founder-data-error">{invoicesLoadError} Invoice alerts are unavailable.</p>}
+                {schoolsLoadError && <p className="founder-data-error">{schoolsLoadError} Subscription alerts are unavailable.</p>}
+                {overdueInvoices.slice(0,4).map(invoice => <div className="founder-action-row" key={invoice.id}><span className="founder-action-mark is-danger">!</span><div><strong>Overdue invoice · {invoice.invoiceNumber}</strong><small>{invoice.schoolName} · {formatInvoiceBalance(invoice)} outstanding</small></div><button onClick={() => setSection("schools")}>Review</button></div>)}
+                {platformSchools.filter(s => !s.subscription).slice(0,4).map(school => <div className="founder-action-row" key={school.schoolId}><span className="founder-action-mark is-warning">•</span><div><strong>No platform subscription</strong><small>{school.schoolName} · {school.schoolStatus}</small></div><button onClick={() => setSection("schools")}>Review</button></div>)}
+                {platformSchools.filter(s => ["past_due","grace","suspended","expired"].includes(s.subscription?.status || "")).slice(0,4).map(school => <div className="founder-action-row" key={school.schoolId}><span className="founder-action-mark is-warning">!</span><div><strong>Subscription · {school.subscription?.status.replaceAll("_"," ")}</strong><small>{school.schoolName} · {school.subscription?.planName || "Plan unavailable"}</small></div><button onClick={() => setSection("schools")}>Review</button></div>)}
+                {!invoicesLoadError && !schoolsLoadError && overdueInvoices.length === 0 && !platformSchools.some(s => !s.subscription || ["past_due","grace","suspended","expired"].includes(s.subscription?.status || "")) && <div className="founder-command-clear"><ShieldCheck size={18}/><div><strong>No billing exceptions detected</strong><small>Based on the subscription and invoice records currently available.</small></div></div>}
+              </>}
+              <button className="founder-command-link" onClick={() => setSection("schools")}>Open school and billing administration <ChevronRight size={15}/></button>
+            </section>
+            <section className="founder-command-panel">
+              <div className="founder-command-panel-head"><div><span className="founder-eyebrow">PLATFORM ACTIVITY</span><h3>Recent audit events</h3></div><button onClick={() => setSection("audit")}>View all</button></div>
+              {directoryLoading && !auditEvents.length ? <p className="founder-empty">Loading recent audit activity…</p> : auditEvents.slice(0,6).map(event => <div className="founder-activity-row" key={event.id}><span className="founder-activity-dot"/><div><strong>{event.action.replaceAll("_"," ")}</strong><small>{event.schoolName || "Platform"} · {event.actorName || event.actorEmail || "Unknown actor"}</small><time>{new Date(event.createdAt).toLocaleString()}</time></div></div>)}
+              {!directoryLoading && !auditEvents.length && <p className="founder-empty">No audit events returned for the current view.</p>}
+              <button className="founder-command-link" onClick={() => setSection("users")}>Find a platform account <ChevronRight size={15}/></button>
+            </section>
+          </div>
+          <section className="founder-command-panel founder-command-school-panel">
+            <div className="founder-command-panel-head"><div><span className="founder-eyebrow">SCHOOL PORTFOLIO</span><h3>Subscription coverage</h3><p>See which schools have an active plan and which need follow-up.</p></div><button onClick={() => setSection("schools")}>Manage schools <ChevronRight size={15}/></button></div>
+            <div className="founder-command-table-wrap"><table className="founder-command-table"><thead><tr><th>School</th><th>School status</th><th>Plan</th><th>Subscription</th><th>Period ends</th></tr></thead><tbody>
+              {platformSchools.slice(0,8).map(school => <tr key={school.schoolId}><td><strong>{school.schoolName}</strong><small>{school.schoolNumber || school.schoolId.slice(0,8)}</small></td><td>{school.schoolStatus}</td><td>{school.subscription?.planName || "No plan"}</td><td><span className={["active","trialing"].includes(school.subscription?.status || "") ? "founder-sub-good" : "founder-sub-alert"}>{school.subscription?.status?.replaceAll("_"," ") || "Unassigned"}</span></td><td>{school.subscription?.periodEnd ? new Date(school.subscription.periodEnd).toLocaleDateString() : "—"}</td></tr>)}
+              {!operationsLoading && schoolsLoadError && <tr><td colSpan={5}>{schoolsLoadError}</td></tr>}
+              {!operationsLoading && !schoolsLoadError && platformSchools.length === 0 && <tr><td colSpan={5}>No school billing records returned.</td></tr>}
+            </tbody></table></div>
+          </section>
+          <div className="founder-command-footer"><span>Founder identity remains separate from school staff workspaces.</span><span>Read-only operational overview · billing actions remain in their dedicated workflows.</span></div>
+        </> }
         {section === "schools" && <>
           <section className="founder-page-intro"><span className="founder-eyebrow">CENTRAL SCHOOL ADMINISTRATION</span><h2>Schools & billing</h2><p>Review the school billing directory, subscription status, plans and platform invoices. This view leaves your existing school memberships and permissions unchanged.</p></section>
           <PlatformBilling accessToken={session.access_token} mode="platform"/>
