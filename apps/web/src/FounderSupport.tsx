@@ -4,8 +4,9 @@ import { AlertCircle, ArrowUpRight, ClipboardList, MessageSquare, Plus, RefreshC
 import "./founder-support.css";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
-type School = { schoolId: string; schoolName: string; schoolStatus: string };
+type School = { schoolId: string; schoolName: string; schoolStatus: string; subscriptionStatus?: string };
 type Note = { id: string; body: string; authorName: string | null; createdAt: string };
+type AuditEvent = { id: string; action: string; entityType: string; entityId: string | null; actorName: string | null; actorEmail: string | null; createdAt: string };
 type Ticket = {
   id: string; ticketNumber: string; schoolId: string; schoolName: string; reporterName: string;
   reporterEmail: string | null; category: string; priority: string; status: string; title: string;
@@ -41,6 +42,8 @@ export default function FounderSupport({ accessToken, schools }: { accessToken: 
   const [title,setTitle] = useState("");
   const [description,setDescription] = useState("");
   const [note,setNote] = useState("");
+  const [relatedAudit,setRelatedAudit] = useState<AuditEvent[]>([]);
+  const [auditLoading,setAuditLoading] = useState(false);
   const [nextStatus,setNextStatus] = useState("");
   const [nextPriority,setNextPriority] = useState("");
   const [assignee,setAssignee] = useState("");
@@ -72,6 +75,16 @@ export default function FounderSupport({ accessToken, schools }: { accessToken: 
   useEffect(() => { if (!schoolId && schools.length) setSchoolId(schools[0].schoolId); }, [schools,schoolId]);
   useEffect(() => { void load(); }, [statusFilter,priorityFilter]);
   const selected = useMemo(() => tickets.find(t => t.id === selectedId) || null,[tickets,selectedId]);
+  useEffect(() => {
+    if (!selected) { setRelatedAudit([]); return; }
+    let active = true;
+    setAuditLoading(true);
+    const params = new URLSearchParams({ schoolId: selected.schoolId, limit: "8", offset: "0" });
+    request<AuditEvent[]>(`/api/v1/platform/audit-events?${params}`).then(rows => {
+      if (active) setRelatedAudit(Array.isArray(rows) ? rows : []);
+    }).catch(() => { if (active) setRelatedAudit([]); }).finally(() => { if (active) setAuditLoading(false); });
+    return () => { active = false; };
+  }, [selectedId, accessToken]);
   async function createTicket(event: FormEvent) {
     event.preventDefault(); setSaving(true); setError(""); setNotice("");
     try {
@@ -133,9 +146,13 @@ export default function FounderSupport({ accessToken, schools }: { accessToken: 
         {!selected ? <div className="support-empty"><MessageSquare size={25}/><strong>Select a ticket</strong><span>Choose an issue from the queue to inspect its history.</span></div> : <>
           <div className="support-detail-head"><div><span className="support-ticket-id">{selected.ticketNumber} · {label(selected.category)}</span><h3>{selected.title}</h3><p>{selected.schoolName} · Reported by {selected.reporterName}{selected.reporterEmail ? ` · ${selected.reporterEmail}` : ""}</p></div><button onClick={beginUpdate}>Manage ticket <ArrowUpRight size={15}/></button></div>
           <div className="support-badges"><i className={`support-priority ${selected.priority}`}>{label(selected.priority)}</i><i className={`support-status ${selected.status}`}>{label(selected.status)}</i><span>{selected.assignee ? `Assigned: ${selected.assignee}` : "Unassigned"}</span></div>
+          <div className="support-school-context"><strong>School context</strong><span>{schools.find(s => s.schoolId === selected.schoolId)?.schoolStatus || "Status unavailable"} · {schools.find(s => s.schoolId === selected.schoolId)?.subscriptionStatus || "Subscription details unavailable"}</span></div>
           <div className="support-description"><strong>Issue description</strong><p>{selected.description}</p></div>
           <div className="support-meta"><span>Created {new Date(selected.createdAt).toLocaleString()}</span><span>Last updated {new Date(selected.updatedAt).toLocaleString()}</span></div>
           {selected.resolution && <div className="support-resolution"><strong>Resolution recorded</strong><p>{selected.resolution}</p></div>}
+          <div className="support-history"><h4>Recent school audit activity <span>{relatedAudit.length}</span></h4>
+            {auditLoading ? <p className="support-muted">Loading related school activity…</p> : relatedAudit.length === 0 ? <p className="support-muted">No recent school audit events available.</p> : relatedAudit.map(event=><article key={event.id}><p>{label(event.action)} · {event.entityType}{event.entityId ? ` · ${event.entityId}` : ""}</p><small>{event.actorName || event.actorEmail || "Unknown actor"} · {new Date(event.createdAt).toLocaleString()}</small></article>)}
+          </div>
           <div className="support-history"><h4>Internal investigation notes <span>{selected.notes.length}</span></h4>
             {selected.notes.length===0 ? <p className="support-muted">No internal notes yet.</p> : selected.notes.map(n=><article key={n.id}><p>{n.body}</p><small>{n.authorName || "Founder"} · {new Date(n.createdAt).toLocaleString()}</small></article>)}
           </div>
