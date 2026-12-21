@@ -67,7 +67,7 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
       <header className="founder-topbar"><div><span>EDUMANAGER / PLATFORM</span><h1>{nav.find(item => item.id === section)?.label}</h1></div><div className="founder-top-actions">{schools.length > 0 && <><select aria-label="Choose a school workspace" value={selectedSchoolId} onChange={event => setSelectedSchoolId(event.target.value)}>{schools.map(school => <option key={school.id} value={school.id}>{school.name} · {school.role.replaceAll("_"," ")}</option>)}</select><button onClick={openSchoolWorkspace} disabled={!selectedSchoolId}>Open school workspace <ChevronRight size={15}/></button></>}<span className="founder-session"><i/> Secure Founder session</span><button onClick={() => void checkHealth()} disabled={checkingHealth}><RefreshCw size={15}/> Refresh health</button></div></header>
       <div className="founder-content">
         {section === "overview" && <>
-          <section className="founder-welcome"><div><span className="founder-eyebrow">PLATFORM-WIDE OVERSIGHT</span><h2>Welcome to your Control Centre.</h2><p>Manage EduManager as a platform—not as a member of any individual school.</p></div><div className="founder-welcome-icon"><ShieldCheck size={30}/></div></section>
+          <section className="founder-welcome"><div><span className="founder-eyebrow">PLATFORM-WIDE OVERSIGHT</span><h2>Welcome to your Control Centre.</h2><p>Manage EduManager platform-wide while keeping your Founder identity out of ordinary school staff listings.</p></div><div className="founder-welcome-icon"><ShieldCheck size={30}/></div></section>
           <div className="founder-principle-grid">
             <article><Building2/><strong>Schools stay independent</strong><p>Each school retains its own administrators, staff, permissions and records.</p></article>
             <article><Users/><strong>Founder stays outside rosters</strong><p>Your account is not added to school staff or ordinary membership lists.</p></article>
@@ -77,7 +77,7 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
           <PlatformBilling accessToken={session.access_token} mode="platform"/>
         </>}
         {section === "schools" && <>
-          <section className="founder-page-intro"><span className="founder-eyebrow">CENTRAL SCHOOL ADMINISTRATION</span><h2>Schools & billing</h2><p>Review the school billing directory, subscription status, plans and platform invoices. This view does not create a school membership for you.</p></section>
+          <section className="founder-page-intro"><span className="founder-eyebrow">CENTRAL SCHOOL ADMINISTRATION</span><h2>Schools & billing</h2><p>Review the school billing directory, subscription status, plans and platform invoices. This view leaves your existing school memberships and permissions unchanged.</p></section>
           <PlatformBilling accessToken={session.access_token} mode="platform"/>
         </>}
         {section === "security" && <>
