@@ -69,6 +69,7 @@ export default function FounderSupport({ accessToken, schools }: { accessToken: 
     } catch(e) { setError(e instanceof Error ? e.message : "Unable to load support tickets."); }
     finally { setLoading(false); }
   }
+  useEffect(() => { if (!schoolId && schools.length) setSchoolId(schools[0].schoolId); }, [schools,schoolId]);
   useEffect(() => { void load(); }, [statusFilter,priorityFilter]);
   const selected = useMemo(() => tickets.find(t => t.id === selectedId) || null,[tickets,selectedId]);
   async function createTicket(event: FormEvent) {
