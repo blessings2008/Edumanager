@@ -5,6 +5,7 @@ import { ArrowRight, BookOpen, Eye, EyeOff, GraduationCap, LockKeyhole, Mail, Sh
 import { supabase } from "./supabase";
 import "./auth.css";
 import SchoolWorkspace from "./SchoolWorkspace";
+import FounderControlCentre from "./FounderControlCentre";
 import { getAuthCallbackMode } from "./authCallback";
 import { WorkspaceSkeleton } from "./Skeleton";
 
@@ -286,6 +287,10 @@ export default function AuthApp() {
   }
 
   if (session && identity.status === "ready") {
+    // Founder identity stays outside ordinary school UI by default; workspace access is explicitly entered.
+    if (session.user.id === "0f010e28-cfeb-4bef-845c-fc548dc07167" && new URLSearchParams(window.location.search).get("workspace") !== "school") {
+      return <FounderControlCentre session={session} schools={identity.schools} onSignOut={handleSignOut} signingOut={busy} />;
+    }
     return <SchoolWorkspace session={session} schools={identity.schools} onSignOut={handleSignOut} signingOut={busy} />;
   }
 
