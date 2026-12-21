@@ -1715,3 +1715,60 @@ test("Founder Control Centre routes fail closed without an authenticated Founder
     await app.close();
   }
 });
+
+
+test("Founder audit explorer paginates without caching sensitive audit data", async () => {
+  const calls: Array<{ actorAuthUserId: string; search?: string; schoolId?: string; limit: number; offset: number }> = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: "founder-app-user", authUserId: "0f010e28-cfeb-4bef-845c-fc548dc07167", userStatus: "active",
+    }),
+    listPlatformAuditEvents: async (input) => {
+      calls.push(input);
+      return [{ id: `event-at-${input.offset}`, action: "student.updated" }];
+    },
+  });
+  try {
+    const headers = { authorization: "Bearer valid.access.token.value" };
+    const first = await app.inject({
+      method: "GET", url: "/api/v1/platform/audit-events?search=student&limit=20&offset=0", headers,
+    });
+    const second = await app.inject({
+      method: "GET", url: "/api/v1/platform/audit-events?search=student&limit=20&offset=20", headers,
+    });
+    assert.equal(first.statusCode, 200);
+    assert.equal(second.statusCode, 200);
+    assert.equal(first.headers["cache-control"], "no-store");
+    assert.equal(second.headers["cache-control"], "no-store");
+    assert.equal(first.json().data[0].id, "event-at-0");
+    assert.equal(second.json().data[0].id, "event-at-20");
+    assert.deepEqual(calls, [
+      { actorAuthUserId: "0f010e28-cfeb-4bef-845c-fc548dc07167", search: "student", limit: 20, offset: 0 },
+      { actorAuthUserId: "0f010e28-cfeb-4bef-845c-fc548dc07167", search: "student", limit: 20, offset: 20 },
+    ]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("Founder oversight fails closed when the database reader is unavailable", async () => {
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: "founder-app-user", authUserId: "0f010e28-cfeb-4bef-845c-fc548dc07167", userStatus: "active",
+    }),
+    readPlatformControlCentreOverview: async () => { throw new Error("sensitive database diagnostic"); },
+  });
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/platform/control-centre/overview",
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 503);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.equal(response.json().error, "Service Unavailable");
+    assert.equal(JSON.stringify(response.json()).includes("sensitive database diagnostic"), false);
+  } finally {
+    await app.close();
+  }
+});
