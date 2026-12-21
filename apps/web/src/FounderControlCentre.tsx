@@ -123,7 +123,7 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
 
   useEffect(() => { void checkHealth(); void loadOverview(); void loadOperations(); void loadAudit("", 0, false); }, []);
 
-  const outstandingInvoices = platformInvoices.filter(invoice => invoice.status !== "void" && invoice.outstanding > 0);
+  const outstandingInvoices = platformInvoices.filter(invoice => ["issued", "partially_paid", "overdue"].includes(invoice.status) && invoice.outstanding > 0);
   const outstandingByCurrency = outstandingInvoices.reduce<Record<string, number>>((totals, invoice) => {
     const currency = invoice.currency || "Unknown currency";
     totals[currency] = (totals[currency] ?? 0) + invoice.outstanding;
@@ -180,7 +180,7 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
           </div>
           <div className="founder-command-columns">
             <section className="founder-command-panel">
-              <div className="founder-command-panel-head"><div><span className="founder-eyebrow">ACTION QUEUE</span><h3>Needs your attention</h3></div><span>{(() => { const overdue = platformInvoices.filter(i => i.status !== "void" && i.outstanding > 0 && i.dueAt && new Date(i.dueAt).getTime() < Date.now()).length; const noPlan = platformSchools.filter(s => !s.subscription).length; const atRisk = platformSchools.filter(s => ["past_due","grace","suspended","expired"].includes(s.subscription?.status || "")).length; return overdue + noPlan + atRisk; })()} signals</span></div>
+              <div className="founder-command-panel-head"><div><span className="founder-eyebrow">ACTION QUEUE</span><h3>Needs your attention</h3></div><span>{(() => { const overdue = platformInvoices.filter(i => ["issued", "partially_paid", "overdue"].includes(i.status) && i.outstanding > 0 && i.dueAt && new Date(i.dueAt).getTime() < Date.now()).length; const noPlan = platformSchools.filter(s => !s.subscription).length; const atRisk = platformSchools.filter(s => ["past_due","grace","suspended","expired"].includes(s.subscription?.status || "")).length; return overdue + noPlan + atRisk; })()} signals</span></div>
               {operationsLoading ? <p className="founder-empty">Loading billing and school signals…</p> : operationsError ? <p className="founder-empty">Operational signals could not be loaded. Refresh to retry.</p> : <>
                 {platformInvoices.filter(i => i.status !== "void" && i.outstanding > 0 && i.dueAt && new Date(i.dueAt).getTime() < Date.now()).slice(0,4).map(invoice => <div className="founder-action-row" key={invoice.id}><span className="founder-action-mark is-danger">!</span><div><strong>Overdue invoice · {invoice.invoiceNumber}</strong><small>{invoice.schoolName} · MWK {invoice.outstanding.toLocaleString()} outstanding</small></div><button onClick={() => setSection("schools")}>Review</button></div>)}
                 {platformSchools.filter(s => !s.subscription).slice(0,4).map(school => <div className="founder-action-row" key={school.schoolId}><span className="founder-action-mark is-warning">•</span><div><strong>No platform subscription</strong><small>{school.schoolName} · {school.schoolStatus}</small></div><button onClick={() => setSection("schools")}>Review</button></div>)}
