@@ -108,12 +108,26 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
     setOperationsLoading(true);
     setOperationsError("");
     try {
-      const [schoolRows, invoiceRows] = await Promise.all([
+      // Load each operational source independently so one endpoint failure does not
+      // hide valid data from the other. Failed sources are cleared to avoid stale signals.
+      const [schoolsResult, invoicesResult] = await Promise.allSettled([
         platformGet<PlatformSchool[]>("/api/v1/platform/subscriptions"),
         platformGet<PlatformInvoice[]>("/api/v1/platform/subscription-invoices"),
       ]);
-      setPlatformSchools(Array.isArray(schoolRows) ? schoolRows : []);
-      setPlatformInvoices(Array.isArray(invoiceRows) ? invoiceRows : []);
+      const errors: string[] = [];
+      if (schoolsResult.status === "fulfilled") {
+        setPlatformSchools(Array.isArray(schoolsResult.value) ? schoolsResult.value : []);
+      } else {
+        setPlatformSchools([]);
+        errors.push("School subscription data unavailable.");
+      }
+      if (invoicesResult.status === "fulfilled") {
+        setPlatformInvoices(Array.isArray(invoicesResult.value) ? invoicesResult.value : []);
+      } else {
+        setPlatformInvoices([]);
+        errors.push("Platform invoice data unavailable.");
+      }
+      setOperationsError(errors.join(" "));
     } catch (error) {
       setOperationsError(error instanceof Error ? error.message : "Unable to load operational data.");
     } finally {
