@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import { AlertCircle, ArrowUpRight, ClipboardList, MessageSquare, Plus, RefreshCw, Search, ShieldCheck, X } from "lucide-react";
 import "./founder-support.css";
 
@@ -70,7 +71,7 @@ export default function FounderSupport({ accessToken, schools }: { accessToken: 
   }
   useEffect(() => { void load(); }, [statusFilter,priorityFilter]);
   const selected = useMemo(() => tickets.find(t => t.id === selectedId) || null,[tickets,selectedId]);
-  async function createTicket(event: React.FormEvent) {
+  async function createTicket(event: FormEvent) {
     event.preventDefault(); setSaving(true); setError(""); setNotice("");
     try {
       await request("/api/v1/platform/support-tickets","POST",{schoolId,reporterName,reporterEmail,category,priority,title,description});
@@ -79,13 +80,13 @@ export default function FounderSupport({ accessToken, schools }: { accessToken: 
     } catch(e) { setError(e instanceof Error ? e.message : "Unable to create ticket."); }
     finally { setSaving(false); }
   }
-  async function addNote(event: React.FormEvent) {
+  async function addNote(event: FormEvent) {
     event.preventDefault(); if (!selected) return; setSaving(true); setError(""); setNotice("");
     try { await request(`/api/v1/platform/support-tickets/${selected.id}/notes`,"POST",{body:note}); setNote(""); setNotice("Internal note saved."); await load(); }
     catch(e) { setError(e instanceof Error ? e.message : "Unable to save note."); }
     finally { setSaving(false); }
   }
-  async function updateTicket(event: React.FormEvent) {
+  async function updateTicket(event: FormEvent) {
     event.preventDefault(); if (!selected) return; setSaving(true); setError(""); setNotice("");
     try {
       await request(`/api/v1/platform/support-tickets/${selected.id}`,"PATCH",{status:nextStatus,priority:nextPriority,assignee, resolution, reason});
