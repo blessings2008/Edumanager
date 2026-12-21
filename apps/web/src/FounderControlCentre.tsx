@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
+import type { SchoolMembership } from "./SchoolWorkspace";
 import { Activity, Building2, CreditCard, LayoutDashboard, LogOut, RefreshCw, ShieldCheck, Users, Server, ChevronRight } from "lucide-react";
 import PlatformBilling from "./PlatformBilling";
 import "./founder-control-centre.css";
@@ -9,13 +10,19 @@ const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-
 type Section = "overview" | "schools" | "security" | "health";
 type Health = { status: string; service: string; timestamp: string };
 
-export default function FounderControlCentre({ session, onSignOut, signingOut }: {
-  session: Session; onSignOut: () => void; signingOut: boolean;
+export default function FounderControlCentre({ session, schools, onSignOut, signingOut }: {
+  session: Session; schools: SchoolMembership[]; onSignOut: () => void; signingOut: boolean;
 }) {
   const [section, setSection] = useState<Section>("overview");
+  const [selectedSchoolId, setSelectedSchoolId] = useState(schools[0]?.id ?? "");
   const [health, setHealth] = useState<Health | null>(null);
   const [healthError, setHealthError] = useState("");
   const [checkingHealth, setCheckingHealth] = useState(false);
+
+  function openSchoolWorkspace() {
+    if (!selectedSchoolId) return;
+    window.location.assign(`${window.location.origin}/?workspace=school&schoolId=${encodeURIComponent(selectedSchoolId)}`);
+  }
 
   async function checkHealth() {
     setCheckingHealth(true);
@@ -52,12 +59,12 @@ export default function FounderControlCentre({ session, onSignOut, signingOut }:
         {nav.map(({ id, label, icon: Icon }) => <button key={id} type="button" className={section === id ? "active" : ""} onClick={() => setSection(id)}><Icon size={17}/><span>{label}</span><ChevronRight size={14}/></button>)}
       </nav>
       <div className="founder-sidebar-foot">
-        <div className="founder-ghost-note"><ShieldCheck size={17}/><span><strong>Ghost access enabled</strong><small>Your Founder identity is separate from school memberships.</small></span></div>
+        <div className="founder-ghost-note"><ShieldCheck size={17}/><span><strong>Ghost access enabled</strong><small>Your owner/admin access stays active, but your profile is hidden from school staff directories.</small></span></div>
         <button className="founder-signout" onClick={onSignOut} disabled={signingOut}><LogOut size={16}/>{signingOut ? "Signing out…" : "Sign out"}</button>
       </div>
     </aside>
     <main className="founder-main">
-      <header className="founder-topbar"><div><span>EDUMANAGER / PLATFORM</span><h1>{nav.find(item => item.id === section)?.label}</h1></div><div className="founder-top-actions"><span className="founder-session"><i/> Secure Founder session</span><button onClick={() => void checkHealth()} disabled={checkingHealth}><RefreshCw size={15}/> Refresh health</button></div></header>
+      <header className="founder-topbar"><div><span>EDUMANAGER / PLATFORM</span><h1>{nav.find(item => item.id === section)?.label}</h1></div><div className="founder-top-actions">{schools.length > 0 && <><select aria-label="Choose a school workspace" value={selectedSchoolId} onChange={event => setSelectedSchoolId(event.target.value)}>{schools.map(school => <option key={school.id} value={school.id}>{school.name} · {school.role.replaceAll("_"," ")}</option>)}</select><button onClick={openSchoolWorkspace} disabled={!selectedSchoolId}>Open school workspace <ChevronRight size={15}/></button></>}<span className="founder-session"><i/> Secure Founder session</span><button onClick={() => void checkHealth()} disabled={checkingHealth}><RefreshCw size={15}/> Refresh health</button></div></header>
       <div className="founder-content">
         {section === "overview" && <>
           <section className="founder-welcome"><div><span className="founder-eyebrow">PLATFORM-WIDE OVERSIGHT</span><h2>Welcome to your Control Centre.</h2><p>Manage EduManager as a platform—not as a member of any individual school.</p></div><div className="founder-welcome-icon"><ShieldCheck size={30}/></div></section>
@@ -75,8 +82,8 @@ export default function FounderControlCentre({ session, onSignOut, signingOut }:
         </>}
         {section === "security" && <>
           <section className="founder-page-intro"><span className="founder-eyebrow">IDENTITY & GOVERNANCE</span><h2>Security and access boundaries</h2><p>The Founder account is authenticated separately from school-level memberships.</p></section>
-          <div className="founder-security-card"><div className="founder-security-icon"><ShieldCheck size={22}/></div><div><strong>Founder identity is outside school rosters</strong><p>Your account is routed to this platform control centre and does not need a school membership. School owners and administrators cannot manage your Founder identity through their school staff tools.</p><span className="founder-status-good">IDENTITY SEPARATION ACTIVE IN THIS INTERFACE</span></div></div>
-          <div className="founder-security-card"><div className="founder-security-icon"><Users size={22}/></div><div><strong>School user administration</strong><p>School-specific staff and user access remain controlled by each school's authorised administrators. A central searchable user directory and platform-wide audit explorer are not connected in this first interface pass and must be added with dedicated Founder-authorised data endpoints.</p><span className="founder-status-pending">CENTRAL USER DIRECTORY & AUDIT EXPLORER NOT YET CONNECTED</span></div></div>
+          <div className="founder-security-card"><div className="founder-security-icon"><ShieldCheck size={22}/></div><div><strong>Founder identity is hidden from ordinary school directories</strong><p>Your existing school owner/admin memberships remain active so you can enter those workspaces with your current permissions. The Founder account is filtered from People &amp; Access, the Staff directory and staff leave listings. Sensitive actions must remain attributable in audit records.</p><span className="founder-status-good">FOUNDER DIRECTORY FILTER INCLUDED IN THIS RELEASE</span></div></div>
+          <div className="founder-security-card"><div className="founder-security-icon"><Users size={22}/></div><div><strong>Central user directory and audit explorer</strong><p>School administrators continue to manage ordinary staff access. A cross-platform user directory and searchable platform-wide audit explorer still need dedicated Founder-authorised endpoints. Founder actions must never be erased or disguised in audit history.</p><span className="founder-status-pending">CENTRAL USER DIRECTORY & AUDIT EXPLORER NOT YET CONNECTED</span></div></div>
         </>}
         {section === "health" && <>
           <section className="founder-page-intro"><span className="founder-eyebrow">OPERATIONS</span><h2>System health</h2><p>Basic live API availability check. This does not yet represent a full database, Redis, queue or deployment telemetry dashboard.</p></section>
