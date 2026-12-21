@@ -207,7 +207,7 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
           </div>
           <div className="founder-command-columns">
             <section className="founder-command-panel">
-              <div className="founder-command-panel-head"><div><span className="founder-eyebrow">ACTION QUEUE</span><h3>Needs your attention</h3></div><span>{(() => { const overdue = overdueInvoices.length; const noPlan = platformSchools.filter(s => !s.subscription).length; const atRisk = platformSchools.filter(s => ["past_due","grace","suspended","expired"].includes(s.subscription?.status || "")).length; return overdue + noPlan + atRisk; })()} signals</span></div>
+              <div className="founder-command-panel-head"><div><span className="founder-eyebrow">ACTION QUEUE</span><h3>Needs your attention</h3></div><span>{invoicesLoadError || schoolsLoadError ? "Partial · " : ""}{(() => { const overdue = overdueInvoices.length; const noPlan = platformSchools.filter(s => !s.subscription).length; const atRisk = platformSchools.filter(s => ["past_due","grace","suspended","expired"].includes(s.subscription?.status || "")).length; return overdue + noPlan + atRisk; })()} signals</span></div>
               {operationsLoading ? <p className="founder-empty">Loading billing and school signals…</p> : <>
                 {invoicesLoadError && <p className="founder-data-error">{invoicesLoadError} Invoice alerts are unavailable.</p>}
                 {schoolsLoadError && <p className="founder-data-error">{schoolsLoadError} Subscription alerts are unavailable.</p>}
