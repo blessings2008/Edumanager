@@ -161,7 +161,7 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
             {directoryLoading ? <p className="founder-empty">Loading users…</p> : users.length === 0 ? <p className="founder-empty">No matching accounts found.</p> : users.map(user => <article key={user.userId}>
               <div className="founder-directory-avatar">{(user.fullName || user.email || "?").slice(0,1).toUpperCase()}</div>
               <div className="founder-directory-main"><strong>{user.fullName || "Name not provided"}</strong><span>{user.email}</span><small>Created {new Date(user.createdAt).toLocaleDateString()} · {user.status}</small>
-                <div className="founder-membership-tags">{user.memberships.length ? user.memberships.map(m => <span key={m.schoolId}>{m.schoolName} · {m.role.replaceAll("_"," ")}</span>) : <span>No school memberships</span>}</div>
+                <div className="founder-membership-tags">{user.memberships.length ? user.memberships.map(m => <span key={m.schoolId}>{m.schoolName} · {m.role.replaceAll("_"," ")} · {m.status.replaceAll("_"," ")}</span>) : <span>No school memberships</span>}</div>
               </div>
             </article>)}
           </div>
