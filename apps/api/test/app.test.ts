@@ -1645,27 +1645,32 @@ test("Founder Control Centre overview requires a verified Founder identity and i
   }
 });
 
-test("Founder platform user directory validates pagination and passes bounded search to its reader", async () => {
+test("Founder platform user directory supports consecutive pages and bounded search", async () => {
   const calls: Array<{ actorAuthUserId: string; search?: string; limit: number; offset: number }> = [];
   const app = buildApp(config, false, {
     authenticateRequest: async () => ({
       userId: "founder-app-user", authUserId: "0f010e28-cfeb-4bef-845c-fc548dc07167", userStatus: "active",
     }),
-    listPlatformUsers: async (input) => { calls.push(input); return [{ userId: "user-1", email: "one@example.invalid" }]; },
+    listPlatformUsers: async (input) => {
+      calls.push(input);
+      return [{ userId: `user-at-${input.offset}`, email: `user-${input.offset}@example.invalid` }];
+    },
   });
   try {
     const invalid = await app.inject({ method: "GET", url: "/api/v1/platform/users?limit=1000" });
     assert.equal(invalid.statusCode, 400);
-    const response = await app.inject({
-      method: "GET", url: "/api/v1/platform/users?search=Example&limit=25&offset=50",
-      headers: { authorization: "Bearer valid.access.token.value" },
-    });
-    assert.equal(response.statusCode, 200);
-    assert.equal(response.headers["cache-control"], "no-store");
-    assert.equal(calls.length, 1);
-    assert.deepEqual(calls[0], {
-      actorAuthUserId: "0f010e28-cfeb-4bef-845c-fc548dc07167", search: "Example", limit: 25, offset: 50,
-    });
+    const headers = { authorization: "Bearer valid.access.token.value" };
+    const firstPage = await app.inject({ method: "GET", url: "/api/v1/platform/users?search=Example&limit=25&offset=0", headers });
+    const secondPage = await app.inject({ method: "GET", url: "/api/v1/platform/users?search=Example&limit=25&offset=50", headers });
+    assert.equal(firstPage.statusCode, 200);
+    assert.equal(secondPage.statusCode, 200);
+    assert.equal(firstPage.headers["cache-control"], "no-store");
+    assert.equal(firstPage.json().data[0].userId, "user-at-0");
+    assert.equal(secondPage.json().data[0].userId, "user-at-50");
+    assert.deepEqual(calls, [
+      { actorAuthUserId: "0f010e28-cfeb-4bef-845c-fc548dc07167", search: "Example", limit: 25, offset: 0 },
+      { actorAuthUserId: "0f010e28-cfeb-4bef-845c-fc548dc07167", search: "Example", limit: 25, offset: 50 },
+    ]);
   } finally {
     await app.close();
   }
