@@ -1,4 +1,5 @@
 import Fastify, { type FastifyInstance, type FastifyReply, type FastifyRequest } from "fastify";
+import { registerRateLimiting, withCircuitBreakers } from "./resilience.js";
 import cors from "@fastify/cors";
 import type { ApiConfig } from "./config.js";
 import type { FounderSchoolProvisioner } from "./domain/founder-school-provisioning.js";
@@ -95,6 +96,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 }
 
 export function buildApp(config: ApiConfig, logger: boolean | object = true, dependencies: ApiDependencies = {}): FastifyInstance {
+  const protectedDependencies = withCircuitBreakers(dependencies);
   const app = Fastify({
     logger,
     trustProxy: config.trustedProxies.length > 0 ? config.trustedProxies : false,
@@ -105,9 +107,10 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   app.decorateRequest("authenticatedPrincipal", null);
   app.decorateRequest("tenantContext", null);
   app.register(cors, { origin: config.webOrigins, credentials: true });
+  registerRateLimiting(app);
 
   const requireAuthentication = async (request: FastifyRequest, reply: FastifyReply) => {
-    const adapter = dependencies.authenticateRequest;
+    const adapter = protectedDependencies.authenticateRequest;
     if (!adapter) {
       reply.code(401).send({ error: "Unauthorized", message: "Authentication is required." });
       return;
@@ -139,7 +142,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       reply.code(400).send({ error: "Bad Request", message: "A valid school identifier is required." });
       return;
     }
-    const resolver = dependencies.resolveTenantContext;
+    const resolver = protectedDependencies.resolveTenantContext;
     if (!resolver) {
       reply.code(503).send({ error: "Service Unavailable", message: "School access is not configured." });
       return;
@@ -165,13 +168,13 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   };
 
   const requireSchoolEntitlement = (entitlementKey: string) => async (request: FastifyRequest, reply: FastifyReply) => {
-    if (!dependencies.enforceSchoolEntitlements) return;
+    if (!protectedDependencies.enforceSchoolEntitlements) return;
     const principal = request.authenticatedPrincipal;
     const context = request.tenantContext;
     if (!principal?.accessToken || !context) {
       return reply.code(401).send({ error: "Unauthorized", message: "Authentication is required." });
     }
-    const checker = dependencies.checkSchoolEntitlement;
+    const checker = protectedDependencies.checkSchoolEntitlement;
     if (!checker) {
       return reply.code(503).send({ error: "Service Unavailable", message: "Subscription access checks are not configured." });
     }
@@ -252,7 +255,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || (body.description !== undefined && body.description !== null && (typeof body.description !== "string" || body.description.length > 1000))) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid request ID, plan code and display name." });
     }
-    const creator = dependencies.createPlatformSubscriptionPlan;
+    const creator = protectedDependencies.createPlatformSubscriptionPlan;
     if (!creator) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing administration is not configured." });
     try {
       const data = await creator({
@@ -283,7 +286,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || (body.limits !== undefined && !isRecord(body.limits))) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid currency, optional price, billing interval and object-based entitlements and limits." });
     }
-    const creator = dependencies.createPlatformSubscriptionPlanVersion;
+    const creator = protectedDependencies.createPlatformSubscriptionPlanVersion;
     if (!creator) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing administration is not configured." });
     try {
       const data = await creator({
@@ -312,7 +315,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || typeof body.effectiveFrom !== "string" || !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2})$/.test(body.effectiveFrom) || !Number.isFinite(Date.parse(body.effectiveFrom))) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid request ID and effective date." });
     }
-    const activator = dependencies.activatePlatformSubscriptionPlanVersion;
+    const activator = protectedDependencies.activatePlatformSubscriptionPlanVersion;
     if (!activator) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing administration is not configured." });
     try {
       const data = await activator({
@@ -344,7 +347,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid school, active plan version, explicit start and billing-period dates, and an audit reason." });
     }
-    const assigner = dependencies.assignPlatformSchoolSubscription;
+    const assigner = protectedDependencies.assignPlatformSchoolSubscription;
     if (!assigner) return reply.code(503).send({ error: "Service Unavailable", message: "Platform subscription assignment is not configured." });
     try {
       const data = await assigner({
@@ -375,7 +378,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     reply.header("Cache-Control", "no-store");
     const principal = request.authenticatedPrincipal;
     if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
-    const reader = dependencies.listPlatformSubscriptionInvoices;
+    const reader = protectedDependencies.listPlatformSubscriptionInvoices;
     if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform invoice reporting is not configured." });
     try {
       return { data: await reader({ actorAuthUserId: principal.authUserId }) };
@@ -397,7 +400,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a subscription, explicit due date, tax amount (including zero if approved), and audit reason." });
     }
-    const issuer = dependencies.issuePlatformSubscriptionInvoice;
+    const issuer = protectedDependencies.issuePlatformSubscriptionInvoice;
     if (!issuer) return reply.code(503).send({ error: "Service Unavailable", message: "Platform invoice issuance is not configured." });
     try {
       const data = await issuer({
@@ -430,7 +433,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid invoice, positive amount, currency, payment reference, received date and audit reason." });
     }
-    const confirmer = dependencies.confirmPlatformSubscriptionPayment;
+    const confirmer = protectedDependencies.confirmPlatformSubscriptionPayment;
     if (!confirmer) return reply.code(503).send({ error: "Service Unavailable", message: "Manual subscription payment confirmation is not configured." });
     try {
       const data = await confirmer({
@@ -454,7 +457,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     reply.header("Cache-Control", "no-store");
     const principal = request.authenticatedPrincipal;
     if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
-    const reader = dependencies.listPlatformSubscriptionPlans;
+    const reader = protectedDependencies.listPlatformSubscriptionPlans;
     if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing administration is not configured." });
     try {
       return { data: await reader({ actorAuthUserId: principal.authUserId }) };
@@ -469,7 +472,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     reply.header("Cache-Control", "no-store");
     const principal = request.authenticatedPrincipal;
     if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
-    const reader = dependencies.listPlatformSchoolSubscriptions;
+    const reader = protectedDependencies.listPlatformSchoolSubscriptions;
     if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Platform billing administration is not configured." });
     try {
       return { data: await reader({ actorAuthUserId: principal.authUserId }) };
@@ -490,7 +493,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (context.role !== "school_owner" && context.role !== "school_admin") {
       return reply.code(403).send({ error: "Forbidden", message: "Only school owners and administrators can view subscription details." });
     }
-    const reader = dependencies.readSchoolPlatformSubscription;
+    const reader = protectedDependencies.readSchoolPlatformSubscription;
     if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "School subscription details are not configured." });
     try {
       return { data: await reader({ schoolId: context.schoolId, accessToken: principal.accessToken }) };
@@ -513,7 +516,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || typeof body.schoolType !== "string" || !types.includes(body.schoolType)) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid school name and school type." });
     }
-    const provisioner = dependencies.provisionSchoolAsFounder;
+    const provisioner = protectedDependencies.provisionSchoolAsFounder;
     if (!provisioner) return reply.code(503).send({ error: "Service Unavailable", message: "Founder provisioning is not configured." });
     try {
       const result = await provisioner({
@@ -556,7 +559,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     reply.header("Cache-Control", "no-store");
     reply.header("Pragma", "no-cache");
     const token = readParentSessionToken(request);
-    const reader = dependencies.readParentPortalSession;
+    const reader = protectedDependencies.readParentPortalSession;
     if (!token || !reader) return reply.code(401).send({ error: "Unauthorized", message: "Parent session is not valid." });
     try {
       const result = await reader(hashParentSessionToken(token));
@@ -571,7 +574,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   app.delete("/api/v1/parent/session", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const token = readParentSessionToken(request);
-    const revoker = dependencies.revokeParentPortalSession;
+    const revoker = protectedDependencies.revokeParentPortalSession;
     if (token && revoker) {
       try { await revoker(hashParentSessionToken(token)); }
       catch (error) { request.log.error({ err: error }, "Parent session revocation failed"); }
@@ -598,7 +601,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return reply.code(400).send({ error: "Bad Request", message: "Use the setup code from your school and enter matching PINs containing 4 to 8 digits." });
     }
     if (!config.supabaseSecretKey) return reply.code(503).send({ error: "Service Unavailable", message: "Parent access is not configured." });
-    const setter = dependencies.setParentPin;
+    const setter = protectedDependencies.setParentPin;
     if (!setter) return reply.code(503).send({ error: "Service Unavailable", message: "Parent PIN setup is not configured." });
     try {
       const success = await setter({
@@ -631,7 +634,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (!studentIdNumber || studentIdNumber.length > 80 || !/^\d{4,8}$/.test(accessCode)) {
       return reply.code(400).send({ error: "Bad Request", message: "Enter a valid student ID number and Parent Access Code." });
     }
-    const verifier = dependencies.verifyParentAccess;
+    const verifier = protectedDependencies.verifyParentAccess;
     if (!verifier) {
       return reply.code(503).send({ error: "Service Unavailable", message: "Parent access is not configured." });
     }
@@ -658,9 +661,9 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       }
       return reply.code(401).send({ error: "Unauthorized", message: "The student ID number or Parent Access Code is incorrect." });
     }
-    const sessionReader = dependencies.readParentPortalSession;
+    const sessionReader = protectedDependencies.readParentPortalSession;
     if (!sessionReader) {
-      try { await dependencies.revokeParentPortalSession?.(sessionHash); } catch { /* Best-effort cleanup of an unissued session. */ }
+      try { await protectedDependencies.revokeParentPortalSession?.(sessionHash); } catch { /* Best-effort cleanup of an unissued session. */ }
       return reply.code(503).send({ error: "Service Unavailable", message: "Parent portal records are temporarily unavailable." });
     }
     let portalData: unknown | null;
@@ -668,11 +671,11 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       portalData = await sessionReader(sessionHash);
     } catch (error) {
       request.log.error({ err: error }, "Parent portal dashboard lookup after verification failed");
-      try { await dependencies.revokeParentPortalSession?.(sessionHash); } catch { /* Best-effort cleanup of an unissued session. */ }
+      try { await protectedDependencies.revokeParentPortalSession?.(sessionHash); } catch { /* Best-effort cleanup of an unissued session. */ }
       return reply.code(503).send({ error: "Service Unavailable", message: "Parent portal records are temporarily unavailable." });
     }
     if (!isRecord(portalData) || !isRecord(portalData.student) || !isRecord(portalData.fees) || !Array.isArray(portalData.results)) {
-      try { await dependencies.revokeParentPortalSession?.(sessionHash); } catch { /* Best-effort cleanup of an unissued session. */ }
+      try { await protectedDependencies.revokeParentPortalSession?.(sessionHash); } catch { /* Best-effort cleanup of an unissued session. */ }
       return reply.code(503).send({ error: "Service Unavailable", message: "Parent portal records are temporarily unavailable." });
     }
     reply.header("Set-Cookie", `edumanager_parent_session=${sessionToken}; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/parent; Max-Age=28800`);
@@ -695,7 +698,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || typeof params.guardianId !== "string" || !uuid.test(params.guardianId)) {
       return reply.code(400).send({ error: "Bad Request", message: "A valid student and guardian are required." });
     }
-    const issuer = dependencies.issueParentAccessCode;
+    const issuer = protectedDependencies.issueParentAccessCode;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!issuer || !accessToken) {
       return reply.code(503).send({ error: "Service Unavailable", message: "Parent access-code management is not configured." });
@@ -733,7 +736,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (typeof params.codeId !== "string" || !uuid.test(params.codeId)) {
       return reply.code(400).send({ error: "Bad Request", message: "A valid parent access-code ID is required." });
     }
-    const revoker = dependencies.revokeParentAccessCode;
+    const revoker = protectedDependencies.revokeParentAccessCode;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!revoker || !accessToken) {
       return reply.code(503).send({ error: "Service Unavailable", message: "Parent access-code management is not configured." });
@@ -755,7 +758,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
 
   app.get("/api/v1/me/schools", { preHandler: requireAuthentication }, async (request, reply) => {
     const principal = request.authenticatedPrincipal!;
-    const reader = dependencies.listUserSchools;
+    const reader = protectedDependencies.listUserSchools;
     reply.header("Cache-Control", "no-store");
     if (!reader) {
       return reply.code(503).send({ error: "Service Unavailable", message: "School memberships are not configured." });
@@ -787,7 +790,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     const context = request.tenantContext!;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     reply.header("Cache-Control", "no-store");
-    const reader = dependencies.readSchoolProfile;
+    const reader = protectedDependencies.readSchoolProfile;
     if (!reader) {
       return reply.code(503).send({ error: "Service Unavailable", message: "School profile access is not configured." });
     }
@@ -822,7 +825,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (!page) {
       return reply.code(400).send({ error: "Bad Request", message: "Pagination must use limit 1–100 and offset 0–1000000." });
     }
-    const reader = dependencies.readSchoolRecords;
+    const reader = protectedDependencies.readSchoolRecords;
     if (!reader) {
       return reply.code(503).send({ error: "Service Unavailable", message: "School-record access is not configured." });
     }
@@ -857,7 +860,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
     const page = parseSchoolRecordPage(request.query);
     if (!page) return reply.code(400).send({ error: "Bad Request", message: "Pagination must use limit 1–100 and offset 0–1000000." });
-    const reader = dependencies.readFinanceBalances;
+    const reader = protectedDependencies.readFinanceBalances;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!reader || !accessToken) {
       return reply.code(503).send({ error: "Service Unavailable", message: "Finance access is not configured." });
@@ -906,7 +909,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (lines.some(line => line === null)) {
       return reply.code(400).send({ error: "Bad Request", message: "One or more invoice lines contain invalid values." });
     }
-    const creator = dependencies.createFinanceInvoiceDraft;
+    const creator = protectedDependencies.createFinanceInvoiceDraft;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!creator || !accessToken) {
       return reply.code(503).send({ error: "Service Unavailable", message: "Invoice creation is not configured." });
@@ -941,7 +944,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (typeof invoiceId !== "string" || !financeUuid.test(invoiceId)) {
       return reply.code(400).send({ error: "Bad Request", message: "A valid invoice identifier is required." });
     }
-    const issuer = dependencies.issueFinanceInvoice;
+    const issuer = protectedDependencies.issueFinanceInvoice;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!issuer || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Invoice issuing is not configured." });
     try {
@@ -975,7 +978,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         && (typeof body.paidAt !== "string" || Number.isNaN(Date.parse(body.paidAt))))) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid invoice, amount, payment method and optional payment details." });
     }
-    const recorder = dependencies.recordFinancePayment;
+    const recorder = protectedDependencies.recordFinancePayment;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!recorder || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Payment recording is not configured." });
     try {
@@ -1009,7 +1012,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
     const page = parseSchoolRecordPage(request.query);
     if (!page) return reply.code(400).send({ error: "Bad Request", message: "Pagination must use limit 1–100 and offset 0–1000000." });
-    const reader = dependencies.readFinancePayments;
+    const reader = protectedDependencies.readFinancePayments;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee payment access is not configured." });
     try {
@@ -1034,7 +1037,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (typeof paymentId !== "string" || !financeUuid.test(paymentId)) {
       return reply.code(400).send({ error: "Bad Request", message: "A valid payment identifier is required." });
     }
-    const reader = dependencies.readFinanceReceipt;
+    const reader = protectedDependencies.readFinanceReceipt;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Receipt access is not configured." });
     try {
@@ -1065,7 +1068,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid payment identifier and a reversal reason between 3 and 500 characters." });
     }
-    const reverser = dependencies.reverseFinancePayment;
+    const reverser = protectedDependencies.reverseFinancePayment;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!reverser || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Payment reversal is not configured." });
     try {
@@ -1091,7 +1094,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
     const page = parseSchoolRecordPage(request.query);
     if (!page) return reply.code(400).send({ error: "Bad Request", message: "Pagination must use limit 1–100 and offset 0–1000000." });
-    const reader = dependencies.readFinanceAdjustments;
+    const reader = protectedDependencies.readFinanceAdjustments;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee adjustment access is not configured." });
     try {
@@ -1122,7 +1125,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
       return reply.code(400).send({ error: "Bad Request", message: "Enter a valid adjustment type, amount and reason." });
     }
-    const creator = dependencies.createFinanceAdjustment;
+    const creator = protectedDependencies.createFinanceAdjustment;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee adjustment creation is not configured." });
     try {
@@ -1156,7 +1159,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || (typeof body.reviewNote === "string" && body.reviewNote.length > 500)) {
       return reply.code(400).send({ error: "Bad Request", message: "Choose approve or reject and provide a valid review note." });
     }
-    const reviewer = dependencies.reviewFinanceAdjustment;
+    const reviewer = protectedDependencies.reviewFinanceAdjustment;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!reviewer || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee adjustment review is not configured." });
     try {
@@ -1181,7 +1184,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (!context.permissions?.includes("finance:read")) {
       return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to view fee setup." });
     }
-    const reader = dependencies.readFinanceCatalog;
+    const reader = protectedDependencies.readFinanceCatalog;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee setup is not configured." });
     try {
@@ -1208,7 +1211,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || (body.description !== undefined && (typeof body.description !== "string" || body.description.length > 500))) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid category code, name and optional description." });
     }
-    const creator = dependencies.createFinanceCategory;
+    const creator = protectedDependencies.createFinanceCategory;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee category creation is not configured." });
     try {
@@ -1243,7 +1246,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || (body.isMandatory !== undefined && typeof body.isMandatory !== "boolean")) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid academic year, category, name, amount and optional class or due date." });
     }
-    const creator = dependencies.createFinanceStructure;
+    const creator = protectedDependencies.createFinanceStructure;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee structure creation is not configured." });
     try {

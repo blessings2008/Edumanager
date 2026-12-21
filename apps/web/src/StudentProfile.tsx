@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent } from "react";
 import { ArrowLeft, Pencil, Save, X, History, UserRound, GraduationCap, KeyRound, Copy } from "lucide-react";
 import { supabase } from "./supabase";
@@ -69,7 +70,7 @@ export default function StudentProfile({studentId,schoolId,classes,years,canEdit
  const fullName=student?[student.first_name,student.other_names,student.last_name].filter(Boolean).join(" "):"Student";
  return <section className="workspace-card student-profile-card">
   <button className="workspace-back-button" onClick={onBack}><ArrowLeft size={16}/> Back to student register</button>
-  {loading?<div className="workspace-loading">Loading student profile…</div>:!student?<div className="workspace-error">{error||"Student not found."}</div>:<>
+  {loading?<WorkspaceContentSkeleton />:!student?<div className="workspace-error">{error||"Student not found."}</div>:<>
    {notice&&<div className="workspace-notice" role="status">{notice}<button onClick={()=>setNotice("")}><X size={15}/></button></div>}
    <div className="student-profile-heading"><div><span className="workspace-eyebrow">STUDENT PROFILE</span><h2>{fullName}</h2><p>{value("student_id_number")} · Admission No. {value("admission_number")}</p></div><div className="student-profile-actions"><span className={"record-status status-"+String(student.status)}>{String(student.status)}</span>{canEdit&&!editing&&<button className="workspace-primary compact" onClick={()=>setEditing(true)}><Pencil size={14}/> Edit profile</button>}</div></div>
    {error&&<div className="workspace-form-error" role="alert">{error}</div>}

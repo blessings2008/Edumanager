@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent } from "react";
 import { Check, LoaderCircle, Plus, RefreshCw, ShieldCheck, SlidersHorizontal } from "lucide-react";
 import { supabase } from "./supabase";
@@ -119,7 +120,7 @@ export default function StaffLeaveBalances({ schoolId, staff, canManage, onNotif
       </div>
     </div>
     {error && <div className="workspace-error"><strong>Leave balances need attention</strong><p>{error}</p></div>}
-    {loading ? <div className="staff-empty"><LoaderCircle className="staff-spin" size={18}/> Loading leave balances…</div>
+    {loading ? <WorkspaceContentSkeleton />
       : balances.length ? <div className="workspace-table-wrap"><table className="slb-table"><thead><tr>{canManage&&<th>STAFF MEMBER</th>}<th>LEAVE TYPE</th><th>ANNUAL ALLOWANCE</th><th>CREDITED</th><th>USED</th><th>PENDING</th><th>AVAILABLE</th></tr></thead><tbody>
         {balances.map((item, index) => <tr key={(item.membership_id ?? "self")+"-"+item.leave_type+"-"+index}>
           {canManage&&<td><strong>{item.staff_name}</strong><small className="staff-email">{item.employee_number || ""}</small></td>}

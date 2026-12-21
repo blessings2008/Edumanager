@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowLeft, Bell, BookOpen, Eye, EyeOff, GraduationCap, LockKeyhole, ReceiptText, ShieldCheck } from "lucide-react";
 import "./parent-portal.css";
+import { PortalSkeleton } from "./Skeleton";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
@@ -83,6 +84,7 @@ export default function ParentPortal() {
   const [message, setMessage] = useState("");
   const [data, setData] = useState<PortalData | null>(null);
   const [section, setSection] = useState<"fees" | "results" | "notices">("fees");
+  const [sessionLoading, setSessionLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -93,7 +95,8 @@ export default function ParentPortal() {
         return parsePortalData(isRecord(body) ? body.data : body);
       })
       .then((parsed) => { if (active && parsed) setData(parsed); })
-      .catch(() => { /* A missing session simply leaves the sign-in screen visible. */ });
+      .catch(() => { /* A missing session simply leaves the sign-in screen visible. */ })
+      .finally(() => { if (active) setSessionLoading(false); });
     return () => { active = false; };
   }, []);
 
@@ -170,6 +173,8 @@ export default function ParentPortal() {
       setBusy(false);
     }
   }
+
+  if (sessionLoading) return <PortalSkeleton />;
 
   return (
     <main className="parent-page">

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent } from "react";
 import { BookOpen, Plus, Pencil, RefreshCw, LoaderCircle, Link2, X, Trash2, Save } from "lucide-react";
 import { supabase } from "./supabase";
@@ -118,7 +119,7 @@ export default function AcademicSubjects({ schoolId, years, classes, canWrite, o
     <div className="academic-subjects-grid">
       <section className="workspace-card">
         <div className="workspace-card-heading"><div><h2>School subjects</h2><p>Maintain a reusable subject catalogue for the school.</p></div><button className="icon-button" onClick={()=>void load()} aria-label="Refresh subjects"><RefreshCw size={15}/></button></div>
-        {loading?<div className="academic-subjects-empty"><LoaderCircle className="academic-subjects-spin" size={18}/> Loading subjects…</div>:subjects.length?<div className="academic-subject-list">{subjects.map((subject)=><article key={subject.subject_id}><div className="academic-subject-code">{subject.code}</div><div className="academic-subject-details"><strong>{subject.name}</strong><p>{subject.description||"No description added."}</p><small>{subject.assignment_count} class assignments · <span className={subject.subject_status==="active"?"is-active":"is-archived"}>{subject.subject_status}</span></small></div>{canWrite&&<button className="icon-button" aria-label={"Edit "+subject.name} onClick={()=>openForm(subject)}><Pencil size={15}/></button>}</article>)}</div>:<div className="academic-subjects-empty"><BookOpen size={20}/><strong>No subjects yet</strong><span>Add the subjects your school teaches.</span></div>}
+        {loading?<WorkspaceContentSkeleton />:subjects.length?<div className="academic-subject-list">{subjects.map((subject)=><article key={subject.subject_id}><div className="academic-subject-code">{subject.code}</div><div className="academic-subject-details"><strong>{subject.name}</strong><p>{subject.description||"No description added."}</p><small>{subject.assignment_count} class assignments · <span className={subject.subject_status==="active"?"is-active":"is-archived"}>{subject.subject_status}</span></small></div>{canWrite&&<button className="icon-button" aria-label={"Edit "+subject.name} onClick={()=>openForm(subject)}><Pencil size={15}/></button>}</article>)}</div>:<div className="academic-subjects-empty"><BookOpen size={20}/><strong>No subjects yet</strong><span>Add the subjects your school teaches.</span></div>}
       </section>
       <section className="workspace-card">
         <div className="workspace-card-heading"><div><h2>Class subject assignments</h2><p>Choose the subjects taught in each class.</p></div></div>

@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent } from "react";
 import { CalendarRange, CheckCircle2, Clock3, Plus, RefreshCw, ShieldCheck } from "lucide-react";
 import { supabase } from "./supabase";
@@ -249,7 +250,7 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
       </form>
     </section>}
 
-    {loading ? <div className="workspace-loading"><span className="loading-spinner"/>Loading school schedules…</div> :
+    {loading ? <WorkspaceContentSkeleton /> :
       schedules.length === 0 ? <div className="workspace-empty"><span><CalendarRange size={22}/></span><strong>No schedules yet</strong><p>Create your first timetable or school activity schedule. EduManager will generate its permanent reference automatically.</p>{canManage && <button onClick={() => setShowScheduleForm(true)}><Plus size={15}/>Create first schedule</button>}</div> :
       <div className="schedule-layout">
         <section className="workspace-card schedule-list-card">

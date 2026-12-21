@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent } from "react";
 import { AlertCircle, CheckCircle2, CircleDollarSign, Download, FilePlus2, RefreshCw, ReceiptText, Wallet } from "lucide-react";
 import { downloadExcelReport } from "./excel-export";
@@ -507,7 +508,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
 
     <section className="workspace-card finance-invoice-card">
       <div className="workspace-card-heading"><div><h2>Fee adjustments</h2><p>Scholarships, discounts, waivers, credits and debits require review before they affect an invoice.</p></div><button className="workspace-secondary" onClick={() => void loadAdjustments()} disabled={adjustmentsLoading}><RefreshCw size={14}/> Refresh</button></div>
-      {adjustmentsLoading ? <div className="workspace-loading"><span className="loading-spinner"/>Loading adjustments…</div>
+      {adjustmentsLoading ? <WorkspaceContentSkeleton />
         : adjustments.length ? <div className="workspace-table-wrap"><table><thead><tr><th>INVOICE</th><th>TYPE</th><th>AMOUNT</th><th>REASON</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{adjustments.map(adjustment => <tr key={adjustment.id}><td>{adjustment.invoice_id.slice(0,8).toUpperCase()}</td><td>{adjustment.adjustment_type.replace("_"," ")}</td><td>{formatMoney(adjustment.amount,currency)}</td><td>{adjustment.reason}</td><td>{adjustment.status}</td><td>{canWrite && adjustment.status === "pending" && <div className="finance-heading-actions"><button className="finance-table-action" disabled={busy} onClick={() => void reviewAdjustment(adjustment,"approved")}>Approve</button><button className="finance-table-action" disabled={busy} onClick={() => void reviewAdjustment(adjustment,"rejected")}>Reject</button></div>}</td></tr>)}</tbody></table></div>
         : <div className="finance-empty-note">No fee adjustments have been submitted.</div>}
     </section>
@@ -515,7 +516,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     {showFeeSetup && <section className="workspace-card finance-form-card">
       <div className="workspace-card-heading"><div><h2>Fee setup</h2><p>Create reusable categories and school or class-level fee structures</p></div><button className="workspace-secondary" onClick={() => setShowFeeSetup(false)}>Close</button></div>
       {catalogError && <div className="finance-message finance-error"><AlertCircle size={16} />{catalogError}</div>}
-      {catalogLoading ? <div className="workspace-loading"><span className="loading-spinner" />Loading fee setup…</div> : <div className="finance-setup-grid">
+      {catalogLoading ? <WorkspaceContentSkeleton /> : <div className="finance-setup-grid">
         <div className="finance-setup-column">
           <h3>Fee categories</h3>
           {categories.length ? <ul className="finance-category-list">{categories.map(category => <li key={category.id}><span><strong>{category.name}</strong><small>{category.code} · {category.description || "No description"}</small></span><em>{category.is_active ? "Active" : "Inactive"}</em></li>)}</ul> : <p className="finance-empty-note">No fee categories yet.</p>}
@@ -546,7 +547,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     <section className="workspace-card finance-invoice-card">
       <div className="workspace-card-heading"><div><h2>Student invoices</h2><p>Issued invoices and their live outstanding balances</p></div><div className="finance-heading-actions"><button className="workspace-secondary" onClick={exportInvoicesExcel} disabled={filteredInvoices.length===0}><Download size={14}/> Export Excel</button><button className="workspace-secondary" onClick={() => setShowFeeSetup(value => !value)}>Fee setup</button><button className="workspace-secondary" onClick={() => void loadInvoices()} disabled={loading}><RefreshCw size={14} /> Refresh</button>{canWrite && <button className="workspace-primary compact" onClick={() => { setActionError(""); setShowCreate(value => !value); setSelectedYear(activeYear?.id ?? ""); }}><FilePlus2 size={15} /> Create invoice</button>}</div></div>
       {!canWrite && <p className="finance-read-only-note">You have read-only finance access.</p>}
-      {loading ? <div className="workspace-loading"><span className="loading-spinner" />Loading invoices…</div>
+      {loading ? <WorkspaceContentSkeleton />
         : loadError ? <div className="workspace-error"><strong>Finance records unavailable</strong><p>{loadError}</p><button onClick={() => void loadInvoices()}>Try again</button></div>
         : invoices.length ? <><div className="finance-invoice-filters">
         <label className="finance-search-field"><span>Search invoices</span><input type="search" value={invoiceSearch} onChange={event => setInvoiceSearch(event.target.value)} placeholder="Invoice number, student name or ID" /></label>
@@ -562,13 +563,13 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     <section className="workspace-card finance-invoice-card">
       <div className="workspace-card-heading"><div><h2>Payment register</h2><p>Recorded school-fee receipts, including reversed entries. Original records remain visible for audit purposes.</p></div><button className="workspace-secondary" onClick={() => void loadPayments()} disabled={paymentsLoading}><RefreshCw size={14}/> Refresh</button></div>
       {paymentsError && <div className="finance-message finance-error"><AlertCircle size={16}/>{paymentsError}</div>}
-      {paymentsLoading ? <div className="workspace-loading"><span className="loading-spinner"/>Loading payment records…</div>
+      {paymentsLoading ? <WorkspaceContentSkeleton />
         : payments.length ? <div className="workspace-table-wrap"><table><thead><tr><th>RECEIPT</th><th>DATE</th><th>PAYER</th><th>METHOD</th><th>REFERENCE</th><th>AMOUNT</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>{payments.map(payment => <tr key={payment.id}><td><strong>{payment.receipt_number}</strong>{payment.notes && <small className="finance-student-id">{payment.notes}</small>}</td><td>{new Date(payment.paid_at).toLocaleDateString("en-MW",{timeZone:"Africa/Blantyre"})}</td><td>{payment.payer_name || "—"}</td><td>{payment.payment_method.replace("_"," ")}</td><td>{payment.reference || "—"}</td><td>{formatMoney(payment.amount,payment.currency_code)}</td><td><strong>{payment.status}</strong>{payment.reversal_reason && <small className="finance-student-id">{payment.reversal_reason}</small>}</td><td><div className="finance-payment-actions"><button className="finance-table-action" onClick={() => void viewPaymentReceipt(payment)} disabled={receiptLoading}>View receipt</button>{canWrite && payment.status === "confirmed" && <button className="finance-table-action finance-reverse-action" onClick={() => { setReversalPayment(payment); setReversalReason(""); setActionError(""); }}>Reverse</button>}</div></td></tr>)}</tbody></table></div>
         : <div className="finance-empty-note">No fee payments have been recorded yet.</div>}
     </section>
 
     {receiptError && <div className="finance-message finance-error"><AlertCircle size={16}/>{receiptError}<button className="workspace-secondary" onClick={() => setReceiptError("")}>Dismiss</button></div>}
-    {receiptLoading && <section className="workspace-card finance-form-card"><div className="workspace-loading"><span className="loading-spinner"/>Loading receipt details…</div></section>}
+    {receiptLoading && <section className="workspace-card finance-form-card"><WorkspaceContentSkeleton /></section>}
     {selectedReceipt && <section className="workspace-card finance-form-card finance-receipt-print">
       <div className="workspace-card-heading finance-receipt-actions"><div><h2>Payment receipt</h2><p>Original receipt record and invoice allocation details.</p></div><div className="finance-form-actions"><button className="workspace-secondary" onClick={() => window.print()}><ReceiptText size={14}/> Print receipt</button><button className="workspace-secondary" onClick={() => setSelectedReceipt(null)}>Close</button></div></div>
       {selectedReceipt.status === "reversed" && <div className="finance-message finance-error"><AlertCircle size={16}/>This receipt has been reversed. It is retained for audit and is not a refund confirmation.</div>}

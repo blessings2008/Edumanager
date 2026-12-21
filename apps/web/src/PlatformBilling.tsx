@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { RefreshCw, ShieldCheck, ReceiptText, Plus, CheckCircle2 } from "lucide-react";
 import {
@@ -152,7 +153,7 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
     } finally { setSaving(false); }
   }, []);
 
-  if (loading) return <section className="workspace-card platform-billing-state"><span className="workspace-eyebrow">SUBSCRIPTION</span><p>Loading subscription information…</p></section>;
+  if (loading) return <WorkspaceContentSkeleton />;
 
   if (mode === "school") return <SchoolSubscriptionView data={schoolData} error={error} onRefresh={() => setRefreshKey((v) => v + 1)} />;
 

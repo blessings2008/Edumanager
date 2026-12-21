@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { BellRing, CalendarDays, CheckCheck, ClipboardCheck, FileBarChart, LoaderCircle, RefreshCw, Save, Users, UserCheck, Download } from "lucide-react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
+import { BellRing, CalendarDays, CheckCheck, ClipboardCheck, FileBarChart, RefreshCw, Save, Users, UserCheck, Download } from "lucide-react";
 import { supabase } from "./supabase";
 import {
   cacheAttendanceRegister, getPendingAttendanceSyncs, queueAttendanceSync,
@@ -471,7 +472,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
     {tab === "alerts" && alertError && <div className="attendance-message error" role="alert">{alertError}</div>}
     {tab === "staff" && staffError && <div className="attendance-message error" role="alert">{staffError}</div>}
 
-    {tab === "staff" ? staffLoading ? <div className="attendance-loading"><LoaderCircle size={19} /> Loading staff register…</div> : !canManageStaffAttendance ? <div className="attendance-empty"><UserCheck size={28} /><strong>Staff attendance access is restricted</strong><span>Only authorised school administrators can manage staff attendance.</span></div> : !staffRows.length ? <div className="attendance-empty"><UserCheck size={28} /><strong>No active teachers or staff found</strong><span>Active teacher and staff memberships will appear here.</span></div> : <>
+    {tab === "staff" ? staffLoading ? <WorkspaceContentSkeleton /> : !canManageStaffAttendance ? <div className="attendance-empty"><UserCheck size={28} /><strong>Staff attendance access is restricted</strong><span>Only authorised school administrators can manage staff attendance.</span></div> : !staffRows.length ? <div className="attendance-empty"><UserCheck size={28} /><strong>No active teachers or staff found</strong><span>Active teacher and staff memberships will appear here.</span></div> : <>
       <div className="attendance-stats">
         <article><strong>{staffRows.length}</strong><span>Staff members</span></article>
         <article className="present"><strong>{staffRows.filter(row => row.attendance_status === "present").length}</strong><span>Present</span></article>
@@ -493,7 +494,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
         <span>{staffRows.some(row => !row.attendance_status) ? `${staffRows.filter(row => !row.attendance_status).length} member(s) still need a status` : "All staff members have been marked"}</span>
         <div><button className="attendance-save-draft" disabled={staffSaving || staffRows.some(row => !row.attendance_status)} onClick={() => void saveStaff(false)}><Save size={15} /> Save draft</button><button className="attendance-submit" disabled={staffSaving || staffRows.some(row => !row.attendance_status)} onClick={() => void saveStaff(true)}><CheckCheck size={15} /> {staffSaving ? "Saving…" : "Submit staff attendance"}</button></div>
       </div>
-    </> : tab === "alerts" ? alertLoading ? <div className="attendance-loading"><LoaderCircle size={19} /> Loading parent alerts…</div> : <>
+    </> : tab === "alerts" ? alertLoading ? <WorkspaceContentSkeleton /> : <>
       <div className="attendance-alert-notice"><BellRing size={16} /><span>Alerts are created when an absent mark is submitted. They are queued for review only; EduManager does not send SMS or email automatically.</span></div>
       <div className="attendance-stats attendance-report-stats">
         <article><strong>{alertRows.length}</strong><span>Total alerts</span></article>
@@ -510,7 +511,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
           <td><span className={`attendance-alert-status ${row.alert_status}`}>{row.alert_status.replaceAll("_", " ")}</span></td>
         </tr>)}</tbody>
       </table></div>}
-    </> : !activeYear || !activeClasses.length ? <div className="attendance-empty"><ClipboardCheck size={28} /><strong>No active class available</strong><span>Create an active academic year and class before taking attendance.</span></div> : tab === "register" ? loading ? <div className="attendance-loading"><LoaderCircle size={19} /> Loading class register…</div> : !rows.length ? <div className="attendance-empty"><Users size={28} /><strong>No students enrolled in this class</strong><span>Only active students with an enrolment covering the selected date appear here.</span></div> : <>
+    </> : !activeYear || !activeClasses.length ? <div className="attendance-empty"><ClipboardCheck size={28} /><strong>No active class available</strong><span>Create an active academic year and class before taking attendance.</span></div> : tab === "register" ? loading ? <WorkspaceContentSkeleton /> : !rows.length ? <div className="attendance-empty"><Users size={28} /><strong>No students enrolled in this class</strong><span>Only active students with an enrolment covering the selected date appear here.</span></div> : <>
       <div className="attendance-stats">
         <article><strong>{rows.length}</strong><span>Students</span></article>
         <article className="present"><strong>{counts.present}</strong><span>Present</span></article>
@@ -535,7 +536,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
         <span>{counts.unmarked ? `${counts.unmarked} student(s) still need a status` : "All students have been marked"}</span>
         <div><button className="attendance-save-draft" disabled={saving || syncing || counts.unmarked > 0} onClick={() => void save(false)}><Save size={15} /> Save draft</button><button className="attendance-submit" disabled={saving || counts.unmarked > 0} onClick={() => void save(true)}><CheckCheck size={15} /> {saving ? "Saving…" : "Submit attendance"}</button></div>
       </div>}
-    </> : reportLoading ? <div className="attendance-loading"><LoaderCircle size={19} /> Loading attendance report…</div> : !reportRows.length ? <div className="attendance-empty"><FileBarChart size={28} /><strong>No attendance records in this period</strong><span>Submitted and draft class registers will appear here once attendance has been recorded.</span></div> : <>
+    </> : reportLoading ? <WorkspaceContentSkeleton /> : !reportRows.length ? <div className="attendance-empty"><FileBarChart size={28} /><strong>No attendance records in this period</strong><span>Submitted and draft class registers will appear here once attendance has been recorded.</span></div> : <>
       <div className="attendance-stats attendance-report-stats">
         <article><strong>{reportTotals.sessions}</strong><span>Sessions</span></article>
         <article><strong>{reportTotals.students}</strong><span>Student records</span></article>

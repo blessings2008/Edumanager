@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
+import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent } from "react";
 import { Building2, LoaderCircle, RefreshCw, Save, ShieldCheck } from "lucide-react";
 import { supabase } from "./supabase";
@@ -138,7 +139,7 @@ export default function SchoolSettings({ schoolId, onNotify }: {
     await loadSettings();
   };
 
-  if (loading) return <section className="school-settings-card"><div className="school-settings-loading"><LoaderCircle className="school-settings-spin" size={20}/> Loading school settings…</div></section>;
+  if (loading) return <WorkspaceContentSkeleton />;
   if (!record) return <section className="school-settings-card"><div className="school-settings-error"><strong>School settings unavailable</strong><p>{error}</p><button className="workspace-secondary" onClick={() => void loadSettings()}><RefreshCw size={14}/> Try again</button></div></section>;
 
   return <div className="school-settings-layout">
