@@ -140,6 +140,7 @@ export function registerRateLimiting(app: FastifyInstance): void {
       resetInSeconds = Math.max(1, Math.ceil((bucket.resetAt - now) / 1000));
     }
 
+    reply.header("RateLimit-Limit", String(limit));
     reply.header("RateLimit-Remaining", String(Math.max(0, limit - count)));
     reply.header("RateLimit-Reset", String(resetInSeconds));
     if (count <= limit) return true;
