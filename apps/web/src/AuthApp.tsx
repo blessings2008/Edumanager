@@ -5,6 +5,7 @@ import { ArrowRight, BookOpen, Eye, EyeOff, GraduationCap, LockKeyhole, Mail, Sh
 import { supabase } from "./supabase";
 import "./auth.css";
 import SchoolWorkspace from "./SchoolWorkspace";
+import FounderControlCentre from "./FounderControlCentre";
 import { getAuthCallbackMode } from "./authCallback";
 import { WorkspaceSkeleton } from "./Skeleton";
 
