@@ -1621,3 +1621,92 @@ test("subscription entitlement API checks remain bypassed by default until rollo
     assert.equal(reads, 1);
   } finally { await app.close(); }
 });
+
+
+test("Founder Control Centre overview requires a verified Founder identity and is not cacheable", async () => {
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: "founder-app-user", authUserId: "0f010e28-cfeb-4bef-845c-fc548dc07167", userStatus: "active",
+    }),
+    readPlatformControlCentreOverview: async () => ({
+      schoolsTotal: 4, usersTotal: 20, studentsTotal: 100,
+    }),
+  });
+  try {
+    const response = await app.inject({
+      method: "GET", url: "/api/v1/platform/control-centre/overview",
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.equal(response.json().data.schoolsTotal, 4);
+  } finally {
+    await app.close();
+  }
+});
+
+test("Founder platform user directory validates pagination and passes bounded search to its reader", async () => {
+  const calls: Array<{ actorAuthUserId: string; search?: string; limit: number; offset: number }> = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: "founder-app-user", authUserId: "0f010e28-cfeb-4bef-845c-fc548dc07167", userStatus: "active",
+    }),
+    listPlatformUsers: async (input) => { calls.push(input); return [{ userId: "user-1", email: "one@example.invalid" }]; },
+  });
+  try {
+    const invalid = await app.inject({ method: "GET", url: "/api/v1/platform/users?limit=1000" });
+    assert.equal(invalid.statusCode, 400);
+    const response = await app.inject({
+      method: "GET", url: "/api/v1/platform/users?search=Example&limit=25&offset=50",
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.equal(calls.length, 1);
+    assert.deepEqual(calls[0], {
+      actorAuthUserId: "0f010e28-cfeb-4bef-845c-fc548dc07167", search: "Example", limit: 25, offset: 50,
+    });
+  } finally {
+    await app.close();
+  }
+});
+
+test("Founder audit explorer validates school filters and forwards read-only search", async () => {
+  const calls: Array<{ actorAuthUserId: string; search?: string; schoolId?: string; limit: number; offset: number }> = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: "founder-app-user", authUserId: "0f010e28-cfeb-4bef-845c-fc548dc07167", userStatus: "active",
+    }),
+    listPlatformAuditEvents: async (input) => { calls.push(input); return []; },
+  });
+  try {
+    const invalid = await app.inject({ method: "GET", url: "/api/v1/platform/audit-events?schoolId=not-a-uuid" });
+    assert.equal(invalid.statusCode, 400);
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/platform/audit-events?search=student.created&schoolId=d0000000-0000-4000-8000-000000000004",
+      headers: { authorization: "Bearer valid.access.token.value" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(calls[0], {
+      actorAuthUserId: "0f010e28-cfeb-4bef-845c-fc548dc07167",
+      search: "student.created", schoolId: "d0000000-0000-4000-8000-000000000004", limit: 50, offset: 0,
+    });
+  } finally {
+    await app.close();
+  }
+});
+
+test("Founder Control Centre routes fail closed without an authenticated Founder subject", async () => {
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId: "regular-user", userStatus: "active" }),
+    readPlatformControlCentreOverview: async () => ({ shouldNotRun: true }),
+  });
+  try {
+    const response = await app.inject({ method: "GET", url: "/api/v1/platform/control-centre/overview" });
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.json().error, "Forbidden");
+  } finally {
+    await app.close();
+  }
+});
