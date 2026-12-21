@@ -98,7 +98,7 @@ export function registerRateLimiting(app: FastifyInstance): void {
   const ensureRedis = async (): Promise<void> => {
     if (!redis || redis.isReady) return;
     if (!connectPromise) {
-      connectPromise = redis.connect().catch((error: unknown) => {
+      connectPromise = redis.connect().then(() => undefined).catch((error: unknown) => {
         connectPromise = null;
         throw error;
       });
