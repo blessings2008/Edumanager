@@ -139,6 +139,8 @@ BEGIN
   VALUES (old_row.school_id, ignored_app_user_id, 'support_ticket_updated', 'platform_support_ticket', p_ticket_id,
     jsonb_build_object('fromStatus', old_row.status, 'toStatus', coalesce(p_status,old_row.status),
       'fromPriority', old_row.priority, 'toPriority', coalesce(p_priority,old_row.priority),
+      'fromAssignee', old_row.assignee, 'toAssignee', CASE WHEN p_assignee IS NULL THEN old_row.assignee ELSE nullif(btrim(p_assignee),'') END,
+      'resolutionRecorded', (p_resolution IS NOT NULL AND nullif(btrim(p_resolution),'') IS NOT NULL),
       'reason', btrim(p_reason)));
   RETURN true;
 END;
