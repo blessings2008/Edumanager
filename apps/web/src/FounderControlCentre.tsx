@@ -7,14 +7,25 @@ import "./founder-control-centre.css";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
-type Section = "overview" | "schools" | "security" | "health";
+type Section = "overview" | "schools" | "users" | "audit" | "security" | "health";
 type Health = { status: string; service: string; timestamp: string };
+type Overview = { schoolsTotal: number; schoolsActive: number; usersTotal: number; usersActive: number; membershipsActive: number; studentsTotal: number; subscriptionsActive: number; subscriptionsTrialing: number; auditEventsLast30Days: number };
+type PlatformUser = { userId: string; fullName: string | null; email: string; status: string; createdAt: string; memberships: Array<{ schoolId: string; schoolName: string; role: string; status: string }> };
+type PlatformAuditEvent = { id: string; schoolId: string | null; schoolName: string | null; actorUserId: string | null; actorName: string | null; actorEmail: string | null; action: string; entityType: string; entityId: string | null; createdAt: string };
 
 export default function FounderControlCentre({ session, schools, onSignOut, signingOut }: {
   session: Session; schools: SchoolMembership[]; onSignOut: () => void; signingOut: boolean;
 }) {
   const [section, setSection] = useState<Section>("overview");
   const [selectedSchoolId, setSelectedSchoolId] = useState(schools[0]?.id ?? "");
+  const [overview, setOverview] = useState<Overview | null>(null);
+  const [overviewError, setOverviewError] = useState("");
+  const [users, setUsers] = useState<PlatformUser[]>([]);
+  const [userSearch, setUserSearch] = useState("");
+  const [auditEvents, setAuditEvents] = useState<PlatformAuditEvent[]>([]);
+  const [auditSearch, setAuditSearch] = useState("");
+  const [directoryLoading, setDirectoryLoading] = useState(false);
+  const [directoryError, setDirectoryError] = useState("");
   const [health, setHealth] = useState<Health | null>(null);
   const [healthError, setHealthError] = useState("");
   const [checkingHealth, setCheckingHealth] = useState(false);
@@ -22,6 +33,42 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
   function openSchoolWorkspace() {
     if (!selectedSchoolId) return;
     window.location.assign(`${window.location.origin}/?workspace=school&schoolId=${encodeURIComponent(selectedSchoolId)}`);
+  }
+
+  async function platformGet<T>(path: string): Promise<T> {
+    const response = await fetch(`${API_URL}${path}`, {
+      headers: { Authorization: `Bearer ${session.access_token}`, Accept: "application/json" },
+      cache: "no-store",
+    });
+    if (!response.ok) throw new Error(response.status === 403 ? "Founder access was denied." : "The platform request could not be completed.");
+    const body = await response.json() as { data: T };
+    return body.data;
+  }
+
+  async function loadOverview() {
+    setOverviewError("");
+    try { setOverview(await platformGet<Overview>("/api/v1/platform/control-centre/overview")); }
+    catch (error) { setOverviewError(error instanceof Error ? error.message : "Unable to load platform overview."); }
+  }
+
+  async function loadUsers(search = userSearch) {
+    setDirectoryLoading(true); setDirectoryError("");
+    try {
+      const params = new URLSearchParams({ limit: "50", offset: "0" });
+      if (search.trim()) params.set("search", search.trim());
+      setUsers(await platformGet<PlatformUser[]>(`/api/v1/platform/users?${params.toString()}`));
+    } catch (error) { setDirectoryError(error instanceof Error ? error.message : "Unable to load platform users."); }
+    finally { setDirectoryLoading(false); }
+  }
+
+  async function loadAudit(search = auditSearch) {
+    setDirectoryLoading(true); setDirectoryError("");
+    try {
+      const params = new URLSearchParams({ limit: "50", offset: "0" });
+      if (search.trim()) params.set("search", search.trim());
+      setAuditEvents(await platformGet<PlatformAuditEvent[]>(`/api/v1/platform/audit-events?${params.toString()}`));
+    } catch (error) { setDirectoryError(error instanceof Error ? error.message : "Unable to load platform audit events."); }
+    finally { setDirectoryLoading(false); }
   }
 
   async function checkHealth() {
@@ -41,11 +88,13 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
     }
   }
 
-  useEffect(() => { void checkHealth(); }, []);
+  useEffect(() => { void checkHealth(); void loadOverview(); }, []);
 
   const nav = [
     { id: "overview" as const, label: "Overview", icon: LayoutDashboard },
     { id: "schools" as const, label: "Schools & billing", icon: Building2 },
+    { id: "users" as const, label: "Platform users", icon: Users },
+    { id: "audit" as const, label: "Audit explorer", icon: Activity },
     { id: "security" as const, label: "Security & access", icon: ShieldCheck },
     { id: "health" as const, label: "System health", icon: Activity },
   ];
@@ -56,7 +105,7 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
       <div className="founder-identity"><span className="founder-avatar">F</span><span><strong>Platform Founder</strong><small>Global authority · TT-000</small></span><span className="founder-live-dot" /></div>
       <nav className="founder-nav" aria-label="Founder control centre">
         <span className="founder-nav-label">PLATFORM</span>
-        {nav.map(({ id, label, icon: Icon }) => <button key={id} type="button" className={section === id ? "active" : ""} onClick={() => setSection(id)}><Icon size={17}/><span>{label}</span><ChevronRight size={14}/></button>)}
+        {nav.map(({ id, label, icon: Icon }) => <button key={id} type="button" className={section === id ? "active" : ""} onClick={() => { setSection(id); if (id === "users") void loadUsers(); if (id === "audit") void loadAudit(); }}><Icon size={17}/><span>{label}</span><ChevronRight size={14}/></button>)}
       </nav>
       <div className="founder-sidebar-foot">
         <div className="founder-ghost-note"><ShieldCheck size={17}/><span><strong>Ghost access enabled</strong><small>Your owner/admin access stays active, but your profile is hidden from school staff directories.</small></span></div>
@@ -68,6 +117,17 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
       <div className="founder-content">
         {section === "overview" && <>
           <section className="founder-welcome"><div><span className="founder-eyebrow">PLATFORM-WIDE OVERSIGHT</span><h2>Welcome to your Control Centre.</h2><p>Manage EduManager platform-wide while keeping your Founder identity out of ordinary school staff listings.</p></div><div className="founder-welcome-icon"><ShieldCheck size={30}/></div></section>
+          <div className="founder-metric-grid">
+            {overviewError && <p className="founder-data-error">{overviewError}</p>}
+            {overview ? <>
+              <article><span>Schools</span><strong>{overview.schoolsTotal}</strong><small>{overview.schoolsActive} active</small></article>
+              <article><span>Platform users</span><strong>{overview.usersTotal}</strong><small>{overview.usersActive} active</small></article>
+              <article><span>Students</span><strong>{overview.studentsTotal.toLocaleString()}</strong><small>Across all schools</small></article>
+              <article><span>Subscriptions</span><strong>{overview.subscriptionsActive}</strong><small>{overview.subscriptionsTrialing} on trial</small></article>
+              <article><span>Active memberships</span><strong>{overview.membershipsActive}</strong><small>School access records</small></article>
+              <article><span>Audit events</span><strong>{overview.auditEventsLast30Days}</strong><small>Last 30 days</small></article>
+            </> : !overviewError && <div className="founder-metric-loading">Loading platform totals…</div>}
+          </div>
           <div className="founder-principle-grid">
             <article><Building2/><strong>Schools stay independent</strong><p>Each school retains its own administrators, staff, permissions and records.</p></article>
             <article><Users/><strong>Founder stays outside rosters</strong><p>Your account is not added to school staff or ordinary membership lists.</p></article>
@@ -79,6 +139,36 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
         {section === "schools" && <>
           <section className="founder-page-intro"><span className="founder-eyebrow">CENTRAL SCHOOL ADMINISTRATION</span><h2>Schools & billing</h2><p>Review the school billing directory, subscription status, plans and platform invoices. This view leaves your existing school memberships and permissions unchanged.</p></section>
           <PlatformBilling accessToken={session.access_token} mode="platform"/>
+        </>}
+        {section === "users" && <>
+          <section className="founder-page-intro"><span className="founder-eyebrow">PLATFORM-WIDE DIRECTORY</span><h2>Platform users</h2><p>Read-only account directory across all schools. School memberships and permissions are displayed for oversight; this page does not change accounts.</p></section>
+          <form className="founder-search" onSubmit={event => { event.preventDefault(); void loadUsers(); }}>
+            <input aria-label="Search platform users" value={userSearch} onChange={event => setUserSearch(event.target.value)} placeholder="Search by name, email or school"/>
+            <button type="submit" disabled={directoryLoading}><RefreshCw size={14}/> Search</button>
+          </form>
+          {directoryError && <p className="founder-data-error">{directoryError}</p>}
+          <div className="founder-directory-list">
+            {directoryLoading ? <p className="founder-empty">Loading users…</p> : users.length === 0 ? <p className="founder-empty">No matching accounts found.</p> : users.map(user => <article key={user.userId}>
+              <div className="founder-directory-avatar">{(user.fullName || user.email || "?").slice(0,1).toUpperCase()}</div>
+              <div className="founder-directory-main"><strong>{user.fullName || "Name not provided"}</strong><span>{user.email}</span><small>Created {new Date(user.createdAt).toLocaleDateString()} · {user.status}</small>
+                <div className="founder-membership-tags">{user.memberships.length ? user.memberships.map(m => <span key={m.schoolId}>{m.schoolName} · {m.role.replaceAll("_"," ")}</span>) : <span>No school memberships</span>}</div>
+              </div>
+            </article>)}
+          </div>
+        </>}
+        {section === "audit" && <>
+          <section className="founder-page-intro"><span className="founder-eyebrow">PLATFORM GOVERNANCE</span><h2>Audit explorer</h2><p>Search attributable actions across schools. Audit records are read-only and are never hidden or rewritten by ghost mode.</p></section>
+          <form className="founder-search" onSubmit={event => { event.preventDefault(); void loadAudit(); }}>
+            <input aria-label="Search audit events" value={auditSearch} onChange={event => setAuditSearch(event.target.value)} placeholder="Search action, school, actor or entity"/>
+            <button type="submit" disabled={directoryLoading}><RefreshCw size={14}/> Search</button>
+          </form>
+          {directoryError && <p className="founder-data-error">{directoryError}</p>}
+          <div className="founder-audit-list">
+            {directoryLoading ? <p className="founder-empty">Loading audit events…</p> : auditEvents.length === 0 ? <p className="founder-empty">No matching audit events found.</p> : auditEvents.map(event => <article key={event.id}>
+              <div className="founder-audit-icon"><Activity size={16}/></div>
+              <div className="founder-audit-main"><strong>{event.action}</strong><span>{event.schoolName || "Platform-level event"} · {event.actorName || event.actorEmail || "Unknown actor"}</span><small>{event.entityType}{event.entityId ? ` · ${event.entityId}` : ""} · {new Date(event.createdAt).toLocaleString()}</small></div>
+            </article>)}
+          </div>
         </>}
         {section === "security" && <>
           <section className="founder-page-intro"><span className="founder-eyebrow">IDENTITY & GOVERNANCE</span><h2>Security and access boundaries</h2><p>Your platform identity is separate from how your existing school owner/admin memberships are displayed.</p></section>
