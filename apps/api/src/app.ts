@@ -52,6 +52,10 @@ export type PlatformSubscriptionInvoicesReader = (input: { actorAuthUserId: stri
 export type PlatformControlCentreOverviewReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
 export type PlatformUserDirectoryReader = (input: { actorAuthUserId: string; search?: string; limit: number; offset: number }) => Promise<unknown>;
 export type PlatformAuditEventsReader = (input: { actorAuthUserId: string; search?: string; schoolId?: string; limit: number; offset: number }) => Promise<unknown>;
+export type PlatformSupportTicketReader = (input: { actorAuthUserId: string; search?: string; status?: string; priority?: string; limit: number; offset: number }) => Promise<unknown>;
+export type PlatformSupportTicketCreator = (input: { actorAuthUserId: string; schoolId: string; reporterName: string; reporterEmail?: string; category: string; priority: string; title: string; description: string }) => Promise<unknown>;
+export type PlatformSupportTicketUpdater = (input: { actorAuthUserId: string; ticketId: string; status?: string; priority?: string; assignee?: string; resolution?: string; reason: string }) => Promise<unknown>;
+export type PlatformSupportNoteCreator = (input: { actorAuthUserId: string; ticketId: string; body: string }) => Promise<unknown>;
 export type SchoolEntitlementChecker = (input: { accessToken: string; schoolId: string; entitlementKey: string }) => Promise<unknown>;
 
 export interface ApiDependencies {
@@ -93,6 +97,10 @@ export interface ApiDependencies {
   readPlatformControlCentreOverview?: PlatformControlCentreOverviewReader;
   listPlatformUsers?: PlatformUserDirectoryReader;
   listPlatformAuditEvents?: PlatformAuditEventsReader;
+  listPlatformSupportTickets?: PlatformSupportTicketReader;
+  createPlatformSupportTicket?: PlatformSupportTicketCreator;
+  updatePlatformSupportTicket?: PlatformSupportTicketUpdater;
+  addPlatformSupportNote?: PlatformSupportNoteCreator;
   checkSchoolEntitlement?: SchoolEntitlementChecker;
   enforceSchoolEntitlements?: boolean;
 }
@@ -548,6 +556,120 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       request.log.error({ err: error }, "Platform audit event lookup failed");
       const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
       return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Platform audit events are temporarily unavailable." });
+    }
+  });
+
+  app.get("/api/v1/platform/support-tickets", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    const query = request.query as { search?: unknown; status?: unknown; priority?: unknown; limit?: unknown; offset?: unknown };
+    const statuses = ["new","investigating","waiting_on_school","escalated","resolved","closed"];
+    const priorities = ["critical","high","normal","low"];
+    const limit = query.limit === undefined ? 50 : Number(query.limit);
+    const offset = query.offset === undefined ? 0 : Number(query.offset);
+    if ((query.search !== undefined && (typeof query.search !== "string" || query.search.length > 100))
+      || (query.status !== undefined && (typeof query.status !== "string" || !statuses.includes(query.status)))
+      || (query.priority !== undefined && (typeof query.priority !== "string" || !priorities.includes(query.priority)))
+      || !Number.isInteger(limit) || limit < 1 || limit > 100
+      || !Number.isInteger(offset) || offset < 0 || offset > 10000) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide valid ticket filters, a limit from 1 to 100 and a valid offset." });
+    }
+    const reader = protectedDependencies.listPlatformSupportTickets;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Founder support is not configured." });
+    try {
+      return { data: await reader({ actorAuthUserId: principal.authUserId,
+        ...(typeof query.search === "string" && query.search.trim() ? { search: query.search.trim() } : {}),
+        ...(typeof query.status === "string" ? { status: query.status } : {}),
+        ...(typeof query.priority === "string" ? { priority: query.priority } : {}), limit, offset }) };
+    } catch (error) {
+      request.log.error({ err: error }, "Founder support ticket lookup failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Support tickets are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/platform/support-tickets", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    const body = request.body;
+    const categories = ["academic","student_records","finance","access","technical","administration","feature_request","other"];
+    const priorities = ["critical","high","normal","low"];
+    if (!isRecord(body) || typeof body.schoolId !== "string" || !platformUuid.test(body.schoolId)
+      || typeof body.reporterName !== "string" || body.reporterName.trim().length < 2 || body.reporterName.length > 120
+      || (body.reporterEmail !== undefined && (typeof body.reporterEmail !== "string" || body.reporterEmail.length > 254))
+      || typeof body.category !== "string" || !categories.includes(body.category)
+      || typeof body.priority !== "string" || !priorities.includes(body.priority)
+      || typeof body.title !== "string" || body.title.trim().length < 5 || body.title.length > 180
+      || typeof body.description !== "string" || body.description.trim().length < 10 || body.description.length > 5000) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a school, reporter, category, priority, title and issue description within the stated limits." });
+    }
+    const creator = protectedDependencies.createPlatformSupportTicket;
+    if (!creator) return reply.code(503).send({ error: "Service Unavailable", message: "Founder support is not configured." });
+    try {
+      const data = await creator({ actorAuthUserId: principal.authUserId, schoolId: body.schoolId,
+        reporterName: body.reporterName.trim(), ...(typeof body.reporterEmail === "string" && body.reporterEmail.trim() ? { reporterEmail: body.reporterEmail.trim() } : {}),
+        category: body.category, priority: body.priority, title: body.title.trim(), description: body.description.trim() });
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Founder support ticket creation failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 422).send({ error: denied ? "Forbidden" : "Unprocessable Entity", message: denied ? "Founder authorization required." : "The support ticket could not be created. Check the school and try again." });
+    }
+  });
+
+  app.patch("/api/v1/platform/support-tickets/:ticketId", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    const params = request.params as { ticketId?: string };
+    const body = request.body;
+    const statuses = ["new","investigating","waiting_on_school","escalated","resolved","closed"];
+    const priorities = ["critical","high","normal","low"];
+    if (!params.ticketId || !platformUuid.test(params.ticketId) || !isRecord(body)
+      || (body.status !== undefined && (typeof body.status !== "string" || !statuses.includes(body.status)))
+      || (body.priority !== undefined && (typeof body.priority !== "string" || !priorities.includes(body.priority)))
+      || (body.assignee !== undefined && (typeof body.assignee !== "string" || body.assignee.length > 120))
+      || (body.resolution !== undefined && (typeof body.resolution !== "string" || body.resolution.length > 4000))
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.length > 500
+      || (["resolved","closed"].includes(String(body.status)) && (typeof body.resolution !== "string" || body.resolution.trim().length < 5))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide valid ticket changes and an audit reason. A resolution is required when closing a ticket." });
+    }
+    const updater = protectedDependencies.updatePlatformSupportTicket;
+    if (!updater) return reply.code(503).send({ error: "Service Unavailable", message: "Founder support is not configured." });
+    try {
+      const data = await updater({ actorAuthUserId: principal.authUserId, ticketId: params.ticketId,
+        ...(typeof body.status === "string" ? { status: body.status } : {}),
+        ...(typeof body.priority === "string" ? { priority: body.priority } : {}),
+        ...(typeof body.assignee === "string" ? { assignee: body.assignee } : {}),
+        ...(typeof body.resolution === "string" ? { resolution: body.resolution } : {}), reason: body.reason.trim() });
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Founder support ticket update failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 422).send({ error: denied ? "Forbidden" : "Unprocessable Entity", message: denied ? "Founder authorization required." : "The support ticket could not be updated." });
+    }
+  });
+
+  app.post("/api/v1/platform/support-tickets/:ticketId/notes", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    const params = request.params as { ticketId?: string };
+    const body = request.body;
+    if (!params.ticketId || !platformUuid.test(params.ticketId) || !isRecord(body)
+      || typeof body.body !== "string" || body.body.trim().length < 1 || body.body.length > 4000) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid ticket and an internal note of at most 4,000 characters." });
+    }
+    const creator = protectedDependencies.addPlatformSupportNote;
+    if (!creator) return reply.code(503).send({ error: "Service Unavailable", message: "Founder support is not configured." });
+    try {
+      return reply.code(201).send({ data: await creator({ actorAuthUserId: principal.authUserId, ticketId: params.ticketId, body: body.body.trim() }) });
+    } catch (error) {
+      request.log.error({ err: error }, "Founder support note creation failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 422).send({ error: denied ? "Forbidden" : "Unprocessable Entity", message: denied ? "Founder authorization required." : "The internal note could not be saved." });
     }
   });
 
