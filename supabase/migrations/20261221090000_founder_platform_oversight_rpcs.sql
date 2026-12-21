@@ -20,8 +20,8 @@ BEGIN
     'usersActive', (SELECT count(*) FROM public.users WHERE status = 'active'),
     'membershipsActive', (SELECT count(*) FROM public.school_memberships WHERE status = 'active'),
     'studentsTotal', (SELECT count(*) FROM public.students),
-    'subscriptionsActive', (SELECT count(*) FROM private.school_subscriptions WHERE status IN ('active','trialing')),
-    'subscriptionsTrialing', (SELECT count(*) FROM private.school_subscriptions WHERE status = 'trialing'),
+    'subscriptionsActive', (SELECT count(*) FROM private.school_subscriptions WHERE status IN ('active','trialing') AND starts_at <= now() AND current_period_start IS NOT NULL AND current_period_start <= now() AND current_period_end IS NOT NULL AND current_period_end > now()),
+    'subscriptionsTrialing', (SELECT count(*) FROM private.school_subscriptions WHERE status = 'trialing' AND starts_at <= now() AND current_period_start IS NOT NULL AND current_period_start <= now() AND current_period_end IS NOT NULL AND current_period_end > now()),
     'auditEventsLast30Days', (SELECT count(*) FROM public.audit_events WHERE created_at >= now() - interval '30 days')
   ) INTO result;
   RETURN result;
@@ -132,6 +132,7 @@ BEGIN
         search_term IS NULL
         OR a.action ILIKE '%' || search_term || '%'
         OR a.entity_type ILIKE '%' || search_term || '%'
+        OR a.entity_id::text ILIKE '%' || search_term || '%' 
         OR coalesce(s.name, '') ILIKE '%' || search_term || '%'
         OR coalesce(u.full_name, '') ILIKE '%' || search_term || '%'
         OR coalesce(u.email, '') ILIKE '%' || search_term || '%'
