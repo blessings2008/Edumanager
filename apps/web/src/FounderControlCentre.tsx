@@ -22,8 +22,12 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
   const [overviewError, setOverviewError] = useState("");
   const [users, setUsers] = useState<PlatformUser[]>([]);
   const [userSearch, setUserSearch] = useState("");
+  const [userOffset, setUserOffset] = useState(0);
+  const [userHasMore, setUserHasMore] = useState(false);
   const [auditEvents, setAuditEvents] = useState<PlatformAuditEvent[]>([]);
   const [auditSearch, setAuditSearch] = useState("");
+  const [auditOffset, setAuditOffset] = useState(0);
+  const [auditHasMore, setAuditHasMore] = useState(false);
   const [directoryLoading, setDirectoryLoading] = useState(false);
   const [directoryError, setDirectoryError] = useState("");
   const [health, setHealth] = useState<Health | null>(null);
@@ -51,22 +55,28 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
     catch (error) { setOverviewError(error instanceof Error ? error.message : "Unable to load platform overview."); }
   }
 
-  async function loadUsers(search = userSearch) {
+  async function loadUsers(search = userSearch, offset = 0, append = false) {
     setDirectoryLoading(true); setDirectoryError("");
     try {
-      const params = new URLSearchParams({ limit: "50", offset: "0" });
+      const params = new URLSearchParams({ limit: "50", offset: String(offset) });
       if (search.trim()) params.set("search", search.trim());
-      setUsers(await platformGet<PlatformUser[]>(`/api/v1/platform/users?${params.toString()}`));
+      const items = await platformGet<PlatformUser[]>(`/api/v1/platform/users?${params.toString()}`);
+      setUsers(current => append ? [...current, ...items] : items);
+      setUserOffset(offset + items.length);
+      setUserHasMore(items.length === 50);
     } catch (error) { setDirectoryError(error instanceof Error ? error.message : "Unable to load platform users."); }
     finally { setDirectoryLoading(false); }
   }
 
-  async function loadAudit(search = auditSearch) {
+  async function loadAudit(search = auditSearch, offset = 0, append = false) {
     setDirectoryLoading(true); setDirectoryError("");
     try {
-      const params = new URLSearchParams({ limit: "50", offset: "0" });
+      const params = new URLSearchParams({ limit: "50", offset: String(offset) });
       if (search.trim()) params.set("search", search.trim());
-      setAuditEvents(await platformGet<PlatformAuditEvent[]>(`/api/v1/platform/audit-events?${params.toString()}`));
+      const items = await platformGet<PlatformAuditEvent[]>(`/api/v1/platform/audit-events?${params.toString()}`);
+      setAuditEvents(current => append ? [...current, ...items] : items);
+      setAuditOffset(offset + items.length);
+      setAuditHasMore(items.length === 50);
     } catch (error) { setDirectoryError(error instanceof Error ? error.message : "Unable to load platform audit events."); }
     finally { setDirectoryLoading(false); }
   }
@@ -155,6 +165,7 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
               </div>
             </article>)}
           </div>
+          {userHasMore && <button className="founder-load-more" disabled={directoryLoading} onClick={() => void loadUsers(userSearch, userOffset, true)}>{directoryLoading ? "Loading…" : "Load more users"}</button>}
         </>}
         {section === "audit" && <>
           <section className="founder-page-intro"><span className="founder-eyebrow">PLATFORM GOVERNANCE</span><h2>Audit explorer</h2><p>Search attributable actions across schools. Audit records are read-only and are never hidden or rewritten by ghost mode.</p></section>
@@ -169,6 +180,7 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
               <div className="founder-audit-main"><strong>{event.action}</strong><span>{event.schoolName || "Platform-level event"} · {event.actorName || event.actorEmail || "Unknown actor"}</span><small>{event.entityType}{event.entityId ? ` · ${event.entityId}` : ""} · {new Date(event.createdAt).toLocaleString()}</small></div>
             </article>)}
           </div>
+          {auditHasMore && <button className="founder-load-more" disabled={directoryLoading} onClick={() => void loadAudit(auditSearch, auditOffset, true)}>{directoryLoading ? "Loading…" : "Load more events"}</button>}
         </>}
         {section === "security" && <>
           <section className="founder-page-intro"><span className="founder-eyebrow">IDENTITY & GOVERNANCE</span><h2>Security and access boundaries</h2><p>Your platform identity is separate from how your existing school owner/admin memberships are displayed.</p></section>
