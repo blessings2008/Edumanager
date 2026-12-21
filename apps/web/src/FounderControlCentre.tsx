@@ -1,13 +1,14 @@
 import { useEffect, useState } from "react";
 import type { Session } from "@supabase/supabase-js";
 import type { SchoolMembership } from "./SchoolWorkspace";
-import { Activity, Building2, LayoutDashboard, LogOut, RefreshCw, ShieldCheck, Users, Server, ChevronRight } from "lucide-react";
+import { Activity, Building2, LayoutDashboard, LogOut, RefreshCw, ShieldCheck, Users, Server, ChevronRight, LifeBuoy } from "lucide-react";
 import PlatformBilling from "./PlatformBilling";
+import FounderSupport from "./FounderSupport";
 import "./founder-control-centre.css";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
-type Section = "overview" | "schools" | "users" | "audit" | "security" | "health";
+type Section = "overview" | "schools" | "users" | "audit" | "support" | "security" | "health";
 type Health = { status: string; service: string; timestamp: string };
 type Overview = { schoolsTotal: number; schoolsActive: number; usersTotal: number; usersActive: number; membershipsActive: number; studentsTotal: number; subscriptionsActive: number; subscriptionsTrialing: number; auditEventsLast30Days: number };
 type PlatformUser = { userId: string; fullName: string | null; email: string; status: string; createdAt: string; memberships: Array<{ schoolId: string; schoolName: string; role: string; status: string }> };
@@ -165,6 +166,7 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
     { id: "schools" as const, label: "Schools & billing", icon: Building2 },
     { id: "users" as const, label: "Platform users", icon: Users },
     { id: "audit" as const, label: "Audit explorer", icon: Activity },
+    { id: "support" as const, label: "Support & Issues", icon: LifeBuoy },
     { id: "security" as const, label: "Security & access", icon: ShieldCheck },
     { id: "health" as const, label: "System health", icon: Activity },
   ];
@@ -271,6 +273,7 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
           </div>
           {auditHasMore && <button className="founder-load-more" disabled={directoryLoading} onClick={() => void loadAudit(auditSearch, auditOffset, true)}>{directoryLoading ? "Loading…" : "Load more events"}</button>}
         </>}
+        {section === "support" && <FounderSupport accessToken={session.access_token} schools={platformSchools.map(school => ({ schoolId: school.schoolId, schoolName: school.schoolName, schoolStatus: school.schoolStatus }))}/>}
         {section === "security" && <>
           <section className="founder-page-intro"><span className="founder-eyebrow">IDENTITY & GOVERNANCE</span><h2>Security and access boundaries</h2><p>Your platform identity is separate from how your existing school owner/admin memberships are displayed.</p></section>
           <div className="founder-security-card"><div className="founder-security-icon"><ShieldCheck size={22}/></div><div><strong>Founder identity is hidden from ordinary school directories</strong><p>Your existing school owner/admin memberships remain active so you can enter those workspaces with your current permissions. The Founder account is filtered from People &amp; Access, the Staff directory and staff leave listings. Sensitive actions must remain attributable in audit records.</p><span className="founder-status-good">FOUNDER DIRECTORY FILTER INCLUDED IN THIS RELEASE</span></div></div>
