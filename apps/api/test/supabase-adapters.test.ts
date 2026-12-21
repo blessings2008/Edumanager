@@ -22,6 +22,9 @@ import {
   createSupabaseFinanceCatalogReader,
   createSupabaseFinanceCategoryCreator,
   createSupabaseFinanceStructureCreator,
+  createPlatformControlCentreOverviewReader,
+  createPlatformUserDirectoryReader,
+  createPlatformAuditEventsReader,
 } from "../src/persistence/supabase-adapters.js";
 
 
@@ -639,4 +642,69 @@ test("fee setup adapters call the audited category and structure RPCs", async ()
     p_class_id: null, p_category_id: "a7100000-0000-4000-8000-000000000007",
     p_name: "Annual tuition", p_amount: 50000, p_due_date: null, p_is_mandatory: true,
   });
+});
+
+
+test("Founder oversight readers use the server-only key and pass bounded RPC arguments", async () => {
+  const calls: Array<{ url: string; headers: Headers; body: unknown }> = [];
+  const fetcher = async (input: string | URL, init?: RequestInit) => {
+    calls.push({
+      url: String(input),
+      headers: new Headers(init?.headers),
+      body: init?.body ? JSON.parse(String(init.body)) : null,
+    });
+    return jsonResponse({ ok: true });
+  };
+  const overview = createPlatformControlCentreOverviewReader({ ...config, fetcher });
+  const users = createPlatformUserDirectoryReader({ ...config, fetcher });
+  const audit = createPlatformAuditEventsReader({ ...config, fetcher });
+  const actorAuthUserId = "a0000000-0000-4000-8000-000000000001";
+  await overview({ actorAuthUserId });
+  await users({ actorAuthUserId, search: "example", limit: 25, offset: 50 });
+  await audit({
+    actorAuthUserId, search: "student.created",
+    schoolId: "a2000000-0000-4000-8000-000000000002", limit: 20, offset: 40,
+  });
+
+  assert.deepEqual(calls.map(call => new URL(call.url).pathname), [
+    "/rest/v1/rpc/platform_admin_control_centre_overview",
+    "/rest/v1/rpc/platform_admin_list_users",
+    "/rest/v1/rpc/platform_admin_list_audit_events",
+  ]);
+  assert.ok(calls.every(call => call.headers.get("apikey") === config.secretKey));
+  assert.ok(calls.every(call => call.headers.get("content-type") === "application/json"));
+  assert.deepEqual(calls.map(call => call.body), [
+    { p_actor_auth_user_id: actorAuthUserId },
+    { p_actor_auth_user_id: actorAuthUserId, p_search: "example", p_limit: 25, p_offset: 50 },
+    {
+      p_actor_auth_user_id: actorAuthUserId, p_search: "student.created",
+      p_school_id: "a2000000-0000-4000-8000-000000000002", p_limit: 20, p_offset: 40,
+    },
+  ]);
+});
+
+test("Founder oversight readers reject malformed actor IDs before making a request", async () => {
+  let requests = 0;
+  const reader = createPlatformControlCentreOverviewReader({
+    ...config,
+    fetcher: async () => { requests += 1; return jsonResponse({}); },
+  });
+  await assert.rejects(reader({ actorAuthUserId: "not-a-uuid" }), /Founder authorization required/);
+  assert.equal(requests, 0);
+});
+
+test("Founder oversight readers preserve authorization denial without exposing upstream details", async () => {
+  const reader = createPlatformUserDirectoryReader({
+    ...config,
+    fetcher: async () => jsonResponse({ message: "sensitive upstream detail" }, 403),
+  });
+  await assert.rejects(
+    reader({
+      actorAuthUserId: "a0000000-0000-4000-8000-000000000001",
+      limit: 50, offset: 0,
+    }),
+    (error: unknown) => error instanceof Error
+      && error.message === "Founder authorization was denied."
+      && (error as Error & { statusCode?: number }).statusCode === 403,
+  );
 });

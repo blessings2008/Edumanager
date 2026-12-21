@@ -767,6 +767,28 @@ export function createPlatformSchoolSubscriptionsReader(config: SupabaseAdapterC
   return (input: { actorAuthUserId: string }) => command(input.actorAuthUserId);
 }
 
+export function createPlatformControlCentreOverviewReader(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_control_centre_overview");
+  return (input: { actorAuthUserId: string }) => command(input.actorAuthUserId, {});
+}
+
+export function createPlatformUserDirectoryReader(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_list_users");
+  return (input: { actorAuthUserId: string; search?: string; limit: number; offset: number }) =>
+    command(input.actorAuthUserId, {
+      p_search: input.search ?? null, p_limit: input.limit, p_offset: input.offset,
+    });
+}
+
+export function createPlatformAuditEventsReader(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_list_audit_events");
+  return (input: { actorAuthUserId: string; search?: string; schoolId?: string; limit: number; offset: number }) =>
+    command(input.actorAuthUserId, {
+      p_search: input.search ?? null, p_school_id: input.schoolId ?? null,
+      p_limit: input.limit, p_offset: input.offset,
+    });
+}
+
 
 function createPlatformAdminCommand(config: SupabaseAdapterConfig, rpcName: string) {
   if (!config.secretKey) throw new Error("SUPABASE_SECRET_KEY is required for platform billing administration.");
