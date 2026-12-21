@@ -131,7 +131,7 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
     totals[currency] = (totals[currency] ?? 0) + invoice.outstanding;
     return totals;
   }, {});
-  const outstandingSummary = Object.entries(outstandingByCurrency)
+  const outstandingSummary = operationsLoading ? "Loading invoice exposure" : Object.entries(outstandingByCurrency)
     .map(([currency, amount]) => `${currency} ${amount.toLocaleString()}`)
     .join(" · ") || "No outstanding balance";
 
@@ -167,7 +167,7 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
           </section>
           {(overviewError || operationsError) && <p className="founder-data-error" role="alert">{[overviewError, operationsError].filter(Boolean).join(" · ")}</p>}
           <div className="founder-command-status">
-            <div><span className={health ? "is-up" : "is-down"}/><span><strong>API</strong><small>{health ? "Responding" : healthError || "Checking"}</small></span></div>
+            <div><span className={health ? "is-up" : checkingHealth ? "is-wait" : "is-down"}/><span><strong>API</strong><small>{health ? "Responding" : healthError || "Checking"}</small></span></div>
             <div><span className={operationsLoading ? "is-wait" : operationsError ? "is-down" : "is-up"}/><span><strong>Billing data</strong><small>{operationsLoading ? "Refreshing" : operationsError ? "Unavailable" : "Connected"}</small></span></div>
             <div><span className="is-neutral"/><span><strong>Database / Redis telemetry</strong><small>Not yet exposed to Founder dashboard</small></span></div>
             <div className="founder-command-updated"><small>Last API check</small><strong>{health?.timestamp ? new Date(health.timestamp).toLocaleTimeString() : "Not checked"}</strong></div>
@@ -176,7 +176,7 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
             <article><span>Registered schools</span><strong>{overview ? overview.schoolsTotal : "—"}</strong><small>{overview ? overview.schoolsActive + " active" : "Loading platform totals"}</small></article>
             <article><span>Students on platform</span><strong>{overview ? overview.studentsTotal.toLocaleString() : "—"}</strong><small>Across all registered schools</small></article>
             <article><span>Current subscriptions</span><strong>{overview ? overview.subscriptionsActive : "—"}</strong><small>{overview ? `${Math.max(0, overview.subscriptionsActive - overview.subscriptionsTrialing)} active · ${overview.subscriptionsTrialing} trialing` : "Loading platform totals"}</small></article>
-            <article><span>Outstanding platform invoices</span><strong>{outstandingInvoices.length}</strong><small>{outstandingSummary}</small></article>
+            <article><span>Outstanding platform invoices</span><strong>{operationsLoading ? "—" : outstandingInvoices.length}</strong><small>{outstandingSummary}</small></article>
             <article><span>Platform users</span><strong>{overview ? overview.usersTotal : "—"}</strong><small>{overview ? overview.usersActive + " active accounts" : "Loading platform totals"}</small></article>
             <article><span>Audit events · 30 days</span><strong>{overview ? overview.auditEventsLast30Days.toLocaleString() : "—"}</strong><small>Traceable platform activity</small></article>
           </div>
@@ -193,8 +193,8 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
             </section>
             <section className="founder-command-panel">
               <div className="founder-command-panel-head"><div><span className="founder-eyebrow">PLATFORM ACTIVITY</span><h3>Recent audit events</h3></div><button onClick={() => setSection("audit")}>View all</button></div>
-              {auditEvents.slice(0,6).map(event => <div className="founder-activity-row" key={event.id}><span className="founder-activity-dot"/><div><strong>{event.action.replaceAll("_"," ")}</strong><small>{event.schoolName || "Platform"} · {event.actorName || event.actorEmail || "Unknown actor"}</small><time>{new Date(event.createdAt).toLocaleString()}</time></div></div>)}
-              {!auditEvents.length && <p className="founder-empty">No audit events returned for the current view.</p>}
+              {directoryLoading && !auditEvents.length ? <p className="founder-empty">Loading recent audit activity…</p> : auditEvents.slice(0,6).map(event => <div className="founder-activity-row" key={event.id}><span className="founder-activity-dot"/><div><strong>{event.action.replaceAll("_"," ")}</strong><small>{event.schoolName || "Platform"} · {event.actorName || event.actorEmail || "Unknown actor"}</small><time>{new Date(event.createdAt).toLocaleString()}</time></div></div>)}
+              {!directoryLoading && !auditEvents.length && <p className="founder-empty">No audit events returned for the current view.</p>}
               <button className="founder-command-link" onClick={() => setSection("users")}>Find a platform account <ChevronRight size={15}/></button>
             </section>
           </div>
