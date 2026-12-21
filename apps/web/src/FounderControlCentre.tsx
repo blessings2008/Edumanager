@@ -38,6 +38,8 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
   const [platformSchools, setPlatformSchools] = useState<PlatformSchool[]>([]);
   const [platformInvoices, setPlatformInvoices] = useState<PlatformInvoice[]>([]);
   const [operationsError, setOperationsError] = useState("");
+  const [schoolsLoadError, setSchoolsLoadError] = useState("");
+  const [invoicesLoadError, setInvoicesLoadError] = useState("");
   const [operationsLoading, setOperationsLoading] = useState(true);
 
   function openSchoolWorkspace() {
@@ -107,6 +109,8 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
   async function loadOperations() {
     setOperationsLoading(true);
     setOperationsError("");
+    setSchoolsLoadError("");
+    setInvoicesLoadError("");
     try {
       // Load each operational source independently so one endpoint failure does not
       // hide valid data from the other. Failed sources are cleared to avoid stale signals.
@@ -119,17 +123,24 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
         setPlatformSchools(Array.isArray(schoolsResult.value) ? schoolsResult.value : []);
       } else {
         setPlatformSchools([]);
-        errors.push("School subscription data unavailable.");
+        const message = "School subscription data unavailable.";
+        setSchoolsLoadError(message);
+        errors.push(message);
       }
       if (invoicesResult.status === "fulfilled") {
         setPlatformInvoices(Array.isArray(invoicesResult.value) ? invoicesResult.value : []);
       } else {
         setPlatformInvoices([]);
-        errors.push("Platform invoice data unavailable.");
+        const message = "Platform invoice data unavailable.";
+        setInvoicesLoadError(message);
+        errors.push(message);
       }
       setOperationsError(errors.join(" "));
     } catch (error) {
-      setOperationsError(error instanceof Error ? error.message : "Unable to load operational data.");
+      const message = error instanceof Error ? error.message : "Unable to load operational data.";
+      setOperationsError(message);
+      setSchoolsLoadError(message);
+      setInvoicesLoadError(message);
     } finally {
       setOperationsLoading(false);
     }
@@ -182,7 +193,7 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
           {(overviewError || operationsError) && <p className="founder-data-error" role="alert">{[overviewError, operationsError].filter(Boolean).join(" · ")}</p>}
           <div className="founder-command-status">
             <div><span className={health ? "is-up" : checkingHealth ? "is-wait" : "is-down"}/><span><strong>API</strong><small>{health ? "Responding" : healthError || "Checking"}</small></span></div>
-            <div><span className={operationsLoading ? "is-wait" : operationsError ? "is-down" : "is-up"}/><span><strong>Billing data</strong><small>{operationsLoading ? "Refreshing" : operationsError ? "Unavailable" : "Connected"}</small></span></div>
+            <div><span className={operationsLoading ? "is-wait" : operationsError ? "is-down" : "is-up"}/><span><strong>Billing data</strong><small>{operationsLoading ? "Refreshing" : operationsError ? "Partially unavailable" : "Connected"}</small></span></div>
             <div><span className="is-neutral"/><span><strong>Database / Redis telemetry</strong><small>Not yet exposed to Founder dashboard</small></span></div>
             <div className="founder-command-updated"><small>Last API check</small><strong>{health?.timestamp ? new Date(health.timestamp).toLocaleTimeString() : "Not checked"}</strong></div>
           </div>
@@ -190,18 +201,20 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
             <article><span>Registered schools</span><strong>{overview ? overview.schoolsTotal : "—"}</strong><small>{overview ? overview.schoolsActive + " active" : "Loading platform totals"}</small></article>
             <article><span>Students on platform</span><strong>{overview ? overview.studentsTotal.toLocaleString() : "—"}</strong><small>Across all registered schools</small></article>
             <article><span>Current subscriptions</span><strong>{overview ? overview.subscriptionsActive : "—"}</strong><small>{overview ? `${Math.max(0, overview.subscriptionsActive - overview.subscriptionsTrialing)} active · ${overview.subscriptionsTrialing} trialing` : "Loading platform totals"}</small></article>
-            <article><span>Outstanding platform invoices</span><strong>{operationsLoading ? "—" : outstandingInvoices.length}</strong><small>{outstandingSummary}</small></article>
+            <article><span>Outstanding platform invoices</span><strong>{operationsLoading || invoicesLoadError ? "—" : outstandingInvoices.length}</strong><small>{invoicesLoadError || outstandingSummary}</small></article>
             <article><span>Platform users</span><strong>{overview ? overview.usersTotal : "—"}</strong><small>{overview ? overview.usersActive + " active accounts" : "Loading platform totals"}</small></article>
             <article><span>Audit events · 30 days</span><strong>{overview ? overview.auditEventsLast30Days.toLocaleString() : "—"}</strong><small>Traceable platform activity</small></article>
           </div>
           <div className="founder-command-columns">
             <section className="founder-command-panel">
               <div className="founder-command-panel-head"><div><span className="founder-eyebrow">ACTION QUEUE</span><h3>Needs your attention</h3></div><span>{(() => { const overdue = overdueInvoices.length; const noPlan = platformSchools.filter(s => !s.subscription).length; const atRisk = platformSchools.filter(s => ["past_due","grace","suspended","expired"].includes(s.subscription?.status || "")).length; return overdue + noPlan + atRisk; })()} signals</span></div>
-              {operationsLoading ? <p className="founder-empty">Loading billing and school signals…</p> : operationsError ? <p className="founder-empty">Operational signals could not be loaded. Refresh to retry.</p> : <>
+              {operationsLoading ? <p className="founder-empty">Loading billing and school signals…</p> : <>
+                {invoicesLoadError && <p className="founder-data-error">{invoicesLoadError} Invoice alerts are unavailable.</p>}
+                {schoolsLoadError && <p className="founder-data-error">{schoolsLoadError} Subscription alerts are unavailable.</p>}
                 {overdueInvoices.slice(0,4).map(invoice => <div className="founder-action-row" key={invoice.id}><span className="founder-action-mark is-danger">!</span><div><strong>Overdue invoice · {invoice.invoiceNumber}</strong><small>{invoice.schoolName} · {formatInvoiceBalance(invoice)} outstanding</small></div><button onClick={() => setSection("schools")}>Review</button></div>)}
                 {platformSchools.filter(s => !s.subscription).slice(0,4).map(school => <div className="founder-action-row" key={school.schoolId}><span className="founder-action-mark is-warning">•</span><div><strong>No platform subscription</strong><small>{school.schoolName} · {school.schoolStatus}</small></div><button onClick={() => setSection("schools")}>Review</button></div>)}
                 {platformSchools.filter(s => ["past_due","grace","suspended","expired"].includes(s.subscription?.status || "")).slice(0,4).map(school => <div className="founder-action-row" key={school.schoolId}><span className="founder-action-mark is-warning">!</span><div><strong>Subscription · {school.subscription?.status.replaceAll("_"," ")}</strong><small>{school.schoolName} · {school.subscription?.planName || "Plan unavailable"}</small></div><button onClick={() => setSection("schools")}>Review</button></div>)}
-                {overdueInvoices.length === 0 && !platformSchools.some(s => !s.subscription || ["past_due","grace","suspended","expired"].includes(s.subscription?.status || "")) && <div className="founder-command-clear"><ShieldCheck size={18}/><div><strong>No billing exceptions detected</strong><small>Based on the subscription and invoice records currently available.</small></div></div>}
+                {!invoicesLoadError && !schoolsLoadError && overdueInvoices.length === 0 && !platformSchools.some(s => !s.subscription || ["past_due","grace","suspended","expired"].includes(s.subscription?.status || "")) && <div className="founder-command-clear"><ShieldCheck size={18}/><div><strong>No billing exceptions detected</strong><small>Based on the subscription and invoice records currently available.</small></div></div>}
               </>}
               <button className="founder-command-link" onClick={() => setSection("schools")}>Open school and billing administration <ChevronRight size={15}/></button>
             </section>
@@ -216,7 +229,8 @@ export default function FounderControlCentre({ session, schools, onSignOut, sign
             <div className="founder-command-panel-head"><div><span className="founder-eyebrow">SCHOOL PORTFOLIO</span><h3>Subscription coverage</h3><p>See which schools have an active plan and which need follow-up.</p></div><button onClick={() => setSection("schools")}>Manage schools <ChevronRight size={15}/></button></div>
             <div className="founder-command-table-wrap"><table className="founder-command-table"><thead><tr><th>School</th><th>School status</th><th>Plan</th><th>Subscription</th><th>Period ends</th></tr></thead><tbody>
               {platformSchools.slice(0,8).map(school => <tr key={school.schoolId}><td><strong>{school.schoolName}</strong><small>{school.schoolNumber || school.schoolId.slice(0,8)}</small></td><td>{school.schoolStatus}</td><td>{school.subscription?.planName || "No plan"}</td><td><span className={["active","trialing"].includes(school.subscription?.status || "") ? "founder-sub-good" : "founder-sub-alert"}>{school.subscription?.status?.replaceAll("_"," ") || "Unassigned"}</span></td><td>{school.subscription?.periodEnd ? new Date(school.subscription.periodEnd).toLocaleDateString() : "—"}</td></tr>)}
-              {!operationsLoading && platformSchools.length === 0 && <tr><td colSpan={5}>No school billing records returned.</td></tr>}
+              {!operationsLoading && schoolsLoadError && <tr><td colSpan={5}>{schoolsLoadError}</td></tr>}
+              {!operationsLoading && !schoolsLoadError && platformSchools.length === 0 && <tr><td colSpan={5}>No school billing records returned.</td></tr>}
             </tbody></table></div>
           </section>
           <div className="founder-command-footer"><span>Founder identity remains separate from school staff workspaces.</span><span>Read-only operational overview · billing actions remain in their dedicated workflows.</span></div>
