@@ -119,7 +119,11 @@ BEGIN
     RAISE EXCEPTION 'Ticket status was not persisted';
   END IF;
   IF NOT EXISTS (SELECT 1 FROM public.platform_support_notes n WHERE n.id=note_id AND n.ticket_id=v_ticket_id AND n.visibility='internal') THEN
-    RAISE EXCEPTION 'Internal note was not persisted';
+    RAISE EXCEPTION 'Internal note was not persisted: returned_id=%, ticket_id=%, matching_id_count=%, ticket_note_rows=%',
+      note_id, v_ticket_id,
+      (SELECT count(*) FROM public.platform_support_notes n WHERE n.id=note_id),
+      coalesce((SELECT jsonb_agg(jsonb_build_object('id',n.id,'ticket_id',n.ticket_id,'visibility',n.visibility,'body',n.body))
+        FROM public.platform_support_notes n WHERE n.ticket_id=v_ticket_id), '[]'::jsonb);
   END IF;
   IF (SELECT count(*) FROM public.audit_events WHERE entity_id=v_ticket_id) <> 3 THEN
     RAISE EXCEPTION 'Expected create, update and note audit events';
