@@ -42,6 +42,7 @@ CREATE TABLE public.audit_events(
   action text NOT NULL, entity_type text NOT NULL, entity_id uuid, metadata jsonb NOT NULL DEFAULT '{}'::jsonb,
   created_at timestamptz NOT NULL DEFAULT now()
 );
+GRANT SELECT ON public.audit_events TO service_role;
 CREATE FUNCTION public.set_updated_at() RETURNS trigger LANGUAGE plpgsql
 AS $trigger$ BEGIN NEW.updated_at=now(); RETURN NEW; END $trigger$;
 CREATE FUNCTION private.assert_platform_founder(p_actor_auth_user_id uuid) RETURNS uuid
