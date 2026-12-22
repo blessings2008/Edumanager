@@ -40,6 +40,7 @@ jobs:
       EDUMANAGER_SUBSCRIPTION_INVOICE_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/edumanager_subscription_invoice_test
       EDUMANAGER_SUBSCRIPTION_ENTITLEMENT_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/edumanager_subscription_entitlement_test
       EDUMANAGER_FOUNDER_OVERSIGHT_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/edumanager_founder_oversight_test
+      EDUMANAGER_FOUNDER_SUPPORT_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/edumanager_founder_support_test
       EDUMANAGER_TRANSFER_FIX_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/edumanager_transfer_fix_test
       EDUMANAGER_TRANSFER_HANDOVER_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/edumanager_transfer_handover_test
       EDUMANAGER_TRANSFER_PARENT_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/edumanager_transfer_parent_test
@@ -73,6 +74,8 @@ jobs:
         run: PGPASSWORD=postgres createdb --host=localhost --username=postgres edumanager_subscription_entitlement_test
       - name: Create isolated Founder platform oversight test database
         run: PGPASSWORD=postgres createdb --host=localhost --username=postgres edumanager_founder_oversight_test
+      - name: Create isolated Founder support operations test database
+        run: PGPASSWORD=postgres createdb --host=localhost --username=postgres edumanager_founder_support_test
       - name: Create isolated student-transfer fix test database
         run: PGPASSWORD=postgres createdb --host=localhost --username=postgres edumanager_transfer_fix_test
       - name: Create isolated student-transfer handover test database

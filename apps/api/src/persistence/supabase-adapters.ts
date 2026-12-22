@@ -817,6 +817,36 @@ function createPlatformAdminCommand(config: SupabaseAdapterConfig, rpcName: stri
   };
 }
 
+
+export function createPlatformSupportTicketReader(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_list_support_tickets");
+  return (input: { actorAuthUserId: string; search?: string; status?: string; priority?: string; limit: number; offset: number }) =>
+    command(input.actorAuthUserId, { p_search: input.search ?? null, p_status: input.status ?? null,
+      p_priority: input.priority ?? null, p_limit: input.limit, p_offset: input.offset });
+}
+
+export function createPlatformSupportTicketCreator(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_create_support_ticket");
+  return (input: { actorAuthUserId: string; schoolId: string; reporterName: string; reporterEmail?: string; category: string; priority: string; title: string; description: string }) =>
+    command(input.actorAuthUserId, { p_school_id: input.schoolId, p_reporter_name: input.reporterName,
+      p_reporter_email: input.reporterEmail ?? null, p_category: input.category, p_priority: input.priority,
+      p_title: input.title, p_description: input.description });
+}
+
+export function createPlatformSupportTicketUpdater(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_update_support_ticket");
+  return (input: { actorAuthUserId: string; ticketId: string; status?: string; priority?: string; assignee?: string; resolution?: string; reason: string }) =>
+    command(input.actorAuthUserId, { p_ticket_id: input.ticketId, p_status: input.status ?? null,
+      p_priority: input.priority ?? null, p_assignee: input.assignee ?? null,
+      p_resolution: input.resolution ?? null, p_reason: input.reason });
+}
+
+export function createPlatformSupportNoteCreator(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminCommand(config, "platform_admin_add_support_note");
+  return (input: { actorAuthUserId: string; ticketId: string; body: string }) =>
+    command(input.actorAuthUserId, { p_ticket_id: input.ticketId, p_body: input.body });
+}
+
 export function createPlatformSubscriptionPlanCreator(config: SupabaseAdapterConfig) {
   const command = createPlatformAdminCommand(config, "platform_admin_create_subscription_plan");
   return (input: { actorAuthUserId: string; requestId: string; code: string; displayName: string; description?: string }) =>
