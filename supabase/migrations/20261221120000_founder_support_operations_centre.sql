@@ -155,8 +155,8 @@ BEGIN
   ignored_app_user_id := private.assert_platform_founder(p_actor_auth_user_id);
   SELECT school_id INTO target_school_id FROM public.platform_support_tickets WHERE id = p_ticket_id;
   IF target_school_id IS NULL THEN RAISE EXCEPTION 'Ticket not found' USING ERRCODE = 'P0002'; END IF;
-  INSERT INTO public.platform_support_notes(ticket_id, author_user_id, body)
-  VALUES (p_ticket_id, ignored_app_user_id, btrim(p_body)) RETURNING id INTO note_id;
+  INSERT INTO public.platform_support_notes(ticket_id, author_user_id, body, visibility)
+  VALUES (p_ticket_id, ignored_app_user_id, btrim(p_body), 'internal') RETURNING id INTO note_id;
   INSERT INTO public.audit_events(school_id, actor_user_id, action, entity_type, entity_id, metadata)
   VALUES (target_school_id, ignored_app_user_id, 'support_internal_note_added', 'platform_support_ticket', p_ticket_id,
     jsonb_build_object('noteId', note_id));
