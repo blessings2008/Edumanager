@@ -118,7 +118,7 @@ BEGIN
   IF (SELECT status FROM public.platform_support_tickets WHERE id=v_ticket_id) <> 'resolved' THEN
     RAISE EXCEPTION 'Ticket status was not persisted';
   END IF;
-  IF (SELECT count(*) FROM public.platform_support_notes WHERE platform_support_notes.ticket_id=v_ticket_id AND visibility='internal') <> 1 THEN
+  IF NOT EXISTS (SELECT 1 FROM public.platform_support_notes n WHERE n.id=note_id AND n.ticket_id=v_ticket_id AND n.visibility='internal') THEN
     RAISE EXCEPTION 'Internal note was not persisted';
   END IF;
   IF (SELECT count(*) FROM public.audit_events WHERE entity_id=v_ticket_id) <> 3 THEN
