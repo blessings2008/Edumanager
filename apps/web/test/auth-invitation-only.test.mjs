@@ -11,4 +11,5 @@ test("authentication entry point is invitation-only", () => {
   assert.doesNotMatch(source, /supabase\.auth\.signUp\s*\(/);
   assert.doesNotMatch(source, /Create your EduManager account|New to EduManager\? Create an account/);
   assert.doesNotMatch(source, /register a school/i);
+  assert.doesNotMatch(source, /setAuthMode|authMode/);
 });
