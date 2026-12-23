@@ -7,7 +7,9 @@ create or replace function public.claim_school_notice_sms_recipients(
 returns table (
   delivery_id uuid,
   guardian_id uuid,
-  phone text
+  phone text,
+  notice_title text,
+  notice_body text
 )
 language plpgsql
 security definer
@@ -34,9 +36,10 @@ begin
       and d.channel='sms' and d.status in ('awaiting_provider','failed')
     returning d.id,d.guardian_id
   )
-  select c.id,c.guardian_id,g.phone
+  select c.id,c.guardian_id,g.phone,n.title,n.body
   from claimed c
   join public.guardians g on g.id=c.guardian_id and g.school_id=p_school_id
+  join public.school_notices n on n.id=p_notice_id and n.school_id=p_school_id
   where nullif(btrim(g.phone),'') is not null;
 end;
 $function$;
