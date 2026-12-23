@@ -13,6 +13,12 @@ import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.
 import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
+declare module "fastify" {
+  interface FastifyRequest {
+    rawBody: Buffer | null;
+  }
+}
+
 export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
 export type ParentPortalSessionReader = (sessionHash: string) => Promise<unknown | null>;
 export type ParentPortalSessionRevoker = (sessionHash: string) => Promise<boolean>;
