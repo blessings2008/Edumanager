@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createHmac } from "node:crypto";
 import { buildApp as buildApiApp, type ApiDependencies } from "../src/app.js";
-import { readConfig } from "../src/config.js";
+import { readConfig, type ApiConfig } from "../src/config.js";
 import { createParentAttemptKey } from "../src/domain/parent-access.js";
 import { createTenantContextResolver, hasSchoolPermission } from "../../../packages/contracts/src/authorization.js";
 import { SCHOOL_ROLES, SCHOOL_STATUSES } from "../../../packages/contracts/src/identity.js";
@@ -13,7 +13,7 @@ import {
 } from "../src/domain/school-profile.js";
 import { TENANT_SCHOOL_ROLES } from "../src/domain/tenant-authorization.js";
 
-const config = {
+const config: ApiConfig = {
   port: 4000,
   host: "127.0.0.1",
   webOrigins: ["http://localhost:5173"],
