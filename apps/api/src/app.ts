@@ -131,7 +131,12 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   app.addContentTypeParser("application/json", { parseAs: "buffer" }, (request, body, done) => {
     request.rawBody = Buffer.isBuffer(body) ? body : Buffer.from(body);
     try { done(null, body.length ? JSON.parse(body.toString("utf8")) : null); }
-    catch (error) { done(error as Error); }
+    catch (error) {
+      if (request.url.split("?")[0] === "/api/v1/webhooks/tumasend") {
+        request.log.warn({ reason: "invalid_json_body", bodyBytes: body.length }, "Rejected malformed TumaSend webhook body");
+      }
+      done(error as Error);
+    }
   });
   app.decorateRequest("authenticatedPrincipal", null);
   app.decorateRequest("tenantContext", null);
