@@ -5,7 +5,7 @@ create table public.school_notice_deliveries (
   school_id uuid not null references public.schools(id) on delete restrict,
   notice_id uuid not null,
   guardian_id uuid not null references public.guardians(id) on delete restrict,
-  channel text not null check (channel in ('sms')),
+  channel text not null check (channel in ('sms','email','whatsapp')),
   status text not null default 'awaiting_provider'
     check (status in ('awaiting_provider','queued','sent','delivered','failed','cancelled')),
   provider_message_id text,
@@ -116,7 +116,7 @@ begin
     count(*) filter (where d.status='failed')::bigint,
     count(*) filter (where d.status='cancelled')::bigint
   from public.school_notice_deliveries d
-  where d.school_id=p_school_id
+  where d.school_id=p_school_id and d.channel='sms'
     and (p_notice_id is null or d.notice_id=p_notice_id);
 end;
 $function$;
