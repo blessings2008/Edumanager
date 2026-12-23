@@ -1772,3 +1772,72 @@ test("Founder oversight fails closed when the database reader is unavailable", a
     await app.close();
   }
 });
+
+
+test("school notice SMS dispatch requires notices:write permission", async () => {
+  let called = false;
+  const schoolId = "11111111-1111-4111-8111-111111111111";
+  const noticeId = "22222222-2222-4222-8222-222222222222";
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: "33333333-3333-4333-8333-333333333333",
+      authUserId: "44444444-4444-4444-8444-444444444444",
+      userStatus: "active",
+      accessToken: "a".repeat(40),
+    }),
+    resolveTenantContext: async () => ({
+      userId: "33333333-3333-4333-8333-333333333333",
+      schoolId,
+      membershipId: "55555555-5555-4555-8555-555555555555",
+      role: "teacher",
+      permissions: ["notices:read"],
+    }),
+    dispatchSchoolNoticeSms: async () => { called = true; return { queued: 1, failed: 0, batches: 1 }; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${schoolId}/notices/${noticeId}/dispatch-sms`,
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(called, false);
+  } finally {
+    await app.close();
+  }
+});
+
+test("school notice SMS dispatch passes only the authenticated tenant and returns aggregate counts", async () => {
+  const schoolId = "11111111-1111-4111-8111-111111111111";
+  const noticeId = "22222222-2222-4222-8222-222222222222";
+  let received: unknown = null;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: "33333333-3333-4333-8333-333333333333",
+      authUserId: "44444444-4444-4444-8444-444444444444",
+      userStatus: "active",
+      accessToken: "a".repeat(40),
+    }),
+    resolveTenantContext: async () => ({
+      userId: "33333333-3333-4333-8333-333333333333",
+      schoolId,
+      membershipId: "55555555-5555-4555-8555-555555555555",
+      role: "school_admin",
+      permissions: ["notices:read", "notices:write"],
+    }),
+    dispatchSchoolNoticeSms: async (input) => {
+      received = input;
+      return { queued: 12, failed: 1, batches: 1 };
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${schoolId}/notices/${noticeId}/dispatch-sms`,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), { data: { queued: 12, failed: 1, batches: 1 } });
+    assert.deepEqual(received, { schoolId, noticeId, accessToken: "a".repeat(40) });
+  } finally {
+    await app.close();
+  }
+});
