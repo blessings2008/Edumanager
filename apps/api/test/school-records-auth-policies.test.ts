@@ -3,11 +3,11 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const migration = await readFile(
-  new URL("../../../supabase/migrations/20261203100000_school_records_authenticated_read_policies.sql", import.meta.url),
+  new URL("../../../supabase/migrations/20261202221440_school_records_authenticated_read_policies.sql", import.meta.url),
   "utf8",
 );
 const runtimeRoleMigration = await readFile(
-  new URL("../../../supabase/migrations/20261203110000_scope_transaction_rls_to_runtime_role.sql", import.meta.url),
+  new URL("../../../supabase/migrations/20261202221854_scope_transaction_rls_to_runtime_role.sql", import.meta.url),
   "utf8",
 );
 
