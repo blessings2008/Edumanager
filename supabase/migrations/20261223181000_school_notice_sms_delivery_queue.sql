@@ -66,7 +66,7 @@ begin
     on conflict (notice_id,guardian_id,channel) do nothing;
   end if;
 
-  if new.status in ('draft','archived') then
+  if new.status in ('draft','archived') or new.audience not in ('all_school','parents_guardians') then
     update public.school_notice_deliveries
     set status='cancelled',failure_reason=null
     where notice_id=new.id and school_id=new.school_id
