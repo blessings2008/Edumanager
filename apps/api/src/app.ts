@@ -10,7 +10,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader } from "./persistence/supabase-adapters.js";
+import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, SchoolNoticeSmsDispatcher } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
@@ -103,6 +103,7 @@ export interface ApiDependencies {
   addPlatformSupportNote?: PlatformSupportNoteCreator;
   checkSchoolEntitlement?: SchoolEntitlementChecker;
   enforceSchoolEntitlements?: boolean;
+  dispatchSchoolNoticeSms?: SchoolNoticeSmsDispatcher;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -972,6 +973,41 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     return { schoolId: request.tenantContext!.schoolId, role: request.tenantContext!.role };
+  });
+
+  app.post("/api/v1/schools/:schoolId/notices/:noticeId/dispatch-sms", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    const principal = request.authenticatedPrincipal;
+    const { noticeId } = request.params as { noticeId?: unknown };
+    if (!context.permissions?.includes("notices:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to send school notices." });
+    }
+    if (typeof noticeId !== "string" || !platformUuid.test(noticeId)) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid notice identifier is required." });
+    }
+    const dispatcher = protectedDependencies.dispatchSchoolNoticeSms;
+    if (!dispatcher || !principal?.accessToken) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "TumaSend SMS delivery is not configured yet." });
+    }
+    try {
+      const result = await dispatcher({
+        schoolId: context.schoolId, noticeId, accessToken: principal.accessToken,
+      });
+      return reply.code(200).send({ data: result });
+    } catch (error) {
+      request.log.error({ err: error, schoolId: context.schoolId, noticeId }, "School notice SMS dispatch failed");
+      const statusCode = isRecord(error) && typeof error.statusCode === "number"
+        && [400, 401, 403].includes(error.statusCode) ? error.statusCode : 503;
+      return reply.code(statusCode).send({
+        error: statusCode === 403 ? "Forbidden" : statusCode === 400 ? "Bad Request" : "Service Unavailable",
+        message: statusCode === 403 ? "You do not have permission to send this notice."
+          : statusCode === 400 ? "The notice or school information is invalid."
+          : "SMS delivery could not be completed. Check the notice delivery status and retry if needed.",
+      });
+    }
   });
 
   app.get("/api/v1/schools/:schoolId/profile", {
