@@ -125,7 +125,14 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     requestIdLogLabel: "requestId",
   });
 
-  app.decorateRequest("rawBody", null);\n  app.removeContentTypeParser("application/json");\n  app.addContentTypeParser("application/json", { parseAs: "buffer" }, (request, body, done) => {\n    request.rawBody = body;\n    try { done(null, body.length ? JSON.parse(body.toString("utf8")) : null); }\n    catch (error) { done(error as Error); }\n  });\n  app.decorateRequest("authenticatedPrincipal", null);
+  app.decorateRequest("rawBody", null);
+  app.removeContentTypeParser("application/json");
+  app.addContentTypeParser("application/json", { parseAs: "buffer" }, (request, body, done) => {
+    request.rawBody = body;
+    try { done(null, body.length ? JSON.parse(body.toString("utf8")) : null); }
+    catch (error) { done(error as Error); }
+  });
+  app.decorateRequest("authenticatedPrincipal", null);
   app.decorateRequest("tenantContext", null);
   app.register(cors, { origin: config.webOrigins, credentials: true });
   registerRateLimiting(app);
