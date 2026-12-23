@@ -784,24 +784,25 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       request.log.warn({ reason: "invalid_event_envelope" }, "Ignoring malformed TumaSend webhook event");
       return reply.code(400).send({ error: "Bad Request", message: "Webhook event payload is invalid." });
     }
+    const body = request.body;
 
     // TumaSend's published schema uses event_type + payload. The callbacks
     // observed from the account also use event and sometimes put batch fields
     // at the top level. Normalize both shapes without guessing recipient-level
     // outcomes from batch aggregate counts.
-    const eventValue = typeof request.body.event_type === "string"
-      ? request.body.event_type
-      : typeof request.body.event === "string" ? request.body.event : "";
+    const eventValue = typeof body.event_type === "string"
+      ? body.event_type
+      : typeof body.event === "string" ? body.event : "";
     const eventType = eventValue.trim().toLowerCase();
-    const nestedPayload = isRecord(request.body.payload)
-      ? request.body.payload
-      : isRecord(request.body.data) ? request.body.data : request.body;
+    const nestedPayload = isRecord(body.payload)
+      ? body.payload
+      : isRecord(body.data) ? body.data : body;
     const batchId = typeof nestedPayload.batch_id === "string" ? nestedPayload.batch_id.trim() : "";
     const recipient = typeof nestedPayload.recipient === "string" ? nestedPayload.recipient.trim() : "";
     const channel = typeof nestedPayload.channel === "string" ? nestedPayload.channel.trim().toLowerCase() : "";
     const statusValue = typeof nestedPayload.status === "string"
       ? nestedPayload.status
-      : typeof request.body.status === "string" ? request.body.status : "";
+      : typeof body.status === "string" ? body.status : "";
     const statusText = statusValue.trim().toLowerCase();
     const deliveryStatus = eventType === "message.delivered" || statusText === "delivered"
       ? "delivered"
@@ -817,7 +818,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         hasBatchId: Boolean(batchId),
         hasRecipient: Boolean(recipient),
         aggregateKeys: ["total_delivered", "total_failed", "total_recipients", "total_sent"]
-          .filter((key) => typeof request.body[key] === "number"),
+          .filter((key) => typeof body[key] === "number"),
       }, "Acknowledged non-recipient TumaSend webhook event");
       return reply.code(200).send({ received: true, ignored: true });
     }
