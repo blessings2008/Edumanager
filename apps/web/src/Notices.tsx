@@ -331,7 +331,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
       <footer className="notice-list-footer"><span>{filtered.length} of {items.length} notices</span><span>Notices are saved to this school's records.</span></footer>
     </div>
 
-    <aside className="notice-delivery-note"><BellRing size={17}/><div><strong>Parent notification delivery</strong><p>Published whole-school and parent/guardian notices are added to the parent portal. EduManager also records SMS-eligible guardians who have explicitly opted in. {deliverySummary ? `${deliverySummary.awaiting_provider} awaiting provider; ${deliverySummary.queued} processing or awaiting confirmation; ${deliverySummary.sent} sent; ${deliverySummary.delivered} delivered; ${deliverySummary.failed} failed.` : "Delivery totals are not available right now."} No SMS, email or WhatsApp is sent until a provider is connected. Parents can view notices but cannot reply.</p></div></aside>
+    <aside className="notice-delivery-note"><BellRing size={17}/><div><strong>Parent notification delivery</strong><p>Published whole-school and parent/guardian notices are added to the parent portal. EduManager also records SMS-eligible guardians who have explicitly opted in. {deliverySummary ? `${deliverySummary.awaiting_provider} awaiting provider; ${deliverySummary.queued} processing or awaiting confirmation; ${deliverySummary.sent} sent; ${deliverySummary.delivered} delivered; ${deliverySummary.failed} failed.` : "Delivery totals are not available right now."} Eligible guardians who have opted in may be queued through the school's configured SMS provider. Delivery can remain pending until the provider confirms it. Parents can view notices but cannot reply.</p></div></aside>
 
     {selected && <div className="notice-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setSelected(null); }}>
       <section className="notice-modal" role="dialog" aria-modal="true" aria-labelledby="notice-detail-title">
@@ -367,7 +367,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
             <label>Intended audience<select value={draft.audience} onChange={(event) => setDraft({ ...draft, audience: event.target.value as NoticeAudience })}>{audiences.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
           </div>
           {error && <div className="notice-error"><span>{error}</span></div>}
-          <p className="notice-form-hint"><BellRing size={14}/> Publishing makes eligible parent notices visible in the parent portal and records opted-in SMS recipients. External delivery will remain pending until a messaging provider is connected.</p>
+          <p className="notice-form-hint"><BellRing size={14}/> Publishing makes eligible notices visible in the parent portal and may queue SMS for guardians who have opted in, using the school's configured provider. Check delivery status for pending or failed messages.</p>
           <div className="notice-modal-actions">
             <button type="button" className="notice-button notice-button-light" onClick={closeComposer} disabled={saving}>Cancel</button>
             <button type="submit" className="notice-button notice-button-light" disabled={saving}>{saving ? <LoaderCircle className="notice-spin" size={14}/> : <Save size={14}/>} Save draft</button>
