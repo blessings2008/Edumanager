@@ -10,6 +10,7 @@ export type ApiConfig = {
   supabaseSecretKey?: string;
   tumasendApiKey?: string;
   tumasendSmsSenderId?: string;
+  tumasendWebhookSecret?: string;
 };
 
 type Environment = Record<string, string | undefined>;
@@ -57,6 +58,10 @@ export function readConfig(env: Environment = process.env): ApiConfig {
   const supabaseSecretKey = env.SUPABASE_SECRET_KEY?.trim();
   const tumasendApiKey = env.TUMASEND_API_KEY?.trim();
   const tumasendSmsSenderId = env.TUMASEND_SMS_SENDER_ID?.trim();
+  const tumasendWebhookSecret = env.TUMASEND_WEBHOOK_SECRET?.trim();
+  if (tumasendWebhookSecret && tumasendWebhookSecret.length < 24) {
+    throw new Error("TUMASEND_WEBHOOK_SECRET must contain at least 24 characters.");
+  }
   if (Boolean(tumasendApiKey) !== Boolean(tumasendSmsSenderId)) {
     throw new Error("TUMASEND_API_KEY and TUMASEND_SMS_SENDER_ID must be configured together.");
   }
@@ -98,5 +103,6 @@ export function readConfig(env: Environment = process.env): ApiConfig {
     ...(supabaseUrl && supabasePublishableKey ? { supabaseUrl, supabasePublishableKey } : {}),
     ...(supabaseSecretKey ? { supabaseSecretKey } : {}),
     ...(tumasendApiKey && tumasendSmsSenderId ? { tumasendApiKey, tumasendSmsSenderId } : {}),
+    ...(tumasendWebhookSecret ? { tumasendWebhookSecret } : {}),
   };
 }
