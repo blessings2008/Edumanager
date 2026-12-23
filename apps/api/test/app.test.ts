@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHmac } from "node:crypto";
 import { buildApp as buildApiApp, type ApiDependencies } from "../src/app.js";
-import { readConfig } from "../src/config.js";
+import { readConfig, type ApiConfig } from "../src/config.js";
 import { createParentAttemptKey } from "../src/domain/parent-access.js";
 import { createTenantContextResolver, hasSchoolPermission } from "../../../packages/contracts/src/authorization.js";
 import { SCHOOL_ROLES, SCHOOL_STATUSES } from "../../../packages/contracts/src/identity.js";
@@ -12,7 +13,7 @@ import {
 } from "../src/domain/school-profile.js";
 import { TENANT_SCHOOL_ROLES } from "../src/domain/tenant-authorization.js";
 
-const config = {
+const config: ApiConfig = {
   port: 4000,
   host: "127.0.0.1",
   webOrigins: ["http://localhost:5173"],
@@ -1768,6 +1769,121 @@ test("Founder oversight fails closed when the database reader is unavailable", a
     assert.equal(response.headers["cache-control"], "no-store");
     assert.equal(response.json().error, "Service Unavailable");
     assert.equal(JSON.stringify(response.json()).includes("sensitive database diagnostic"), false);
+  } finally {
+    await app.close();
+  }
+});
+
+
+test("school notice SMS dispatch requires notices:write permission", async () => {
+  let called = false;
+  const schoolId = "11111111-1111-4111-8111-111111111111";
+  const noticeId = "22222222-2222-4222-8222-222222222222";
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: "33333333-3333-4333-8333-333333333333",
+      authUserId: "44444444-4444-4444-8444-444444444444",
+      userStatus: "active",
+      accessToken: "a".repeat(40),
+    }),
+    resolveTenantContext: async () => ({
+      userId: "33333333-3333-4333-8333-333333333333",
+      schoolId,
+      membershipId: "55555555-5555-4555-8555-555555555555",
+      role: "teacher",
+      permissions: ["notices:read"],
+    }),
+    dispatchSchoolNoticeSms: async () => { called = true; return { queued: 1, failed: 0, batches: 1 }; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${schoolId}/notices/${noticeId}/dispatch-sms`,
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(called, false);
+  } finally {
+    await app.close();
+  }
+});
+
+test("school notice SMS dispatch passes only the authenticated tenant and returns aggregate counts", async () => {
+  const schoolId = "11111111-1111-4111-8111-111111111111";
+  const noticeId = "22222222-2222-4222-8222-222222222222";
+  let received: unknown = null;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({
+      userId: "33333333-3333-4333-8333-333333333333",
+      authUserId: "44444444-4444-4444-8444-444444444444",
+      userStatus: "active",
+      accessToken: "a".repeat(40),
+    }),
+    resolveTenantContext: async () => ({
+      userId: "33333333-3333-4333-8333-333333333333",
+      schoolId,
+      membershipId: "55555555-5555-4555-8555-555555555555",
+      role: "school_admin",
+      permissions: ["notices:read", "notices:write"],
+    }),
+    dispatchSchoolNoticeSms: async (input) => {
+      received = input;
+      return { queued: 12, failed: 1, batches: 1 };
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${schoolId}/notices/${noticeId}/dispatch-sms`,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), { data: { queued: 12, failed: 1, batches: 1 } });
+    assert.deepEqual(received, { schoolId, noticeId, accessToken: "a".repeat(40) });
+  } finally {
+    await app.close();
+  }
+});
+
+
+test("TumaSend webhook rejects requests without a valid raw-body signature", async () => {
+  const app = buildApp({ ...config, tumasendWebhookSecret: "s".repeat(32) }, false, {
+    recordTumaSendDeliveryEvent: async () => 1,
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/webhooks/tumasend",
+      headers: { "content-type": "application/json", "x-tumasend-signature": "sha256=invalid" },
+      payload: JSON.stringify({ event_type: "message.delivered", payload: { channel: "sms" } }),
+    });
+    assert.equal(response.statusCode, 401);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TumaSend webhook verifies the signature and records SMS delivery events", async () => {
+  const secret = "s".repeat(32);
+  const raw = JSON.stringify({
+    event_type: "message.delivered",
+    payload: { batch_id: "batch-example-123", recipient: "+265991234567", channel: "sms", status: "delivered" },
+  });
+  const signature = `sha256=${createHmac("sha256", secret).update(Buffer.from(raw)).digest("hex")}`;
+  let recorded: unknown = null;
+  const app = buildApp({ ...config, tumasendWebhookSecret: secret }, false, {
+    recordTumaSendDeliveryEvent: async (input) => { recorded = input; return 1; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/webhooks/tumasend",
+      headers: { "content-type": "application/json", "x-tumasend-signature": signature },
+      payload: raw,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), { received: true, updated: 1 });
+    assert.deepEqual(recorded, {
+      batchId: "batch-example-123", recipient: "+265991234567", status: "delivered",
+    });
   } finally {
     await app.close();
   }

@@ -956,3 +956,160 @@ export function createSchoolEntitlementChecker(config: SupabaseAdapterConfig) {
     return await response.json() as unknown;
   };
 }
+
+
+export type SchoolNoticeSmsDispatcher = (input: {
+  schoolId: string;
+  noticeId: string;
+  accessToken: string;
+}) => Promise<{ queued: number; failed: number; batches: number }>;
+
+type ClaimedNoticeSmsRecipient = {
+  delivery_id: string;
+  guardian_id: string;
+  phone: string;
+  notice_title: string;
+};
+
+function normalizeMalawiSmsNumber(value: string): string | null {
+  const compact = value.replace(/[\s()-]/g, "");
+  const e164 = compact.startsWith("0") ? `+265${compact.slice(1)}`
+    : compact.startsWith("265") ? `+${compact}` : compact;
+  return /^\+265[0-9]{9}$/.test(e164) ? e164 : null;
+}
+
+/**
+ * Dispatches only recipient rows atomically claimed by the authenticated
+ * school's permission-checked database RPC. TumaSend credentials never leave
+ * this server adapter or appear in request logs/responses.
+ */
+export function createTumaSendSchoolNoticeSmsDispatcher(
+  config: SupabaseAdapterConfig,
+  tumasendApiKey: string,
+  senderId: string,
+): SchoolNoticeSmsDispatcher {
+  const api = createDataApi(config);
+  const fetcher = config.fetcher ?? fetch;
+
+  return async ({ schoolId, noticeId, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(noticeId) || accessToken.length < 20) {
+      throw Object.assign(new Error("A valid authenticated school and notice are required."), { statusCode: 400 });
+    }
+
+    const recipients = await api.request<unknown>(
+      "/rest/v1/rpc/claim_school_notice_sms_recipients",
+      accessToken,
+      { method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_notice_id: noticeId }) },
+    );
+    if (!Array.isArray(recipients)) throw new Error("The SMS recipient queue could not be read.");
+    if (recipients.length === 0) return { queued: 0, failed: 0, batches: 0 };
+
+    const rows = recipients.filter((row): row is ClaimedNoticeSmsRecipient =>
+      isRecord(row) && isUuid(row.delivery_id) && typeof row.phone === "string"
+      && typeof row.notice_title === "string"
+    );
+    if (rows.length !== recipients.length) throw new Error("The SMS recipient queue returned invalid records.");
+
+    const recordBatch = async (ids: string[], status: "sent" | "failed", batchId: string | null, reason: string | null) => {
+      await api.request<unknown>("/rest/v1/rpc/record_school_notice_sms_batch", accessToken, {
+        method: "POST",
+        body: JSON.stringify({
+          p_school_id: schoolId, p_notice_id: noticeId, p_delivery_ids: ids,
+          p_status: status, p_batch_id: batchId, p_failure_reason: reason,
+        }),
+      });
+    };
+
+    let queued = 0;
+    let failed = 0;
+    let batches = 0;
+    const valid: Array<{ row: ClaimedNoticeSmsRecipient; phone: string }> = [];
+    for (const row of rows) {
+      const phone = normalizeMalawiSmsNumber(row.phone);
+      if (phone) valid.push({ row, phone });
+      else {
+        await recordBatch([row.delivery_id], "failed", null, "Guardian phone number is not a valid Malawi mobile number.");
+        failed++;
+      }
+    }
+
+    for (let offset = 0; offset < valid.length; offset += 1000) {
+      const chunk = valid.slice(offset, offset + 1000);
+      const ids = chunk.map(item => item.row.delivery_id);
+      const firstRecipient = chunk[0];
+      if (!firstRecipient) continue;
+      const title = firstRecipient.row.notice_title.trim();
+      // SMS is a concise alert; the full notice stays in the authenticated
+      // parent portal. Keep the message short to control per-recipient cost.
+      const message = `EduManager notice: ${title.slice(0, 95)}. Read the full notice in the Parent Portal.`;
+
+      if (offset > 0) await new Promise(resolve => setTimeout(resolve, 120));
+      let response: Response;
+      try {
+        response = await fetcher("https://gateway.tumasend.com/api/v1/send/sms", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-api-key": tumasendApiKey },
+          body: JSON.stringify({ from: senderId, recipients: chunk.map(item => item.phone), message }),
+          signal: AbortSignal.timeout(20000),
+        });
+      } catch {
+        // A timeout is ambiguous: TumaSend may have accepted the batch. Keep
+        // rows queued so a retry cannot accidentally send duplicate notices.
+        throw new Error("TumaSend did not confirm the batch result. Check the TumaSend dashboard before retrying.");
+      }
+      const payload: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        if (response.status >= 500) {
+          // A provider 5xx can also be ambiguous; leave rows queued for review.
+          throw new Error("TumaSend returned an uncertain server response. Check its dashboard before retrying.");
+        }
+        const providerMessage = isRecord(payload) && typeof payload.message === "string"
+          ? payload.message.slice(0, 400) : `TumaSend returned HTTP ${response.status}.`;
+        await recordBatch(ids, "failed", null, providerMessage);
+        failed += chunk.length;
+        continue;
+      }
+      if (!isRecord(payload) || payload.success !== true
+        || typeof payload.batch_id !== "string" || payload.batch_id.length < 1) {
+        // A 2xx response without a usable batch ID may still represent an
+        // accepted send. Do not make it retryable until reconciled.
+        throw new Error("TumaSend returned an incomplete batch receipt. Check its dashboard before retrying.");
+      }
+      // Do not convert a successful provider acceptance into a retryable
+      // failure if persistence fails: that could duplicate messages.
+      await recordBatch(ids, "sent", payload.batch_id, null);
+      queued += chunk.length;
+      batches++;
+    }
+
+    return { queued, failed, batches };
+  };
+}
+
+
+export type TumaSendDeliveryEventRecorder = (input: {
+  batchId: string;
+  recipient: string;
+  status: "delivered" | "failed";
+}) => Promise<number>;
+
+/** Applies verified TumaSend webhooks using the server-only Supabase secret key. */
+export function createTumaSendDeliveryEventRecorder(config: SupabaseAdapterConfig): TumaSendDeliveryEventRecorder {
+  if (!config.secretKey) throw new Error("SUPABASE_SECRET_KEY is required for TumaSend delivery webhooks.");
+  const fetcher = config.fetcher ?? fetch;
+  return async ({ batchId, recipient, status }) => {
+    const response = await fetcher(new URL("/rest/v1/rpc/apply_tumasend_sms_delivery_event", config.url), {
+      method: "POST",
+      headers: {
+        apikey: config.secretKey!,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ p_batch_id: batchId, p_recipient: recipient, p_status: status }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) throw new Error("TumaSend delivery status could not be recorded.");
+    const result: unknown = await response.json();
+    return typeof result === "number" && Number.isInteger(result) ? result : 0;
+  };
+}

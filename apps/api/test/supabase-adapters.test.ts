@@ -7,6 +7,7 @@ import {
   createSupabaseSchoolRecordsReader,
   createSupabaseUserSchoolsReader,
   createSupabaseTenantContextResolver,
+  createTumaSendSchoolNoticeSmsDispatcher,
 } from "../src/persistence/supabase-adapters.js";
 import { parseUserSchools } from "../src/domain/user-schools.js";
 import {
@@ -707,4 +708,79 @@ test("Founder oversight readers preserve authorization denial without exposing u
       && error.message === "Founder authorization was denied."
       && (error as Error & { statusCode?: number }).statusCode === 403,
   );
+});
+
+
+test("TumaSend dispatcher claims opted-in recipients, normalizes Malawi numbers and records the provider batch", async () => {
+  const requests: Array<{ url: string; headers: Headers; body: string }> = [];
+  const dispatcher = createTumaSendSchoolNoticeSmsDispatcher({
+    ...config,
+    fetcher: async (input, init) => {
+      const url = String(input);
+      const headers = new Headers(init?.headers);
+      const body = typeof init?.body === "string" ? init.body : "";
+      requests.push({ url, headers, body });
+      if (url.includes("claim_school_notice_sms_recipients")) {
+        return jsonResponse([{
+          delivery_id: "11111111-1111-4111-8111-111111111111",
+          guardian_id: "22222222-2222-4222-8222-222222222222",
+          phone: "0991 234 567",
+          notice_title: "School opens",
+        }]);
+      }
+      if (url.includes("/api/v1/send/sms")) {
+        return jsonResponse({ success: true, batch_id: "batch-test-123", queued: 1 }, 201);
+      }
+      if (url.includes("record_school_notice_sms_batch")) return jsonResponse(1);
+      throw new Error("Unexpected request");
+    },
+  }, "ts_test_example_key_123456", "EDUMANAGER");
+
+  const result = await dispatcher({
+    schoolId: "33333333-3333-4333-8333-333333333333",
+    noticeId: "44444444-4444-4444-8444-444444444444",
+    accessToken: "a".repeat(40),
+  });
+
+  assert.deepEqual(result, { queued: 1, failed: 0, batches: 1 });
+  const providerRequest = requests.find(item => item.url.includes("/api/v1/send/sms"));
+  assert.ok(providerRequest);
+  assert.equal(providerRequest.headers.get("x-api-key"), "ts_test_example_key_123456");
+  assert.deepEqual(JSON.parse(providerRequest.body), {
+    from: "EDUMANAGER",
+    recipients: ["+265991234567"],
+    message: "EduManager notice: School opens. Read the full notice in the Parent Portal.",
+  });
+  const recordRequest = requests.find(item => item.url.includes("record_school_notice_sms_batch"));
+  assert.ok(recordRequest);
+  assert.equal(JSON.parse(recordRequest.body).p_batch_id, "batch-test-123");
+});
+
+test("TumaSend dispatcher leaves uncertain provider timeouts queued rather than risking duplicate sends", async () => {
+  let recordCalls = 0;
+  const dispatcher = createTumaSendSchoolNoticeSmsDispatcher({
+    ...config,
+    fetcher: async (input) => {
+      const url = String(input);
+      if (url.includes("claim_school_notice_sms_recipients")) {
+        return jsonResponse([{
+          delivery_id: "11111111-1111-4111-8111-111111111111",
+          guardian_id: "22222222-2222-4222-8222-222222222222",
+          phone: "+265991234567",
+          notice_title: "School opens",
+          notice_body: "School reopens on Monday.",
+        }]);
+      }
+      if (url.includes("/api/v1/send/sms")) throw new Error("network timeout");
+      if (url.includes("record_school_notice_sms_batch")) recordCalls++;
+      return jsonResponse(1);
+    },
+  }, "ts_test_example_key_123456", "EDUMANAGER");
+
+  await assert.rejects(dispatcher({
+    schoolId: "33333333-3333-4333-8333-333333333333",
+    noticeId: "44444444-4444-4444-8444-444444444444",
+    accessToken: "a".repeat(40),
+  }), /Check the TumaSend dashboard before retrying/);
+  assert.equal(recordCalls, 0);
 });
