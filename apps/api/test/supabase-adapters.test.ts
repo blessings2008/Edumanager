@@ -750,7 +750,7 @@ test("TumaSend dispatcher claims opted-in recipients, normalizes Malawi numbers 
   assert.deepEqual(JSON.parse(providerRequest.body), {
     from: "EDUMANAGER",
     recipients: ["+265991234567"],
-    message: "School notice: School opens\\nSchool reopens on Monday.",
+    message: "School notice: School opens\nSchool reopens on Monday.",
   });
   const recordRequest = requests.find(item => item.url.includes("record_school_notice_sms_batch"));
   assert.ok(recordRequest);
