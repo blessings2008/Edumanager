@@ -153,7 +153,11 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
         throw new Error(message);
       }
       const data = (payload as { data: { queued?: number; failed?: number; batches?: number } }).data;
-      onNotify(`${Number(data.queued ?? 0)} parent SMS queued across ${Number(data.batches ?? 0)} TumaSend batch(es). ${Number(data.failed ?? 0)} failed.`);
+      const queued = Number(data.queued ?? 0);
+      const failed = Number(data.failed ?? 0);
+      onNotify(queued === 0 && failed === 0
+        ? "No new parent SMS recipients were queued. They may already have been sent, or no guardians are opted in."
+        : `${queued} parent SMS queued across ${Number(data.batches ?? 0)} TumaSend batch(es). ${failed} failed.`);
       await loadNotices();
     } catch (error) {
       onNotify(error instanceof Error ? `Notice published, but SMS delivery needs attention: ${error.message}` : "Notice published, but SMS delivery needs attention.");
