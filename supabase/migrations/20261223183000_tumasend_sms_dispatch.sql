@@ -108,7 +108,7 @@ declare
   incoming_e164 text;
 begin
   if nullif(btrim(p_batch_id),'') is null or length(p_batch_id)>160
-    or p_status not in ('delivered','failed') then
+    or p_status is null or p_status not in ('delivered','failed') then
     raise exception 'Invalid TumaSend delivery event';
   end if;
 
