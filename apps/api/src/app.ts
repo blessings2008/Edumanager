@@ -771,8 +771,6 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (typeof signature !== "string" || !rawBody) {
       return reply.code(401).send({ error: "Unauthorized", message: "Webhook signature is missing or invalid." });
     }
-    // TumaSend's dashboard example compares the hexadecimal HMAC digest.
-    // Accept both the raw hex value and the optional "sha256=" prefix.
     const providedSignature = signature.replace(/^sha256=/i, "").trim();
     if (!/^[a-f0-9]{64}$/i.test(providedSignature)) {
       return reply.code(401).send({ error: "Unauthorized", message: "Webhook signature is missing or invalid." });
@@ -786,44 +784,62 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       request.log.warn({ reason: "invalid_event_envelope" }, "Ignoring malformed TumaSend webhook event");
       return reply.code(400).send({ error: "Bad Request", message: "Webhook event payload is invalid." });
     }
-    // TumaSend can send test or future event types that do not carry an SMS
-    // delivery payload. Acknowledge signed events we do not process so they
-    // are not retried indefinitely; validate the payload only for events that
-    // update EduManager delivery records.
-    const eventType = typeof request.body.event_type === "string" ? request.body.event_type.trim() : "";
-    if (eventType !== "message.delivered" && eventType !== "message.failed") {
+
+    // TumaSend's published schema uses event_type + payload. The callbacks
+    // observed from the account also use event and sometimes put batch fields
+    // at the top level. Normalize both shapes without guessing recipient-level
+    // outcomes from batch aggregate counts.
+    const eventValue = typeof request.body.event_type === "string"
+      ? request.body.event_type
+      : typeof request.body.event === "string" ? request.body.event : "";
+    const eventType = eventValue.trim().toLowerCase();
+    const nestedPayload = isRecord(request.body.payload)
+      ? request.body.payload
+      : isRecord(request.body.data) ? request.body.data : request.body;
+    const batchId = typeof nestedPayload.batch_id === "string" ? nestedPayload.batch_id.trim() : "";
+    const recipient = typeof nestedPayload.recipient === "string" ? nestedPayload.recipient.trim() : "";
+    const channel = typeof nestedPayload.channel === "string" ? nestedPayload.channel.trim().toLowerCase() : "";
+    const statusValue = typeof nestedPayload.status === "string"
+      ? nestedPayload.status
+      : typeof request.body.status === "string" ? request.body.status : "";
+    const statusText = statusValue.trim().toLowerCase();
+    const deliveryStatus = eventType === "message.delivered" || statusText === "delivered"
+      ? "delivered"
+      : eventType === "message.failed" || statusText === "failed"
+        ? "failed"
+        : null;
+
+    if (!deliveryStatus) {
       request.log.info({
         eventType: eventType || "missing",
-        topLevelKeys: Object.keys(request.body).sort(),
-      }, "Acknowledged unsupported TumaSend webhook event");
+        channel: channel || "missing",
+        status: statusText || "missing",
+        hasBatchId: Boolean(batchId),
+        hasRecipient: Boolean(recipient),
+        aggregateKeys: ["total_delivered", "total_failed", "total_recipients", "total_sent"]
+          .filter((key) => typeof request.body[key] === "number"),
+      }, "Acknowledged non-recipient TumaSend webhook event");
       return reply.code(200).send({ received: true, ignored: true });
     }
-    if (!isRecord(request.body.payload)) {
-      request.log.warn({ reason: "missing_payload", eventType }, "Rejected TumaSend SMS delivery event");
-      return reply.code(400).send({ error: "Bad Request", message: "SMS delivery event payload is invalid." });
-    }
-    const payload = request.body.payload;
+
     const invalidFields = [
-      ...(typeof payload.batch_id !== "string" || !payload.batch_id.trim() || payload.batch_id.length > 200 ? ["batch_id"] : []),
-      ...(typeof payload.recipient !== "string" || !payload.recipient.trim() || payload.recipient.length > 32 ? ["recipient"] : []),
-      ...(typeof payload.channel !== "string" || payload.channel.toLowerCase() !== "sms" ? ["channel"] : []),
+      ...(!batchId || batchId.length > 200 ? ["batch_id"] : []),
+      ...(!recipient || recipient.length > 32 ? ["recipient"] : []),
+      ...(channel !== "sms" ? ["channel"] : []),
     ];
     if (invalidFields.length > 0) {
       request.log.warn({ reason: "invalid_sms_delivery_fields", eventType, invalidFields }, "Rejected TumaSend SMS delivery event");
       return reply.code(400).send({ error: "Bad Request", message: "SMS delivery event details are invalid." });
     }
     try {
-      const updated = await recorder({
-        batchId: (payload.batch_id as string).trim(),
-        recipient: (payload.recipient as string).trim(),
-        status: eventType === "message.delivered" ? "delivered" : "failed",
-      });
+      const updated = await recorder({ batchId, recipient, status: deliveryStatus });
       return reply.code(200).send({ received: true, updated });
     } catch (error) {
       request.log.error({ err: error }, "TumaSend delivery webhook processing failed");
       return reply.code(503).send({ error: "Service Unavailable", message: "Delivery status could not be recorded." });
     }
   });
+
   const readParentSessionToken = (request: FastifyRequest): string | null => {
     const cookie = request.headers.cookie;
     if (typeof cookie !== "string") return null;
