@@ -207,3 +207,61 @@ html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 .member-permissions-editor > * { min-width: 0; }
 .member-permissions-actions button { flex: 1 1 200px; max-width: 100%; white-space: normal; }
 .member-permissions-actions button { justify-content: center; text-align: center; }
+
+
+/* Workspace navigation search: lets staff jump to any page without changing access rules. */
+.atlas-nav-search {
+  min-height: 42px;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  margin: 18px 2px 2px;
+  padding: 0 11px;
+  border: 1px solid var(--atlas-line);
+  border-radius: 7px;
+  background: #fbfcfa;
+  color: var(--atlas-muted);
+}
+.atlas-nav-search:focus-within {
+  border-color: var(--atlas-forest-700);
+  box-shadow: 0 0 0 3px rgba(29, 74, 58, .10);
+}
+.atlas-nav-search input {
+  width: 100%;
+  min-width: 0;
+  height: 38px;
+  border: 0;
+  outline: 0;
+  background: transparent;
+  color: var(--atlas-ink);
+  font: 13px var(--atlas-font-body);
+}
+.atlas-nav-search input::placeholder { color: #78847c; }
+.atlas-nav-search input::-webkit-search-cancel-button { display: none; }
+.atlas-nav-search button {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 24px;
+  height: 24px;
+  border: 0;
+  border-radius: 5px;
+  background: transparent;
+  color: var(--atlas-muted);
+}
+.atlas-nav-search button:hover { background: var(--atlas-forest-100); color: var(--atlas-forest-900); }
+.atlas-nav-results { min-height: 0; overflow-y: auto; }
+.atlas-nav-results .workspace-nav-group { margin-top: 17px; }
+.atlas-nav-empty {
+  margin: 16px 4px;
+  padding: 13px;
+  border: 1px dashed var(--atlas-line);
+  border-radius: 7px;
+  color: var(--atlas-muted);
+  font-size: 12px;
+  line-height: 1.6;
+}
+@media (max-width: 760px) {
+  .atlas-nav-search { margin-top: 12px; }
+  .atlas-nav-results { max-height: min(48vh, 420px); }
+}

@@ -143,6 +143,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const setPermissionsLoaded = useCallback((loaded: boolean) => setRawPermissions((current) => ({ scope: workspaceScope, value: { items: current.scope === workspaceScope ? current.value.items : [], loaded } })), [workspaceScope]);
   const [refresh, setRefresh] = useState(0);
   const [query, setQuery] = useState("");
+  const [navQuery, setNavQuery] = useState("");
   const [studentStatusFilter, setStudentStatusFilter] = useState("all");
   const [studentAcademicYearId, setStudentAcademicYearId] = useState("");
   const [selectedStudentId, setSelectedStudentId] = useState<string | null>(null);
@@ -440,6 +441,9 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const pageTitle = page === "Overview" ? "School overview" : page;
   const navGroups = groupOrder.map((group) => ({ group, items: visibleNav.filter((item) => item.group === group && (group === "ACCOUNT" || group === "ADMINISTRATION" || group === "REPORTS" || setupComplete || item.label === "Overview" || item.label === "Finance")) })).filter((entry) => entry.items.length > 0);
   const activeGroup = navGroups.find((entry) => entry.items.some((item) => item.label === page))?.group ?? navGroups[0]?.group;
+  const displayedNavGroups = navQuery.trim()
+    ? navGroups.map((entry) => ({ ...entry, items: entry.items.filter((item) => item.label.toLowerCase().includes(navQuery.trim().toLowerCase()) || groupLabels[entry.group].toLowerCase().includes(navQuery.trim().toLowerCase())) })).filter((entry) => entry.items.length > 0)
+    : navGroups.filter((entry) => entry.group === activeGroup);
   return (
     <div className="workspace-shell">
       <a className="atlas-skip" href="#workspace-main-content" onClick={(event) => { event.preventDefault(); document.getElementById("workspace-main-content")?.focus(); }}>Skip to main content</a>
@@ -459,7 +463,10 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
               {schools.map((school) => <option key={school.id} value={school.id}>{school.name}</option>)}
             </select>
           </label>
-          {activeGroup && <div className="workspace-nav-group"><span>{groupLabels[activeGroup]}</span>{navGroups.find((entry) => entry.group === activeGroup)?.items.map(({ label, icon: Icon }) => <button key={label} className={page === label ? "active" : ""} aria-current={page === label ? "page" : undefined} onClick={() => { setPage(label); setQuery(""); setSelectedStudentId(null); }}><Icon size={18} /><span>{label}</span></button>)}</div>}
+          <label className="atlas-nav-search"><Search size={16} /><input type="search" value={navQuery} onChange={(event) => setNavQuery(event.target.value)} placeholder="Find a page…" aria-label="Find a workspace page" />{navQuery && <button type="button" onClick={() => setNavQuery("")} aria-label="Clear page search"><X size={14} /></button>}</label>
+          <div className="atlas-nav-results" aria-live="polite">
+            {displayedNavGroups.length ? displayedNavGroups.map(({ group, items }) => <div className="workspace-nav-group" key={group}><span>{navQuery.trim() ? groupLabels[group] : groupLabels[activeGroup ?? group]}</span>{items.map(({ label, icon: Icon }) => <button key={label} className={page === label ? "active" : ""} aria-current={page === label ? "page" : undefined} onClick={() => { setPage(label); setQuery(""); setSelectedStudentId(null); setNavQuery(""); }}><Icon size={18} /><span>{label}</span></button>)}</div>) : <p className="atlas-nav-empty">No pages match “{navQuery}”. Try another search.</p>}
+          </div>
           <div className="workspace-sidebar-bottom"><div className="workspace-secure"><ShieldCheck size={16} /><span>Secure school data</span></div><div className="workspace-user"><span className="user-avatar">{(session.user.email?.[0] ?? "U").toUpperCase()}</span><span><strong>{session.user.email}</strong><small>{selectedSchool?.role.replaceAll("_", " ")}</small></span><button onClick={onSignOut} disabled={signingOut} aria-label="Sign out"><LogOut size={17} /></button></div></div>
         </div>
       </aside>
