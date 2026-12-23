@@ -9,7 +9,7 @@ const skipReason = databaseUrl
   : "Set EDUMANAGER_ONBOARDING_TEST_DATABASE_URL to run school-provisioning privilege integration tests.";
 
 const provisioningMigration = await readFile(
-  new URL("../../../supabase/migrations/20261211090000_revoke_unapproved_school_provisioning.sql", import.meta.url),
+  new URL("../../../supabase/migrations/20261213145621_revoke_unapproved_school_provisioning.sql", import.meta.url),
   "utf8",
 );
 
