@@ -3,14 +3,14 @@ import { registerRateLimiting, withCircuitBreakers } from "./resilience.js";
 import cors from "@fastify/cors";
 import type { ApiConfig } from "./config.js";
 import type { FounderSchoolProvisioner } from "./domain/founder-school-provisioning.js";
-import { createHash } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { parseAuthenticatedPrincipal, type AuthenticationAdapter } from "./domain/authentication.js";
 import { parseTenantRequestContext, type TenantContextResolver } from "./domain/tenant-authorization.js";
 import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } from "./domain/school-profile.js";
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, SchoolNoticeSmsDispatcher } from "./persistence/supabase-adapters.js";
+import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
@@ -119,7 +119,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     requestIdLogLabel: "requestId",
   });
 
-  app.decorateRequest("authenticatedPrincipal", null);
+  app.decorateRequest("rawBody", null);\n  app.removeContentTypeParser("application/json");\n  app.addContentTypeParser("application/json", { parseAs: "buffer" }, (request, body, done) => {\n    request.rawBody = body;\n    try { done(null, body.length ? JSON.parse(body.toString("utf8")) : null); }\n    catch (error) { done(error as Error); }\n  });\n  app.decorateRequest("authenticatedPrincipal", null);
   app.decorateRequest("tenantContext", null);
   app.register(cors, { origin: config.webOrigins, credentials: true });
   registerRateLimiting(app);
@@ -739,6 +739,48 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   }));
 
   app.get("/api/v1", async () => ({ name: "EduManager API", version: "0.1.0", status: "foundation" }));
+
+  app.post("/api/v1/webhooks/tumasend", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const secret = config.tumasendWebhookSecret;
+    const recorder = protectedDependencies.recordTumaSendDeliveryEvent;
+    if (!secret || !recorder) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "TumaSend webhook processing is not configured." });
+    }
+    const signature = request.headers["x-tumasend-signature"];
+    const rawBody = request.rawBody;
+    if (typeof signature !== "string" || !rawBody) {
+      return reply.code(401).send({ error: "Unauthorized", message: "Webhook signature is missing or invalid." });
+    }
+    const expected = Buffer.from(`sha256=${createHmac("sha256", secret).update(rawBody).digest("hex")}`);
+    const received = Buffer.from(signature);
+    if (expected.length !== received.length || !timingSafeEqual(expected, received)) {
+      return reply.code(401).send({ error: "Unauthorized", message: "Webhook signature is missing or invalid." });
+    }
+    if (!isRecord(request.body) || typeof request.body.event_type !== "string" || !isRecord(request.body.payload)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Webhook event payload is invalid." });
+    }
+    const eventType = request.body.event_type;
+    if (eventType !== "message.delivered" && eventType !== "message.failed") {
+      return reply.code(200).send({ received: true, ignored: true });
+    }
+    const payload = request.body.payload;
+    if (payload.channel !== "sms" || typeof payload.batch_id !== "string"
+      || typeof payload.recipient !== "string" || payload.recipient.length > 32) {
+      return reply.code(400).send({ error: "Bad Request", message: "SMS delivery event details are invalid." });
+    }
+    try {
+      const updated = await recorder({
+        batchId: payload.batch_id,
+        recipient: payload.recipient,
+        status: eventType === "message.delivered" ? "delivered" : "failed",
+      });
+      return reply.code(200).send({ received: true, updated });
+    } catch (error) {
+      request.log.error({ err: error }, "TumaSend delivery webhook processing failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Delivery status could not be recorded." });
+    }
+  });
   const readParentSessionToken = (request: FastifyRequest): string | null => {
     const cookie = request.headers.cookie;
     if (typeof cookie !== "string") return null;
