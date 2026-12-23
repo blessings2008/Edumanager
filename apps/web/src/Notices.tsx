@@ -8,7 +8,7 @@ import {
 import { supabase } from "./supabase";
 import "./notices.css";
 
-const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\\/$/, "");
+const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
 type NoticeCategory = "academic" | "events" | "administration" | "urgent";
 type NoticeAudience = "all_school" | "students" | "teaching_staff" | "parents_guardians" | "all_staff";
