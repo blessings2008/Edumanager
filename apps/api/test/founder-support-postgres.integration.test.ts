@@ -5,7 +5,7 @@ import test from "node:test";
 
 const databaseUrl = process.env.EDUMANAGER_FOUNDER_SUPPORT_TEST_DATABASE_URL;
 const skipReason = databaseUrl ? false : "Set EDUMANAGER_FOUNDER_SUPPORT_TEST_DATABASE_URL to a disposable PostgreSQL database.";
-const migration = await readFile(new URL("../../../supabase/migrations/20261221120000_founder_support_operations_centre.sql", import.meta.url), "utf8");
+const migration = await readFile(new URL("../../../supabase/migrations/20261222163311_founder_support_operations_centre.sql", import.meta.url), "utf8");
 
 function runPsql(sql: string): string {
   assert.ok(databaseUrl, "A disposable PostgreSQL database URL is required.");
