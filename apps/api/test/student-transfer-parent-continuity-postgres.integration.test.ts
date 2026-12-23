@@ -5,7 +5,7 @@ import test from "node:test";
 
 const databaseUrl = process.env.EDUMANAGER_TRANSFER_PARENT_TEST_DATABASE_URL;
 const skipReason = databaseUrl ? false : "Set EDUMANAGER_TRANSFER_PARENT_TEST_DATABASE_URL to run parent-continuity PostgreSQL tests.";
-const migration = await readFile(new URL("../../../supabase/migrations/20261219153000_student_transfer_parent_continuity_and_record_reader.sql", import.meta.url), "utf8");
+const migration = await readFile(new URL("../../../supabase/migrations/20261220150246_student_transfer_parent_continuity_and_record_reader.sql", import.meta.url), "utf8");
 
 function runPsql(sql: string): string {
   assert.ok(databaseUrl);
