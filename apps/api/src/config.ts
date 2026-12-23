@@ -8,6 +8,8 @@ export type ApiConfig = {
   supabaseUrl?: string;
   supabasePublishableKey?: string;
   supabaseSecretKey?: string;
+  tumasendApiKey?: string;
+  tumasendSmsSenderId?: string;
 };
 
 type Environment = Record<string, string | undefined>;
@@ -53,6 +55,17 @@ export function readConfig(env: Environment = process.env): ApiConfig {
   const supabaseUrl = env.SUPABASE_URL?.trim();
   const supabasePublishableKey = env.SUPABASE_PUBLISHABLE_KEY?.trim();
   const supabaseSecretKey = env.SUPABASE_SECRET_KEY?.trim();
+  const tumasendApiKey = env.TUMASEND_API_KEY?.trim();
+  const tumasendSmsSenderId = env.TUMASEND_SMS_SENDER_ID?.trim();
+  if (Boolean(tumasendApiKey) !== Boolean(tumasendSmsSenderId)) {
+    throw new Error("TUMASEND_API_KEY and TUMASEND_SMS_SENDER_ID must be configured together.");
+  }
+  if (tumasendApiKey && !/^ts_(?:test|live)_[A-Za-z0-9_-]+$/.test(tumasendApiKey)) {
+    throw new Error("TUMASEND_API_KEY must be a TumaSend test or live API key.");
+  }
+  if (tumasendSmsSenderId && !/^[A-Za-z0-9 _-]{3,20}$/.test(tumasendSmsSenderId)) {
+    throw new Error("TUMASEND_SMS_SENDER_ID must be a valid configured TumaSend sender ID.");
+  }
   if (Boolean(supabaseUrl) !== Boolean(supabasePublishableKey)) {
     throw new Error("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY must be configured together.");
   }
@@ -84,5 +97,6 @@ export function readConfig(env: Environment = process.env): ApiConfig {
     trustedProxies,
     ...(supabaseUrl && supabasePublishableKey ? { supabaseUrl, supabasePublishableKey } : {}),
     ...(supabaseSecretKey ? { supabaseSecretKey } : {}),
+    ...(tumasendApiKey && tumasendSmsSenderId ? { tumasendApiKey, tumasendSmsSenderId } : {}),
   };
 }
