@@ -1873,14 +1873,26 @@ test("TumaSend webhook verifies the signature and records SMS delivery events", 
     recordTumaSendDeliveryEvent: async (input) => { recorded = input; return 1; },
   });
   try {
-    const response = await app.inject({
+    const prefixedResponse = await app.inject({
       method: "POST",
       url: "/api/v1/webhooks/tumasend",
       headers: { "content-type": "application/json", "x-tumasend-signature": signature },
       payload: raw,
     });
-    assert.equal(response.statusCode, 200);
-    assert.deepEqual(response.json(), { received: true, updated: 1 });
+    assert.equal(prefixedResponse.statusCode, 200);
+    assert.deepEqual(prefixedResponse.json(), { received: true, updated: 1 });
+
+    const rawHexResponse = await app.inject({
+      method: "POST",
+      url: "/api/v1/webhooks/tumasend",
+      headers: {
+        "content-type": "application/json",
+        "x-tumasend-signature": signature.replace(/^sha256=/, ""),
+      },
+      payload: raw,
+    });
+    assert.equal(rawHexResponse.statusCode, 200);
+    assert.deepEqual(rawHexResponse.json(), { received: true, updated: 1 });
     assert.deepEqual(recorded, {
       batchId: "batch-example-123", recipient: "+265991234567", status: "delivered",
     });
