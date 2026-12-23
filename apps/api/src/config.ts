@@ -65,8 +65,10 @@ export function readConfig(env: Environment = process.env): ApiConfig {
   if (Boolean(tumasendApiKey) !== Boolean(tumasendSmsSenderId)) {
     throw new Error("TUMASEND_API_KEY and TUMASEND_SMS_SENDER_ID must be configured together.");
   }
-  if (tumasendApiKey && !/^ts_(?:test|live)_[A-Za-z0-9_-]+$/.test(tumasendApiKey)) {
-    throw new Error("TUMASEND_API_KEY must be a TumaSend test or live API key.");
+  // TumaSend dashboard-issued keys are opaque; their format does not reliably
+  // identify test vs live mode. Validate only basic secret hygiene here.
+  if (tumasendApiKey && (tumasendApiKey.length < 16 || /\s/.test(tumasendApiKey))) {
+    throw new Error("TUMASEND_API_KEY must be at least 16 characters and contain no whitespace.");
   }
   if (tumasendSmsSenderId && !/^[A-Za-z0-9 _-]{3,20}$/.test(tumasendSmsSenderId)) {
     throw new Error("TUMASEND_SMS_SENDER_ID must be a valid configured TumaSend sender ID.");
