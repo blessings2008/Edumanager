@@ -110,6 +110,7 @@ export interface ApiDependencies {
   checkSchoolEntitlement?: SchoolEntitlementChecker;
   enforceSchoolEntitlements?: boolean;
   dispatchSchoolNoticeSms?: SchoolNoticeSmsDispatcher;
+  recordTumaSendDeliveryEvent?: TumaSendDeliveryEventRecorder;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -128,7 +129,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   app.decorateRequest("rawBody", null);
   app.removeContentTypeParser("application/json");
   app.addContentTypeParser("application/json", { parseAs: "buffer" }, (request, body, done) => {
-    request.rawBody = body;
+    request.rawBody = Buffer.isBuffer(body) ? body : Buffer.from(body);
     try { done(null, body.length ? JSON.parse(body.toString("utf8")) : null); }
     catch (error) { done(error as Error); }
   });
