@@ -1040,7 +1040,7 @@ export function createTumaSendSchoolNoticeSmsDispatcher(
       const title = chunk[0].row.notice_title.trim();
       const body = chunk[0].row.notice_body.trim();
       const fullMessage = `School notice: ${title}\n${body}`;
-      const message = fullMessage.length <= 900 ? fullMessage : `${fullMessage.slice(0, 880).trimEnd()}… View the full notice in the EduManager Parent Portal.`;
+      const message = fullMessage.length <= 900 ? fullMessage : `${fullMessage.slice(0, 820).trimEnd()}… View the full notice in the EduManager Parent Portal.`;
 
       try {
         const response = await fetcher("https://gateway.tumasend.com/api/v1/send/sms", {
