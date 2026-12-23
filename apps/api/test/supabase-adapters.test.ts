@@ -726,7 +726,6 @@ test("TumaSend dispatcher claims opted-in recipients, normalizes Malawi numbers 
           guardian_id: "22222222-2222-4222-8222-222222222222",
           phone: "0991 234 567",
           notice_title: "School opens",
-          notice_body: "School reopens on Monday.",
         }]);
       }
       if (url.includes("/api/v1/send/sms")) {
