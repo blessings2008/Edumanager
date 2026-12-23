@@ -264,6 +264,8 @@ This dated checkpoint supersedes older live-state counts above where they differ
 - Migration history contains 90 applied migrations. Latest: `20261222163311_founder_support_operations_centre`.
 - Public schema inventory: 53 tables; all 53 have RLS enabled. The current security advisor reports 34 RLS-enabled tables without policies (informational; several are deliberately server-only and have no browser-role grants), 74 authenticated-executable SECURITY DEFINER functions (warning), and leaked-password protection disabled (warning).
 - Performance advisor reports 88 unindexed foreign keys and 16 unused indexes (informational). Health advisor returned no findings.
+- A follow-up read-only privilege check found that the 34 no-policy tables have no direct `anon` or `authenticated` table grants. It also found zero public `SECURITY DEFINER` functions without a pinned `search_path`. The 74 authenticated-executable functions still need body-level review of identity, school membership, resource relationships and role checks; a pinned search path alone is not authorization.
+- Founder Support tables `platform_support_tickets` and `platform_support_notes` are present in the live schema and currently contain zero rows.
 - Aggregate production records: 2 schools, 3 users, 5 school memberships, 178 students, 178 guardians, 880 attendance records and 2,816 assessment scores. These records conflict with the still-unselected pilot-school position. Their origin and authorization remain unreconciled; do not delete, alter, seed or provision records until the Founder resolves ownership and authorizes the next step.
 - No production rows, migrations, grants, RLS policies or Auth settings were changed during this checkpoint.
 
