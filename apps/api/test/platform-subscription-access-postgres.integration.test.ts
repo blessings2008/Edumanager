@@ -9,13 +9,13 @@ const skipReason = databaseUrl
   : "Set EDUMANAGER_SUBSCRIPTIONS_ACCESS_TEST_DATABASE_URL to run platform subscription RPC integration tests.";
 
 const foundation = await readFile(
-  new URL("../../../supabase/migrations/20261216130000_platform_subscription_foundation.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261217072652_platform_subscription_foundation.sql", import.meta.url), "utf8",
 );
 const accessMigration = await readFile(
-  new URL("../../../supabase/migrations/20261216140000_platform_subscription_access_rpcs.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261217072656_platform_subscription_access_rpcs.sql", import.meta.url), "utf8",
 );
 const planAdminMigration = await readFile(
-  new URL("../../../supabase/migrations/20261216150000_platform_subscription_plan_admin.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261217072701_platform_subscription_plan_admin.sql", import.meta.url), "utf8",
 );
 
 function runPsql(sql: string, expectFailure = false): string {

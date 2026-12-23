@@ -7,11 +7,11 @@ const databaseUrl = process.env.EDUMANAGER_SUBSCRIPTION_ENTITLEMENT_TEST_DATABAS
 const skipReason = databaseUrl ? false : "Set EDUMANAGER_SUBSCRIPTION_ENTITLEMENT_TEST_DATABASE_URL for entitlement integration tests.";
 
 const migrations = await Promise.all([
-  "20261216130000_platform_subscription_foundation.sql",
-  "20261216140000_platform_subscription_access_rpcs.sql",
-  "20261216150000_platform_subscription_plan_admin.sql",
-  "20261217100000_platform_subscription_assignment.sql",
-  "20261217120000_platform_subscription_entitlements.sql",
+  "20261217072652_platform_subscription_foundation.sql",
+  "20261217072656_platform_subscription_access_rpcs.sql",
+  "20261217072701_platform_subscription_plan_admin.sql",
+  "20261217072730_platform_subscription_assignment.sql",
+  "20261217072739_platform_subscription_entitlements.sql",
 ].map(name => readFile(new URL(`../../../supabase/migrations/${name}`, import.meta.url), "utf8")));
 
 function runPsql(sql: string, expectFailure = false): string {
