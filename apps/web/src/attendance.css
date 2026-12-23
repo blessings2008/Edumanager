@@ -77,3 +77,12 @@
 .attendance-alert-status.cancelled{background:#f0f1f2;color:#626c78}
 .attendance-alert-status.sent{background:#eaf6ee;color:#28724c}
 .attendance-alert-status.failed{background:#fceeee;color:#a53e3e}
+
+
+.attendance-register-tools{display:flex;align-items:center;justify-content:flex-end;gap:10px;min-width:0;flex-wrap:wrap}
+.attendance-student-search{display:flex;align-items:center;gap:8px;min-width:190px;min-height:36px;padding:0 10px;border:1px solid #dfe7e8;border-radius:8px;background:#fff;color:#71807b}
+.attendance-student-search:focus-within{border-color:#216f66;box-shadow:0 0 0 3px #216f6618}
+.attendance-student-search input{width:100%;min-width:0;border:0;outline:0;background:transparent;color:#304950;font:12px "DM Sans",Arial,sans-serif}
+.attendance-student-search button{display:grid;place-items:center;flex:none;width:24px;height:24px;border:0;border-radius:5px;background:transparent;color:#687873}
+.attendance-filter-empty{padding:14px;border:1px dashed #dce7e4;border-radius:9px;background:#fff;color:#657974;font-size:12px}
+@media(max-width:760px){.attendance-register-tools{width:100%;justify-content:flex-start}.attendance-student-search{flex:1 1 100%;min-width:0}.attendance-bulk-actions{width:100%}.attendance-bulk-actions button{flex:1}}

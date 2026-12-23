@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceContentSkeleton } from "./Skeleton";
-import { BellRing, CalendarDays, CheckCheck, ClipboardCheck, FileBarChart, RefreshCw, Save, Users, UserCheck, Download } from "lucide-react";
+import { BellRing, CalendarDays, CheckCheck, ClipboardCheck, FileBarChart, RefreshCw, Save, Users, UserCheck, Download, Search, X } from "lucide-react";
 import { supabase } from "./supabase";
 import {
   cacheAttendanceRegister, getPendingAttendanceSyncs, queueAttendanceSync,
@@ -92,6 +92,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
   const [fromDate, setFromDate] = useState(monthStart);
   const [toDate, setToDate] = useState(localDate);
   const [rows, setRows] = useState<AttendanceRow[]>([]);
+  const [studentQuery, setStudentQuery] = useState("");
   const [reportRows, setReportRows] = useState<AttendanceReportRow[]>([]);
   const [staffRows, setStaffRows] = useState<StaffAttendanceRow[]>([]);
   const [staffLoading, setStaffLoading] = useState(false);
@@ -355,6 +356,13 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
   };
 
   const sessionStatus = rows.find(row => row.session_status)?.session_status ?? null;
+  const visibleRows = useMemo(() => {
+    const term = studentQuery.trim().toLocaleLowerCase();
+    if (!term) return rows;
+    return rows.filter(row => [
+      studentName(row), row.student_id_number, row.admission_number,
+    ].some(value => value.toLocaleLowerCase().includes(term)));
+  }, [rows, studentQuery]);
 
   const updateRow = (studentId: string, patch: Partial<AttendanceRow>) => {
     setRows(current => current.map(row => row.student_id === studentId ? { ...row, ...patch } : row));
@@ -521,17 +529,21 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       </div>
       <div className="attendance-register-heading">
         <div><h2>Class register</h2><p>{rows.length} enrolled students · {sessionStatus === "submitted" ? "Previously submitted" : sessionStatus === "draft" ? "Draft in progress" : "Not yet marked"}</p></div>
-        {canWrite && <div className="attendance-bulk-actions"><button onClick={() => markAll("present")}>Mark all present</button><button onClick={() => markAll("absent")}>Mark all absent</button></div>}
+        <div className="attendance-register-tools">
+          <label className="attendance-student-search"><Search size={15} /><input type="search" value={studentQuery} onChange={event => setStudentQuery(event.target.value)} placeholder="Find a student…" aria-label="Search students by name or ID" />{studentQuery && <button type="button" onClick={() => setStudentQuery("")} aria-label="Clear student search"><X size={14} /></button>}</label>
+          {canWrite && <div className="attendance-bulk-actions"><button onClick={() => markAll("present")}>Mark all present</button><button onClick={() => markAll("absent")}>Mark all absent</button></div>}
+        </div>
       </div>
       <div className="attendance-table-wrap"><table className="attendance-table">
         <thead><tr><th>STUDENT</th><th>ADMISSION NO.</th><th>ATTENDANCE</th><th>REMARKS</th></tr></thead>
-        <tbody>{rows.map(row => <tr key={row.student_id}>
+        <tbody>{visibleRows.map(row => <tr key={row.student_id}>
           <td><strong>{studentName(row)}</strong><small>{row.student_id_number}</small></td>
           <td>{row.admission_number}</td>
           <td><div className="attendance-status-options">{statuses.map(status => <button key={status.value} type="button" disabled={!canWrite} className={row.attendance_status === status.value ? `selected ${status.value}` : ""} onClick={() => updateRow(row.student_id, { attendance_status: status.value })}>{status.label}</button>)}</div></td>
           <td><input className="attendance-remarks" value={row.remarks ?? ""} disabled={!canWrite} maxLength={500} placeholder="Optional note" onChange={event => updateRow(row.student_id, { remarks: event.target.value })} /></td>
         </tr>)}</tbody>
       </table></div>
+      {visibleRows.length === 0 && rows.length > 0 && <div className="attendance-filter-empty" role="status">No students match “{studentQuery}”. Try a name, student ID or admission number.</div>}
       {canWrite && <div className="attendance-save-row">
         <span>{counts.unmarked ? `${counts.unmarked} student(s) still need a status` : "All students have been marked"}</span>
         <div><button className="attendance-save-draft" disabled={saving || syncing || counts.unmarked > 0} onClick={() => void save(false)}><Save size={15} /> Save draft</button><button className="attendance-submit" disabled={saving || counts.unmarked > 0} onClick={() => void save(true)}><CheckCheck size={15} /> {saving ? "Saving…" : "Submit attendance"}</button></div>
