@@ -44,6 +44,7 @@ import {
   createPlatformSubscriptionPaymentConfirmer,
   createPlatformSubscriptionInvoicesReader,
   createSchoolEntitlementChecker,
+  createTumaSendSchoolNoticeSmsDispatcher,
 } from "./persistence/supabase-adapters.js";
 
 const config = readConfig();
@@ -62,6 +63,11 @@ const app = buildApp(config, true, supabase ? {
   readSchoolProfile: createSupabaseSchoolProfileReader(supabase),
   readSchoolRecords: createSupabaseSchoolRecordsReader(supabase),
   checkSchoolEntitlement: createSchoolEntitlementChecker(supabase),
+  ...(config.tumasendApiKey && config.tumasendSmsSenderId ? {
+    dispatchSchoolNoticeSms: createTumaSendSchoolNoticeSmsDispatcher(
+      supabase, config.tumasendApiKey, config.tumasendSmsSenderId,
+    ),
+  } : {}),
   enforceSchoolEntitlements: process.env.PLATFORM_SUBSCRIPTION_ENFORCEMENT_ENABLED === "true",
   listUserSchools: createSupabaseUserSchoolsReader(supabase),
   issueParentAccessCode: createSupabaseParentAccessCodeIssuer(supabase),
