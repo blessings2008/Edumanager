@@ -50,6 +50,17 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [referenceCopyState, setReferenceCopyState] = useState<"idle" | "copied" | "unavailable">("idle");
+
+  async function copyTransferReference() {
+    try {
+      if (!navigator.clipboard?.writeText) throw new Error("Clipboard unavailable");
+      await navigator.clipboard.writeText(generatedCode);
+      setReferenceCopyState("copied");
+    } catch {
+      setReferenceCopyState("unavailable");
+    }
+  }
 
   useEffect(() => {
     let active = true;
@@ -74,7 +85,7 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
   async function initiate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !canManage) return;
-    setBusy(true); setError(""); setMessage(""); setGeneratedCode("");
+    setBusy(true); setError(""); setMessage(""); setGeneratedCode(""); setReferenceCopyState("idle");
     const { data, error: rpcError } = await supabase.rpc("initiate_student_transfer", {
       p_student_id_number: studentId.trim(),
       p_destination_school_number: destinationSchool.trim(),
@@ -171,7 +182,10 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
     </form>
     {generatedCode && <div className="workspace-notice" style={{ display: "flex", alignItems: "center", justifyContent: "space-between", gap: 12 }}>
       <strong style={{ fontSize: 18, letterSpacing: 1 }}>{generatedCode}</strong>
-      <button type="button" className="workspace-secondary" onClick={() => { void navigator.clipboard?.writeText(generatedCode); }}><Copy size={15} /> Copy reference</button>
+      <div style={{ display: "flex", alignItems: "center", gap: 10, flexWrap: "wrap" }}>
+        <span role="status" aria-live="polite" style={{ fontSize: 12 }}>{referenceCopyState === "copied" ? "Copied to clipboard" : referenceCopyState === "unavailable" ? "Copy unavailable — select the reference to copy it." : ""}</span>
+        <button type="button" className="workspace-secondary" onClick={() => void copyTransferReference()}><Copy size={15} /> {referenceCopyState === "copied" ? "Copy again" : "Copy reference"}</button>
+      </div>
     </div>}
     <div className="workspace-form-section" style={{ marginTop: 28 }}><strong>Verify an incoming transfer</strong><span>The receiving school administrator enters the reference supplied by the student's current school.</span></div>
     <form onSubmit={accept} className="workspace-transfer-form">
