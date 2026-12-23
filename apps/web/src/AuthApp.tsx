@@ -200,7 +200,7 @@ export default function AuthApp() {
             : "Open the confirmation link sent to your email address. Once verified, return here to sign in and connect your account to a school."}</p>
           {session
             ? <button className="auth-button" onClick={() => { setCredentialMode(null); window.history.replaceState({}, document.title, window.location.origin); }}>Continue to EduManager <ArrowRight size={17} /></button>
-            : <button className="auth-button" onClick={() => { setCredentialMode(null); setAuthMode("signin"); window.history.replaceState({}, document.title, window.location.origin); }}>Continue to sign in <ArrowRight size={17} /></button>}
+            : <button className="auth-button" onClick={() => { setCredentialMode(null); window.history.replaceState({}, document.title, window.location.origin); }}>Continue to sign in <ArrowRight size={17} /></button>}
         </section>
       </main>
     );
