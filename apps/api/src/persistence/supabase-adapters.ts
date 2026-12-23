@@ -1036,7 +1036,9 @@ export function createTumaSendSchoolNoticeSmsDispatcher(
     for (let offset = 0; offset < valid.length; offset += 1000) {
       const chunk = valid.slice(offset, offset + 1000);
       const ids = chunk.map(item => item.row.delivery_id);
-      const title = chunk[0].row.notice_title.trim();
+      const firstRecipient = chunk[0];
+      if (!firstRecipient) continue;
+      const title = firstRecipient.row.notice_title.trim();
       // SMS is a concise alert; the full notice stays in the authenticated
       // parent portal. Keep the message short to control per-recipient cost.
       const message = `EduManager notice: ${title.slice(0, 95)}. Read the full notice in the Parent Portal.`;
