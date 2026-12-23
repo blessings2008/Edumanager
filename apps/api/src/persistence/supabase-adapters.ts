@@ -1038,10 +1038,11 @@ export function createTumaSendSchoolNoticeSmsDispatcher(
       const chunk = valid.slice(offset, offset + 1000);
       const ids = chunk.map(item => item.row.delivery_id);
       const title = chunk[0].row.notice_title.trim();
-      const body = chunk[0].row.notice_body.trim();
-      const fullMessage = `School notice: ${title}\n${body}`;
-      const message = fullMessage.length <= 900 ? fullMessage : `${fullMessage.slice(0, 820).trimEnd()}… View the full notice in the EduManager Parent Portal.`;
+      // SMS is a concise alert; the full notice stays in the authenticated
+      // parent portal. Keep the message short to control per-recipient cost.
+      const message = `EduManager notice: ${title.slice(0, 95)}. Read the full notice in the Parent Portal.`;
 
+      if (offset > 0) await new Promise(resolve => setTimeout(resolve, 120));
       let response: Response;
       try {
         response = await fetcher("https://gateway.tumasend.com/api/v1/send/sms", {
