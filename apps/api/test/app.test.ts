@@ -1949,3 +1949,95 @@ test("TumaSend webhook rejects delivery events with missing fields and does not 
     await app.close();
   }
 });
+
+
+test("TumaSend webhook accepts the account event alias and top-level per-recipient delivery fields", async () => {
+  const secret = "s".repeat(32);
+  const raw = JSON.stringify({
+    event: "message.delivered",
+    batch_id: "batch-account-format",
+    recipient: "+265991234567",
+    channel: "sms",
+    status: "delivered",
+  });
+  const signature = `sha256=${createHmac("sha256", secret).update(Buffer.from(raw)).digest("hex")}`;
+  let recorded: unknown = null;
+  const app = buildApp({ ...config, tumasendWebhookSecret: secret }, false, {
+    recordTumaSendDeliveryEvent: async (input) => { recorded = input; return 1; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/webhooks/tumasend",
+      headers: { "content-type": "application/json", "x-tumasend-signature": signature },
+      payload: raw,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), { received: true, updated: 1 });
+    assert.deepEqual(recorded, {
+      batchId: "batch-account-format", recipient: "+265991234567", status: "delivered",
+    });
+  } finally {
+    await app.close();
+  }
+});
+
+test("TumaSend webhook accepts nested account delivery data using event alias", async () => {
+  const secret = "s".repeat(32);
+  const raw = JSON.stringify({
+    event: "message.failed",
+    data: { batch_id: "batch-nested-format", recipient: "+265991234567", channel: "sms", status: "failed" },
+  });
+  const signature = `sha256=${createHmac("sha256", secret).update(Buffer.from(raw)).digest("hex")}`;
+  let recorded: unknown = null;
+  const app = buildApp({ ...config, tumasendWebhookSecret: secret }, false, {
+    recordTumaSendDeliveryEvent: async (input) => { recorded = input; return 1; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/webhooks/tumasend",
+      headers: { "content-type": "application/json", "x-tumasend-signature": signature },
+      payload: raw,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), { received: true, updated: 1 });
+    assert.deepEqual(recorded, {
+      batchId: "batch-nested-format", recipient: "+265991234567", status: "failed",
+    });
+  } finally {
+    await app.close();
+  }
+});
+
+test("TumaSend batch summary is acknowledged without inventing individual recipient outcomes", async () => {
+  const secret = "s".repeat(32);
+  const raw = JSON.stringify({
+    event: "batch.completed",
+    batch_id: "batch-summary-only",
+    channel: "sms",
+    status: "completed",
+    total_delivered: 1,
+    total_failed: 0,
+    total_recipients: 1,
+    total_sent: 1,
+  });
+  const signature = `sha256=${createHmac("sha256", secret).update(Buffer.from(raw)).digest("hex")}`;
+  let recorded = false;
+  const app = buildApp({ ...config, tumasendWebhookSecret: secret }, false, {
+    recordTumaSendDeliveryEvent: async () => { recorded = true; return 1; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/webhooks/tumasend",
+      headers: { "content-type": "application/json", "x-tumasend-signature": signature },
+      payload: raw,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), { received: true, ignored: true });
+    assert.equal(recorded, false);
+  } finally {
+    await app.close();
+  }
+});
