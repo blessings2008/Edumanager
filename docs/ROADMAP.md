@@ -193,3 +193,18 @@ Admissions, online exams/CBT, timetables, assignments, library, payroll, transpo
 - [ ] Complete Founder review and approve the production migration separately.
 - [ ] Design a separate audited, Founder-authorized provisioning path before enabling pilot setup.
 - [ ] Apply the reviewed migration to production only after explicit approval.
+
+
+## Verified release checkpoint — 2026-12-23
+
+- [x] Refresh live Supabase migration, schema, aggregate-record and advisor inventory.
+- [x] Verify intended Render web/API service identities, live deployments, auto-deploy configuration and 24-hour HTTP 5xx request-log query.
+- [ ] Reconcile the 2 existing production schools and their school-specific records with the Founder; do not provision or delete data before authorization.
+- [ ] Complete PR #144 invitation-only authentication correction and pass CI/type-check.
+- [ ] Complete PR #159 service-role test-fixture correction and pass CI.
+- [ ] Audit each authenticated-executable SECURITY DEFINER function; prioritize student registration, attendance, finance, payroll and guardian access. Confirm ownership checks, `search_path`, and least-privilege EXECUTE grants before changing any function.
+- [ ] Review and enable leaked-password protection through an approved Auth configuration change.
+- [ ] Add and verify an API readiness endpoint, then configure Render health checks only after the endpoint is tested.
+- [ ] Add explicit pgTAP allow/deny coverage for exposed tables and role-specific school isolation; no production policy changes until tested.
+
+The live inventory is documented in `docs/IMPLEMENTATION_STATUS.md` under the 2026-12-23 checkpoint. This checkpoint is observational and does not authorize migrations, production configuration changes, deployments, or school provisioning.
