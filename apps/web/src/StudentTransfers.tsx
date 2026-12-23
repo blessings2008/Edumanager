@@ -50,6 +50,7 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [confirmDecline, setConfirmDecline] = useState(false);
   const [referenceCopyState, setReferenceCopyState] = useState<"idle" | "copied" | "unavailable">("idle");
 
   async function copyTransferReference() {
@@ -101,7 +102,7 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
   async function accept(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !canManage) return;
-    setBusy(true); setError(""); setMessage(""); setSummary(null); setHandoverResult(null); setHandoverDetails(null);
+    setBusy(true); setError(""); setMessage(""); setSummary(null); setHandoverResult(null); setHandoverDetails(null); setConfirmDecline(false);
     const { data, error: rpcError } = await supabase.rpc("accept_student_transfer", { p_transfer_code: transferCode.trim() });
     setBusy(false);
     if (rpcError) { setError(rpcError.message); return; }
@@ -162,6 +163,7 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
     setBusy(false);
     if (rpcError) { setError(rpcError.message); return; }
     setMessage("Transfer request declined.");
+    setConfirmDecline(false);
     setSummary(null);
     setHandoverResult(null);
     setHandoverDetails(null);
@@ -189,10 +191,10 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
     </div>}
     <div className="workspace-form-section" style={{ marginTop: 28 }}><strong>Verify an incoming transfer</strong><span>The receiving school administrator enters the reference supplied by the student's current school.</span></div>
     <form onSubmit={accept} className="workspace-transfer-form">
-      <label>Transfer reference<input value={transferCode} onChange={(event) => { setTransferCode(event.target.value.toUpperCase()); setSummary(null); setHandoverResult(null); }} placeholder="e.g. TR-XXXXXXXXXX" required disabled={!canManage || busy} /></label>
+      <label>Transfer reference<input value={transferCode} onChange={(event) => { setTransferCode(event.target.value.toUpperCase()); setSummary(null); setHandoverResult(null); setConfirmDecline(false); }} placeholder="e.g. TR-XXXXXXXXXX" required disabled={!canManage || busy} /></label>
       <div className="workspace-transfer-actions">
         <button className="workspace-primary" type="submit" disabled={!canManage || busy}>{busy ? "Verifying…" : "Verify / accept transfer"}</button>
-        <button className="workspace-secondary" type="button" onClick={() => void decline()} disabled={!canManage || busy || !transferCode.trim()}>Decline request</button>
+        {!confirmDecline ? <button className="workspace-secondary" type="button" onClick={() => setConfirmDecline(true)} disabled={!canManage || busy || !transferCode.trim()}>Decline request</button> : <><span role="alert" style={{ alignSelf: "center", fontSize: 12 }}>Are you sure you want to decline this transfer?</span><button className="workspace-secondary" type="button" onClick={() => setConfirmDecline(false)} disabled={busy}>Keep request</button><button className="workspace-primary" type="button" onClick={() => void decline()} disabled={!canManage || busy || !transferCode.trim()}>{busy ? "Declining…" : "Confirm decline"}</button></>}
       </div>
     </form>
     {summary && <div className="workspace-onboarding-panel" style={{ marginTop: 18 }}>
