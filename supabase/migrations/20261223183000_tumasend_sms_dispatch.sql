@@ -63,7 +63,7 @@ begin
   if auth.uid() is null or not private.has_school_permission(p_school_id,'notices:write') then
     raise exception 'You do not have permission to update school notice delivery';
   end if;
-  if p_status not in ('sent','failed') or p_delivery_ids is null
+  if p_status is null or p_status not in ('sent','failed') or p_delivery_ids is null
     or cardinality(p_delivery_ids)<1 or cardinality(p_delivery_ids)>1000
     or (p_status='sent' and nullif(btrim(p_batch_id),'') is null) then
     raise exception 'Invalid SMS batch result';
