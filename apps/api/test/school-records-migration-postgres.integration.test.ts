@@ -13,31 +13,31 @@ const initialMigration = await readFile(
   new URL("../../../supabase/migrations/20261111174756_initial_school_tenancy_foundation.sql", import.meta.url), "utf8",
 );
 const alignmentMigration = await readFile(
-  new URL("../../../supabase/migrations/20261112153700_align_identity_schema_contracts.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261202220653_align_identity_schema_contracts.sql", import.meta.url), "utf8",
 );
 const schoolRecordsMigration = await readFile(
-  new URL("../../../supabase/migrations/20261202190000_school_records_foundation.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261202221434_school_records_foundation.sql", import.meta.url), "utf8",
 );
 const authMappingMigration = await readFile(
-  new URL("../../../supabase/migrations/20261203090000_supabase_auth_identity_mapping.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261202220659_supabase_auth_identity_mapping.sql", import.meta.url), "utf8",
 );
 const authReadPoliciesMigration = await readFile(
-  new URL("../../../supabase/migrations/20261203100000_school_records_authenticated_read_policies.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261202221440_school_records_authenticated_read_policies.sql", import.meta.url), "utf8",
 );
 const runtimeRolePoliciesMigration = await readFile(
-  new URL("../../../supabase/migrations/20261203110000_scope_transaction_rls_to_runtime_role.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261202221854_scope_transaction_rls_to_runtime_role.sql", import.meta.url), "utf8",
 );
 const financeMigration = await readFile(
-  new URL("../../../supabase/migrations/20261208130000_finance_fee_ledger_foundation.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261208215903_finance_fee_ledger_foundation.sql", import.meta.url), "utf8",
 );
 const financeInvoiceDraftMigration = await readFile(
-  new URL("../../../supabase/migrations/20261208210000_finance_invoice_draft_rpc.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261208215910_finance_invoice_draft_rpc.sql", import.meta.url), "utf8",
 );
 const financeWriteRpcOnlyMigration = await readFile(
-  new URL("../../../supabase/migrations/20261208230000_finance_write_rpc_only.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261208215916_finance_write_rpc_only.sql", import.meta.url), "utf8",
 );
 const financeFeeSetupMigration = await readFile(
-  new URL("../../../supabase/migrations/20261209090000_finance_fee_setup_rpcs.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261208215921_finance_fee_setup_rpcs.sql", import.meta.url), "utf8",
 );
 const financePaymentActionsMigration = await readFile(
   new URL("../../../supabase/migrations/20261217072705_fee_payment_receipts_and_reversals.sql", import.meta.url), "utf8",
@@ -46,40 +46,40 @@ const feeCollectionReportingMigration = await readFile(
   new URL("../../../supabase/migrations/20261217072718_fee_collection_reporting.sql", import.meta.url), "utf8",
 );
 const attendanceMigration = await readFile(
-  new URL("../../../supabase/migrations/20261206150000_student_attendance_management.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261207070245_student_attendance_management.sql", import.meta.url), "utf8",
 );
 const attendanceReportingMigration = await readFile(
-  new URL("../../../supabase/migrations/20261207100000_attendance_reporting.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261207070607_attendance_reporting.sql", import.meta.url), "utf8",
 );
 const attendanceReportsSubmittedOnlyMigration = await readFile(
   new URL("../../../supabase/migrations/20261217072713_attendance_reports_submitted_only.sql", import.meta.url), "utf8",
 );
 const attendanceParentAlertsMigration = await readFile(
-  new URL("../../../supabase/migrations/20261209150000_attendance_parent_absence_alerts.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209093617_attendance_parent_absence_alerts.sql", import.meta.url), "utf8",
 );
 const staffAttendanceMigration = await readFile(
-  new URL("../../../supabase/migrations/20261209160000_staff_attendance_register.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209093623_staff_attendance_register.sql", import.meta.url), "utf8",
 );
 const schoolNoticesMigration = await readFile(
-  new URL("../../../supabase/migrations/20261209170000_school_notices.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209093629_school_notices.sql", import.meta.url), "utf8",
 );
 const schoolSettingsMigration = await readFile(
-  new URL("../../../supabase/migrations/20261209180000_school_settings_management.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209093634_school_settings_management.sql", import.meta.url), "utf8",
 );
 const schoolSubjectsMigration = await readFile(
-  new URL("../../../supabase/migrations/20261209190000_school_subjects_and_class_assignments.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209093641_school_subjects_and_class_assignments.sql", import.meta.url), "utf8",
 );
 const staffHrMigration = await readFile(
-  new URL("../../../supabase/migrations/20261209200000_staff_hr_management.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209093647_staff_hr_management.sql", import.meta.url), "utf8",
 );
 const assessmentsMigration = await readFile(
-  new URL("../../../supabase/migrations/20261209210000_school_assessments_and_results.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209093653_school_assessments_and_results.sql", import.meta.url), "utf8",
 );
 const gradingScalesMigration = await readFile(
-  new URL("../../../supabase/migrations/20261209215000_school_grading_scales.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209093659_school_grading_scales.sql", import.meta.url), "utf8",
 );
 const parentResultsMigration = await readFile(
-  new URL("../../../supabase/migrations/20261209220000_parent_portal_published_results.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209093706_parent_portal_published_results.sql", import.meta.url), "utf8",
 );
 const publishedGradeSnapshotsMigration = await readFile(
   new URL("../../../supabase/migrations/20261217072647_snapshot_published_result_grades.sql", import.meta.url), "utf8",
@@ -88,28 +88,28 @@ const academicTranscriptMigration = await readFile(
   new URL("../../../supabase/migrations/20261217072709_student_academic_transcript.sql", import.meta.url), "utf8",
 );
 const guardianManagementMigration = await readFile(
-  new URL("../../../supabase/migrations/20261209230000_student_guardian_management.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209093712_student_guardian_management.sql", import.meta.url), "utf8",
 );
 const staffDocumentsMigration = await readFile(
-  new URL("../../../supabase/migrations/20261209235000_staff_hr_document_management.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209144003_staff_hr_document_management.sql", import.meta.url), "utf8",
 );
 const staffLeaveBalancesMigration = await readFile(
-  new URL("../../../supabase/migrations/20261209235500_staff_leave_entitlements_and_balances.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209150909_staff_leave_entitlements_and_balances.sql", import.meta.url), "utf8",
 );
 const payrollMigration = await readFile(
-  new URL("../../../supabase/migrations/20261210110000_school_payroll_and_payslips.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209215838_school_payroll_and_payslips.sql", import.meta.url), "utf8",
 );
 const payrollVoidReplacementMigration = await readFile(
-  new URL("../../../supabase/migrations/20261210120000_allow_payroll_replacement_after_void.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209220255_allow_payroll_replacement_after_void.sql", import.meta.url), "utf8",
 );
 const payrollSegmentsMigration = await readFile(
-  new URL("../../../supabase/migrations/20261210130000_fix_payroll_salary_segments_and_final_pay.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209220746_fix_payroll_salary_segments_and_final_pay.sql", import.meta.url), "utf8",
 );
 const payrollDisableTaxMigration = await readFile(
-  new URL("../../../supabase/migrations/20261210170000_disable_automatic_tax_withholding.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209225814_disable_automatic_tax_withholding.sql", import.meta.url), "utf8",
 );
 const payrollRemoveTaxMetadataMigration = await readFile(
-  new URL("../../../supabase/migrations/20261210200000_remove_tax_metadata_from_payroll_items.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261209225834_remove_tax_metadata_from_payroll_items.sql", import.meta.url), "utf8",
 );
 const payrollReportingMigration = await readFile(
   new URL("../../../supabase/migrations/20261217072725_payroll_reporting.sql", import.meta.url), "utf8",
