@@ -8,6 +8,8 @@ import {
 import { supabase } from "./supabase";
 import "./notices.css";
 
+const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\\/$/, "");
+
 type NoticeCategory = "academic" | "events" | "administration" | "urgent";
 type NoticeAudience = "all_school" | "students" | "teaching_staff" | "parents_guardians" | "all_staff";
 type NoticeStatus = "published" | "draft" | "archived";
@@ -67,6 +69,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
   const [deliverySummary, setDeliverySummary] = useState<{ eligible_recipients: number; awaiting_provider: number; queued: number; sent: number; delivered: number; failed: number; cancelled: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [dispatching, setDispatching] = useState(false);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<NoticeCategory | "all">("all");
@@ -131,6 +134,34 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
     pinned: items.filter((notice) => notice.pinned && notice.notice_status === "published").length,
   }), [items]);
 
+  const dispatchNoticeSms = async (noticeId: string) => {
+    if (!supabase || !schoolId || dispatching) return;
+    setDispatching(true);
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (sessionError || !token) throw new Error("Your session has expired. Sign in again before sending notices.");
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/notices/${encodeURIComponent(noticeId)}/dispatch-sms`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+        cache: "no-store",
+      });
+      const payload: unknown = await response.json().catch(() => null);
+      if (!response.ok || !payload || typeof payload !== "object" || !("data" in payload)) {
+        const message = payload && typeof payload === "object" && "message" in payload && typeof payload.message === "string"
+          ? payload.message : "SMS delivery could not be completed.";
+        throw new Error(message);
+      }
+      const data = (payload as { data: { queued?: number; failed?: number; batches?: number } }).data;
+      onNotify(`${Number(data.queued ?? 0)} parent SMS queued across ${Number(data.batches ?? 0)} TumaSend batch(es). ${Number(data.failed ?? 0)} failed.`);
+      await loadNotices();
+    } catch (error) {
+      onNotify(error instanceof Error ? `Notice published, but SMS delivery needs attention: ${error.message}` : "Notice published, but SMS delivery needs attention.");
+    } finally {
+      setDispatching(false);
+    }
+  };
+
   const openComposer = (notice?: Notice) => {
     if (notice) {
       setEditingId(notice.notice_id);
@@ -159,7 +190,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
     if (!supabase || !schoolId || !canWrite || saving) return;
     setSaving(true);
     setError("");
-    const { error: saveError } = await supabase.rpc("save_school_notice", {
+    const { data: savedNoticeId, error: saveError } = await supabase.rpc("save_school_notice", {
       p_school_id: schoolId,
       p_notice_id: editingId,
       p_title: draft.title.trim(),
@@ -180,9 +211,13 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
     setDraftPinned(false);
     setDraft(emptyDraft);
     onNotify(status === "published"
-      ? "Notice published in the school workspace. No external message was sent."
+      ? "Notice published in the school workspace."
       : "Notice saved as a draft.");
     await loadNotices();
+    if (status === "published" && (draft.audience === "all_school" || draft.audience === "parents_guardians")
+      && typeof savedNoticeId === "string") {
+      await dispatchNoticeSms(savedNoticeId);
+    }
   };
 
   const submitDraft = (event: FormEvent<HTMLFormElement>) => {
@@ -307,6 +342,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
         <div className="notice-modal-actions">
           <button className="notice-button notice-button-light" onClick={() => setSelected(null)} disabled={saving}>Close</button>
           {canWrite && <button className="notice-button notice-button-light" onClick={() => openComposer(selected)} disabled={saving}><Pencil size={14}/> Edit</button>}
+          {canWrite && selected.notice_status === "published" && (selected.audience === "all_school" || selected.audience === "parents_guardians") && <button className="notice-button notice-button-light" onClick={() => void dispatchNoticeSms(selected.notice_id)} disabled={dispatching || saving}>{dispatching ? <LoaderCircle className="notice-spin" size={14}/> : <Send size={14}/>} Send parent SMS</button>}
           {canWrite && selected.notice_status === "published" && <button className="notice-button notice-button-light" onClick={() => void updateNotice(selected, "published", !selected.pinned)} disabled={saving}><Pin size={14}/>{selected.pinned ? "Unpin" : "Pin"}</button>}
           {canWrite && selected.notice_status !== "archived" && <button className="notice-button notice-button-primary" onClick={() => void updateNotice(selected, "archived", false)} disabled={saving}><Archive size={14}/> Archive</button>}
         </div>
