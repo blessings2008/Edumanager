@@ -8,6 +8,8 @@ import {
 import { supabase } from "./supabase";
 import "./notices.css";
 
+const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
+
 type NoticeCategory = "academic" | "events" | "administration" | "urgent";
 type NoticeAudience = "all_school" | "students" | "teaching_staff" | "parents_guardians" | "all_staff";
 type NoticeStatus = "published" | "draft" | "archived";
@@ -64,8 +66,10 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
   schoolId?: string; canRead?: boolean; canWrite?: boolean; onNotify: (message: string) => void;
 }) {
   const [items, setItems] = useState<Notice[]>([]);
+  const [deliverySummary, setDeliverySummary] = useState<{ eligible_recipients: number; awaiting_provider: number; queued: number; sent: number; delivered: number; failed: number; cancelled: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [dispatching, setDispatching] = useState(false);
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<NoticeCategory | "all">("all");
@@ -94,6 +98,19 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
     } else {
       setItems((data ?? []) as Notice[]);
     }
+    const { data: deliveryData } = await supabase.rpc("get_school_notice_delivery_summary", {
+      p_school_id: schoolId, p_notice_id: null,
+    });
+    const delivery = Array.isArray(deliveryData) ? deliveryData[0] : null;
+    setDeliverySummary(delivery && typeof delivery === "object" ? {
+      eligible_recipients: Number(delivery.eligible_recipients ?? 0),
+      awaiting_provider: Number(delivery.awaiting_provider ?? 0),
+      queued: Number(delivery.queued ?? 0),
+      sent: Number(delivery.sent ?? 0),
+      delivered: Number(delivery.delivered ?? 0),
+      failed: Number(delivery.failed ?? 0),
+      cancelled: Number(delivery.cancelled ?? 0),
+    } : null);
     setLoading(false);
   }, [schoolId, canRead]);
 
@@ -116,6 +133,38 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
     archived: items.filter((notice) => notice.notice_status === "archived").length,
     pinned: items.filter((notice) => notice.pinned && notice.notice_status === "published").length,
   }), [items]);
+
+  const dispatchNoticeSms = async (noticeId: string) => {
+    if (!supabase || !schoolId || dispatching) return;
+    setDispatching(true);
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (sessionError || !token) throw new Error("Your session has expired. Sign in again before sending notices.");
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/notices/${encodeURIComponent(noticeId)}/dispatch-sms`, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
+        cache: "no-store",
+      });
+      const payload: unknown = await response.json().catch(() => null);
+      if (!response.ok || !payload || typeof payload !== "object" || !("data" in payload)) {
+        const message = payload && typeof payload === "object" && "message" in payload && typeof payload.message === "string"
+          ? payload.message : "SMS delivery could not be completed.";
+        throw new Error(message);
+      }
+      const data = (payload as { data: { queued?: number; failed?: number; batches?: number } }).data;
+      const queued = Number(data.queued ?? 0);
+      const failed = Number(data.failed ?? 0);
+      onNotify(queued === 0 && failed === 0
+        ? "No new parent SMS recipients were queued. They may already have been sent, or no guardians are opted in."
+        : `${queued} parent SMS queued across ${Number(data.batches ?? 0)} TumaSend batch(es). ${failed} failed.`);
+      await loadNotices();
+    } catch (error) {
+      onNotify(error instanceof Error ? `Notice published, but SMS delivery needs attention: ${error.message}` : "Notice published, but SMS delivery needs attention.");
+    } finally {
+      setDispatching(false);
+    }
+  };
 
   const openComposer = (notice?: Notice) => {
     if (notice) {
@@ -145,7 +194,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
     if (!supabase || !schoolId || !canWrite || saving) return;
     setSaving(true);
     setError("");
-    const { error: saveError } = await supabase.rpc("save_school_notice", {
+    const { data: savedNoticeId, error: saveError } = await supabase.rpc("save_school_notice", {
       p_school_id: schoolId,
       p_notice_id: editingId,
       p_title: draft.title.trim(),
@@ -166,9 +215,13 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
     setDraftPinned(false);
     setDraft(emptyDraft);
     onNotify(status === "published"
-      ? "Notice published in the school workspace. No external message was sent."
+      ? "Notice published in the school workspace."
       : "Notice saved as a draft.");
     await loadNotices();
+    if (status === "published" && (draft.audience === "all_school" || draft.audience === "parents_guardians")
+      && typeof savedNoticeId === "string") {
+      await dispatchNoticeSms(savedNoticeId);
+    }
   };
 
   const submitDraft = (event: FormEvent<HTMLFormElement>) => {
@@ -224,6 +277,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
       <div className="notice-overview-item"><span className="notice-overview-icon published"><Megaphone size={17}/></span><div><strong>{counts.published}</strong><span>Published</span></div></div>
       <div className="notice-overview-item"><span className="notice-overview-icon drafts"><FileText size={17}/></span><div><strong>{counts.draft}</strong><span>Drafts</span></div></div>
       <div className="notice-overview-item"><span className="notice-overview-icon pinned"><Pin size={17}/></span><div><strong>{counts.pinned}</strong><span>Pinned</span></div></div>
+      <div className="notice-overview-item"><span className="notice-overview-icon drafts"><BellRing size={17}/></span><div><strong>{deliverySummary ? deliverySummary.eligible_recipients : "—"}</strong><span>SMS-eligible parents</span></div></div>
     </div>
 
     <div className="notice-content-panel">
@@ -277,7 +331,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
       <footer className="notice-list-footer"><span>{filtered.length} of {items.length} notices</span><span>Notices are saved to this school's records.</span></footer>
     </div>
 
-    <aside className="notice-delivery-note"><BellRing size={17}/><div><strong>About notice delivery</strong><p>Publishing saves an announcement in EduManager; it does not send SMS, email or WhatsApp messages, and delivery/read receipts are not available. Parents and guardians can see only whole-school and parent/guardian notices in the parent portal. Student-only notices are not currently displayed in a student portal.</p></div></aside>
+    <aside className="notice-delivery-note"><BellRing size={17}/><div><strong>Parent notification delivery</strong><p>Published whole-school and parent/guardian notices are added to the parent portal. EduManager also records SMS-eligible guardians who have explicitly opted in. {deliverySummary ? `${deliverySummary.awaiting_provider} awaiting provider; ${deliverySummary.queued} processing or awaiting confirmation; ${deliverySummary.sent} sent; ${deliverySummary.delivered} delivered; ${deliverySummary.failed} failed.` : "Delivery totals are not available right now."} No SMS, email or WhatsApp is sent until a provider is connected. Parents can view notices but cannot reply.</p></div></aside>
 
     {selected && <div className="notice-modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget && !saving) setSelected(null); }}>
       <section className="notice-modal" role="dialog" aria-modal="true" aria-labelledby="notice-detail-title">
@@ -292,6 +346,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
         <div className="notice-modal-actions">
           <button className="notice-button notice-button-light" onClick={() => setSelected(null)} disabled={saving}>Close</button>
           {canWrite && <button className="notice-button notice-button-light" onClick={() => openComposer(selected)} disabled={saving}><Pencil size={14}/> Edit</button>}
+          {canWrite && selected.notice_status === "published" && (selected.audience === "all_school" || selected.audience === "parents_guardians") && <button className="notice-button notice-button-light" onClick={() => void dispatchNoticeSms(selected.notice_id)} disabled={dispatching || saving}>{dispatching ? <LoaderCircle className="notice-spin" size={14}/> : <Send size={14}/>} Send parent SMS</button>}
           {canWrite && selected.notice_status === "published" && <button className="notice-button notice-button-light" onClick={() => void updateNotice(selected, "published", !selected.pinned)} disabled={saving}><Pin size={14}/>{selected.pinned ? "Unpin" : "Pin"}</button>}
           {canWrite && selected.notice_status !== "archived" && <button className="notice-button notice-button-primary" onClick={() => void updateNotice(selected, "archived", false)} disabled={saving}><Archive size={14}/> Archive</button>}
         </div>
@@ -312,7 +367,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
             <label>Intended audience<select value={draft.audience} onChange={(event) => setDraft({ ...draft, audience: event.target.value as NoticeAudience })}>{audiences.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
           </div>
           {error && <div className="notice-error"><span>{error}</span></div>}
-          <p className="notice-form-hint"><BellRing size={14}/> Publishing stores the notice in EduManager. No external message is sent.</p>
+          <p className="notice-form-hint"><BellRing size={14}/> Publishing makes eligible parent notices visible in the parent portal and records opted-in SMS recipients. External delivery will remain pending until a messaging provider is connected.</p>
           <div className="notice-modal-actions">
             <button type="button" className="notice-button notice-button-light" onClick={closeComposer} disabled={saving}>Cancel</button>
             <button type="submit" className="notice-button notice-button-light" disabled={saving}>{saving ? <LoaderCircle className="notice-spin" size={14}/> : <Save size={14}/>} Save draft</button>

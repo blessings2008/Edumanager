@@ -3,15 +3,21 @@ import { registerRateLimiting, withCircuitBreakers } from "./resilience.js";
 import cors from "@fastify/cors";
 import type { ApiConfig } from "./config.js";
 import type { FounderSchoolProvisioner } from "./domain/founder-school-provisioning.js";
-import { createHash } from "node:crypto";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
 import { parseAuthenticatedPrincipal, type AuthenticationAdapter } from "./domain/authentication.js";
 import { parseTenantRequestContext, type TenantContextResolver } from "./domain/tenant-authorization.js";
 import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } from "./domain/school-profile.js";
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader } from "./persistence/supabase-adapters.js";
+import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
+
+declare module "fastify" {
+  interface FastifyRequest {
+    rawBody: Buffer | null;
+  }
+}
 
 export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
 export type ParentPortalSessionReader = (sessionHash: string) => Promise<unknown | null>;
@@ -103,6 +109,8 @@ export interface ApiDependencies {
   addPlatformSupportNote?: PlatformSupportNoteCreator;
   checkSchoolEntitlement?: SchoolEntitlementChecker;
   enforceSchoolEntitlements?: boolean;
+  dispatchSchoolNoticeSms?: SchoolNoticeSmsDispatcher;
+  recordTumaSendDeliveryEvent?: TumaSendDeliveryEventRecorder;
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -118,6 +126,13 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     requestIdLogLabel: "requestId",
   });
 
+  app.decorateRequest("rawBody", null);
+  app.removeContentTypeParser("application/json");
+  app.addContentTypeParser("application/json", { parseAs: "buffer" }, (request, body, done) => {
+    request.rawBody = Buffer.isBuffer(body) ? body : Buffer.from(body);
+    try { done(null, body.length ? JSON.parse(body.toString("utf8")) : null); }
+    catch (error) { done(error as Error); }
+  });
   app.decorateRequest("authenticatedPrincipal", null);
   app.decorateRequest("tenantContext", null);
   app.register(cors, { origin: config.webOrigins, credentials: true });
@@ -738,6 +753,48 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   }));
 
   app.get("/api/v1", async () => ({ name: "EduManager API", version: "0.1.0", status: "foundation" }));
+
+  app.post("/api/v1/webhooks/tumasend", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const secret = config.tumasendWebhookSecret;
+    const recorder = protectedDependencies.recordTumaSendDeliveryEvent;
+    if (!secret || !recorder) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "TumaSend webhook processing is not configured." });
+    }
+    const signature = request.headers["x-tumasend-signature"];
+    const rawBody = request.rawBody;
+    if (typeof signature !== "string" || !rawBody) {
+      return reply.code(401).send({ error: "Unauthorized", message: "Webhook signature is missing or invalid." });
+    }
+    const expected = Buffer.from(`sha256=${createHmac("sha256", secret).update(rawBody).digest("hex")}`);
+    const received = Buffer.from(signature);
+    if (expected.length !== received.length || !timingSafeEqual(expected, received)) {
+      return reply.code(401).send({ error: "Unauthorized", message: "Webhook signature is missing or invalid." });
+    }
+    if (!isRecord(request.body) || typeof request.body.event_type !== "string" || !isRecord(request.body.payload)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Webhook event payload is invalid." });
+    }
+    const eventType = request.body.event_type;
+    if (eventType !== "message.delivered" && eventType !== "message.failed") {
+      return reply.code(200).send({ received: true, ignored: true });
+    }
+    const payload = request.body.payload;
+    if (payload.channel !== "sms" || typeof payload.batch_id !== "string"
+      || typeof payload.recipient !== "string" || payload.recipient.length > 32) {
+      return reply.code(400).send({ error: "Bad Request", message: "SMS delivery event details are invalid." });
+    }
+    try {
+      const updated = await recorder({
+        batchId: payload.batch_id,
+        recipient: payload.recipient,
+        status: eventType === "message.delivered" ? "delivered" : "failed",
+      });
+      return reply.code(200).send({ received: true, updated });
+    } catch (error) {
+      request.log.error({ err: error }, "TumaSend delivery webhook processing failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Delivery status could not be recorded." });
+    }
+  });
   const readParentSessionToken = (request: FastifyRequest): string | null => {
     const cookie = request.headers.cookie;
     if (typeof cookie !== "string") return null;
@@ -972,6 +1029,41 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     return { schoolId: request.tenantContext!.schoolId, role: request.tenantContext!.role };
+  });
+
+  app.post("/api/v1/schools/:schoolId/notices/:noticeId/dispatch-sms", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    const principal = request.authenticatedPrincipal;
+    const { noticeId } = request.params as { noticeId?: unknown };
+    if (!context.permissions?.includes("notices:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to send school notices." });
+    }
+    if (typeof noticeId !== "string" || !platformUuid.test(noticeId)) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid notice identifier is required." });
+    }
+    const dispatcher = protectedDependencies.dispatchSchoolNoticeSms;
+    if (!dispatcher || !principal?.accessToken) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "TumaSend SMS delivery is not configured yet." });
+    }
+    try {
+      const result = await dispatcher({
+        schoolId: context.schoolId, noticeId, accessToken: principal.accessToken,
+      });
+      return reply.code(200).send({ data: result });
+    } catch (error) {
+      request.log.error({ err: error, schoolId: context.schoolId, noticeId }, "School notice SMS dispatch failed");
+      const statusCode = isRecord(error) && typeof error.statusCode === "number"
+        && [400, 401, 403].includes(error.statusCode) ? error.statusCode : 503;
+      return reply.code(statusCode).send({
+        error: statusCode === 403 ? "Forbidden" : statusCode === 400 ? "Bad Request" : "Service Unavailable",
+        message: statusCode === 403 ? "You do not have permission to send this notice."
+          : statusCode === 400 ? "The notice or school information is invalid."
+          : "SMS delivery could not be completed. Check the notice delivery status and retry if needed.",
+      });
+    }
   });
 
   app.get("/api/v1/schools/:schoolId/profile", {

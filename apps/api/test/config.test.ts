@@ -75,3 +75,23 @@ test("readConfig rejects malformed or unpaired Supabase secret keys", () => {
     SUPABASE_SECRET_KEY: "sb_publishable_wrong_key",
   }), /server-side Supabase secret key/);
 });
+
+
+test("readConfig accepts server-only TumaSend SMS and webhook credentials", () => {
+  const config = readConfig({
+    TUMASEND_API_KEY: "a1b2c3d4e5f60718293a4b5c6d7e8f90",
+    TUMASEND_SMS_SENDER_ID: "EDUMANAGER",
+    TUMASEND_WEBHOOK_SECRET: "a".repeat(32),
+  });
+  assert.equal(config.tumasendApiKey, "a1b2c3d4e5f60718293a4b5c6d7e8f90");
+  assert.equal(config.tumasendSmsSenderId, "EDUMANAGER");
+  assert.equal(config.tumasendWebhookSecret, "a".repeat(32));
+});
+
+test("readConfig rejects incomplete or malformed TumaSend settings", () => {
+  assert.throws(() => readConfig({ TUMASEND_API_KEY: "a1b2c3d4e5f60718293a4b5c6d7e8f90" }), /configured together/);
+  assert.throws(() => readConfig({ TUMASEND_SMS_SENDER_ID: "EDUMANAGER" }), /configured together/);
+  assert.throws(() => readConfig({ TUMASEND_API_KEY: "short", TUMASEND_SMS_SENDER_ID: "EDUMANAGER" }), /at least 16 characters/);
+  assert.throws(() => readConfig({ TUMASEND_API_KEY: "key with whitespace 123", TUMASEND_SMS_SENDER_ID: "EDUMANAGER" }), /no whitespace/);
+  assert.throws(() => readConfig({ TUMASEND_WEBHOOK_SECRET: "short" }), /at least 24 characters/);
+});

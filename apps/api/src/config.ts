@@ -8,6 +8,9 @@ export type ApiConfig = {
   supabaseUrl?: string;
   supabasePublishableKey?: string;
   supabaseSecretKey?: string;
+  tumasendApiKey?: string;
+  tumasendSmsSenderId?: string;
+  tumasendWebhookSecret?: string;
 };
 
 type Environment = Record<string, string | undefined>;
@@ -53,6 +56,23 @@ export function readConfig(env: Environment = process.env): ApiConfig {
   const supabaseUrl = env.SUPABASE_URL?.trim();
   const supabasePublishableKey = env.SUPABASE_PUBLISHABLE_KEY?.trim();
   const supabaseSecretKey = env.SUPABASE_SECRET_KEY?.trim();
+  const tumasendApiKey = env.TUMASEND_API_KEY?.trim();
+  const tumasendSmsSenderId = env.TUMASEND_SMS_SENDER_ID?.trim();
+  const tumasendWebhookSecret = env.TUMASEND_WEBHOOK_SECRET?.trim();
+  if (tumasendWebhookSecret && tumasendWebhookSecret.length < 24) {
+    throw new Error("TUMASEND_WEBHOOK_SECRET must contain at least 24 characters.");
+  }
+  if (Boolean(tumasendApiKey) !== Boolean(tumasendSmsSenderId)) {
+    throw new Error("TUMASEND_API_KEY and TUMASEND_SMS_SENDER_ID must be configured together.");
+  }
+  // TumaSend dashboard-issued keys are opaque; their format does not reliably
+  // identify test vs live mode. Validate only basic secret hygiene here.
+  if (tumasendApiKey && (tumasendApiKey.length < 16 || /\s/.test(tumasendApiKey))) {
+    throw new Error("TUMASEND_API_KEY must be at least 16 characters and contain no whitespace.");
+  }
+  if (tumasendSmsSenderId && !/^[A-Za-z0-9 _-]{3,20}$/.test(tumasendSmsSenderId)) {
+    throw new Error("TUMASEND_SMS_SENDER_ID must be a valid configured TumaSend sender ID.");
+  }
   if (Boolean(supabaseUrl) !== Boolean(supabasePublishableKey)) {
     throw new Error("SUPABASE_URL and SUPABASE_PUBLISHABLE_KEY must be configured together.");
   }
@@ -84,5 +104,7 @@ export function readConfig(env: Environment = process.env): ApiConfig {
     trustedProxies,
     ...(supabaseUrl && supabasePublishableKey ? { supabaseUrl, supabasePublishableKey } : {}),
     ...(supabaseSecretKey ? { supabaseSecretKey } : {}),
+    ...(tumasendApiKey && tumasendSmsSenderId ? { tumasendApiKey, tumasendSmsSenderId } : {}),
+    ...(tumasendWebhookSecret ? { tumasendWebhookSecret } : {}),
   };
 }
