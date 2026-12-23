@@ -9,7 +9,7 @@ const skipReason = databaseUrl
   : "Set EDUMANAGER_FOUNDER_OVERSIGHT_TEST_DATABASE_URL to a disposable PostgreSQL database.";
 
 const migration = await readFile(
-  new URL("../../../supabase/migrations/20261221090000_founder_platform_oversight_rpcs.sql", import.meta.url),
+  new URL("../../../supabase/migrations/20261221100309_founder_platform_oversight_rpcs.sql", import.meta.url),
   "utf8",
 );
 
