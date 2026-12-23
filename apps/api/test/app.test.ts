@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { createHmac } from "node:crypto";
 import { buildApp as buildApiApp, type ApiDependencies } from "../src/app.js";
 import { readConfig } from "../src/config.js";
 import { createParentAttemptKey } from "../src/domain/parent-access.js";
@@ -1837,6 +1838,52 @@ test("school notice SMS dispatch passes only the authenticated tenant and return
     assert.equal(response.statusCode, 200);
     assert.deepEqual(response.json(), { data: { queued: 12, failed: 1, batches: 1 } });
     assert.deepEqual(received, { schoolId, noticeId, accessToken: "a".repeat(40) });
+  } finally {
+    await app.close();
+  }
+});
+
+
+test("TumaSend webhook rejects requests without a valid raw-body signature", async () => {
+  const app = buildApp({ ...config, tumasendWebhookSecret: "s".repeat(32) }, false, {
+    recordTumaSendDeliveryEvent: async () => 1,
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/webhooks/tumasend",
+      headers: { "content-type": "application/json", "x-tumasend-signature": "sha256=invalid" },
+      payload: JSON.stringify({ event_type: "message.delivered", payload: { channel: "sms" } }),
+    });
+    assert.equal(response.statusCode, 401);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TumaSend webhook verifies the signature and records SMS delivery events", async () => {
+  const secret = "s".repeat(32);
+  const raw = JSON.stringify({
+    event_type: "message.delivered",
+    payload: { batch_id: "batch-example-123", recipient: "+265991234567", channel: "sms", status: "delivered" },
+  });
+  const signature = `sha256=${createHmac("sha256", secret).update(Buffer.from(raw)).digest("hex")}`;
+  let recorded: unknown = null;
+  const app = buildApp({ ...config, tumasendWebhookSecret: secret }, false, {
+    recordTumaSendDeliveryEvent: async (input) => { recorded = input; return 1; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/webhooks/tumasend",
+      headers: { "content-type": "application/json", "x-tumasend-signature": signature },
+      payload: raw,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), { received: true, updated: 1 });
+    assert.deepEqual(recorded, {
+      batchId: "batch-example-123", recipient: "+265991234567", status: "delivered",
+    });
   } finally {
     await app.close();
   }
