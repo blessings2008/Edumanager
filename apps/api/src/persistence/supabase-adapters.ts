@@ -1056,8 +1056,7 @@ export function createTumaSendSchoolNoticeSmsDispatcher(
         throw new Error("TumaSend did not confirm the batch result. Check the TumaSend dashboard before retrying.");
       }
       const payload: unknown = await response.json().catch(() => null);
-      if (!response.ok || !isRecord(payload) || payload.success !== true
-        || typeof payload.batch_id !== "string" || payload.batch_id.length < 1) {
+      if (!response.ok) {
         if (response.status >= 500) {
           // A provider 5xx can also be ambiguous; leave rows queued for review.
           throw new Error("TumaSend returned an uncertain server response. Check its dashboard before retrying.");
@@ -1067,6 +1066,12 @@ export function createTumaSendSchoolNoticeSmsDispatcher(
         await recordBatch(ids, "failed", null, providerMessage);
         failed += chunk.length;
         continue;
+      }
+      if (!isRecord(payload) || payload.success !== true
+        || typeof payload.batch_id !== "string" || payload.batch_id.length < 1) {
+        // A 2xx response without a usable batch ID may still represent an
+        // accepted send. Do not make it retryable until reconciled.
+        throw new Error("TumaSend returned an incomplete batch receipt. Check its dashboard before retrying.");
       }
       // Do not convert a successful provider acceptance into a retryable
       // failure if persistence fails: that could duplicate messages.
