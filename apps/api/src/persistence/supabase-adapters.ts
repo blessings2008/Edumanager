@@ -956,3 +956,119 @@ export function createSchoolEntitlementChecker(config: SupabaseAdapterConfig) {
     return await response.json() as unknown;
   };
 }
+
+
+export type SchoolNoticeSmsDispatcher = (input: {
+  schoolId: string;
+  noticeId: string;
+  accessToken: string;
+}) => Promise<{ queued: number; failed: number; batches: number }>;
+
+type ClaimedNoticeSmsRecipient = {
+  delivery_id: string;
+  guardian_id: string;
+  phone: string;
+  notice_title: string;
+  notice_body: string;
+};
+
+function normalizeMalawiSmsNumber(value: string): string | null {
+  const compact = value.replace(/[\\s()-]/g, "");
+  const e164 = compact.startsWith("0") ? `+265${compact.slice(1)}`
+    : compact.startsWith("265") ? `+${compact}` : compact;
+  return /^\\+265[0-9]{9}$/.test(e164) ? e164 : null;
+}
+
+/**
+ * Dispatches only recipient rows atomically claimed by the authenticated
+ * school's permission-checked database RPC. TumaSend credentials never leave
+ * this server adapter or appear in request logs/responses.
+ */
+export function createTumaSendSchoolNoticeSmsDispatcher(
+  config: SupabaseAdapterConfig,
+  tumasendApiKey: string,
+  senderId: string,
+): SchoolNoticeSmsDispatcher {
+  const api = createDataApi(config);
+  const fetcher = config.fetcher ?? fetch;
+
+  return async ({ schoolId, noticeId, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(noticeId) || accessToken.length < 20) {
+      throw Object.assign(new Error("A valid authenticated school and notice are required."), { statusCode: 400 });
+    }
+
+    const recipients = await api.request<unknown>(
+      "/rest/v1/rpc/claim_school_notice_sms_recipients",
+      accessToken,
+      { method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_notice_id: noticeId }) },
+    );
+    if (!Array.isArray(recipients)) throw new Error("The SMS recipient queue could not be read.");
+    if (recipients.length === 0) return { queued: 0, failed: 0, batches: 0 };
+
+    const rows = recipients.filter((row): row is ClaimedNoticeSmsRecipient =>
+      isRecord(row) && isUuid(row.delivery_id) && typeof row.phone === "string"
+      && typeof row.notice_title === "string" && typeof row.notice_body === "string"
+    );
+    if (rows.length !== recipients.length) throw new Error("The SMS recipient queue returned invalid records.");
+
+    const recordBatch = async (ids: string[], status: "sent" | "failed", batchId: string | null, reason: string | null) => {
+      await api.request<unknown>("/rest/v1/rpc/record_school_notice_sms_batch", accessToken, {
+        method: "POST",
+        body: JSON.stringify({
+          p_school_id: schoolId, p_notice_id: noticeId, p_delivery_ids: ids,
+          p_status: status, p_batch_id: batchId, p_failure_reason: reason,
+        }),
+      });
+    };
+
+    let queued = 0;
+    let failed = 0;
+    let batches = 0;
+    const valid: Array<{ row: ClaimedNoticeSmsRecipient; phone: string }> = [];
+    for (const row of rows) {
+      const phone = normalizeMalawiSmsNumber(row.phone);
+      if (phone) valid.push({ row, phone });
+      else {
+        await recordBatch([row.delivery_id], "failed", null, "Guardian phone number is not a valid Malawi mobile number.");
+        failed++;
+      }
+    }
+
+    for (let offset = 0; offset < valid.length; offset += 1000) {
+      const chunk = valid.slice(offset, offset + 1000);
+      const ids = chunk.map(item => item.row.delivery_id);
+      const title = chunk[0].row.notice_title.trim();
+      const body = chunk[0].row.notice_body.trim();
+      const fullMessage = `School notice: ${title}\\n${body}`;
+      const message = fullMessage.length <= 900 ? fullMessage : `${fullMessage.slice(0, 880).trimEnd()}… View the full notice in the EduManager Parent Portal.`;
+
+      try {
+        const response = await fetcher("https://gateway.tumasend.com/api/v1/send/sms", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-api-key": tumasendApiKey },
+          body: JSON.stringify({ from: senderId, recipients: chunk.map(item => item.phone), message }),
+          signal: AbortSignal.timeout(20000),
+        });
+        const payload: unknown = await response.json().catch(() => null);
+        if (!response.ok || !isRecord(payload) || payload.success !== true
+          || typeof payload.batch_id !== "string" || payload.batch_id.length < 1) {
+          const providerMessage = isRecord(payload) && typeof payload.message === "string"
+            ? payload.message.slice(0, 400) : `TumaSend returned HTTP ${response.status}.`;
+          await recordBatch(ids, "failed", null, providerMessage);
+          failed += chunk.length;
+          continue;
+        }
+        await recordBatch(ids, "sent", payload.batch_id, null);
+        queued += chunk.length;
+        batches++;
+      } catch {
+        // Provider/network failures are recorded without exposing provider
+        // credentials or recipient numbers to logs or API clients.
+        await recordBatch(ids, "failed", null, "TumaSend could not accept this SMS batch. Retry from the notice.");
+        failed += chunk.length;
+      }
+    }
+
+    return { queued, failed, batches };
+  };
+}
