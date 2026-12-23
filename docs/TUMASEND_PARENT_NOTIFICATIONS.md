@@ -35,7 +35,7 @@ Subscribe to `message.delivered` and `message.failed`. The API verifies `X-TumaS
 5. A network timeout or provider 5xx is treated as ambiguous and left queued. Check the TumaSend dashboard before retrying, to avoid duplicate messages.
 6. Notices remain available in the parent portal even when external SMS delivery fails.
 
-The SMS message includes the notice title and body, truncated to stay within the provider's concatenated-message limit. The parent portal remains the source for the complete notice.
+The SMS is intentionally a concise alert containing the notice title and a reminder to open the Parent Portal. The full notice remains in the authenticated portal; this keeps SMS costs lower and avoids sending long multi-segment messages. Batches are capped at 1,000 recipients and paced to respect TumaSend's rate limits.
 
 ## Safe rollout
 
