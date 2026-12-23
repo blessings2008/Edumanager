@@ -969,7 +969,6 @@ type ClaimedNoticeSmsRecipient = {
   guardian_id: string;
   phone: string;
   notice_title: string;
-  notice_body: string;
 };
 
 function normalizeMalawiSmsNumber(value: string): string | null {
@@ -1007,7 +1006,7 @@ export function createTumaSendSchoolNoticeSmsDispatcher(
 
     const rows = recipients.filter((row): row is ClaimedNoticeSmsRecipient =>
       isRecord(row) && isUuid(row.delivery_id) && typeof row.phone === "string"
-      && typeof row.notice_title === "string" && typeof row.notice_body === "string"
+      && typeof row.notice_title === "string"
     );
     if (rows.length !== recipients.length) throw new Error("The SMS recipient queue returned invalid records.");
 
