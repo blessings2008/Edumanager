@@ -766,9 +766,15 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (typeof signature !== "string" || !rawBody) {
       return reply.code(401).send({ error: "Unauthorized", message: "Webhook signature is missing or invalid." });
     }
-    const expected = Buffer.from(`sha256=${createHmac("sha256", secret).update(rawBody).digest("hex")}`);
-    const received = Buffer.from(signature);
-    if (expected.length !== received.length || !timingSafeEqual(expected, received)) {
+    // TumaSend's dashboard example compares the hexadecimal HMAC digest.
+    // Accept both the raw hex value and the optional "sha256=" prefix.
+    const providedSignature = signature.replace(/^sha256=/i, "").trim();
+    if (!/^[a-f0-9]{64}$/i.test(providedSignature)) {
+      return reply.code(401).send({ error: "Unauthorized", message: "Webhook signature is missing or invalid." });
+    }
+    const expected = createHmac("sha256", secret).update(rawBody).digest();
+    const received = Buffer.from(providedSignature, "hex");
+    if (!timingSafeEqual(expected, received)) {
       return reply.code(401).send({ error: "Unauthorized", message: "Webhook signature is missing or invalid." });
     }
     if (!isRecord(request.body) || typeof request.body.event_type !== "string" || !isRecord(request.body.payload)) {
