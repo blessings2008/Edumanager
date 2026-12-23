@@ -1900,3 +1900,52 @@ test("TumaSend webhook verifies the signature and records SMS delivery events", 
     await app.close();
   }
 });
+
+
+test("TumaSend webhook acknowledges signed test and unsupported events without an SMS payload", async () => {
+  const secret = "s".repeat(32);
+  const raw = JSON.stringify({ event_type: "webhook.test", created_at: "2026-12-23T18:40:00Z" });
+  const signature = `sha256=${createHmac("sha256", secret).update(Buffer.from(raw)).digest("hex")}`;
+  let recorded = false;
+  const app = buildApp({ ...config, tumasendWebhookSecret: secret }, false, {
+    recordTumaSendDeliveryEvent: async () => { recorded = true; return 1; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/webhooks/tumasend",
+      headers: { "content-type": "application/json", "x-tumasend-signature": signature },
+      payload: raw,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json(), { received: true, ignored: true });
+    assert.equal(recorded, false);
+  } finally {
+    await app.close();
+  }
+});
+
+test("TumaSend webhook rejects delivery events with missing fields and does not call persistence", async () => {
+  const secret = "s".repeat(32);
+  const raw = JSON.stringify({
+    event_type: "message.delivered",
+    payload: { batch_id: "batch-example-123", channel: "sms" },
+  });
+  const signature = `sha256=${createHmac("sha256", secret).update(Buffer.from(raw)).digest("hex")}`;
+  let recorded = false;
+  const app = buildApp({ ...config, tumasendWebhookSecret: secret }, false, {
+    recordTumaSendDeliveryEvent: async () => { recorded = true; return 1; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/webhooks/tumasend",
+      headers: { "content-type": "application/json", "x-tumasend-signature": signature },
+      payload: raw,
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(recorded, false);
+  } finally {
+    await app.close();
+  }
+});

@@ -131,7 +131,12 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   app.addContentTypeParser("application/json", { parseAs: "buffer" }, (request, body, done) => {
     request.rawBody = Buffer.isBuffer(body) ? body : Buffer.from(body);
     try { done(null, body.length ? JSON.parse(body.toString("utf8")) : null); }
-    catch (error) { done(error as Error); }
+    catch (error) {
+      if (request.url.split("?")[0] === "/api/v1/webhooks/tumasend") {
+        request.log.warn({ reason: "invalid_json_body", bodyBytes: body.length }, "Rejected malformed TumaSend webhook body");
+      }
+      done(error as Error);
+    }
   });
   app.decorateRequest("authenticatedPrincipal", null);
   app.decorateRequest("tenantContext", null);
@@ -777,22 +782,40 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (!timingSafeEqual(expected, received)) {
       return reply.code(401).send({ error: "Unauthorized", message: "Webhook signature is missing or invalid." });
     }
-    if (!isRecord(request.body) || typeof request.body.event_type !== "string" || !isRecord(request.body.payload)) {
+    if (!isRecord(request.body)) {
+      request.log.warn({ reason: "invalid_event_envelope" }, "Ignoring malformed TumaSend webhook event");
       return reply.code(400).send({ error: "Bad Request", message: "Webhook event payload is invalid." });
     }
-    const eventType = request.body.event_type;
+    // TumaSend can send test or future event types that do not carry an SMS
+    // delivery payload. Acknowledge signed events we do not process so they
+    // are not retried indefinitely; validate the payload only for events that
+    // update EduManager delivery records.
+    const eventType = typeof request.body.event_type === "string" ? request.body.event_type.trim() : "";
     if (eventType !== "message.delivered" && eventType !== "message.failed") {
+      request.log.info({
+        eventType: eventType || "missing",
+        topLevelKeys: Object.keys(request.body).sort(),
+      }, "Acknowledged unsupported TumaSend webhook event");
       return reply.code(200).send({ received: true, ignored: true });
     }
+    if (!isRecord(request.body.payload)) {
+      request.log.warn({ reason: "missing_payload", eventType }, "Rejected TumaSend SMS delivery event");
+      return reply.code(400).send({ error: "Bad Request", message: "SMS delivery event payload is invalid." });
+    }
     const payload = request.body.payload;
-    if (payload.channel !== "sms" || typeof payload.batch_id !== "string"
-      || typeof payload.recipient !== "string" || payload.recipient.length > 32) {
+    const invalidFields = [
+      ...(typeof payload.batch_id !== "string" || !payload.batch_id.trim() || payload.batch_id.length > 200 ? ["batch_id"] : []),
+      ...(typeof payload.recipient !== "string" || !payload.recipient.trim() || payload.recipient.length > 32 ? ["recipient"] : []),
+      ...(typeof payload.channel !== "string" || payload.channel.toLowerCase() !== "sms" ? ["channel"] : []),
+    ];
+    if (invalidFields.length > 0) {
+      request.log.warn({ reason: "invalid_sms_delivery_fields", eventType, invalidFields }, "Rejected TumaSend SMS delivery event");
       return reply.code(400).send({ error: "Bad Request", message: "SMS delivery event details are invalid." });
     }
     try {
       const updated = await recorder({
-        batchId: payload.batch_id,
-        recipient: payload.recipient,
+        batchId: (payload.batch_id as string).trim(),
+        recipient: (payload.recipient as string).trim(),
         status: eventType === "message.delivered" ? "delivered" : "failed",
       });
       return reply.code(200).send({ received: true, updated });
