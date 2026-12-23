@@ -973,10 +973,10 @@ type ClaimedNoticeSmsRecipient = {
 };
 
 function normalizeMalawiSmsNumber(value: string): string | null {
-  const compact = value.replace(/[\\s()-]/g, "");
+  const compact = value.replace(/[\s()-]/g, "");
   const e164 = compact.startsWith("0") ? `+265${compact.slice(1)}`
     : compact.startsWith("265") ? `+${compact}` : compact;
-  return /^\\+265[0-9]{9}$/.test(e164) ? e164 : null;
+  return /^\+265[0-9]{9}$/.test(e164) ? e164 : null;
 }
 
 /**
@@ -1039,7 +1039,7 @@ export function createTumaSendSchoolNoticeSmsDispatcher(
       const ids = chunk.map(item => item.row.delivery_id);
       const title = chunk[0].row.notice_title.trim();
       const body = chunk[0].row.notice_body.trim();
-      const fullMessage = `School notice: ${title}\\n${body}`;
+      const fullMessage = `School notice: ${title}\n${body}`;
       const message = fullMessage.length <= 900 ? fullMessage : `${fullMessage.slice(0, 880).trimEnd()}… View the full notice in the EduManager Parent Portal.`;
 
       try {
