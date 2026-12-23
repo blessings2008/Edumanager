@@ -1042,31 +1042,37 @@ export function createTumaSendSchoolNoticeSmsDispatcher(
       const fullMessage = `School notice: ${title}\n${body}`;
       const message = fullMessage.length <= 900 ? fullMessage : `${fullMessage.slice(0, 820).trimEnd()}… View the full notice in the EduManager Parent Portal.`;
 
+      let response: Response;
       try {
-        const response = await fetcher("https://gateway.tumasend.com/api/v1/send/sms", {
+        response = await fetcher("https://gateway.tumasend.com/api/v1/send/sms", {
           method: "POST",
           headers: { "Content-Type": "application/json", "x-api-key": tumasendApiKey },
           body: JSON.stringify({ from: senderId, recipients: chunk.map(item => item.phone), message }),
           signal: AbortSignal.timeout(20000),
         });
-        const payload: unknown = await response.json().catch(() => null);
-        if (!response.ok || !isRecord(payload) || payload.success !== true
-          || typeof payload.batch_id !== "string" || payload.batch_id.length < 1) {
-          const providerMessage = isRecord(payload) && typeof payload.message === "string"
-            ? payload.message.slice(0, 400) : `TumaSend returned HTTP ${response.status}.`;
-          await recordBatch(ids, "failed", null, providerMessage);
-          failed += chunk.length;
-          continue;
-        }
-        await recordBatch(ids, "sent", payload.batch_id, null);
-        queued += chunk.length;
-        batches++;
       } catch {
-        // Provider/network failures are recorded without exposing provider
-        // credentials or recipient numbers to logs or API clients.
-        await recordBatch(ids, "failed", null, "TumaSend could not accept this SMS batch. Retry from the notice.");
-        failed += chunk.length;
+        // A timeout is ambiguous: TumaSend may have accepted the batch. Keep
+        // rows queued so a retry cannot accidentally send duplicate notices.
+        throw new Error("TumaSend did not confirm the batch result. Check the TumaSend dashboard before retrying.");
       }
+      const payload: unknown = await response.json().catch(() => null);
+      if (!response.ok || !isRecord(payload) || payload.success !== true
+        || typeof payload.batch_id !== "string" || payload.batch_id.length < 1) {
+        if (response.status >= 500) {
+          // A provider 5xx can also be ambiguous; leave rows queued for review.
+          throw new Error("TumaSend returned an uncertain server response. Check its dashboard before retrying.");
+        }
+        const providerMessage = isRecord(payload) && typeof payload.message === "string"
+          ? payload.message.slice(0, 400) : `TumaSend returned HTTP ${response.status}.`;
+        await recordBatch(ids, "failed", null, providerMessage);
+        failed += chunk.length;
+        continue;
+      }
+      // Do not convert a successful provider acceptance into a retryable
+      // failure if persistence fails: that could duplicate messages.
+      await recordBatch(ids, "sent", payload.batch_id, null);
+      queued += chunk.length;
+      batches++;
     }
 
     return { queued, failed, batches };
