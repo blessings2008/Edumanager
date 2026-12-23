@@ -1072,3 +1072,31 @@ export function createTumaSendSchoolNoticeSmsDispatcher(
     return { queued, failed, batches };
   };
 }
+
+
+export type TumaSendDeliveryEventRecorder = (input: {
+  batchId: string;
+  recipient: string;
+  status: "delivered" | "failed";
+}) => Promise<number>;
+
+/** Applies verified TumaSend webhooks using the server-only Supabase secret key. */
+export function createTumaSendDeliveryEventRecorder(config: SupabaseAdapterConfig): TumaSendDeliveryEventRecorder {
+  if (!config.secretKey) throw new Error("SUPABASE_SECRET_KEY is required for TumaSend delivery webhooks.");
+  const fetcher = config.fetcher ?? fetch;
+  return async ({ batchId, recipient, status }) => {
+    const response = await fetcher(new URL("/rest/v1/rpc/apply_tumasend_sms_delivery_event", config.url), {
+      method: "POST",
+      headers: {
+        apikey: config.secretKey!,
+        Accept: "application/json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ p_batch_id: batchId, p_recipient: recipient, p_status: status }),
+      signal: AbortSignal.timeout(10000),
+    });
+    if (!response.ok) throw new Error("TumaSend delivery status could not be recorded.");
+    const result: unknown = await response.json();
+    return typeof result === "number" && Number.isInteger(result) ? result : 0;
+  };
+}
