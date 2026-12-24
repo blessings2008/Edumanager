@@ -310,9 +310,11 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
       </div>
       {error && <p className="platform-billing-alert" role="alert">{error}</p>}
       {activePaidSubscription && Number(currentSubscription?.plan.limits?.maxStudents ?? 0) > 0 && count > Number(currentSubscription?.plan.limits?.maxStudents) && <p className="platform-billing-alert" role="alert">Your school now has {count.toLocaleString("en-GB")} active students, above the {Number(currentSubscription?.plan.limits?.maxStudents).toLocaleString("en-GB")} students covered by your current bracket. Contact Tambala Technologies to arrange the correct bracket before renewal.</p>}
-      <p className="platform-billing-muted">{activePaidSubscription && !matchesCurrentPaidPlan
-        ? "Changing a paid plan, billing cycle or student bracket before the current period ends needs a separate billing decision. You can renew your current plan here; contact Tambala Technologies for a plan change."
-        : selectedVersion ? "The selected price is available for checkout." : "This plan and student bracket is not yet configured for online payment. Contact Tambala Technologies if you need help."} Payment is processed by PayChangu. EduManager activates the plan only after server-side payment verification.</p>
+      <p className="platform-billing-muted">{activePaidSubscription && Number(currentSubscription?.plan.limits?.maxStudents ?? 0) > 0 && count > Number(currentSubscription?.plan.limits?.maxStudents)
+        ? "Your current subscription does not cover your present student count. There is no automatic charge or plan change. Contact Tambala Technologies to arrange a higher bracket before renewal; your existing paid access remains in place through its current paid period."
+        : activePaidSubscription && !matchesCurrentPaidPlan
+          ? "Changing a paid plan, billing cycle or student bracket before the current period ends needs a separate billing decision. You can renew the current bracket here or contact Tambala Technologies about a plan change."
+          : selectedVersion ? "The selected price is available for checkout." : "This plan and student bracket is not yet configured for online payment. Contact Tambala Technologies if you need help."} Payment is processed by PayChangu. EduManager activates the plan only after server-side payment verification.</p>
       <button className="workspace-primary" type="button" disabled={saving || !selectedVersion || !canCheckout || price === null || !Number.isInteger(count) || count < 1} onClick={() => void startCheckout()}>
         {saving ? "Preparing secure checkout…" : `Continue to PayChangu · ${price === null ? "" : formatMwk(price)}`}
       </button>
