@@ -40,6 +40,23 @@ function parseCsv(source: string): string[][] {
   return rows;
 }
 
+async function readSpreadsheet(file: File): Promise<string[][]> {
+  if (file.name.toLowerCase().endsWith(".csv")) return parseCsv(await file.text());
+  if (file.name.toLowerCase().endsWith(".xlsx")) {
+    const sheet = await readSheet(file, { worker: false });
+    return sheet.map(row => row.map(cell => {
+      if (cell instanceof Date && !Number.isNaN(cell.getTime())) {
+        const year = cell.getUTCFullYear();
+        const month = String(cell.getUTCMonth() + 1).padStart(2, "0");
+        const day = String(cell.getUTCDate()).padStart(2, "0");
+        return `${year}-${month}-${day}`;
+      }
+      return cell === null || cell === undefined ? "" : String(cell).trim();
+    }));
+  }
+  throw new Error("Please upload an Excel .xlsx workbook or a CSV UTF-8 file.");
+}
+
 function isCalendarDate(value: string): boolean {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
   const [year, month, day] = value.split("-").map(Number);
@@ -79,9 +96,9 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
     setError(""); setResult(null); setRows([]); setFileName("");
     if (!file) return;
     if (file.size > 2 * 1024 * 1024) { setError("The file is larger than 2 MB. Split it into smaller files and import them separately."); return; }
-    if (!file.name.toLowerCase().endsWith(".csv")) { setError("Please upload a CSV file. Open the template in Excel and save it as CSV UTF-8. Native .xlsx uploads are not supported yet."); return; }
+    if (!/\.(csv|xlsx)$/i.test(file.name)) { setError("Please upload an Excel .xlsx workbook or a CSV UTF-8 file."); return; }
     try {
-      const parsed = parseCsv(await file.text());
+      const parsed = await readSpreadsheet(file);
       if (parsed.length < 2) throw new Error("The file has no student rows yet.");
       const headers = parsed[0].map(value => value.trim().toLowerCase());
       const duplicates = headers.filter((header, index) => headers.indexOf(header) !== index);
@@ -178,7 +195,7 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
   return <details className="workspace-bulk-import">
     <summary><FileSpreadsheet size={16} /> Import students from Excel or CSV</summary>
     <div className="workspace-bulk-import-body">
-      <p>Use the template to prepare student and guardian details in Excel. Required columns: <strong>first_name, last_name, admission_date, class_name, academic_year</strong>. Add class_stream when class names repeat. Save as <strong>CSV UTF-8</strong>, then preview it before importing.</p>
+      <p>Use the template to prepare student and guardian details in Excel. Required columns: <strong>first_name, last_name, admission_date, class_name, academic_year</strong>. Add class_stream when class names repeat. Save as <strong>.xlsx</strong> or <strong>CSV UTF-8</strong>, then preview it before importing.</p>
       <button type="button" className="workspace-secondary" onClick={downloadTemplate}><Download size={14} /> Download import template</button>
       <input ref={fileRef} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={event => { void chooseFile(event.target.files?.[0]); event.currentTarget.value = ""; }} />
       <button type="button" className="workspace-secondary" disabled={busy} onClick={() => fileRef.current?.click()}><Upload size={14} /> Choose Excel / CSV file</button>
