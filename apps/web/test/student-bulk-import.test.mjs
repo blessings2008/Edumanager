@@ -63,3 +63,9 @@ test("valid rows remain importable while invalid rows are corrected", () => {
   assert.match(importer, /const pending = rows\.filter\(row => !row\.errors\.length && !row\.imported\)/);
   assert.match(importer, /skipped: invalidCount/);
 });
+
+test("bulk import validates and normalizes sex values accepted by student registration", () => {
+  assert.match(importer, /const sexValues = \["Female", "Male", "Prefer not to say"\]/);
+  assert.match(importer, /normalizedSex = sexValues\.find\(option => option\.toLowerCase\(\) === values\.sex\.toLowerCase\(\)\)/);
+  assert.match(importer, /Sex must be Female, Male, or Prefer not to say/);
+});
