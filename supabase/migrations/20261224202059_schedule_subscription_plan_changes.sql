@@ -115,8 +115,10 @@ begin
 
   select * into prior_intent from private.platform_subscription_checkout_sessions
     where school_id = p_school_id
-      and status in ('pending', 'checkout_created')
-      and expires_at > now()
+      and (
+        (status = 'pending' and created_at > now() - interval '10 minutes')
+        or (status = 'checkout_created' and expires_at > now())
+      )
     order by created_at desc
     limit 1;
   if found then
