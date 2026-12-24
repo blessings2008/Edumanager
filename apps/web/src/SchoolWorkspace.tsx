@@ -42,6 +42,16 @@ type ClassEnrolment = { id: string; student_id: string; class_id: string; academ
 type WorkspaceData = { years: AcademicYear[]; terms: AcademicTerm[]; classes: SchoolClass[]; students: Student[]; enrolments: ClassEnrolment[] };
 type Page = "Overview" | "Students" | "Attendance" | "Academics" | "Classes" | "Transfers" | "Schedules" | "Invitations" | "People & access" | "Finance" | "Notices" | "Settings" | "Subjects" | "Staff" | "Payroll" | "Assessments" | "Academic reports" | "Reports" | "Subscription" | "Platform billing";
 type LoadState = { status: "loading" } | { status: "ready"; data: WorkspaceData } | { status: "error"; message: string };
+type SubscriptionAccess = {
+  allowed: boolean;
+  accessMode?: "full" | "grace" | "read_only";
+  reason?: string;
+  graceUntil?: string | null;
+  periodEndsAt?: string | null;
+  studentCount?: number;
+  studentLimit?: number | null;
+  planName?: string | null;
+};
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 const PAGE_SIZE = 100;
@@ -158,6 +168,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
+  const [subscriptionAccess, setSubscriptionAccess] = useState<SubscriptionAccess | null>(null);
   const [newSchoolName, setNewSchoolName] = useState("");
   const [newSchoolType, setNewSchoolType] = useState("private");
   const [creatingSchool, setCreatingSchool] = useState(false);
@@ -168,6 +179,37 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const selectedSchool = useMemo(() => schools.find((school) => school.id === selectedSchoolId) ?? null, [schools, selectedSchoolId]);
   useEffect(() => { setQuery(""); setStudentStatusFilter("all"); setStudentYearFilter("all"); setStudentClassFilter("all"); setSelectedStudentId(null); }, [selectedSchoolId]);
   const canManage = selectedSchool?.role === "school_owner" || selectedSchool?.role === "school_admin";
+  useEffect(() => {
+    if (!selectedSchoolId || !session.access_token || !supabase) {
+      setSubscriptionAccess(null);
+      return;
+    }
+    let active = true;
+    void supabase.rpc("platform_check_my_school_entitlement", {
+      p_school_id: selectedSchoolId,
+      p_entitlement_key: "school_access",
+    }).then(({ data, error: accessError }) => {
+      if (!active) return;
+      if (accessError || !isRecord(data)) {
+        setSubscriptionAccess(null);
+        return;
+      }
+      const accessMode = data.accessMode;
+      setSubscriptionAccess({
+        allowed: data.allowed === true,
+        ...(accessMode === "full" || accessMode === "grace" || accessMode === "read_only" ? { accessMode } : {}),
+        reason: typeof data.reason === "string" ? data.reason : undefined,
+        graceUntil: stringOrNull(data.graceUntil),
+        periodEndsAt: stringOrNull(data.periodEndsAt),
+        studentCount: typeof data.studentCount === "number" ? data.studentCount : undefined,
+        studentLimit: typeof data.studentLimit === "number" ? data.studentLimit : null,
+        planName: stringOrNull(data.planName),
+      });
+    }).catch(() => {
+      if (active) setSubscriptionAccess(null);
+    });
+    return () => { active = false; };
+  }, [selectedSchoolId, session.user.id, session.access_token, refresh]);
   const canManageMembers = permissions.includes("users:manage");
   const canReadStudents = permissions.includes("students:read");
   const canReadFinance = permissions.includes("finance:read");
@@ -462,6 +504,9 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const displayedNavGroups = navQuery.trim()
     ? navGroups.map((entry) => ({ ...entry, items: entry.items.filter((item) => item.label.toLowerCase().includes(navQuery.trim().toLowerCase()) || groupLabels[entry.group].toLowerCase().includes(navQuery.trim().toLowerCase())) })).filter((entry) => entry.items.length > 0)
     : navGroups.filter((entry) => entry.group === activeGroup);
+  const studentUsagePercent = subscriptionAccess?.studentLimit && subscriptionAccess.studentLimit > 0
+    ? Math.round(((subscriptionAccess.studentCount ?? 0) / subscriptionAccess.studentLimit) * 100) : 0;
+  const graceEndDate = subscriptionAccess?.graceUntil ? formatDate(subscriptionAccess.graceUntil.slice(0, 10)) : "the end of your grace period";
   return (
     <div className="workspace-shell">
       <a className="atlas-skip" href="#workspace-main-content" onClick={(event) => { event.preventDefault(); document.getElementById("workspace-main-content")?.focus(); }}>Skip to main content</a>
@@ -492,6 +537,24 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
       <main className="workspace-main">
         <header className="workspace-topbar"><div><span className="workspace-breadcrumb">{selectedSchool?.name ?? "School"}</span><span className="breadcrumb-divider">/</span><strong>{pageTitle}</strong></div><div className="workspace-top-actions"><span className="workspace-live"><i /> Live school data</span>{isPlatformFounder && <button onClick={() => window.location.assign(window.location.origin)}><ShieldCheck size={16} /> Control Centre</button>}{isPlatformFounder && <button onClick={() => { setShowFounderSchoolForm(value => !value); setCreateSchoolError(""); setCreateSchoolMessage(""); }}><Plus size={16} /> Create school</button>}<button className="workspace-signout-top" onClick={onSignOut} disabled={signingOut}><LogOut size={16} /> Sign out</button></div></header>
         <div className="workspace-content" id="workspace-main-content" tabIndex={-1} key={workspaceScope}>
+          {subscriptionAccess?.accessMode === "grace" && <section className="subscription-access-banner is-grace" role="status">
+            <div><strong>Your subscription has ended — your 7-day grace period is active.</strong><p>You still have full access. Renew by {graceEndDate} to avoid read-only access. Your school records will never be deleted for non-payment.</p></div>
+            {canManage ? <button type="button" onClick={() => setPage("Subscription")}>Renew subscription</button> : <span>Ask your school owner or administrator to renew.</span>}
+          </section>}
+          {subscriptionAccess?.accessMode === "read_only" && <section className="subscription-access-banner is-read-only" role="alert">
+            <div><strong>This school is now in read-only mode.</strong><p>Your subscription grace period has ended. You can still view and export records, but changes are paused until the subscription is renewed. Existing school data remains safe.</p></div>
+            {canManage ? <button type="button" onClick={() => setPage("Subscription")}>Renew to restore access</button> : <span>Ask your school owner or administrator to renew.</span>}
+          </section>}
+          {canManage && subscriptionAccess?.accessMode === "full" && subscriptionAccess.studentLimit
+            && studentUsagePercent >= 80 && <section className="subscription-access-banner is-limit" role="status">
+              <div><strong>Student capacity is {studentUsagePercent}% used.</strong><p>Your school has {subscriptionAccess.studentCount?.toLocaleString("en-MW") ?? 0} active students out of {subscriptionAccess.studentLimit.toLocaleString("en-MW")} on the {subscriptionAccess.planName ?? "current"} plan. Review your plan before reaching the limit.</p></div>
+              <button type="button" onClick={() => setPage("Subscription")}>Review plan</button>
+            </section>}
+          {canManage && subscriptionAccess?.allowed === false && subscriptionAccess.reason === "subscription_missing"
+            && <section className="subscription-access-banner is-read-only" role="alert">
+              <div><strong>No active EduManager subscription is assigned.</strong><p>Choose a plan or contact Tambala Technologies to restore school access.</p></div>
+              <button type="button" onClick={() => setPage("Subscription")}>View plans</button>
+            </section>}
           {showFounderSchoolForm && isPlatformFounder && <section className="school-invitations-panel">
             <div className="school-invitations-heading"><span className="school-invitations-icon"><School size={18} /></span><div><strong>Create a school</strong><small>Only the school name and school type are required.</small></div></div>
             <form onSubmit={createSchool}>
