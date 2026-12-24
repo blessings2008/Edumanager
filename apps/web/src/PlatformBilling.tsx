@@ -275,11 +275,11 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
     if (currentCycle === "termly" || currentCycle === "annual") setCycle(currentCycle);
   }, [currentSubscription]);
   const count = studentCount;
-  const price = cyclePrice(plan, count, cycle);
   const currentCapacity = Number(currentSubscription?.plan.limits?.maxStudents ?? 0);
   const maxStudents = currentCapacity >= count && currentCapacity > 0
     ? currentCapacity
     : count <= 200 ? 200 : count <= 500 ? 500 : 1000;
+  const price = cyclePrice(plan, maxStudents, cycle);
   const selectedVersion = plans.find((item) => item.planCode === plan && item.billingInterval === cycle
     && item.currency === CURRENCY && item.amount === price && item.limits?.maxStudents === maxStudents);
   const activePaidSubscription = currentSubscription?.status === "active";
