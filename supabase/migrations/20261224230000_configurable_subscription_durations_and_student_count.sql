@@ -5,7 +5,9 @@ alter table private.platform_subscription_settings
   add column if not exists termly_duration_months integer not null default 4
     check (termly_duration_months between 1 and 12),
   add column if not exists annual_duration_months integer not null default 12
-    check (annual_duration_months between 1 and 36);
+    check (annual_duration_months between 1 and 36),
+  add constraint platform_subscription_settings_annual_is_three_terms
+    check (annual_duration_months = termly_duration_months * 3);
 
 create or replace function public.get_my_school_platform_subscription(p_school_id uuid)
 returns jsonb
@@ -269,6 +271,7 @@ begin
     or p_monthly_duration_months not between 1 and 12
     or p_termly_duration_months not between 1 and 12
     or p_annual_duration_months not between 1 and 36
+    or p_annual_duration_months <> p_termly_duration_months * 3
     or nullif(btrim(p_reason),'') is null
     or length(btrim(p_reason)) < 3 or length(btrim(p_reason)) > 500
   then raise exception 'Valid billing durations and an audit reason are required'; end if;
