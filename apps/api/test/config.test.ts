@@ -113,4 +113,7 @@ test("readConfig rejects invalid PayChangu mode and malformed credentials", () =
   assert.throws(() => readConfig({ PAYCHANGU_MODE: "sandbox" }), /PAYCHANGU_MODE/);
   assert.throws(() => readConfig({ PAYCHANGU_SECRET_KEY: "short" }), /PAYCHANGU_SECRET_KEY/);
   assert.throws(() => readConfig({ PAYCHANGU_WEBHOOK_SECRET: "short" }), /PAYCHANGU_WEBHOOK_SECRET/);
+  assert.throws(() => readConfig({ PAYCHANGU_SECRET_KEY: "replace_with_your_paychangu_test_secret_key" }), /PAYCHANGU_SECRET_KEY/);
+  assert.throws(() => readConfig({ PAYCHANGU_WEBHOOK_SECRET: "replace_with_your_paychangu_webhook_secret_at_least_24_chars" }), /PAYCHANGU_WEBHOOK_SECRET/);
+  assert.throws(() => readConfig({ API_PUBLIC_URL: "http://api.example.com" }), /API_PUBLIC_URL/);
 });
