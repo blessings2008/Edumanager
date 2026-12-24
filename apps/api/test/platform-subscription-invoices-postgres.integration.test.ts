@@ -14,6 +14,8 @@ const migrations = await Promise.all([
   "20261217072701_platform_subscription_plan_admin.sql",
   "20261217072730_platform_subscription_assignment.sql",
   "20261217072735_platform_subscription_invoices_and_manual_payments.sql",
+  "20261224220000_paychangu_subscription_checkout.sql",
+  "20261224223000_activate_price_tiers_and_seed_catalogue.sql",
 ].map(name => readFile(new URL(`../../../supabase/migrations/${name}`, import.meta.url), "utf8")));
 
 function runPsql(sql: string, expectFailure = false): string {
@@ -198,4 +200,62 @@ SET ROLE authenticated;
 SELECT public.platform_admin_list_subscription_invoices('20000000-0000-4000-8000-000000000001');
 `, true);
   assert.match(browserDenied, /permission denied/i);
+
+  const catalogueCount = runPsql(`
+SELECT count(*) FROM private.platform_subscription_plan_versions v
+JOIN private.platform_subscription_plans p ON p.id=v.plan_id
+WHERE p.code IN ('basic','standard','premium') AND v.status='active';
+`);
+  assert.equal(catalogueCount, "18", "The agreed catalogue must expose all 18 active paid price tiers.");
+
+  runPsql(`
+SET request.jwt.claim.role='service_role';
+SET request.jwt.claim.sub='20000000-0000-4000-8000-000000000001';
+SET ROLE service_role;
+DO $paychangu$
+DECLARE
+  target_version uuid;
+  checkout jsonb;
+  attached jsonb;
+  confirmed jsonb;
+  replay jsonb;
+BEGIN
+  SELECT v.id INTO target_version
+  FROM private.platform_subscription_plan_versions v
+  JOIN private.platform_subscription_plans p ON p.id=v.plan_id
+  WHERE p.code='basic' AND v.billing_interval='termly'
+    AND v.amount=150000 AND v.limits->>'maxStudents'='200' AND v.status='active';
+  IF target_version IS NULL THEN RAISE EXCEPTION 'Basic termly price tier was not seeded'; END IF;
+
+  checkout := public.create_school_paychangu_checkout_intent(
+    '10000000-0000-4000-8000-000000000001',target_version,
+    'edu_test_paychangu_0001','60000000-0000-4000-8000-000000000001'
+  );
+  IF checkout->>'amount' <> '150000.00' OR checkout->>'status' <> 'pending' THEN
+    RAISE EXCEPTION 'Checkout intent did not preserve the server-side price';
+  END IF;
+
+  attached := public.attach_school_paychangu_checkout(
+    'edu_test_paychangu_0001','https://test-checkout.paychangu.com/session/123'
+  );
+  IF attached->>'status' <> 'checkout_created' THEN
+    RAISE EXCEPTION 'PayChangu checkout URL was not attached';
+  END IF;
+
+  confirmed := public.confirm_school_paychangu_payment(
+    'edu_test_paychangu_0001','PAYCHANGU-REF-001',150000,'MWK','sandbox'
+  );
+  replay := public.confirm_school_paychangu_payment(
+    'edu_test_paychangu_0001','PAYCHANGU-REF-001',150000,'MWK','sandbox'
+  );
+  IF confirmed->>'status' <> 'confirmed'
+    OR confirmed->>'subscriptionId' IS DISTINCT FROM replay->>'subscriptionId'
+    OR (SELECT status FROM private.school_subscriptions
+        WHERE id=(confirmed->>'subscriptionId')::uuid) <> 'active'
+    OR (SELECT count(*) FROM private.platform_subscription_payments
+        WHERE idempotency_key='edu_test_paychangu_0001' AND provider='paychangu' AND status='confirmed') <> 1
+  THEN RAISE EXCEPTION 'PayChangu payment confirmation or idempotent replay failed'; END IF;
+END
+$paychangu$;
+`);
 });
