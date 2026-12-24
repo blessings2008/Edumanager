@@ -218,7 +218,7 @@ export default function OverviewDashboard(props: OverviewDashboardProps) {
           <div className="workspace-card-heading"><div><h2 id="ov-fees-title">Fees</h2><p>Totals are shown separately for each currency</p></div>{can("Finance") && <button type="button" onClick={() => onNavigate("Finance")}>Open Finance</button>}</div>
           {invoices.status === "loading" || invoices.status === "idle" ? <Skeleton rows={3} />
             : invoices.status === "error" ? <SectionError message={invoices.error} onRetry={invoices.reload} />
-            : totals.length === 0 ? <div className="ov-empty">No invoices have been issued yet.</div>
+            : totals.length === 0 ? <div className="ov-empty">No invoices have been issued yet.{plan.actions.createInvoice && can("Finance") && <button type="button" className="workspace-inline-action" onClick={() => onNavigate("Finance")}><Plus size={15} /> Open finance</button>}</div>
             : <>
               {totals.map((row) => <div className="ov-currency" key={row.currency} role="group" aria-label={`${row.currency} totals`}>
                 <h3>{row.currency}</h3>
@@ -283,7 +283,7 @@ export default function OverviewDashboard(props: OverviewDashboardProps) {
           <div className="workspace-card-heading"><div><h2 id="ov-notices-title">Latest notices</h2></div>{can("Notices") && <button type="button" onClick={() => onNavigate("Notices")}>View all</button>}</div>
           {notices.status === "loading" || notices.status === "idle" ? <Skeleton rows={2} />
             : notices.status === "error" ? <SectionError message={notices.error} onRetry={notices.reload} />
-            : latestNotices.length === 0 ? <div className="ov-empty">No published notices.</div>
+            : latestNotices.length === 0 ? <div className="ov-empty">No published notices yet.{plan.actions.postNotice && can("Notices") && <button type="button" className="workspace-inline-action" onClick={() => onNavigate("Notices")}><Plus size={15} /> Go to notices</button>}</div>
             : <ul className="ov-rows">{latestNotices.map((notice) => <li key={notice.notice_id}><span><strong>{notice.title}</strong><small>{shortDate(notice.published_at ?? notice.created_at)}</small></span><span className="ov-chip">{notice.category}</span></li>)}</ul>}
         </section>}
 
