@@ -65,12 +65,17 @@ export async function createPayChanguCheckout(input: PayChanguCheckoutInput): Pr
     signal: AbortSignal.timeout(15_000),
   });
   const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok || !isRecord(payload) || payload.status !== "success" || !isRecord(payload.data)
-    || typeof payload.data.checkout_url !== "string" || typeof payload.data.tx_ref !== "string"
-    || payload.data.tx_ref !== input.txRef) {
+  const checkoutData = isRecord(payload) && isRecord(payload.data) ? payload.data : null;
+  const nestedData = checkoutData && isRecord(checkoutData.data) ? checkoutData.data : null;
+  const checkoutUrlValue = checkoutData && typeof checkoutData.checkout_url === "string"
+    ? checkoutData.checkout_url : null;
+  const returnedTxRef = nestedData && typeof nestedData.tx_ref === "string"
+    ? nestedData.tx_ref : checkoutData && typeof checkoutData.tx_ref === "string" ? checkoutData.tx_ref : null;
+  if (!response.ok || !isRecord(payload) || payload.status !== "success"
+    || !checkoutUrlValue || returnedTxRef !== input.txRef) {
     throw new Error("PayChangu could not create a checkout session.");
   }
-  const checkoutUrl = new URL(payload.data.checkout_url);
+  const checkoutUrl = new URL(checkoutUrlValue);
   if (checkoutUrl.protocol !== "https:" || !/(^|\\.)paychangu\\.com$/i.test(checkoutUrl.hostname)) {
     throw new Error("PayChangu returned an invalid checkout URL.");
   }
