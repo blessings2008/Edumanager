@@ -120,7 +120,7 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
         if (!schoolId) throw new Error("Select a school to view its subscription.");
         const [result, checkoutPlans] = await Promise.all([
           request<SchoolSubscriptionData>(`/api/v1/schools/${encodeURIComponent(schoolId)}/subscription`, accessToken),
-          request<SchoolCheckoutPlan[]>(`/api/v1/schools/${encodeURIComponent(schoolId)}/subscription/paychangu/options`, accessToken),
+          request<SchoolCheckoutPlan[]>(`/api/v1/schools/${encodeURIComponent(schoolId)}/subscription/paychangu/options`, accessToken).catch(() => []),
         ]);
         if (generation === loadGeneration.current) {
           setSchoolData(result);
