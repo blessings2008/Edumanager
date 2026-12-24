@@ -79,6 +79,21 @@ VALUES ('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-00000000
 `);
   for (const migration of migrations) runPsql(migration);
 
+  const paidPlanChangeRejected = runPsql(`
+SET request.jwt.claim.role='service_role';
+SET request.jwt.claim.sub='20000000-0000-4000-8000-000000000001';
+SET ROLE service_role;
+SELECT public.create_school_paychangu_checkout_intent(
+  '10000000-0000-4000-8000-000000000001',
+  (SELECT v.id FROM private.platform_subscription_plan_versions v
+    JOIN private.platform_subscription_plans p ON p.id=v.plan_id
+    WHERE p.code='basic' AND v.billing_interval='termly' AND v.amount=150000
+      AND v.limits->>'maxStudents'='200' AND v.status='active'),
+  'edu_test_paid_change_0001','60000000-0000-4000-8000-000000000088'
+);
+`, true);
+  assert.match(paidPlanChangeRejected, /separately approved billing policy/i);
+
   runPsql(`
 INSERT INTO private.platform_subscription_plans(code,display_name,status)
 VALUES ('test-plan','Test Plan','active');
