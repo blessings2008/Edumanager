@@ -126,7 +126,8 @@ function displayName(student: Student): string {
 export default function SchoolWorkspace({ session, schools, onSignOut, signingOut }: {
   session: Session; schools: SchoolMembership[]; onSignOut: () => void; signingOut: boolean;
 }) {
-  const [page, setPage] = useState<Page>("Overview");
+  const requestedPage = new URLSearchParams(window.location.search).get("page");
+  const [page, setPage] = useState<Page>(requestedPage === "Subscription" ? "Subscription" : "Overview");
   const [staffEntryTab, setStaffEntryTab] = useState<"directory" | "leave">("directory");
   useEffect(() => { if (page !== "Staff") setStaffEntryTab("directory"); }, [page]);
   const requestedSchoolId = new URLSearchParams(window.location.search).get("schoolId");
