@@ -47,9 +47,9 @@ type SchoolSubscription = {
   plan: { code: string; name: string; currency: string; amount: number | null; billingInterval: string; entitlements: Record<string, unknown>; limits: Record<string, unknown> };
 };
 type SchoolTrial = { isTrial: boolean; grantedAt: string; expiresAt: string; daysRemaining: number; expired: boolean };
-type SchoolSubscriptionData = { subscription: SchoolSubscription | null; trial: SchoolTrial | null; invoices: SchoolInvoice[] };
+type SchoolSubscriptionData = { subscription: SchoolSubscription | null; trial: SchoolTrial | null; invoices: SchoolInvoice[]; studentCount?: number };
 type SchoolCheckoutPlan = { id: string; planCode: PlanCode; planName: string; version: number; currency: string; amount: number; billingInterval: string; limits: Record<string, unknown> };
-type Tab = "overview" | "plans" | "assign" | "invoices" | "schools";
+type Tab = "overview" | "plans" | "assign" | "invoices" | "schools" | "settings";
 type Run = (task: () => Promise<string | void>, fallbackError: string) => Promise<boolean>;
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -223,7 +223,7 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
     {paymentNotice && <p className="platform-billing-notice" role="status">{paymentNotice}</p>}
     {checkingPayment && <p className="platform-billing-muted" role="status">Checking your PayChangu payment…</p>}
     <PlanCards />
-    <SchoolPlanSelector schoolId={schoolId} accessToken={accessToken} plans={plans} currentSubscription={subscription} onRefresh={onRefresh} />
+    <SchoolPlanSelector schoolId={schoolId} accessToken={accessToken} plans={plans} currentSubscription={subscription} studentCount={data?.studentCount ?? 0} onRefresh={onRefresh} />
     <section className="workspace-card platform-billing-card">
       <div className="workspace-card-heading">
         <div><span className="workspace-eyebrow">YOUR EDUMANAGER PLAN</span><h2>Subscription</h2><p>What your school pays Tambala Technologies to use EduManager. It is separate from the school fees parents pay your school.</p></div>
@@ -247,8 +247,8 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
   </div>;
 }
 
-function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription, onRefresh }: {
-  schoolId: string; accessToken: string; plans: SchoolCheckoutPlan[]; currentSubscription: SchoolSubscription | null; onRefresh: () => void;
+function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription, studentCount, onRefresh }: {
+  schoolId: string; accessToken: string; plans: SchoolCheckoutPlan[]; currentSubscription: SchoolSubscription | null; studentCount: number; onRefresh: () => void;
 }) {
   const [plan, setPlan] = useState<PlanCode>("standard");
   const [cycle, setCycle] = useState<BillingCycle>("termly");
@@ -261,7 +261,7 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
     const currentCycle = currentSubscription?.plan.billingInterval;
     if (currentCycle === "termly" || currentCycle === "annual") setCycle(currentCycle);
   }, [currentSubscription]);
-  const count = Number(students);
+  const count = studentCount;
   const price = cyclePrice(plan, count, cycle);
   const maxStudents = count <= 200 ? 200 : count <= 500 ? 500 : 1000;
   const selectedVersion = plans.find((item) => item.planCode === plan && item.billingInterval === cycle
@@ -296,7 +296,7 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
     <div className="workspace-card-heading"><div><span className="workspace-eyebrow">PLAN OPTIONS</span><h2>Choose a subscription</h2><p>Compare plans and pay securely through PayChangu. Your plan changes only after payment is verified.</p></div></div>
     <div className="pb-form">
       <div className="pb-form-grid pb-two">
-        <Field label="Number of students"><input type="number" min={1} step={1} inputMode="numeric" value={students} onChange={(event) => setStudents(event.target.value)} /></Field>
+        <div className="pb-field"><span>Current active students</span><strong>{count.toLocaleString("en-GB")}</strong><small>Calculated from your school records. Applicants, transferred, withdrawn, graduated and archived students are excluded.</small></div>
         <Field label="Billing cycle"><select value={cycle} onChange={(event) => setCycle(event.target.value as BillingCycle)}><option value="termly">Per term</option><option value="annual">Annual (10% discount)</option></select></Field>
       </div>
       <fieldset className="pb-addons"><legend>Select a plan</legend>
@@ -307,9 +307,10 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
       </fieldset>
       <div className="platform-billing-facts" aria-live="polite">
         <div><small>Selected plan</small><strong>{PLAN_NAMES[plan]}</strong></div>
-        <div><small>Estimated price</small><strong>{price === null ? (count > 1000 ? "Custom quotation required" : "Enter student count") : `${formatMwk(price)} ${cycle === "annual" ? "per year" : "per term"}`}</strong></div>
+        <div><small>Estimated price</small><strong>{price === null ? (count > 1000 ? "Custom quotation required" : count < 1 ? "Add active students to your records first" : "Price unavailable") : `${formatMwk(price)} ${cycle === "annual" ? "per year" : "per term"}`}</strong></div>
       </div>
       {error && <p className="platform-billing-alert" role="alert">{error}</p>}
+      {activePaidSubscription && Number(currentSubscription?.plan.limits?.maxStudents ?? 0) > 0 && count > Number(currentSubscription?.plan.limits?.maxStudents) && <p className="platform-billing-alert" role="alert">Your school now has {count.toLocaleString("en-GB")} active students, above the {Number(currentSubscription?.plan.limits?.maxStudents).toLocaleString("en-GB")} students covered by your current bracket. Contact Tambala Technologies to arrange the correct bracket before renewal.</p>}
       <p className="platform-billing-muted">{activePaidSubscription && !matchesCurrentPaidPlan
         ? "Changing a paid plan, billing cycle or student bracket before the current period ends needs a separate billing decision. You can renew your current plan here; contact Tambala Technologies for a plan change."
         : selectedVersion ? "The selected price is available for checkout." : "This plan and student bracket is not yet configured for online payment. Contact Tambala Technologies if you need help."} Payment is processed by PayChangu. EduManager activates the plan only after server-side payment verification.</p>
@@ -328,7 +329,7 @@ type PlatformViewProps = {
 };
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" }, { id: "plans", label: "Plans" }, { id: "assign", label: "Assign" },
-  { id: "invoices", label: "Invoice history" }, { id: "schools", label: "School billing" },
+  { id: "invoices", label: "Invoice history" }, { id: "schools", label: "School billing" }, { id: "settings", label: "Billing settings" },
 ];
 
 function PlatformView(props: PlatformViewProps) {
@@ -362,8 +363,69 @@ function PlatformView(props: PlatformViewProps) {
       {tab === "assign" && <AssignTab {...props} />}
       {tab === "invoices" && <InvoicesTab {...props} />}
       {tab === "schools" && <SchoolsTab {...props} />}
+      {tab === "settings" && <BillingSettingsTab accessToken={props.accessToken} />}
     </div>
   </div>;
+}
+
+
+function BillingSettingsTab({ accessToken }: { accessToken: string }) {
+  const [monthly, setMonthly] = useState(1);
+  const [termly, setTermly] = useState(4);
+  const [annual, setAnnual] = useState(12);
+  const [reason, setReason] = useState("");
+  const [loadingSettings, setLoadingSettings] = useState(true);
+  const [savingSettings, setSavingSettings] = useState(false);
+  const [settingsError, setSettingsError] = useState("");
+  const [settingsNotice, setSettingsNotice] = useState("");
+  useEffect(() => {
+    let active = true;
+    void request<{ monthlyDurationMonths: number; termlyDurationMonths: number; annualDurationMonths: number }>(
+      "/api/v1/platform/subscription-billing-settings", accessToken,
+    ).then((value) => {
+      if (!active) return;
+      setMonthly(value.monthlyDurationMonths);
+      setTermly(value.termlyDurationMonths);
+      setAnnual(value.annualDurationMonths);
+    }).catch((error) => {
+      if (active) setSettingsError(error instanceof Error ? error.message : "Unable to load billing settings.");
+    }).finally(() => { if (active) setLoadingSettings(false); });
+    return () => { active = false; };
+  }, [accessToken]);
+  async function saveSettings() {
+    setSavingSettings(true); setSettingsError(""); setSettingsNotice("");
+    try {
+      const value = await request<{ monthlyDurationMonths: number; termlyDurationMonths: number; annualDurationMonths: number }>(
+        "/api/v1/platform/subscription-billing-settings", accessToken,
+        { method: "PUT", body: JSON.stringify({
+          requestId: crypto.randomUUID(), monthlyDurationMonths: monthly,
+          termlyDurationMonths: termly, annualDurationMonths: annual, reason,
+        }) },
+      );
+      setMonthly(value.monthlyDurationMonths); setTermly(value.termlyDurationMonths); setAnnual(value.annualDurationMonths);
+      setReason(""); setSettingsNotice("Billing durations saved. Existing paid periods and checkout sessions are unchanged.");
+    } catch (error) {
+      setSettingsError(error instanceof Error ? error.message : "Unable to save billing settings.");
+    } finally { setSavingSettings(false); }
+  }
+  return <section className="workspace-card platform-billing-card">
+    <div className="workspace-card-heading"><div><span className="workspace-eyebrow">FOUNDER CONTROLS</span><h2>Subscription billing periods</h2><p>Control how many calendar months each subscription cycle covers. Changes apply to new checkout sessions only; already-paid periods are preserved.</p></div></div>
+    {loadingSettings && <p className="platform-billing-muted">Loading billing settings…</p>}
+    {settingsError && <p className="platform-billing-alert" role="alert">{settingsError}</p>}
+    {settingsNotice && <p className="platform-billing-notice" role="status">{settingsNotice}</p>}
+    {!loadingSettings && <>
+      <div className="pb-form-grid pb-three">
+        <Field label="Monthly duration (months)"><input type="number" min={1} max={12} step={1} value={monthly} onChange={(event) => setMonthly(Number(event.target.value))} /></Field>
+        <Field label="Termly duration (months)"><input type="number" min={1} max={12} step={1} value={termly} onChange={(event) => setTermly(Number(event.target.value))} /></Field>
+        <Field label="Annual duration (months)"><input type="number" min={1} max={36} step={1} value={annual} onChange={(event) => setAnnual(Number(event.target.value))} /></Field>
+      </div>
+      <Field label="Reason for change"><input value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} placeholder="e.g. Align termly billing with the approved school calendar" /></Field>
+      <p className="platform-billing-muted">Default values: 1 month, 4 months and 12 months. Durations are measured in calendar months, not fixed 30-day blocks.</p>
+      <button className="workspace-primary" type="button" disabled={savingSettings || !Number.isInteger(monthly) || monthly < 1 || monthly > 12 || !Number.isInteger(termly) || termly < 1 || termly > 12 || !Number.isInteger(annual) || annual < 1 || annual > 36 || reason.trim().length < 3} onClick={() => void saveSettings()}>
+        {savingSettings ? "Saving…" : "Save billing periods"}
+      </button>
+    </>}
+  </section>;
 }
 
 function OverviewTab({ schools, setTab, setFocusSchool }: PlatformViewProps) {
