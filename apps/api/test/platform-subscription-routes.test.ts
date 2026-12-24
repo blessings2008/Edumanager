@@ -451,6 +451,7 @@ test("PayChangu status resolves and authorizes the school from the stored checko
       assert.equal(input.txRef, txRef);
       return { schoolId, status: "confirmed" };
     },
+    confirmPayChanguPayment: async () => ({ status: "confirmed" }),
     resolveTenantContext: async (input) => {
       resolved.push(input);
       return { userId: input.authenticatedUserId, schoolId: input.requestedSchoolId, membershipId, role: "school_owner" };
