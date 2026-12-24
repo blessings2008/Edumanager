@@ -1,9 +1,10 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent } from "react";
 import { ArrowLeft, Pencil, Save, X, History, UserRound, GraduationCap, KeyRound, Copy } from "lucide-react";
 import { supabase } from "./supabase";
 import StudentGuardianManager from "./StudentGuardianManager";
+import { localDate } from "./attendance-date";
 type ProfileClass = { id:string; name:string; stream:string|null; academic_year_id?:string; status?:string };
 type ProfileYear = { id:string; name:string; status?:string };
 type Props = { studentId:string; schoolId:string; classes:ProfileClass[]; years:ProfileYear[]; canEdit?:boolean; onBack:()=>void; onUpdated?:()=>void };
@@ -13,9 +14,11 @@ const statuses = ["applicant","active","transferred","withdrawn","graduated","ar
 export default function StudentProfile({studentId,schoolId,classes,years,canEdit=false,onBack,onUpdated}:Props) {
  const [student,setStudent]=useState<Row|null>(null),[guardians,setGuardians]=useState<Row[]>([]),[enrolments,setEnrolments]=useState<Row[]>([]);
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[editing,setEditing]=useState(false),[saving,setSaving]=useState(false),[notice,setNotice]=useState("");
+ const loadSequence=useRef(0);
  const [selectedClassId,setSelectedClassId]=useState(""),[selectedYearId,setSelectedYearId]=useState(""),[classStartDate,setClassStartDate]=useState(new Date().toISOString().slice(0,10)),[classSaving,setClassSaving]=useState(false),[classError,setClassError]=useState("");
  const [issuingGuardianId,setIssuingGuardianId]=useState(""),[parentCode,setParentCode]=useState(""),[parentCodeError,setParentCodeError]=useState(""),[codeCopied,setCodeCopied]=useState(false);
  async function load(){
+  const requestId=++loadSequence.current;
   if(!supabase){setError("Student records are unavailable.");setLoading(false);return;}
   setLoading(true);setError("");
   const [s,g,e]=await Promise.all([
@@ -23,13 +26,15 @@ export default function StudentProfile({studentId,schoolId,classes,years,canEdit
    supabase.from("student_guardians").select("guardian_id,relationship,is_primary,can_receive_sms,verified_at").eq("student_id",studentId).eq("school_id",schoolId),
    supabase.from("class_enrolments").select("class_id,academic_year_id,start_date,end_date,status").eq("student_id",studentId).eq("school_id",schoolId).order("start_date",{ascending:false})
   ]);
+  if(requestId!==loadSequence.current)return;
   if(s.error||!s.data){setError("We couldn’t load this student’s profile. Check your student-record access and try again.");setLoading(false);return;}
   const ids=(g.data??[]).map(x=>x.guardian_id as string);
   const gr=ids.length?await supabase.from("guardians").select("id,full_name,phone,email").eq("school_id",schoolId).in("id",ids):{data:[],error:null};
+  if(requestId!==loadSequence.current)return;
   setStudent(s.data as Row);setGuardians((g.data??[]).map(link=>({...link,...(gr.data??[]).find(person=>person.id===link.guardian_id)})) as Row[]);setEnrolments((e.data??[]) as Row[]);
-  const active=(e.data??[]).find(row=>row.status==="active");const activeYear=years.find(y=>y.status==="active");const yearId=active?.academic_year_id&&years.some(y=>y.id===active.academic_year_id&&y.status==="active")?String(active.academic_year_id):String(activeYear?.id??"");setSelectedYearId(yearId);setSelectedClassId(active?.academic_year_id===yearId?String(active?.class_id??""):"");const today=new Date().toISOString().slice(0,10);setClassStartDate(active?.start_date&&String(active.start_date)>today?String(active.start_date):today);setLoading(false);
+  const active=(e.data??[]).find(row=>row.status==="active");const activeYear=years.find(y=>y.status==="active");const yearId=active?.academic_year_id&&years.some(y=>y.id===active.academic_year_id&&y.status==="active")?String(active.academic_year_id):String(activeYear?.id??"");setSelectedYearId(yearId);setSelectedClassId(active?.academic_year_id===yearId?String(active?.class_id??""):"");const today=localDate();setClassStartDate(active?.start_date&&String(active.start_date)>today?String(active.start_date):today);setLoading(false);
  }
- useEffect(()=>{let active=true;void load().catch(()=>{if(active){setError("We couldn’t load this student’s profile.");setLoading(false);}});return()=>{active=false;};},[studentId,schoolId]);
+ useEffect(()=>{void load().catch(()=>{if(loadSequence.current>0){setError("We couldn’t load this student’s profile.");setLoading(false);}});return()=>{loadSequence.current+=1;};},[studentId,schoolId]);
  const value=(key:string)=>typeof student?.[key]==="string"&&student[key]?String(student[key]):"Not provided";
  const activeEnrolment=useMemo(()=>enrolments.find(row=>row.status==="active"),[enrolments]);
  const availableClasses=classes.filter(item=>item.status!=="inactive"&&item.status!=="archived"&&item.academic_year_id===selectedYearId);
