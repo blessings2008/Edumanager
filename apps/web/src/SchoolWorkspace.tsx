@@ -26,6 +26,7 @@ import OverviewDashboard from "./OverviewDashboard";
 import PlatformBilling from "./PlatformBilling";
 import { getOverviewPlan, scopedValue, sectionScope, type Scoped } from "./overviewModel";
 import { WorkspaceContentSkeleton } from "./Skeleton";
+import { localDate } from "./attendance-date";
 
 export type SchoolMembership = {
   id: string; name: string; slug: string; schoolIdNumber: string; role: string;
@@ -446,7 +447,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
     const url=URL.createObjectURL(blob);
     const link=document.createElement("a");
     link.href=url;
-    link.download=`edumanager-students-${new Date().toISOString().slice(0,10)}.csv`;
+    link.download=`edumanager-students-${localDate()}.csv`;
     document.body.appendChild(link);
     link.click();
     link.remove();
@@ -565,7 +566,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
             <div className="workspace-form-section"><strong>Student details</strong><span>Both student numbers are generated automatically after a successful registration.</span></div>
             <div className="workspace-form-row"><label>First name *<input name="first_name" required maxLength={80} /></label><label>Last name *<input name="last_name" required maxLength={80} /></label></div>
             <label>Other names<input name="other_names" maxLength={100} /></label>
-            <div className="workspace-form-row"><label>Date of birth<input name="date_of_birth" type="date" /></label><label>Admission date *<input name="admission_date" type="date" required defaultValue={new Date().toISOString().slice(0,10)} /></label></div>
+            <div className="workspace-form-row"><label>Date of birth<input name="date_of_birth" type="date" /></label><label>Admission date *<input name="admission_date" type="date" required defaultValue={localDate()} /></label></div>
             <div className="workspace-form-row"><label>Sex<select name="sex" defaultValue=""><option value="">Select (optional)</option><option value="Female">Female</option><option value="Male">Male</option><option value="Prefer not to say">Prefer not to say</option></select></label><label>Nationality<input name="nationality" maxLength={80} placeholder="e.g. Malawian" /></label></div>
             <div className="workspace-form-section"><strong>Home and contact information</strong><span>Optional details help the school keep an accurate student record.</span></div>
             <div className="workspace-form-row"><label>District<input name="district" maxLength={80} /></label><label>Traditional authority<input name="traditional_authority" maxLength={100} /></label></div>
