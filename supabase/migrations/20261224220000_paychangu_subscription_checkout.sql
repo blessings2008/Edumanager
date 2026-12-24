@@ -208,8 +208,10 @@ begin
 
   if found then
     update private.school_subscriptions set
-      plan_version_id=target.plan_version_id,status='active',starts_at=target.period_start,
-      current_period_start=target.period_start,current_period_end=target.period_end,
+      plan_version_id=target.plan_version_id,status='active',
+      current_period_start=case when target.period_start > now()
+        then current_period_start else target.period_start end,
+      current_period_end=target.period_end,
       grace_until=null,cancel_at_period_end=false,cancelled_at=null,updated_at=now()
       where id=current_subscription.id returning * into created_subscription;
   else
