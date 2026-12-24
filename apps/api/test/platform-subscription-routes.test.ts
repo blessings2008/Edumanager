@@ -467,7 +467,7 @@ test("PayChangu browser callback redirects with the transaction reference but do
       url: "/api/v1/payments/paychangu/callback?tx_ref=edu_test_callback_0001",
     });
     assert.equal(response.statusCode, 303);
-    assert.equal(response.headers.location, "http://localhost:5173/?payment=return&tx_ref=edu_test_callback_0001");
+    assert.equal(response.headers.location, "http://localhost:5173/?page=Subscription&payment=return&tx_ref=edu_test_callback_0001");
   } finally { await app.close(); }
 });
 
@@ -479,6 +479,6 @@ test("PayChangu callback never accepts a caller-supplied redirect destination", 
       url: "/api/v1/payments/paychangu/callback?tx_ref=invalid&next=https://evil.example",
     });
     assert.equal(response.statusCode, 303);
-    assert.equal(response.headers.location, "http://localhost:5173/?payment=return");
+    assert.equal(response.headers.location, "http://localhost:5173/?page=Subscription&payment=return");
   } finally { await app.close(); }
 });
