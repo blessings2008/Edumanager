@@ -12,7 +12,7 @@ const HEADERS = [
   "first_name", "last_name", "other_names", "date_of_birth", "admission_date", "sex", "nationality",
   "district", "traditional_authority", "village", "residential_address", "student_phone", "student_email",
   "previous_school", "guardian_1_name", "guardian_1_relationship", "guardian_1_phone", "guardian_1_email",
-  "guardian_2_name", "guardian_2_relationship", "guardian_2_phone", "guardian_2_email", "class_name", "academic_year",
+  "guardian_2_name", "guardian_2_relationship", "guardian_2_phone", "guardian_2_email", "class_name", "class_stream", "academic_year",
 ] as const;
 
 function parseCsv(source: string): string[][] {
@@ -37,11 +37,18 @@ function parseCsv(source: string): string[][] {
   return rows;
 }
 
+function isCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const [year, month, day] = value.split("-").map(Number);
+  const date = new Date(Date.UTC(year, month - 1, day));
+  return date.getUTCFullYear() === year && date.getUTCMonth() === month - 1 && date.getUTCDate() === day;
+}
+
 function downloadTemplate() {
   const example = [
     "Aisha", "Banda", "Grace", "", "2027-01-12", "Female", "Malawian", "Ntcheu", "", "Boma",
     "Ntcheu", "", "", "Example Primary School", "John Banda", "Father", "+265...", "", "", "", "", "",
-    "Standard 1", "2027",
+    "Standard 1", "", "2027",
   ];
   const quote = (v: string) => '"' + v.replace(/"/g, '""') + '"';
   const csv = "\uFEFF" + [HEADERS.join(","), example.map(quote).join(",")].join("\r\n");
@@ -84,14 +91,20 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
         const errors: string[] = [];
         if (!values.first_name) errors.push("First name is required");
         if (!values.last_name) errors.push("Last name is required");
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(values.admission_date) || Number.isNaN(Date.parse(values.admission_date))) errors.push("Admission date must be YYYY-MM-DD");
-        if (values.date_of_birth && (!/^\d{4}-\d{2}-\d{2}$/.test(values.date_of_birth) || Number.isNaN(Date.parse(values.date_of_birth)))) errors.push("Date of birth must be YYYY-MM-DD");
-        if (values.student_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.student_email)) errors.push("Student email is invalid");
+        if (!isCalendarDate(values.admission_date)) errors.push("Admission date must be a valid YYYY-MM-DD date");
+        if (values.date_of_birth && !isCalendarDate(values.date_of_birth)) errors.push("Date of birth must be a valid YYYY-MM-DD date");
+        if (isCalendarDate(values.date_of_birth) && isCalendarDate(values.admission_date) && values.date_of_birth > values.admission_date) errors.push("Date of birth cannot be after admission date");
+        for (const key of ["student_email", "guardian_1_email", "guardian_2_email"]) {
+          if (values[key] && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values[key])) errors.push(key.replaceAll("_", " ") + " is invalid");
+        }
         const year = years.find(item => item.name.toLowerCase() === values.academic_year.toLowerCase() && item.status === "active");
         if (!year) errors.push("Academic year must match an active year");
-        const schoolClass = classes.find(item => item.name.toLowerCase() === values.class_name.toLowerCase()
-          && (!item.academic_year_id || item.academic_year_id === year?.id) && (!year || item.academic_year_id === year.id));
-        if (!schoolClass) errors.push("Class does not match the selected academic year");
+        const matchingClasses = classes.filter(item => item.name.toLowerCase() === values.class_name.toLowerCase()
+          && (!item.academic_year_id || item.academic_year_id === year?.id) && (!year || item.academic_year_id === year.id)
+          && (!values.class_stream || (item.stream ?? "").toLowerCase() === values.class_stream.toLowerCase()));
+        const schoolClass = matchingClasses.length === 1 ? matchingClasses[0] : undefined;
+        if (!matchingClasses.length) errors.push("Class does not match the selected academic year");
+        else if (matchingClasses.length > 1) errors.push("Add class_stream to identify the correct class stream");
         const duplicateKey = [values.first_name, values.last_name, values.date_of_birth].map(v => v.toLowerCase()).join("|");
         if (values.first_name && values.last_name && seen.has(duplicateKey)) errors.push("Duplicate student row in this file");
         if (values.first_name && values.last_name) seen.add(duplicateKey);
