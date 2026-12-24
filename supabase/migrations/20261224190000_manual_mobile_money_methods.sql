@@ -63,8 +63,10 @@ begin
     raise exception 'Payment exceeds the outstanding invoice balance';
   end if;
 
-  receipt := 'EDU-' || to_char(coalesce(p_paid_at,now()), 'YYYY') || '-'
-    || lpad(nextval('public.fee_receipt_number_seq')::text, 8, '0');
+  loop
+    receipt := 'EDU-' || to_char(coalesce(p_paid_at,now()), 'YYYY') || '-' || private.random_numeric_code(8);
+    exit when not exists(select 1 from public.fee_payments p where p.school_id=p_school_id and p.receipt_number=receipt);
+  end loop;
   insert into public.fee_payments(
     school_id, receipt_number, amount, currency_code, payment_method,
     payer_name, reference, notes, paid_at, recorded_by
