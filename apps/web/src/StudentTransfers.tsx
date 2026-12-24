@@ -132,11 +132,12 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
       }
       if (!row?.student_id_number) { setError("The transfer could not be verified. Please check the reference and try again."); return; }
       setSummary(row as TransferSummary);
+      let handoverDetailsUnavailable = false;
       if (row.transfer_status === "completed") {
         const { data: details, error: detailsError } = await supabase.rpc("get_student_transfer_handover", { p_transfer_code: requestCode });
         if (activeSchoolIdRef.current !== requestSchoolId) return;
         if (detailsError) {
-          setMessage("This transfer is already complete, but its academic history could not be loaded. Refresh the page and try again.");
+          handoverDetailsUnavailable = true;
         } else if (details && typeof details === "object") {
           const record = details as HandoverDetails;
           setHandoverDetails(record);
@@ -151,7 +152,9 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
         }
       }
       setMessage(row.transfer_status === "completed"
-        ? "This transfer has already been handed over. The destination student and academic history are shown below."
+        ? handoverDetailsUnavailable
+          ? "This transfer is already complete, but its academic history could not be loaded. Refresh the page and try again."
+          : "This transfer has already been handed over. The destination student and academic history are shown below."
         : "Transfer accepted. Select the destination class below to complete the records handover.");
     } catch (cause) {
       if (activeSchoolIdRef.current === requestSchoolId) setError(cause instanceof Error ? cause.message : "The transfer could not be verified. Check your connection and try again.");
