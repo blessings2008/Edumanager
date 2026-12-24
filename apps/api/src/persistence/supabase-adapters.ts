@@ -1168,3 +1168,25 @@ export function createSchoolPayChanguCheckoutOptionsReader(config: SupabaseAdapt
   const rpc = createPayChanguServiceRpc(config, "list_school_paychangu_checkout_options");
   return () => rpc({});
 }
+
+
+/** Founder-only read/write access to platform subscription duration settings. */
+export function createPlatformSubscriptionBillingSettingsReader(config: SupabaseAdapterConfig) {
+  const command = createPlatformAdminRpc(config, "platform_admin_get_subscription_billing_settings");
+  return (input: { actorAuthUserId: string }) => command(input.actorAuthUserId);
+}
+
+export function createPlatformSubscriptionBillingSettingsUpdater(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "platform_admin_update_subscription_billing_settings");
+  return (input: {
+    actorAuthUserId: string; requestId: string; monthlyDurationMonths: number;
+    termlyDurationMonths: number; annualDurationMonths: number; reason: string;
+  }) => rpc({
+    p_actor_auth_user_id: input.actorAuthUserId,
+    p_request_id: input.requestId,
+    p_monthly_duration_months: input.monthlyDurationMonths,
+    p_termly_duration_months: input.termlyDurationMonths,
+    p_annual_duration_months: input.annualDurationMonths,
+    p_reason: input.reason,
+  });
+}
