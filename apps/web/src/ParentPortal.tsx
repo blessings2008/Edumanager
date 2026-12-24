@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { FormEvent } from "react";
-import { ArrowLeft, Bell, BookOpen, Eye, EyeOff, GraduationCap, LockKeyhole, ReceiptText, ShieldCheck } from "lucide-react";
+import { ArrowLeft, ArrowRight, Bell, BookOpen, Eye, LayoutDashboard, EyeOff, GraduationCap, LockKeyhole, ReceiptText, ShieldCheck } from "lucide-react";
 import "./parent-portal.css";
 import { PortalSkeleton } from "./Skeleton";
 
@@ -83,7 +83,7 @@ export default function ParentPortal() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [data, setData] = useState<PortalData | null>(null);
-  const [section, setSection] = useState<"fees" | "results" | "notices">("fees");
+  const [section, setSection] = useState<"overview" | "fees" | "results" | "notices">("overview");
   const [sessionLoading, setSessionLoading] = useState(true);
 
   useEffect(() => {
@@ -108,7 +108,7 @@ export default function ParentPortal() {
       setStudentId("");
       setAccessCode("");
       setShowAccessCode(false);
-      setSection("fees");
+      setSection("overview");
       setMessage("");
     } catch {
       setMessage("We couldn't complete sign-out. Check your connection and try again.");
@@ -225,11 +225,23 @@ export default function ParentPortal() {
               <div><span className="parent-eyebrow">STUDENT ACCOUNT</span><h1>{data.student.name}</h1><p>{data.student.schoolName} · {data.student.studentIdNumber}{data.student.className ? ` · ${data.student.className}` : ""}</p></div>
             </div>
             <div className="parent-tabs" role="tablist" aria-label="Student account sections">
+              <button role="tab" aria-selected={section === "overview"} className={section === "overview" ? "active" : ""} onClick={() => setSection("overview")}><LayoutDashboard size={17} /> Overview</button>
               <button role="tab" aria-selected={section === "fees"} className={section === "fees" ? "active" : ""} onClick={() => setSection("fees")}><ReceiptText size={17} /> Fees</button>
               <button role="tab" aria-selected={section === "results"} className={section === "results" ? "active" : ""} onClick={() => setSection("results")}><BookOpen size={17} /> Results</button>
               <button role="tab" aria-selected={section === "notices"} className={section === "notices" ? "active" : ""} onClick={() => setSection("notices")}><Bell size={17} /> Notices{data.notices.length ? ` (${data.notices.length})` : ""}</button>
             </div>
-            {section === "fees" ? (
+            {section === "overview" ? (
+              <section className="parent-content parent-overview">
+                <div className="parent-section-title"><h2>Account overview</h2></div>
+                <div className="parent-overview-grid">
+                  <button type="button" onClick={() => setSection("fees")}><ReceiptText size={20}/><strong>Outstanding fees</strong><span>{data.fees.available && data.fees.outstanding !== null ? money(data.fees.outstanding, data.fees.currency) : "Not available yet"}</span><small>View fees <ArrowRight size={14}/></small></button>
+                  <button type="button" onClick={() => setSection("results")}><BookOpen size={20}/><strong>Published results</strong><span>{data.resultsAvailable ? `${data.results.length} examination${data.results.length === 1 ? "" : "s"}` : "Not available yet"}</span><small>View results <ArrowRight size={14}/></small></button>
+                  <button type="button" onClick={() => setSection("notices")}><Bell size={20}/><strong>School notices</strong><span>{data.notices.length} published</span><small>View notices <ArrowRight size={14}/></small></button>
+                </div>
+                {data.notices.length > 0 && <><div className="parent-section-title"><h2>School notices</h2><button type="button" className="parent-overview-link" onClick={() => setSection("notices")}>View all <ArrowRight size={14}/></button></div>
+                  {[...data.notices].sort((a,b) => Number(b.pinned) - Number(a.pinned) || (b.publishedAt || "").localeCompare(a.publishedAt || "")).slice(0,2).map((notice,index) => <article className="parent-result parent-notice" key={`${notice.title}-${index}`}><div className="parent-result-heading"><h3>{notice.title}</h3>{notice.pinned && <b>Important</b>}</div><p>{notice.body}</p>{notice.publishedAt && <small>Published {dateLabel(notice.publishedAt)}</small>}</article>)}</>}
+              </section>
+            ) : section === "fees" ? (
               <section className="parent-content">
                 <div className="parent-balance-grid">
                   <article><span>Total billed</span><strong>{data.fees.available && data.fees.totalBilled !== null ? money(data.fees.totalBilled, data.fees.currency) : "Not available yet"}</strong></article>
