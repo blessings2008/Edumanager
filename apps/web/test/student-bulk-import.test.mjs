@@ -40,6 +40,7 @@ test("only essential columns are mandatory and optional profile fields default t
 
 test("valid rows can be imported while invalid rows are corrected, without duplicate submission", () => {
   assert.match(importer, /rows\.filter\(row => !row\.errors\.length && !row\.imported\)/);
+  assert.match(importer, /const pending = rows\.filter\(row => !row\.errors\.length && !row\.imported\)/);
   assert.match(importer, /imported: !rpcError/);
   assert.match(importer, /skipped: invalidCount/);
   assert.match(importer, /You can import ready rows while correcting the others/);
