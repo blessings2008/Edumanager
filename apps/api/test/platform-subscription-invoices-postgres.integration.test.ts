@@ -14,6 +14,8 @@ const migrations = await Promise.all([
   "20261217072701_platform_subscription_plan_admin.sql",
   "20261217072730_platform_subscription_assignment.sql",
   "20261217072735_platform_subscription_invoices_and_manual_payments.sql",
+  "20261224220000_paychangu_subscription_checkout.sql",
+  "20261224223000_activate_price_tiers_and_seed_catalogue.sql",
 ].map(name => readFile(new URL(`../../../supabase/migrations/${name}`, import.meta.url), "utf8")));
 
 function runPsql(sql: string, expectFailure = false): string {
@@ -90,13 +92,14 @@ INSERT INTO private.school_subscriptions(
 )
 SELECT '10000000-0000-4000-8000-000000000001',id,'active',now()-interval '1 day',
   now()-interval '1 day',now()+interval '89 days'
-FROM private.platform_subscription_plan_versions;
+FROM private.platform_subscription_plan_versions
+WHERE plan_id=(SELECT id FROM private.platform_subscription_plans WHERE code='test-plan');
 
 SET request.jwt.claim.role='service_role';
 SET request.jwt.claim.sub='20000000-0000-4000-8000-000000000001';
 SET ROLE service_role;
 
-DO $assert$
+  DO $assert$
 DECLARE invoice_result jsonb; replay_result jsonb; payment_one jsonb; payment_replay jsonb;
   payment_two jsonb; v_invoice_id uuid; paid_status text; paid_total numeric;
 BEGIN
@@ -154,6 +157,21 @@ END
 $assert$;
 `);
 
+  const paidPlanChangeRejected = runPsql(`
+SET request.jwt.claim.role='service_role';
+SET request.jwt.claim.sub='20000000-0000-4000-8000-000000000001';
+SET ROLE service_role;
+SELECT public.create_school_paychangu_checkout_intent(
+  '10000000-0000-4000-8000-000000000001',
+  (SELECT v.id FROM private.platform_subscription_plan_versions v
+    JOIN private.platform_subscription_plans p ON p.id=v.plan_id
+    WHERE p.code='basic' AND v.billing_interval='termly' AND v.amount=150000
+      AND v.limits->>'maxStudents'='200' AND v.status='active'),
+  'edu_test_paid_change_0001','60000000-0000-4000-8000-000000000088'
+);
+`, true);
+  assert.match(paidPlanChangeRejected, /separately approved billing policy/i);
+
   const duplicateInvoice = runPsql(`
 SET request.jwt.claim.role='service_role';
 SET request.jwt.claim.sub='20000000-0000-4000-8000-000000000001';
@@ -198,4 +216,93 @@ SET ROLE authenticated;
 SELECT public.platform_admin_list_subscription_invoices('20000000-0000-4000-8000-000000000001');
 `, true);
   assert.match(browserDenied, /permission denied/i);
+
+  const catalogueCount = runPsql(`
+SELECT count(*) FROM private.platform_subscription_plan_versions v
+JOIN private.platform_subscription_plans p ON p.id=v.plan_id
+WHERE p.code IN ('basic','standard','premium') AND v.status='active';
+`);
+  assert.equal(catalogueCount, "18", "The agreed catalogue must expose all 18 active paid price tiers.");
+
+  runPsql(`
+SET request.jwt.claim.role='service_role';
+SET request.jwt.claim.sub='20000000-0000-4000-8000-000000000001';
+SET ROLE service_role;
+DO $paychangu$
+DECLARE
+  target_version uuid;
+  checkout jsonb;
+  attached jsonb;
+  confirmed jsonb;
+  replay jsonb;
+  renewal jsonb;
+  renewal_attached jsonb;
+  renewed jsonb;
+  prior_period_start timestamptz;
+  prior_period_end timestamptz;
+BEGIN
+  UPDATE private.school_subscriptions SET status='trialing'
+    WHERE school_id='10000000-0000-4000-8000-000000000001';
+
+  SELECT v.id INTO target_version
+  FROM private.platform_subscription_plan_versions v
+  JOIN private.platform_subscription_plans p ON p.id=v.plan_id
+  WHERE p.code='basic' AND v.billing_interval='termly'
+    AND v.amount=150000 AND v.limits->>'maxStudents'='200' AND v.status='active';
+  IF target_version IS NULL THEN RAISE EXCEPTION 'Basic termly price tier was not seeded'; END IF;
+
+  checkout := public.create_school_paychangu_checkout_intent(
+    '10000000-0000-4000-8000-000000000001',target_version,
+    'edu_test_paychangu_0001','60000000-0000-4000-8000-000000000001'
+  );
+  IF checkout->>'amount' <> '150000.00' OR checkout->>'status' <> 'pending' THEN
+    RAISE EXCEPTION 'Checkout intent did not preserve the server-side price';
+  END IF;
+
+  attached := public.attach_school_paychangu_checkout(
+    'edu_test_paychangu_0001','https://test-checkout.paychangu.com/session/123'
+  );
+  IF attached->>'status' <> 'checkout_created' THEN
+    RAISE EXCEPTION 'PayChangu checkout URL was not attached';
+  END IF;
+
+  confirmed := public.confirm_school_paychangu_payment(
+    'edu_test_paychangu_0001','PAYCHANGU-REF-001',150000,'MWK','sandbox'
+  );
+  replay := public.confirm_school_paychangu_payment(
+    'edu_test_paychangu_0001','PAYCHANGU-REF-001',150000,'MWK','sandbox'
+  );
+  IF confirmed->>'status' <> 'confirmed'
+    OR confirmed->>'subscriptionId' IS DISTINCT FROM replay->>'subscriptionId'
+    OR (SELECT status FROM private.school_subscriptions
+        WHERE id=(confirmed->>'subscriptionId')::uuid) <> 'active'
+    OR (SELECT count(*) FROM private.platform_subscription_payments
+        WHERE idempotency_key='edu_test_paychangu_0001' AND provider='paychangu' AND status='confirmed') <> 1
+  THEN RAISE EXCEPTION 'PayChangu payment confirmation or idempotent replay failed'; END IF;
+
+  SELECT current_period_start,current_period_end
+    INTO prior_period_start,prior_period_end
+    FROM private.school_subscriptions
+    WHERE id=(confirmed->>'subscriptionId')::uuid;
+
+  renewal := public.create_school_paychangu_checkout_intent(
+    '10000000-0000-4000-8000-000000000001',target_version,
+    'edu_test_paychangu_0002','60000000-0000-4000-8000-000000000002'
+  );
+  renewal_attached := public.attach_school_paychangu_checkout(
+    'edu_test_paychangu_0002','https://test-checkout.paychangu.com/session/456'
+  );
+  renewed := public.confirm_school_paychangu_payment(
+    'edu_test_paychangu_0002','PAYCHANGU-REF-002',150000,'MWK','sandbox'
+  );
+  IF renewal->>'status' <> 'pending' OR renewal_attached->>'status' <> 'checkout_created'
+    OR renewed->>'status' <> 'confirmed'
+    OR (SELECT current_period_start FROM private.school_subscriptions
+        WHERE id=(confirmed->>'subscriptionId')::uuid) IS DISTINCT FROM prior_period_start
+    OR (SELECT current_period_end FROM private.school_subscriptions
+        WHERE id=(confirmed->>'subscriptionId')::uuid) <= prior_period_end
+  THEN RAISE EXCEPTION 'Prepaid renewal did not extend the period without interrupting current access'; END IF;
+END
+$paychangu$;
+`);
 });

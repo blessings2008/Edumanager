@@ -7,6 +7,7 @@ const config = {
   host: "127.0.0.1",
   webOrigins: ["http://localhost:5173"],
   trustedProxies: [],
+  paychanguMode: "test" as const,
 };
 const userId = "10000000-0000-4000-8000-000000000001";
 const authUserId = "20000000-0000-4000-8000-000000000001";
@@ -380,5 +381,104 @@ test("manual payment route rejects a future received date", async () => {
     });
     assert.equal(response.statusCode, 400);
     assert.equal(calls, 0);
+  } finally { await app.close(); }
+});
+
+
+test("school subscription plan options are available only to school owners and administrators", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, tenantDependencies("school_owner", {
+    readSchoolPayChanguCheckoutOptions: async () => {
+      calls += 1;
+      return [{ id: "70000000-0000-4000-8000-000000000001", planCode: "basic", amount: 150000 }];
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/schools/${schoolId}/subscription/paychangu/options`,
+      headers: { authorization: "Bearer valid.subscription.access.token" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.equal(response.json().data[0].amount, 150000);
+    assert.equal(calls, 1);
+  } finally { await app.close(); }
+});
+
+test("school subscription plan options deny non-administrator members", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, tenantDependencies("teacher", {
+    readSchoolPayChanguCheckoutOptions: async () => { calls += 1; return []; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/schools/${schoolId}/subscription/paychangu/options`,
+      headers: { authorization: "Bearer valid.subscription.access.token" },
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(calls, 0);
+  } finally { await app.close(); }
+});
+
+test("PayChangu checkout fails closed until real provider and database configuration is present", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, tenantDependencies("school_admin", {
+    createPayChanguCheckoutIntent: async () => { calls += 1; return {}; },
+    attachPayChanguCheckout: async () => { calls += 1; return {}; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${schoolId}/subscription/paychangu/checkout`,
+      headers: { authorization: "Bearer valid.subscription.access.token" },
+      payload: {
+        planVersionId: "70000000-0000-4000-8000-000000000001",
+        requestId: "60000000-0000-4000-8000-000000000099",
+      },
+    });
+    assert.equal(response.statusCode, 503);
+    assert.equal(calls, 0);
+  } finally { await app.close(); }
+});
+
+test("PayChangu webhook rejects unsigned or incorrectly signed requests", async () => {
+  const app = buildApp({
+    ...config,
+    paychanguWebhookSecret: "w".repeat(32),
+  }, false);
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/payments/paychangu/webhook",
+      payload: { tx_ref: "edu_test_reference_123", status: "success" },
+    });
+    assert.equal(response.statusCode, 401);
+  } finally { await app.close(); }
+});
+
+
+test("PayChangu browser callback redirects with the transaction reference but does not confirm payment", async () => {
+  const app = buildApp(config, false);
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/payments/paychangu/callback?tx_ref=edu_test_callback_0001&schoolId=${schoolId}`,
+    });
+    assert.equal(response.statusCode, 303);
+    assert.equal(response.headers.location, "http://localhost:5173/?page=Subscription&payment=return&tx_ref=edu_test_callback_0001&schoolId=30000000-0000-4000-8000-000000000001");
+  } finally { await app.close(); }
+});
+
+test("PayChangu callback never accepts a caller-supplied redirect destination", async () => {
+  const app = buildApp(config, false);
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/payments/paychangu/callback?tx_ref=invalid&next=https://evil.example",
+    });
+    assert.equal(response.statusCode, 303);
+    assert.equal(response.headers.location, "http://localhost:5173/?page=Subscription&payment=return");
   } finally { await app.close(); }
 });

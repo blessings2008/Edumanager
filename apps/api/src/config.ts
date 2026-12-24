@@ -11,6 +11,10 @@ export type ApiConfig = {
   tumasendApiKey?: string;
   tumasendSmsSenderId?: string;
   tumasendWebhookSecret?: string;
+  paychanguSecretKey?: string;
+  paychanguWebhookSecret?: string;
+  paychanguMode?: "test" | "live";
+  apiPublicUrl?: string;
 };
 
 type Environment = Record<string, string | undefined>;
@@ -59,6 +63,20 @@ export function readConfig(env: Environment = process.env): ApiConfig {
   const tumasendApiKey = env.TUMASEND_API_KEY?.trim();
   const tumasendSmsSenderId = env.TUMASEND_SMS_SENDER_ID?.trim();
   const tumasendWebhookSecret = env.TUMASEND_WEBHOOK_SECRET?.trim();
+  const paychanguSecretKey = env.PAYCHANGU_SECRET_KEY?.trim();
+  const paychanguWebhookSecret = env.PAYCHANGU_WEBHOOK_SECRET?.trim();
+  const paychanguMode = (env.PAYCHANGU_MODE ?? "test").trim().toLowerCase();
+  const apiPublicUrl = env.API_PUBLIC_URL?.trim();
+  if (apiPublicUrl) {
+    try {
+      const parsed = new URL(apiPublicUrl);
+      if (parsed.protocol !== "https:" || parsed.origin !== apiPublicUrl || parsed.pathname !== "/"
+        || parsed.search || parsed.hash || parsed.username || parsed.password) throw new Error();
+    } catch { throw new Error("API_PUBLIC_URL must be a public HTTPS origin without a path."); }
+  }
+  if (paychanguMode !== "test" && paychanguMode !== "live") throw new Error("PAYCHANGU_MODE must be test or live.");
+  if (paychanguSecretKey && (paychanguSecretKey.length < 20 || /\s/.test(paychanguSecretKey) || /replace_with|placeholder|change_me/i.test(paychanguSecretKey))) throw new Error("PAYCHANGU_SECRET_KEY must be a valid server-side API key.");
+  if (paychanguWebhookSecret && (paychanguWebhookSecret.length < 24 || /replace_with|placeholder|change_me/i.test(paychanguWebhookSecret))) throw new Error("PAYCHANGU_WEBHOOK_SECRET must contain at least 24 characters.");
   if (tumasendWebhookSecret && tumasendWebhookSecret.length < 24) {
     throw new Error("TUMASEND_WEBHOOK_SECRET must contain at least 24 characters.");
   }
@@ -106,5 +124,9 @@ export function readConfig(env: Environment = process.env): ApiConfig {
     ...(supabaseSecretKey ? { supabaseSecretKey } : {}),
     ...(tumasendApiKey && tumasendSmsSenderId ? { tumasendApiKey, tumasendSmsSenderId } : {}),
     ...(tumasendWebhookSecret ? { tumasendWebhookSecret } : {}),
+    ...(paychanguSecretKey ? { paychanguSecretKey } : {}),
+    ...(paychanguWebhookSecret ? { paychanguWebhookSecret } : {}),
+    paychanguMode: paychanguMode as "test" | "live",
+    ...(apiPublicUrl ? { apiPublicUrl } : {}),
   };
 }

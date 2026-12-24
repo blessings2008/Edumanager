@@ -95,3 +95,25 @@ test("readConfig rejects incomplete or malformed TumaSend settings", () => {
   assert.throws(() => readConfig({ TUMASEND_API_KEY: "key with whitespace 123", TUMASEND_SMS_SENDER_ID: "EDUMANAGER" }), /no whitespace/);
   assert.throws(() => readConfig({ TUMASEND_WEBHOOK_SECRET: "short" }), /at least 24 characters/);
 });
+
+
+test("readConfig defaults PayChangu to test mode and accepts server-only credentials", () => {
+  assert.equal(readConfig({}).paychanguMode, "test");
+  const config = readConfig({
+    PAYCHANGU_SECRET_KEY: "paychangu-test-secret-key-123456",
+    PAYCHANGU_WEBHOOK_SECRET: "w".repeat(32),
+    PAYCHANGU_MODE: "test",
+  });
+  assert.equal(config.paychanguSecretKey, "paychangu-test-secret-key-123456");
+  assert.equal(config.paychanguWebhookSecret, "w".repeat(32));
+  assert.equal(config.paychanguMode, "test");
+});
+
+test("readConfig rejects invalid PayChangu mode and malformed credentials", () => {
+  assert.throws(() => readConfig({ PAYCHANGU_MODE: "sandbox" }), /PAYCHANGU_MODE/);
+  assert.throws(() => readConfig({ PAYCHANGU_SECRET_KEY: "short" }), /PAYCHANGU_SECRET_KEY/);
+  assert.throws(() => readConfig({ PAYCHANGU_WEBHOOK_SECRET: "short" }), /PAYCHANGU_WEBHOOK_SECRET/);
+  assert.throws(() => readConfig({ PAYCHANGU_SECRET_KEY: "replace_with_your_paychangu_test_secret_key" }), /PAYCHANGU_SECRET_KEY/);
+  assert.throws(() => readConfig({ PAYCHANGU_WEBHOOK_SECRET: "replace_with_your_paychangu_webhook_secret_at_least_24_chars" }), /PAYCHANGU_WEBHOOK_SECRET/);
+  assert.throws(() => readConfig({ API_PUBLIC_URL: "http://api.example.com" }), /API_PUBLIC_URL/);
+});
