@@ -127,7 +127,7 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
   async function importRows() {
     if (!supabase || busy || !rows.length || invalidCount) return;
     setBusy(true); setError(""); setResult(null);
-    const pending = rows.filter(row => !row.errors.length);
+    const pending = rows.filter(row => !row.errors.length && !row.imported);
     setProgress({ done: 0, total: pending.length });
     let imported = 0, failed = 0;
     for (let index = 0; index < pending.length; index++) {
