@@ -4,9 +4,9 @@ import type { FormEvent, KeyboardEvent, ReactNode } from "react";
 import { RefreshCw, ShieldCheck, ReceiptText, Plus, CheckCircle2 } from "lucide-react";
 import {
   ADD_ON_PRICES, ANNUAL_DISCOUNT_PERCENT, BRACKETS, CURRENCY, PLAN_CODES, PLAN_NAMES, PLAN_OWN_FEATURES, PRICED_BRACKETS, TERM_PRICES,
-  activeVersionFor, addOnIncluded, addOnNote, allPlanFeatures, annualFromTerm, billingSummary, bracketById, bracketPricingStudents,
+  activeVersionFor, addOnIncluded, addOnNote, allPlanFeatures, annualFromTerm, bracketById, bracketPricingStudents,
   buildQuote, catalogueSetupSteps, cyclePrice, eligibleAddOns, entitlementLabels, findTargetVersion, formatMwk, includedPlan, isOverdue, pendingSubscriptions,
-  plainStatus, revenueCollected, schoolsWithoutSubscription, subscriptionsNeedingInvoice,
+  plainStatus, schoolsWithoutSubscription,
 } from "./billingCatalogue";
 import type { BillingCycle, BracketId, PlanCode, SetupStep } from "./billingCatalogue";
 import { malawiDateTime, malawiDayBoundary } from "./billingDates";
@@ -247,7 +247,7 @@ type PlatformViewProps = {
 };
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" }, { id: "plans", label: "Plans" }, { id: "assign", label: "Assign" },
-  { id: "schools", label: "School billing" },
+  { id: "invoices", label: "Invoice history" }, { id: "schools", label: "School billing" },
 ];
 
 function PlatformView(props: PlatformViewProps) {
@@ -497,7 +497,7 @@ function AssignTab({ schools, plans, run, saving, accessToken, focusSchool, setT
 
 /* ───────────── Invoices and payments ───────────── */
 
-function InvoicesTab({ invoices, run, saving, accessToken }: PlatformViewProps) {
+function InvoicesTab({ invoices }: PlatformViewProps) {
   const [filter, setFilter] = useState<"all" | "outstanding" | "overdue" | "paid">("outstanding");
   const [open, setOpen] = useState("");
   const now = Date.now();
@@ -516,7 +516,7 @@ function InvoicesTab({ invoices, run, saving, accessToken }: PlatformViewProps) 
       <Field label="Show"><select value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)}>
         <option value="outstanding">Awaiting payment</option><option value="overdue">Overdue</option><option value="paid">Paid</option><option value="all">All invoices</option></select></Field>
       {shown.length === 0 ? <div className="platform-billing-empty"><ReceiptText size={22} /><strong>{invoices.length ? "No invoices in this view" : "No invoices have been issued"}</strong>
-        <p>{invoices.length ? "Try another filter." : "Issue an invoice from School billing once a school has an active plan."}</p></div> : <>
+        <p>{invoices.length ? "Try another filter." : "Historical invoices will appear here."}</p></div> : <>
         <div className="pb-table-wrap pb-desktop-only"><table className="platform-billing-table"><thead><tr>
           <th scope="col">Invoice</th><th scope="col">School</th><th scope="col">Due</th><th scope="col">Amount</th><th scope="col">Paid</th><th scope="col">Status</th><th scope="col">Payment reference</th></tr></thead>
           <tbody>{shown.map((invoice) => <tr key={invoice.id} className={open === invoice.id ? "is-selected" : ""}>
@@ -544,47 +544,6 @@ function InvoicesTab({ invoices, run, saving, accessToken }: PlatformViewProps) 
     </section>}
   </>;
 }
-
-function PaymentForm({ invoice, run, saving, accessToken }: { invoice: PlatformInvoice; run: Run; saving: boolean; accessToken: string }) {
-  const [amount, setAmount] = useState("");
-  const [reference, setReference] = useState("");
-  const [receivedAt, setReceivedAt] = useState("");
-  const [reason, setReason] = useState("");
-  const amountOk = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(amount) && Number(amount) > 0;
-  const overpaid = amountOk && Number(amount) > invoice.outstanding;
-  const received = receivedAt ? malawiDateTime(receivedAt) : null;
-  const dateOk = !!received && !Number.isNaN(received.getTime()) && received.getTime() <= Date.now();
-  const ready = amountOk && !overpaid && dateOk && reference.trim().length > 0 && reason.trim().length >= 3;
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!ready || !received) return;
-    void run(async () => {
-      const result = await request<{ invoiceStatus: string; outstanding: number }>(
-        `/api/v1/platform/subscription-invoices/${encodeURIComponent(invoice.id)}/payments/confirm`, accessToken, {
-          method: "POST",
-          body: JSON.stringify({ requestId: crypto.randomUUID(), amount, currency: invoice.currency, paymentReference: reference.trim(), receivedAt: received.toISOString(), reason: reason.trim() }),
-        });
-      setAmount(""); setReference(""); setReceivedAt(""); setReason("");
-      return `Payment recorded. Invoice: ${plainStatus(result.invoiceStatus)}. Still owed: ${formatAmount(result.outstanding, invoice.currency)}. This is a manual record, not independent settlement verification.`;
-    }, "Payment confirmation failed.");
-  }
-  return <form className="pb-form" onSubmit={submit}>
-    <h3>Record a payment</h3>
-    <p className="platform-billing-muted">Record money you have actually received. Part payments are allowed. Currency: {invoice.currency}.</p>
-    <div className="pb-form-grid pb-two">
-      <Field label={`Amount received (${invoice.currency})`} hint={`Up to ${formatAmount(invoice.outstanding, invoice.currency)}`}><input type="number" inputMode="decimal" min="0.01" step="0.01" value={amount} onChange={(event) => setAmount(event.target.value)} required /></Field>
-      <Field label="Date and time received (Malawi time)"><input type="datetime-local" value={receivedAt} onChange={(event) => setReceivedAt(event.target.value)} required /></Field>
-    </div>
-    {overpaid && <p className="platform-billing-alert" role="alert">That is more than the amount owed on this invoice.</p>}
-    {receivedAt && !dateOk && <p className="platform-billing-alert" role="alert">The received date must be valid and not in the future.</p>}
-    <Field label="Payment reference"><input value={reference} onChange={(event) => setReference(event.target.value)} maxLength={160} placeholder="Bank, mobile-money or receipt reference" required /></Field>
-    <Field label="Reason (audit trail)"><textarea value={reason} onChange={(event) => setReason(event.target.value)} minLength={3} maxLength={500} rows={2} required /></Field>
-    <button className="workspace-primary" type="submit" disabled={saving || !ready}><CheckCircle2 size={15} /> Confirm manual payment</button>
-  </form>;
-}
-
-/* ───────────────────────────── Packages & pricing ───────────────────────────── */
 
 function PlansTab({ plans, run, saving, accessToken, onRefresh }: PlatformViewProps) {
   return <>
