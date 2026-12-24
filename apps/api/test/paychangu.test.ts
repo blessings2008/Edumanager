@@ -32,7 +32,8 @@ test("rejects a checkout URL outside PayChangu", async () => {
     txRef: "edu_test_20261224_0002", callbackUrl: "https://api.example.com/callback",
     returnUrl: "https://app.example.com/return", title: "EduManager", description: "Test",
     fetcher: async () => new Response(JSON.stringify({ status: "success", data: {
-      tx_ref: "edu_test_20261224_0002", checkout_url: "https://evil.example/checkout",
+      checkout_url: "https://evil.example/checkout",
+      data: { tx_ref: "edu_test_20261224_0002", currency: "MWK", amount: 1000, mode: "sandbox", status: "pending" },
     } }), { status: 200 }),
   }), /invalid checkout URL/);
 });
