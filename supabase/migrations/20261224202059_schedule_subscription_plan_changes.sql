@@ -183,7 +183,7 @@ begin
     'periodEnd',created_intent.period_end
   );
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.confirm_school_paychangu_payment(p_tx_ref text, p_provider_reference text, p_paid_amount numeric, p_currency text, p_provider_mode text)
@@ -299,7 +299,7 @@ begin
   );
   return result;
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.platform_check_school_entitlement(p_actor_auth_user_id uuid, p_school_id uuid, p_entitlement_key text)
@@ -470,7 +470,7 @@ begin
     end
   );
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.platform_check_my_school_entitlement(p_school_id uuid, p_entitlement_key text)
@@ -513,7 +513,7 @@ begin
     'planName', plan_name
   );
 end;
-$function$
+$function$;
 
       then (pv.limits ->> 'maxStudents')::integer else null end,
     p.display_name
@@ -528,7 +528,7 @@ $function$
     'planName', plan_name
   );
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.platform_admin_list_school_subscriptions(p_actor_auth_user_id uuid)
@@ -572,7 +572,7 @@ begin
   from public.schools s;
   return result;
 end;
-$function$
+$function$;
 
               then (next_version.limits ->> 'maxStudents')::integer else null end,
             'periodStart', next_checkout.period_start,
@@ -598,7 +598,7 @@ $function$
   from public.schools s;
   return result;
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.get_my_school_platform_subscription(p_school_id uuid)
@@ -714,7 +714,7 @@ begin
 
   return result;
 end;
-$function$
+$function$;
 
           then (next_version.limits ->> 'maxStudents')::integer else null end,
         'periodStart', next_checkout.period_start,
@@ -757,5 +757,5 @@ $function$
 
   return result;
 end;
-$function$
+$function$;
 
