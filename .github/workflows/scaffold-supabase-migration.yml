@@ -6,6 +6,11 @@ on:
       - "migration/**"
     paths:
       - .supabase-migration-name
+  pull_request:
+    branches:
+      - main
+    paths:
+      - .supabase-migration-name
 
 permissions:
   contents: write
@@ -20,7 +25,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with:
-          ref: ${{ github.ref_name }}
+          repository: ${{ github.event.pull_request.head.repo.full_name || github.repository }}
+          ref: ${{ github.event.pull_request.head.ref || github.ref_name }}
       - uses: supabase/setup-cli@v3
         with:
           version: 3.8.0
