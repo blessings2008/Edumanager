@@ -47,7 +47,7 @@ type SchoolSubscription = {
   plan: { code: string; name: string; currency: string; amount: number | null; billingInterval: string; entitlements: Record<string, unknown>; limits: Record<string, unknown> };
 };
 type SchoolTrial = { isTrial: boolean; grantedAt: string; expiresAt: string; daysRemaining: number; expired: boolean };
-type SchoolSubscriptionData = { subscription: SchoolSubscription | null; trial: SchoolTrial | null; invoices: SchoolInvoice[]; studentCount?: number; accessMode?: "full" | "grace" | "read_only"; graceUntil?: string | null };
+type UpcomingSubscriptionChange = { planCode: string; planName: string; amount: number; currency: string; billingInterval: string; studentLimit: number | null; periodStart: string; periodEnd: string };\ntype SchoolSubscriptionData = { subscription: SchoolSubscription | null; trial: SchoolTrial | null; invoices: SchoolInvoice[]; studentCount?: number; accessMode?: "full" | "grace" | "read_only"; graceUntil?: string | null; upcomingChange?: UpcomingSubscriptionChange | null };
 type SchoolCheckoutPlan = { id: string; planCode: PlanCode; planName: string; version: number; currency: string; amount: number; billingInterval: string; limits: Record<string, unknown> };
 type Tab = "overview" | "plans" | "assign" | "invoices" | "schools" | "settings";
 type Run = (task: () => Promise<string | void>, fallbackError: string) => Promise<boolean>;
@@ -181,6 +181,7 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
   const trial = data?.trial ?? null;
   const accessMode = data?.accessMode ?? "full";
   const graceUntil = data?.graceUntil ?? subscription?.graceUntil ?? null;
+  const upcomingChange = data?.upcomingChange ?? null;
   const [paymentNotice, setPaymentNotice] = useState("");
   const [paymentError, setPaymentError] = useState("");
   const [checkingPayment, setCheckingPayment] = useState(false);
@@ -194,7 +195,7 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
     setCheckingPayment(true);
     void request<{ status?: string }>(`/api/v1/payments/paychangu/status/${encodeURIComponent(txRef)}`, accessToken)
       .then((result) => {
-        if (result.status === "confirmed") { setPaymentNotice("Payment confirmed. Your subscription has been updated."); onRefresh(); }
+        if (result.status === "confirmed") { setPaymentNotice("Payment confirmed. Your subscription period has been recorded; any next-renewal change will take effect on its scheduled start date."); onRefresh(); }
         else setPaymentNotice("Your payment is still processing. Refresh shortly to check the latest status.");
       })
       .catch(() => setPaymentError("We could not confirm the payment yet. It has not been marked as complete; please refresh shortly."))
@@ -234,8 +235,9 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
     {paymentError && <p className="platform-billing-alert" role="alert">{paymentError}</p>}
     {paymentNotice && <p className="platform-billing-notice" role="status">{paymentNotice}</p>}
     {checkingPayment && <p className="platform-billing-muted" role="status">Checking your PayChangu payment…</p>}
+    {upcomingChange && <p className="platform-billing-notice" role="status">Next renewal scheduled: <strong>{upcomingChange.planName}</strong> · {formatAmount(upcomingChange.amount, upcomingChange.currency)} {intervalLabel(upcomingChange.billingInterval)} · starts {formatDate(upcomingChange.periodStart)}. Your current plan remains active until that date.</p>}
     <PlanCards />
-    <SchoolPlanSelector schoolId={schoolId} accessToken={accessToken} plans={plans} currentSubscription={subscription} studentCount={data?.studentCount ?? 0} onRefresh={onRefresh} />
+    <SchoolPlanSelector schoolId={schoolId} accessToken={accessToken} plans={plans} currentSubscription={subscription} studentCount={data?.studentCount ?? 0} accessMode={accessMode} upcomingChange={upcomingChange} onRefresh={onRefresh} />
     <section className="workspace-card platform-billing-card">
       <div className="workspace-card-heading">
         <div><span className="workspace-eyebrow">YOUR EDUMANAGER PLAN</span><h2>Subscription</h2><p>What your school pays Tambala Technologies to use EduManager. It is separate from the school fees parents pay your school.</p></div>
@@ -259,8 +261,8 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
   </div>;
 }
 
-function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription, studentCount, onRefresh }: {
-  schoolId: string; accessToken: string; plans: SchoolCheckoutPlan[]; currentSubscription: SchoolSubscription | null; studentCount: number; onRefresh: () => void;
+function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription, studentCount, accessMode, upcomingChange, onRefresh }: {
+  schoolId: string; accessToken: string; plans: SchoolCheckoutPlan[]; currentSubscription: SchoolSubscription | null; studentCount: number; accessMode: "full" | "grace" | "read_only"; upcomingChange: UpcomingSubscriptionChange | null; onRefresh: () => void;
 }) {
   const [plan, setPlan] = useState<PlanCode>("standard");
   const [cycle, setCycle] = useState<BillingCycle>("termly");
@@ -281,12 +283,12 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
   const price = cyclePrice(plan, maxStudents, cycle);
   const selectedVersion = plans.find((item) => item.planCode === plan && item.billingInterval === cycle
     && item.currency === CURRENCY && item.amount === price && item.limits?.maxStudents === maxStudents);
-  const activePaidSubscription = currentSubscription?.status === "active";
+  const activePaidSubscription = currentSubscription?.status === "active" && accessMode === "full";
   const matchesCurrentPaidPlan = Boolean(selectedVersion && currentSubscription
     && selectedVersion.planCode === currentSubscription.plan.code
     && selectedVersion.billingInterval === currentSubscription.plan.billingInterval
     && selectedVersion.limits?.maxStudents === currentSubscription.plan.limits?.maxStudents);
-  const canCheckout = !activePaidSubscription || matchesCurrentPaidPlan;
+  const canCheckout = !upcomingChange;
   async function startCheckout() {
     setError("");
     if (!schoolId || !selectedVersion || price === null) {
@@ -325,14 +327,16 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
         <div><small>Estimated price</small><strong>{price === null ? (count > 1000 ? "Custom quotation required" : count < 1 ? "Add active students to your records first" : "Price unavailable") : `${formatMwk(price)} ${cycle === "annual" ? "per year" : "per term"}`}</strong></div>
       </div>
       {error && <p className="platform-billing-alert" role="alert">{error}</p>}
-      {activePaidSubscription && Number(currentSubscription?.plan.limits?.maxStudents ?? 0) > 0 && count > Number(currentSubscription?.plan.limits?.maxStudents) && <p className="platform-billing-alert" role="alert">Your school now has {count.toLocaleString("en-GB")} active students, above the {Number(currentSubscription?.plan.limits?.maxStudents).toLocaleString("en-GB")} students covered by your current bracket. Contact Tambala Technologies to arrange the correct bracket before renewal.</p>}
-      <p className="platform-billing-muted">{activePaidSubscription && Number(currentSubscription?.plan.limits?.maxStudents ?? 0) > 0 && count > Number(currentSubscription?.plan.limits?.maxStudents)
-        ? "Your current subscription does not cover your present student count. There is no automatic charge or plan change. Contact Tambala Technologies to arrange a higher bracket before renewal; your existing paid access remains in place through its current paid period."
+      {activePaidSubscription && Number(currentSubscription?.plan.limits?.maxStudents ?? 0) > 0 && count > Number(currentSubscription?.plan.limits?.maxStudents) && <p className="platform-billing-alert" role="alert">Your school now has {count.toLocaleString("en-GB")} active students, above the {Number(currentSubscription?.plan.limits?.maxStudents).toLocaleString("en-GB")} students covered by your current bracket. Choose the higher bracket above and pay to schedule it for your next renewal on {formatDate(currentSubscription?.currentPeriodEnd)}. Your current paid access remains unchanged until then.</p>}
+      <p className="platform-billing-muted">{upcomingChange
+        ? "A next-renewal payment is already scheduled. Your current plan remains active until the scheduled date; another plan change can be scheduled after that period begins."
         : activePaidSubscription && !matchesCurrentPaidPlan
-          ? "Changing a paid plan, billing cycle or student bracket before the current period ends needs a separate billing decision. You can renew the current bracket here or contact Tambala Technologies about a plan change."
-          : selectedVersion ? "The selected price is available for checkout." : "This plan and student bracket is not yet configured for online payment. Contact Tambala Technologies if you need help."} Payment is processed by PayChangu. EduManager activates the plan only after server-side payment verification.</p>
+          ? `This payment schedules ${PLAN_NAMES[plan]} for your next renewal on ${formatDate(currentSubscription?.currentPeriodEnd)}. Your current plan and access remain unchanged until then.`
+          : activePaidSubscription
+            ? `This payment renews your current ${PLAN_NAMES[plan]} plan from ${formatDate(currentSubscription?.currentPeriodEnd)}.`
+            : selectedVersion ? "The selected price is available for checkout. Your paid access will begin after server-side payment verification." : "This plan and student bracket is not yet configured for online payment. Contact Tambala Technologies if you need help."} Payment is processed by PayChangu. EduManager activates the paid period only after server-side payment verification.</p>
       <button className="workspace-primary" type="button" disabled={saving || !selectedVersion || !canCheckout || price === null || !Number.isInteger(count) || count < 1} onClick={() => void startCheckout()}>
-        {saving ? "Preparing secure checkout…" : `Continue to PayChangu · ${price === null ? "" : formatMwk(price)}`}
+        {saving ? "Preparing secure checkout…" : upcomingChange ? "Next renewal already scheduled" : activePaidSubscription && !matchesCurrentPaidPlan ? `Schedule next renewal · ${formatMwk(price ?? 0)}` : activePaidSubscription ? `Renew with PayChangu · ${formatMwk(price ?? 0)}` : `Continue to PayChangu · ${price === null ? "" : formatMwk(price)}`}
       </button>
     </div>
   </section>;
