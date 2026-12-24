@@ -25,9 +25,11 @@ type PlanVersion = {
   status: string; effectiveFrom?: string | null;
 };
 type Plan = { id: string; code: string; name: string; description: string | null; status: string; versions: PlanVersion[] };
+type UpcomingSubscriptionChange = { planCode: string; planName: string; amount: number; currency: string; billingInterval: string; studentLimit: number | null; periodStart: string; periodEnd: string };
 type PlatformSubscription = {
   id: string; status: string; periodStart: string | null; periodEnd: string | null;
   planName: string; planCode: string; currency: string; amount: number | null; billingInterval: string;
+  upcomingChange?: UpcomingSubscriptionChange | null;
 };
 type SchoolSummary = { schoolId: string; schoolName: string; schoolNumber: string | null; schoolStatus: string; subscription: PlatformSubscription | null };
 type SchoolInvoice = {
@@ -47,7 +49,7 @@ type SchoolSubscription = {
   plan: { code: string; name: string; currency: string; amount: number | null; billingInterval: string; entitlements: Record<string, unknown>; limits: Record<string, unknown> };
 };
 type SchoolTrial = { isTrial: boolean; grantedAt: string; expiresAt: string; daysRemaining: number; expired: boolean };
-type SchoolSubscriptionData = { subscription: SchoolSubscription | null; trial: SchoolTrial | null; invoices: SchoolInvoice[]; studentCount?: number; accessMode?: "full" | "grace" | "read_only"; graceUntil?: string | null };
+type SchoolSubscriptionData = { subscription: SchoolSubscription | null; trial: SchoolTrial | null; invoices: SchoolInvoice[]; studentCount?: number; accessMode?: "full" | "grace" | "read_only"; graceUntil?: string | null; upcomingChange?: UpcomingSubscriptionChange | null };
 type SchoolCheckoutPlan = { id: string; planCode: PlanCode; planName: string; version: number; currency: string; amount: number; billingInterval: string; limits: Record<string, unknown> };
 type Tab = "overview" | "plans" | "assign" | "invoices" | "schools" | "settings";
 type Run = (task: () => Promise<string | void>, fallbackError: string) => Promise<boolean>;
@@ -181,6 +183,7 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
   const trial = data?.trial ?? null;
   const accessMode = data?.accessMode ?? "full";
   const graceUntil = data?.graceUntil ?? subscription?.graceUntil ?? null;
+  const upcomingChange = data?.upcomingChange ?? null;
   const [paymentNotice, setPaymentNotice] = useState("");
   const [paymentError, setPaymentError] = useState("");
   const [checkingPayment, setCheckingPayment] = useState(false);
@@ -194,7 +197,7 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
     setCheckingPayment(true);
     void request<{ status?: string }>(`/api/v1/payments/paychangu/status/${encodeURIComponent(txRef)}`, accessToken)
       .then((result) => {
-        if (result.status === "confirmed") { setPaymentNotice("Payment confirmed. Your subscription has been updated."); onRefresh(); }
+        if (result.status === "confirmed") { setPaymentNotice("Payment confirmed. Your subscription period has been recorded; any next-renewal change will take effect on its scheduled start date."); onRefresh(); }
         else setPaymentNotice("Your payment is still processing. Refresh shortly to check the latest status.");
       })
       .catch(() => setPaymentError("We could not confirm the payment yet. It has not been marked as complete; please refresh shortly."))
@@ -234,8 +237,9 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
     {paymentError && <p className="platform-billing-alert" role="alert">{paymentError}</p>}
     {paymentNotice && <p className="platform-billing-notice" role="status">{paymentNotice}</p>}
     {checkingPayment && <p className="platform-billing-muted" role="status">Checking your PayChangu payment…</p>}
+    {upcomingChange && <p className="platform-billing-notice" role="status">Next renewal paid and scheduled: <strong>{upcomingChange.planName}</strong> · {formatAmount(upcomingChange.amount, upcomingChange.currency)} {intervalLabel(upcomingChange.billingInterval)} · starts {formatDate(upcomingChange.periodStart)}. Your current plan remains active until that date.</p>}
     <PlanCards />
-    <SchoolPlanSelector schoolId={schoolId} accessToken={accessToken} plans={plans} currentSubscription={subscription} studentCount={data?.studentCount ?? 0} onRefresh={onRefresh} />
+    <SchoolPlanSelector schoolId={schoolId} accessToken={accessToken} plans={plans} currentSubscription={subscription} studentCount={data?.studentCount ?? 0} accessMode={accessMode} upcomingChange={upcomingChange} onRefresh={onRefresh} />
     <section className="workspace-card platform-billing-card">
       <div className="workspace-card-heading">
         <div><span className="workspace-eyebrow">YOUR EDUMANAGER PLAN</span><h2>Subscription</h2><p>What your school pays Tambala Technologies to use EduManager. It is separate from the school fees parents pay your school.</p></div>
@@ -259,8 +263,8 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
   </div>;
 }
 
-function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription, studentCount, onRefresh }: {
-  schoolId: string; accessToken: string; plans: SchoolCheckoutPlan[]; currentSubscription: SchoolSubscription | null; studentCount: number; onRefresh: () => void;
+function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription, studentCount, accessMode, upcomingChange, onRefresh }: {
+  schoolId: string; accessToken: string; plans: SchoolCheckoutPlan[]; currentSubscription: SchoolSubscription | null; studentCount: number; accessMode: "full" | "grace" | "read_only"; upcomingChange: UpcomingSubscriptionChange | null; onRefresh: () => void;
 }) {
   const [plan, setPlan] = useState<PlanCode>("standard");
   const [cycle, setCycle] = useState<BillingCycle>("termly");
@@ -281,12 +285,12 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
   const price = cyclePrice(plan, maxStudents, cycle);
   const selectedVersion = plans.find((item) => item.planCode === plan && item.billingInterval === cycle
     && item.currency === CURRENCY && item.amount === price && item.limits?.maxStudents === maxStudents);
-  const activePaidSubscription = currentSubscription?.status === "active";
+  const activePaidSubscription = currentSubscription?.status === "active" && accessMode === "full";
   const matchesCurrentPaidPlan = Boolean(selectedVersion && currentSubscription
     && selectedVersion.planCode === currentSubscription.plan.code
     && selectedVersion.billingInterval === currentSubscription.plan.billingInterval
     && selectedVersion.limits?.maxStudents === currentSubscription.plan.limits?.maxStudents);
-  const canCheckout = !activePaidSubscription || matchesCurrentPaidPlan;
+  const canCheckout = !upcomingChange;
   async function startCheckout() {
     setError("");
     if (!schoolId || !selectedVersion || price === null) {
@@ -325,14 +329,16 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
         <div><small>Estimated price</small><strong>{price === null ? (count > 1000 ? "Custom quotation required" : count < 1 ? "Add active students to your records first" : "Price unavailable") : `${formatMwk(price)} ${cycle === "annual" ? "per year" : "per term"}`}</strong></div>
       </div>
       {error && <p className="platform-billing-alert" role="alert">{error}</p>}
-      {activePaidSubscription && Number(currentSubscription?.plan.limits?.maxStudents ?? 0) > 0 && count > Number(currentSubscription?.plan.limits?.maxStudents) && <p className="platform-billing-alert" role="alert">Your school now has {count.toLocaleString("en-GB")} active students, above the {Number(currentSubscription?.plan.limits?.maxStudents).toLocaleString("en-GB")} students covered by your current bracket. Contact Tambala Technologies to arrange the correct bracket before renewal.</p>}
-      <p className="platform-billing-muted">{activePaidSubscription && Number(currentSubscription?.plan.limits?.maxStudents ?? 0) > 0 && count > Number(currentSubscription?.plan.limits?.maxStudents)
-        ? "Your current subscription does not cover your present student count. There is no automatic charge or plan change. Contact Tambala Technologies to arrange a higher bracket before renewal; your existing paid access remains in place through its current paid period."
+      {activePaidSubscription && !upcomingChange && Number(currentSubscription?.plan.limits?.maxStudents ?? 0) > 0 && count > Number(currentSubscription?.plan.limits?.maxStudents) && <p className="platform-billing-alert" role="alert">Your school now has {count.toLocaleString("en-GB")} active students, above the {Number(currentSubscription?.plan.limits?.maxStudents).toLocaleString("en-GB")} students covered by your current bracket. Choose the higher bracket above and pay to schedule it for your next renewal on {formatDate(currentSubscription?.currentPeriodEnd)}. Your current paid access remains unchanged until then.</p>}
+      <p className="platform-billing-muted">{upcomingChange
+        ? "A next-renewal payment is already scheduled. Your current plan remains active until the scheduled date; another plan change can be scheduled after that period begins."
         : activePaidSubscription && !matchesCurrentPaidPlan
-          ? "Changing a paid plan, billing cycle or student bracket before the current period ends needs a separate billing decision. You can renew the current bracket here or contact Tambala Technologies about a plan change."
-          : selectedVersion ? "The selected price is available for checkout." : "This plan and student bracket is not yet configured for online payment. Contact Tambala Technologies if you need help."} Payment is processed by PayChangu. EduManager activates the plan only after server-side payment verification.</p>
+          ? `This payment is collected now and schedules ${PLAN_NAMES[plan]} to begin on ${formatDate(currentSubscription?.currentPeriodEnd)}. Your current plan and access remain unchanged until then.`
+          : activePaidSubscription
+            ? `This payment is collected now and renews your current ${PLAN_NAMES[plan]} plan from ${formatDate(currentSubscription?.currentPeriodEnd)}.`
+            : selectedVersion ? "The selected price is available for checkout. Your paid access will begin after server-side payment verification." : "This plan and student bracket is not yet configured for online payment. Contact Tambala Technologies if you need help."} Payment is processed by PayChangu. EduManager activates the paid period only after server-side payment verification.</p>
       <button className="workspace-primary" type="button" disabled={saving || !selectedVersion || !canCheckout || price === null || !Number.isInteger(count) || count < 1} onClick={() => void startCheckout()}>
-        {saving ? "Preparing secure checkout…" : `Continue to PayChangu · ${price === null ? "" : formatMwk(price)}`}
+        {saving ? "Preparing secure checkout…" : upcomingChange ? "Next renewal already scheduled" : !selectedVersion || price === null ? "Online checkout unavailable" : activePaidSubscription && !matchesCurrentPaidPlan ? `Schedule next renewal · ${formatMwk(price)}` : activePaidSubscription ? `Renew with PayChangu · ${formatMwk(price)}` : `Continue to PayChangu · ${formatMwk(price)}`}
       </button>
     </div>
   </section>;
@@ -445,12 +451,14 @@ function BillingSettingsTab({ accessToken }: { accessToken: string }) {
 
 function OverviewTab({ schools, setTab, setFocusSchool }: PlatformViewProps) {
   const active = schools.filter((school) => school.subscription?.status === "active").length;
-  const pending = pendingSubscriptions(schools, Date.now());
+  const pendingIds = new Set(pendingSubscriptions(schools, Date.now()).map((school) => school.schoolId));
+  schools.forEach((school) => { if (school.subscription?.upcomingChange) pendingIds.add(school.schoolId); });
+  const pending = pendingIds.size;
   const unassigned = schoolsWithoutSubscription(schools);
   return <>
     <section className="pb-tiles" aria-label="Subscription summary">
       <div><small>Active subscriptions</small><strong>{active}</strong><span>of {schools.length} schools</span></div>
-      <div><small>Pending subscriptions</small><strong>{pending.length}</strong><span>scheduled to start</span></div>
+      <div><small>Pending subscriptions</small><strong>{pending}</strong><span>scheduled to start or renew</span></div>
       <div><small>Schools without a plan</small><strong>{unassigned.length}</strong></div>
     </section>
     <section className="workspace-card platform-billing-card">
@@ -476,7 +484,7 @@ function SchoolsTab({ schools, plans, invoices, run, saving, accessToken, focusS
         return <li key={school.schoolId} className={open ? "is-open" : ""}>
           <button type="button" className="pb-school-row" aria-expanded={open} onClick={() => setFocusSchool(open ? "" : school.schoolId)}>
             <span className="pb-school-main"><strong>{school.schoolName}</strong><small>{school.schoolNumber || "No school number"} · {plainStatus(school.schoolStatus)}</small></span>
-            <span className="pb-school-plan">{sub ? <><strong>{sub.planName}</strong><small>{formatAmount(sub.amount, sub.currency)} {intervalLabel(sub.billingInterval)}</small></> : <small>No plan</small>}</span>
+            <span className="pb-school-plan">{sub ? <><strong>{sub.planName}</strong><small>{formatAmount(sub.amount, sub.currency)} {intervalLabel(sub.billingInterval)}</small>{sub.upcomingChange && <small>Next: {sub.upcomingChange.planName} · {formatDate(sub.upcomingChange.periodStart)}</small>}</> : <small>No plan</small>}</span>
             {sub ? <StatusPill status={sub.status} /> : <span className="platform-billing-status">Not set up</span>}
           </button>
           {open && <div className="pb-school-panel"><SchoolDetail school={school} invoices={invoices} run={run} saving={saving} accessToken={accessToken} setTab={setTab} /></div>}
@@ -492,6 +500,7 @@ function SchoolDetail({ school, invoices }: { school: SchoolSummary; invoices: P
     {sub ? <>
       <div className="pb-plan-head"><div><strong className="pb-plan-name">{sub.planName}</strong><span className="pb-muted">{formatAmount(sub.amount, sub.currency)} {intervalLabel(sub.billingInterval)}</span></div><StatusPill status={sub.status} /></div>
       <div className="platform-billing-facts"><div><small>Subscription period</small><strong>{formatDate(sub.periodStart)} – {formatDate(sub.periodEnd)}</strong></div></div>
+      {sub.upcomingChange && <p className="platform-billing-notice" role="status">Next renewal: <strong>{sub.upcomingChange.planName}</strong> · {formatAmount(sub.upcomingChange.amount, sub.upcomingChange.currency)} {intervalLabel(sub.upcomingChange.billingInterval)} · starts {formatDate(sub.upcomingChange.periodStart)}. The current plan remains active until then.</p>}
     </> : <p className="platform-billing-muted">No subscription record yet.</p>}
     {history.length > 0 && <div><h3>Historical invoices</h3><ul className="pb-history">{history.map((invoice) => <li key={invoice.id}><strong>{invoice.invoiceNumber}</strong> · {formatAmount(invoice.total, invoice.currency)} · {plainStatus(invoice.status)}</li>)}</ul></div>}
   </div>;
