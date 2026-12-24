@@ -14,12 +14,14 @@ test("creates a hosted MWK checkout and binds it to the generated transaction re
     fetcher: async (_url, init) => {
       requestBody = JSON.parse(String(init?.body));
       return new Response(JSON.stringify({ status: "success", data: {
-        tx_ref: "edu_test_20261224_0001", checkout_url: "https://checkout.paychangu.com/session/123",
+        event: "checkout.session:created",
+        checkout_url: "https://test-checkout.paychangu.com/session/123",
+        data: { tx_ref: "edu_test_20261224_0001", currency: "MWK", amount: 150000, mode: "sandbox", status: "pending" },
       } }), { status: 200 });
     },
   });
   assert.equal(result.txRef, "edu_test_20261224_0001");
-  assert.equal(result.checkoutUrl, "https://checkout.paychangu.com/session/123");
+  assert.equal(result.checkoutUrl, "https://test-checkout.paychangu.com/session/123");
   assert.equal(requestBody?.amount, "150000");
   assert.equal(requestBody?.currency, "MWK");
 });
