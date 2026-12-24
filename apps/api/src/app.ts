@@ -909,7 +909,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       if (intent.status === "confirmed") return reply.code(200).send({ received: true, status: "confirmed" });
       const verified = await verifyPayChanguPayment({
         secretKey: config.paychanguSecretKey, txRef,
-        expectedAmount: Number(intent.amount), expectedCurrency: "MWK",
+        expectedAmount: Number(intent.amount), expectedCurrency: "MWK", expectedMode: config.paychanguMode ?? "test",
       });
       await protectedDependencies.confirmPayChanguPayment({
         txRef, providerReference: verified.providerReference,
