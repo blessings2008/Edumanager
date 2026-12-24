@@ -83,7 +83,7 @@ export async function createPayChanguCheckout(input: PayChanguCheckoutInput): Pr
 }
 
 export async function verifyPayChanguPayment(input: {
-  secretKey: string; txRef: string; expectedAmount: number; expectedCurrency: "MWK"; fetcher?: typeof fetch;
+  secretKey: string; txRef: string; expectedAmount: number; expectedCurrency: "MWK"; expectedMode?: "test" | "live"; fetcher?: typeof fetch;
 }): Promise<PayChanguVerifiedPayment> {
   if (!input.secretKey) throw new Error("PayChangu secret key is not configured.");
   if (!/^[A-Za-z0-9_-]{12,100}$/.test(input.txRef)) throw new Error("Transaction reference is invalid.");
@@ -97,7 +97,9 @@ export async function verifyPayChanguPayment(input: {
     || data.tx_ref !== input.txRef || data.status !== "success" || data.currency !== input.expectedCurrency
     || typeof data.amount !== "number" && typeof data.amount !== "string"
     || !Number.isFinite(Number(data.amount)) || Number(data.amount) < input.expectedAmount
-    || typeof data.reference !== "string" || !data.reference.trim()) {
+    || typeof data.reference !== "string" || !data.reference.trim()
+    || input.expectedMode === "test" && !["test", "sandbox"].includes(String(data.mode ?? "").toLowerCase())
+    || input.expectedMode === "live" && String(data.mode ?? "").toLowerCase() !== "live") {
     throw new Error("PayChangu payment has not been verified against the expected reference, amount and currency.");
   }
   return {
