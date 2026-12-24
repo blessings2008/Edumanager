@@ -262,7 +262,6 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
   const activePaidSubscription = currentSubscription?.status === "active";
   const matchesCurrentPaidPlan = Boolean(selectedVersion && currentSubscription
     && selectedVersion.planCode === currentSubscription.plan.code
-    && selectedVersion.amount === currentSubscription.plan.amount
     && selectedVersion.billingInterval === currentSubscription.plan.billingInterval
     && selectedVersion.limits?.maxStudents === currentSubscription.plan.limits?.maxStudents);
   const canCheckout = !activePaidSubscription || matchesCurrentPaidPlan;
