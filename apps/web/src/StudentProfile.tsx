@@ -15,7 +15,7 @@ export default function StudentProfile({studentId,schoolId,classes,years,canEdit
  const [student,setStudent]=useState<Row|null>(null),[guardians,setGuardians]=useState<Row[]>([]),[enrolments,setEnrolments]=useState<Row[]>([]);
  const [loading,setLoading]=useState(true),[error,setError]=useState(""),[editing,setEditing]=useState(false),[saving,setSaving]=useState(false),[notice,setNotice]=useState("");
  const loadSequence=useRef(0);
- const [selectedClassId,setSelectedClassId]=useState(""),[selectedYearId,setSelectedYearId]=useState(""),[classStartDate,setClassStartDate]=useState(new Date().toISOString().slice(0,10)),[classSaving,setClassSaving]=useState(false),[classError,setClassError]=useState("");
+ const [selectedClassId,setSelectedClassId]=useState(""),[selectedYearId,setSelectedYearId]=useState(""),[classStartDate,setClassStartDate]=useState(localDate()),[classSaving,setClassSaving]=useState(false),[classError,setClassError]=useState("");
  const [issuingGuardianId,setIssuingGuardianId]=useState(""),[parentCode,setParentCode]=useState(""),[parentCodeError,setParentCodeError]=useState(""),[codeCopied,setCodeCopied]=useState(false);
  async function load(){
   const requestId=++loadSequence.current;
@@ -34,7 +34,7 @@ export default function StudentProfile({studentId,schoolId,classes,years,canEdit
   setStudent(s.data as Row);setGuardians((g.data??[]).map(link=>({...link,...(gr.data??[]).find(person=>person.id===link.guardian_id)})) as Row[]);setEnrolments((e.data??[]) as Row[]);
   const active=(e.data??[]).find(row=>row.status==="active");const activeYear=years.find(y=>y.status==="active");const yearId=active?.academic_year_id&&years.some(y=>y.id===active.academic_year_id&&y.status==="active")?String(active.academic_year_id):String(activeYear?.id??"");setSelectedYearId(yearId);setSelectedClassId(active?.academic_year_id===yearId?String(active?.class_id??""):"");const today=localDate();setClassStartDate(active?.start_date&&String(active.start_date)>today?String(active.start_date):today);setLoading(false);
  }
- useEffect(()=>{void load().catch(()=>{if(loadSequence.current>0){setError("We couldn’t load this student’s profile.");setLoading(false);}});return()=>{loadSequence.current+=1;};},[studentId,schoolId]);
+ useEffect(()=>{const requestId=loadSequence.current+1;void load().catch(()=>{if(loadSequence.current===requestId){setError("We couldn’t load this student’s profile.");setLoading(false);}});return()=>{loadSequence.current+=1;};},[studentId,schoolId]);
  const value=(key:string)=>typeof student?.[key]==="string"&&student[key]?String(student[key]):"Not provided";
  const activeEnrolment=useMemo(()=>enrolments.find(row=>row.status==="active"),[enrolments]);
  const availableClasses=classes.filter(item=>item.status!=="inactive"&&item.status!=="archived"&&item.academic_year_id===selectedYearId);
