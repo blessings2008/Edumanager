@@ -247,6 +247,23 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
           entitlement: entitlementKey,
         });
       }
+      const accessMode = result.accessMode;
+      if (accessMode !== undefined && accessMode !== "full" && accessMode !== "grace" && accessMode !== "read_only") {
+        throw new Error("Invalid subscription access mode");
+      }
+      if (accessMode === "read_only") {
+        reply.header("X-EduManager-Access-Mode", "read_only");
+        if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
+          return reply.code(403).send({
+            error: "Forbidden",
+            message: "This school's subscription has expired. Records are available in read-only mode; renew the subscription to make changes.",
+            code: "SUBSCRIPTION_READ_ONLY",
+            entitlement: entitlementKey,
+          });
+        }
+      } else if (accessMode === "grace") {
+        reply.header("X-EduManager-Access-Mode", "grace");
+      }
     } catch (error) {
       request.log.error({ err: error, schoolId: context.schoolId, entitlementKey }, "School subscription entitlement check failed");
       return reply.code(503).send({ error: "Service Unavailable", message: "Subscription access could not be verified." });
@@ -1610,7 +1627,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
 
 
   app.get("/api/v1/schools/:schoolId/finance/payments", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     reply.header("Cache-Control", "no-store");
@@ -1633,7 +1650,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.get("/api/v1/schools/:schoolId/finance/payments/:paymentId/receipt", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     reply.header("Cache-Control", "no-store");
