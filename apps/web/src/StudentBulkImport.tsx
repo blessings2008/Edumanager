@@ -90,7 +90,7 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
   const [result, setResult] = useState<{ imported: number; failed: number; skipped: number } | null>(null);
 
   const validCount = useMemo(() => rows.filter(row => !row.errors.length && !row.imported).length, [rows]);
-  const invalidCount = rows.length - validCount;
+  const invalidCount = rows.filter(row => row.errors.length > 0).length;
 
   async function chooseFile(file?: File) {
     setError(""); setResult(null); setRows([]); setFileName("");
@@ -114,6 +114,12 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
         if (!values.first_name) errors.push("First name is required");
         if (!values.last_name) errors.push("Last name is required");
         if (!isCalendarDate(values.admission_date)) errors.push("Admission date must be a valid YYYY-MM-DD date");
+        if (values.sex) {
+          const sexValues = ["Female", "Male", "Prefer not to say"];
+          const normalizedSex = sexValues.find(option => option.toLowerCase() === values.sex.toLowerCase());
+          if (normalizedSex) values.sex = normalizedSex;
+          else errors.push("Sex must be Female, Male, or Prefer not to say");
+        }
         if (values.date_of_birth && !isCalendarDate(values.date_of_birth)) errors.push("Date of birth must be a valid YYYY-MM-DD date");
         if (isCalendarDate(values.date_of_birth) && isCalendarDate(values.admission_date) && values.date_of_birth > values.admission_date) errors.push("Date of birth cannot be after admission date");
         for (const key of ["student_email", "guardian_1_email", "guardian_2_email"]) {
@@ -143,7 +149,7 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
   }
 
   async function importRows() {
-    if (!supabase || busy || !rows.length || invalidCount) return;
+    if (!supabase || busy || !rows.length || !validCount) return;
     setBusy(true); setError(""); setResult(null);
     const pending = rows.filter(row => !row.errors.length && !row.imported);
     setProgress({ done: 0, total: pending.length });
