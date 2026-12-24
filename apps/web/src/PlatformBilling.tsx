@@ -252,7 +252,6 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
 }) {
   const [plan, setPlan] = useState<PlanCode>("standard");
   const [cycle, setCycle] = useState<BillingCycle>("termly");
-  const [students, setStudents] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   useEffect(() => {
