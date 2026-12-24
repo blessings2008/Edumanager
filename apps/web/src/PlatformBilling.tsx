@@ -185,6 +185,7 @@ function SchoolSubscriptionView({ data, error, onRefresh }: { data: SchoolSubscr
   };
   return <div className="platform-billing-stack">
     {error && <p className="platform-billing-alert" role="alert">{error}</p>}
+    <SchoolPlanSelector />
     <section className="workspace-card platform-billing-card">
       <div className="workspace-card-heading">
         <div><span className="workspace-eyebrow">YOUR EDUMANAGER PLAN</span><h2>Subscription</h2><p>What your school pays Tambala Technologies to use EduManager. It is separate from the school fees parents pay your school.</p></div>
@@ -207,6 +208,35 @@ function SchoolSubscriptionView({ data, error, onRefresh }: { data: SchoolSubscr
       </> : <div className="platform-billing-empty"><ShieldCheck size={24} /><strong>No plan assigned yet</strong><p>Your school does not have an EduManager subscription record yet. Contact Tambala Technologies to get set up.</p></div>}
     </section>
   </div>;
+}
+
+/* A selection and estimate only. Activation requires a server-authorized checkout. */
+function SchoolPlanSelector() {
+  const [plan, setPlan] = useState<PlanCode>("standard");
+  const [cycle, setCycle] = useState<BillingCycle>("termly");
+  const [students, setStudents] = useState("");
+  const count = Number(students);
+  const price = cyclePrice(plan, count, cycle);
+  return <section className="workspace-card platform-billing-card">
+    <div className="workspace-card-heading"><div><span className="workspace-eyebrow">PLAN OPTIONS</span><h2>Choose a subscription</h2><p>Compare plans and estimate the price for your school's student population.</p></div></div>
+    <div className="pb-form">
+      <div className="pb-form-grid pb-two">
+        <Field label="Number of students"><input type="number" min={1} step={1} inputMode="numeric" value={students} onChange={(event) => setStudents(event.target.value)} /></Field>
+        <Field label="Billing cycle"><select value={cycle} onChange={(event) => setCycle(event.target.value as BillingCycle)}><option value="termly">Per term</option><option value="annual">Annual (10% discount)</option></select></Field>
+      </div>
+      <fieldset className="pb-addons"><legend>Select a plan</legend>
+        {PLAN_CODES.map((code) => <label className="pb-check" key={code}>
+          <input type="radio" name="school-plan" value={code} checked={plan === code} onChange={() => setPlan(code)} />
+          <span><strong>{PLAN_NAMES[code]}</strong> — {allPlanFeatures(code).join(", ")}</span>
+        </label>)}
+      </fieldset>
+      <div className="platform-billing-facts" aria-live="polite">
+        <div><small>Selected plan</small><strong>{PLAN_NAMES[plan]}</strong></div>
+        <div><small>Estimated price</small><strong>{price === null ? (count > 1000 ? "Custom quotation required" : "Enter student count") : `${formatMwk(price)} ${cycle === "annual" ? "per year" : "per term"}`}</strong></div>
+      </div>
+      <p className="platform-billing-muted">This is an estimate, not a payment or activation. Checkout is not yet available. Your current subscription is unchanged.</p>
+    </div>
+  </section>;
 }
 
 /* ───────────────────────────── Founder: Platform billing ───────────────────────────── */
