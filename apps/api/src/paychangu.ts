@@ -83,7 +83,7 @@ export async function createPayChanguCheckout(input: PayChanguCheckoutInput): Pr
     throw new Error("PayChangu could not create a checkout session.");
   }
   const checkoutUrl = new URL(checkoutUrlValue);
-  if (checkoutUrl.protocol !== "https:" || !/(^|\\.)paychangu\\.com$/i.test(checkoutUrl.hostname)) {
+  if (checkoutUrl.protocol !== "https:" || !/(^|\.)paychangu\.com$/i.test(checkoutUrl.hostname)) {
     throw new Error("PayChangu returned an invalid checkout URL.");
   }
   return { checkoutUrl: checkoutUrl.toString(), txRef: input.txRef };
