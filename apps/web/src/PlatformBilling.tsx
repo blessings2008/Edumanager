@@ -371,7 +371,6 @@ function PlatformView(props: PlatformViewProps) {
 function BillingSettingsTab({ accessToken }: { accessToken: string }) {
   const [monthly, setMonthly] = useState(1);
   const [termly, setTermly] = useState(4);
-  const [annual, setAnnual] = useState(12);
   const [reason, setReason] = useState("");
   const [loadingSettings, setLoadingSettings] = useState(true);
   const [savingSettings, setSavingSettings] = useState(false);
@@ -385,7 +384,6 @@ function BillingSettingsTab({ accessToken }: { accessToken: string }) {
       if (!active) return;
       setMonthly(value.monthlyDurationMonths);
       setTermly(value.termlyDurationMonths);
-      setAnnual(value.annualDurationMonths);
     }).catch((error) => {
       if (active) setSettingsError(error instanceof Error ? error.message : "Unable to load billing settings.");
     }).finally(() => { if (active) setLoadingSettings(false); });
@@ -416,7 +414,7 @@ function BillingSettingsTab({ accessToken }: { accessToken: string }) {
       <div className="pb-form-grid pb-two">
         <Field label="Monthly duration (months)"><input type="number" min={1} max={12} step={1} value={monthly} onChange={(event) => setMonthly(Number(event.target.value))} /></Field>
         <Field label="Termly duration (months)"><input type="number" min={1} max={12} step={1} value={termly} onChange={(event) => setTermly(Number(event.target.value))} /></Field>
-        <Field label="Annual duration (months)"><input type="number" min={1} max={36} step={1} value={annual} onChange={(event) => setAnnual(Number(event.target.value))} /></Field>
+        <Field label="Annual duration (months)"><input type="number" value={termly * 3} readOnly aria-readonly="true" /></Field>
       </div>
       <Field label="Reason for change"><input value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} placeholder="e.g. Align termly billing with the approved school calendar" /></Field>
       <p className="platform-billing-muted">Default values: 1 month, 4 months and 12 months. Durations are measured in calendar months, not fixed 30-day blocks.</p>
