@@ -15,11 +15,11 @@ const initialMigration = await readFile(
   "utf8",
 );
 const alignmentMigration = await readFile(
-  new URL("../../../supabase/migrations/20261112153700_align_identity_schema_contracts.sql", import.meta.url),
+  new URL("../../../supabase/migrations/20261202220653_align_identity_schema_contracts.sql", import.meta.url),
   "utf8",
 );
 const authMappingMigration = await readFile(
-  new URL("../../../supabase/migrations/20261203090000_supabase_auth_identity_mapping.sql", import.meta.url),
+  new URL("../../../supabase/migrations/20261202220659_supabase_auth_identity_mapping.sql", import.meta.url),
   "utf8",
 );
 

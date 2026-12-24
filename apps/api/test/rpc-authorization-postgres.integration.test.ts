@@ -277,7 +277,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
     runPsql(SUPABASE_STANDINS);
     // All production migrations, in order, in one psql session. The founder identity a provisioning
     // migration points at is seeded just before it (production already has it).
-    const founderIndex = migrationFiles.findIndex((name) => name.startsWith("20261213170000_"));
+    const founderIndex = migrationFiles.findIndex((name) => name.startsWith("20261213163657_"));
     assert.ok(founderIndex > 0, "expected the founder provisioning migration to be present");
     const before = migrationFiles.slice(0, founderIndex).map((name) => migrationsDir + name);
     const after = migrationFiles.slice(founderIndex).map((name) => migrationsDir + name);
