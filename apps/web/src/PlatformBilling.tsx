@@ -25,9 +25,11 @@ type PlanVersion = {
   status: string; effectiveFrom?: string | null;
 };
 type Plan = { id: string; code: string; name: string; description: string | null; status: string; versions: PlanVersion[] };
+type UpcomingSubscriptionChange = { planCode: string; planName: string; amount: number; currency: string; billingInterval: string; studentLimit: number | null; periodStart: string; periodEnd: string };
 type PlatformSubscription = {
   id: string; status: string; periodStart: string | null; periodEnd: string | null;
   planName: string; planCode: string; currency: string; amount: number | null; billingInterval: string;
+  upcomingChange?: UpcomingSubscriptionChange | null;
 };
 type SchoolSummary = { schoolId: string; schoolName: string; schoolNumber: string | null; schoolStatus: string; subscription: PlatformSubscription | null };
 type SchoolInvoice = {
@@ -47,7 +49,7 @@ type SchoolSubscription = {
   plan: { code: string; name: string; currency: string; amount: number | null; billingInterval: string; entitlements: Record<string, unknown>; limits: Record<string, unknown> };
 };
 type SchoolTrial = { isTrial: boolean; grantedAt: string; expiresAt: string; daysRemaining: number; expired: boolean };
-type UpcomingSubscriptionChange = { planCode: string; planName: string; amount: number; currency: string; billingInterval: string; studentLimit: number | null; periodStart: string; periodEnd: string };\ntype SchoolSubscriptionData = { subscription: SchoolSubscription | null; trial: SchoolTrial | null; invoices: SchoolInvoice[]; studentCount?: number; accessMode?: "full" | "grace" | "read_only"; graceUntil?: string | null; upcomingChange?: UpcomingSubscriptionChange | null };
+type SchoolSubscriptionData = { subscription: SchoolSubscription | null; trial: SchoolTrial | null; invoices: SchoolInvoice[]; studentCount?: number; accessMode?: "full" | "grace" | "read_only"; graceUntil?: string | null; upcomingChange?: UpcomingSubscriptionChange | null };
 type SchoolCheckoutPlan = { id: string; planCode: PlanCode; planName: string; version: number; currency: string; amount: number; billingInterval: string; limits: Record<string, unknown> };
 type Tab = "overview" | "plans" | "assign" | "invoices" | "schools" | "settings";
 type Run = (task: () => Promise<string | void>, fallbackError: string) => Promise<boolean>;
@@ -449,12 +451,14 @@ function BillingSettingsTab({ accessToken }: { accessToken: string }) {
 
 function OverviewTab({ schools, setTab, setFocusSchool }: PlatformViewProps) {
   const active = schools.filter((school) => school.subscription?.status === "active").length;
-  const pending = pendingSubscriptions(schools, Date.now());
+  const pendingIds = new Set(pendingSubscriptions(schools, Date.now()).map((school) => school.schoolId));
+  schools.forEach((school) => { if (school.subscription?.upcomingChange) pendingIds.add(school.schoolId); });
+  const pending = pendingIds.size;
   const unassigned = schoolsWithoutSubscription(schools);
   return <>
     <section className="pb-tiles" aria-label="Subscription summary">
       <div><small>Active subscriptions</small><strong>{active}</strong><span>of {schools.length} schools</span></div>
-      <div><small>Pending subscriptions</small><strong>{pending.length}</strong><span>scheduled to start</span></div>
+      <div><small>Pending subscriptions</small><strong>{pending}</strong><span>scheduled to start or renew</span></div>
       <div><small>Schools without a plan</small><strong>{unassigned.length}</strong></div>
     </section>
     <section className="workspace-card platform-billing-card">
@@ -480,7 +484,7 @@ function SchoolsTab({ schools, plans, invoices, run, saving, accessToken, focusS
         return <li key={school.schoolId} className={open ? "is-open" : ""}>
           <button type="button" className="pb-school-row" aria-expanded={open} onClick={() => setFocusSchool(open ? "" : school.schoolId)}>
             <span className="pb-school-main"><strong>{school.schoolName}</strong><small>{school.schoolNumber || "No school number"} · {plainStatus(school.schoolStatus)}</small></span>
-            <span className="pb-school-plan">{sub ? <><strong>{sub.planName}</strong><small>{formatAmount(sub.amount, sub.currency)} {intervalLabel(sub.billingInterval)}</small></> : <small>No plan</small>}</span>
+            <span className="pb-school-plan">{sub ? <><strong>{sub.planName}</strong><small>{formatAmount(sub.amount, sub.currency)} {intervalLabel(sub.billingInterval)}</small>{sub.upcomingChange && <small>Next: {sub.upcomingChange.planName} · {formatDate(sub.upcomingChange.periodStart)}</small>}</> : <small>No plan</small>}</span>
             {sub ? <StatusPill status={sub.status} /> : <span className="platform-billing-status">Not set up</span>}
           </button>
           {open && <div className="pb-school-panel"><SchoolDetail school={school} invoices={invoices} run={run} saving={saving} accessToken={accessToken} setTab={setTab} /></div>}
@@ -496,6 +500,7 @@ function SchoolDetail({ school, invoices }: { school: SchoolSummary; invoices: P
     {sub ? <>
       <div className="pb-plan-head"><div><strong className="pb-plan-name">{sub.planName}</strong><span className="pb-muted">{formatAmount(sub.amount, sub.currency)} {intervalLabel(sub.billingInterval)}</span></div><StatusPill status={sub.status} /></div>
       <div className="platform-billing-facts"><div><small>Subscription period</small><strong>{formatDate(sub.periodStart)} – {formatDate(sub.periodEnd)}</strong></div></div>
+      {sub.upcomingChange && <p className="platform-billing-notice" role="status">Next renewal: <strong>{sub.upcomingChange.planName}</strong> · {formatAmount(sub.upcomingChange.amount, sub.upcomingChange.currency)} {intervalLabel(sub.upcomingChange.billingInterval)} · starts {formatDate(sub.upcomingChange.periodStart)}. The current plan remains active until then.</p>}
     </> : <p className="platform-billing-muted">No subscription record yet.</p>}
     {history.length > 0 && <div><h3>Historical invoices</h3><ul className="pb-history">{history.map((invoice) => <li key={invoice.id}><strong>{invoice.invoiceNumber}</strong> · {formatAmount(invoice.total, invoice.currency)} · {plainStatus(invoice.status)}</li>)}</ul></div>}
   </div>;
