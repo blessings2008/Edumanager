@@ -36,7 +36,7 @@ export type OverviewDashboardProps = {
   enrolments: Enrolment[];
   /** Labels of the pages this member can open (the workspace's own navigation gating). */
   availablePages: string[];
-  onNavigate: (page: string) => void;
+  onNavigate: (page: string, target?: "leave") => void;
   onOpenStudent: (studentId: string) => void;
   onRegisterStudent: () => void;
 };
@@ -220,7 +220,7 @@ export default function OverviewDashboard(props: OverviewDashboardProps) {
           <div className="workspace-card-heading"><div><h2 id="ov-attention-title">Needs attention</h2><p>Open items you can act on</p></div></div>
           {attentionLoading && attentionItems.length === 0 && attentionFailed.length === 0 ? <Skeleton rows={2} /> : null}
           {attentionItems.length > 0 && <ul className="ov-attention-list">{attentionItems.map((item) => <li key={item.key}>
-            <button type="button" className={`ov-attention ov-${item.tone}`} onClick={() => onNavigate(item.page)} disabled={!can(item.page)}>
+            <button type="button" className={`ov-attention ov-${item.tone}`} onClick={() => onNavigate(item.page, item.key === "leave" ? "leave" : undefined)} disabled={!can(item.page)}>
               <span className="ov-attention-icon"><AlertTriangle size={17} aria-hidden="true" /></span>
               <span className="ov-attention-text"><strong>{item.label}</strong><small>{item.detail}</small></span>
               <ArrowRight size={16} aria-hidden="true" />
