@@ -34,6 +34,7 @@ export type PayChanguCheckoutIntentCreator = (input: { schoolId: string; planVer
 export type PayChanguCheckoutAttacher = (input: { txRef: string; checkoutUrl: string }) => Promise<unknown>;
 export type PayChanguCheckoutIntentReader = (input: { txRef: string }) => Promise<unknown>;
 export type PayChanguPaymentConfirmer = (input: { txRef: string; providerReference: string; amount: number; currency: string; mode: string }) => Promise<unknown>;
+export type SchoolPayChanguCheckoutOptionsReader = () => Promise<unknown>;
 export type PlatformSubscriptionPlansReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
 export type PlatformSchoolSubscriptionsReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
 export type PlatformSubscriptionPlanCreator = (input: {
@@ -96,6 +97,7 @@ export interface ApiDependencies {
   createFinanceAdjustment?: FinanceAdjustmentCreator;
   reviewFinanceAdjustment?: FinanceAdjustmentReviewer;
   readSchoolPlatformSubscription?: SchoolPlatformSubscriptionReader;
+  readSchoolPayChanguCheckoutOptions?: SchoolPayChanguCheckoutOptionsReader;
   createPayChanguCheckoutIntent?: PayChanguCheckoutIntentCreator;
   attachPayChanguCheckout?: PayChanguCheckoutAttacher;
   readPayChanguCheckoutIntent?: PayChanguCheckoutIntentReader;
@@ -723,6 +725,28 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
   });
 
+
+
+  app.get("/api/v1/schools/:schoolId/subscription/paychangu/options", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext;
+    const { schoolId } = request.params as { schoolId?: string };
+    if (!context || !schoolId || schoolId !== context.schoolId) {
+      return reply.code(403).send({ error: "Forbidden", message: "A matching authenticated school context is required." });
+    }
+    if (context.role !== "school_owner" && context.role !== "school_admin") {
+      return reply.code(403).send({ error: "Forbidden", message: "Only school owners and administrators can view subscription plans." });
+    }
+    const reader = protectedDependencies.readSchoolPayChanguCheckoutOptions;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Subscription plan options are not configured." });
+    try { return { data: await reader() }; }
+    catch (error) {
+      request.log.error({ err: error }, "School subscription plan options lookup failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Subscription plan options are temporarily unavailable." });
+    }
+  });
 
   app.post("/api/v1/schools/:schoolId/subscription/paychangu/checkout", {
     preHandler: [requireAuthentication, requireTenantContext],
