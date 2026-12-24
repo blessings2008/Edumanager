@@ -443,6 +443,56 @@ test("PayChangu checkout fails closed until real provider and database configura
   } finally { await app.close(); }
 });
 
+test("PayChangu status resolves and authorizes the school from the stored checkout intent", async () => {
+  const resolved: unknown[] = [];
+  const txRef = "edu_test_status_reference_001";
+  const app = buildApp({ ...config, paychanguSecretKey: "paychangu_test_secret" }, false, tenantDependencies("school_owner", {
+    readPayChanguCheckoutIntent: async (input) => {
+      assert.equal(input.txRef, txRef);
+      return { schoolId, status: "confirmed" };
+    },
+    resolveTenantContext: async (input) => {
+      resolved.push(input);
+      return { userId: input.authenticatedUserId, schoolId: input.requestedSchoolId, membershipId, role: "school_owner" };
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/payments/paychangu/status/${txRef}`,
+      headers: { authorization: "Bearer valid.subscription.access.token" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().data, { status: "confirmed", txRef });
+    assert.deepEqual(resolved, [{
+      authenticatedUserId: userId,
+      requestedSchoolId: schoolId,
+      accessToken: "valid.subscription.access.token",
+    }]);
+  } finally {
+    await app.close();
+  }
+});
+
+test("PayChangu status denies a school member who is not an owner or administrator", async () => {
+  let confirmationCalled = false;
+  const app = buildApp({ ...config, paychanguSecretKey: "paychangu_test_secret" }, false, tenantDependencies("teacher", {
+    readPayChanguCheckoutIntent: async () => ({ schoolId, status: "confirmed" }),
+    confirmPayChanguPayment: async () => { confirmationCalled = true; return { status: "confirmed" }; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/payments/paychangu/status/edu_test_status_reference_002",
+      headers: { authorization: "Bearer valid.subscription.access.token" },
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(confirmationCalled, false);
+  } finally {
+    await app.close();
+  }
+});
+
 test("PayChangu webhook rejects unsigned or incorrectly signed requests", async () => {
   const app = buildApp({
     ...config,

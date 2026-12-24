@@ -810,26 +810,42 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.get("/api/v1/payments/paychangu/status/:txRef", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    // This route has a transaction reference, not a schoolId path parameter.
+    // Resolve the transaction first, then authorize against its persisted school.
+    preHandler: [requireAuthentication],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
-    const context = request.tenantContext;
     const principal = request.authenticatedPrincipal;
     const { txRef } = request.params as { txRef?: string };
-    if (!context || !principal?.authUserId || !txRef || !/^[A-Za-z0-9_-]{12,100}$/.test(txRef)) {
+    if (!principal?.authUserId || !principal.userId || !txRef || !/^[A-Za-z0-9_-]{12,100}$/.test(txRef)) {
       return reply.code(400).send({ error: "Bad Request", message: "A valid transaction reference is required." });
-    }
-    if (context.role !== "school_owner" && context.role !== "school_admin") {
-      return reply.code(403).send({ error: "Forbidden", message: "Only school owners and administrators can check subscription payments." });
     }
     if (!config.paychanguSecretKey || !protectedDependencies.readPayChanguCheckoutIntent || !protectedDependencies.confirmPayChanguPayment) {
       return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu payment verification is not configured." });
     }
     try {
       const intent = await protectedDependencies.readPayChanguCheckoutIntent({ txRef });
-      if (!isRecord(intent) || intent.schoolId !== context.schoolId) {
-        return reply.code(404).send({ error: "Not Found", message: "The payment reference was not found for this school." });
+      if (!isRecord(intent) || typeof intent.schoolId !== "string" || !intent.schoolId) {
+        return reply.code(404).send({ error: "Not Found", message: "The payment reference was not found." });
       }
+
+      const resolver = protectedDependencies.resolveTenantContext;
+      if (!resolver) {
+        return reply.code(503).send({ error: "Service Unavailable", message: "School access is not configured." });
+      }
+      const resolverResult = await resolver({
+        authenticatedUserId: principal.userId,
+        requestedSchoolId: intent.schoolId,
+        ...(principal.accessToken ? { accessToken: principal.accessToken } : {}),
+      });
+      const context = parseTenantRequestContext(resolverResult, principal.userId, intent.schoolId);
+      if (!context || context.schoolId !== intent.schoolId) {
+        return reply.code(404).send({ error: "Not Found", message: "The payment reference was not found." });
+      }
+      if (context.role !== "school_owner" && context.role !== "school_admin") {
+        return reply.code(403).send({ error: "Forbidden", message: "Only school owners and administrators can check subscription payments." });
+      }
+
       if (intent.status === "confirmed") return { data: { status: "confirmed", txRef } };
       const verified = await verifyPayChanguPayment({
         secretKey: config.paychanguSecretKey, txRef,
