@@ -50,7 +50,7 @@ test("valid rows can be imported while invalid rows are corrected, without dupli
 test("student import accepts native XLSX and CSV workbooks", () => {
   assert.match(importer, /readSheet\(file, \{ worker: false \}\)/);
   assert.match(importer, /readSpreadsheet\(file\)/);
-  assert.match(importer, /\\\\\.xlsx/);
+  assert.ok(importer.includes('endsWith(".xlsx")'));
   assert.match(importer, /accept="\.csv,\.xlsx/);
   assert.match(importer, /cell\.getUTCFullYear\(\)/);
 });
