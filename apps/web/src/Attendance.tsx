@@ -107,6 +107,8 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
   const [revision, setRevision] = useState(0);
   const requestSequence = useRef(0);
   const reportRequestSequence = useRef(0);
+  const alertRequestSequence = useRef(0);
+  const staffRequestSequence = useRef(0);
 
   useEffect(() => {
     if (!activeClasses.length) { setClassId(""); return; }
@@ -140,9 +142,17 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       setLoading(false);
       return;
     }
-    const { data, error: rpcError } = await supabase.rpc("get_student_attendance_register", {
-      p_school_id: schoolId, p_class_id: classId, p_attendance_date: attendanceDate,
-    });
+    let data: unknown = null;
+    let rpcError: { message: string } | null = null;
+    try {
+      const response = await supabase.rpc("get_student_attendance_register", {
+        p_school_id: schoolId, p_class_id: classId, p_attendance_date: attendanceDate,
+      });
+      data = response.data;
+      rpcError = response.error;
+    } catch (cause) {
+      rpcError = { message: cause instanceof Error ? cause.message : "Attendance register request failed." };
+    }
     if (requestId !== requestSequence.current || activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
     if (rpcError) {
       const networkFailure = !navigator.onLine || /failed to fetch|network|timeout|load failed/i.test(rpcError.message);
@@ -197,10 +207,18 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
     if (!supabase || !schoolId || !classId || !fromDate || !toDate) { setReportRows([]); setReportLoading(false); return; }
     if (fromDate > toDate) { setReportRows([]); setReportError("The start date must be before the end date."); setReportLoading(false); return; }
     setReportLoading(true); setReportError("");
-    const { data, error: rpcError } = await supabase.rpc("get_student_attendance_report", {
-      p_school_id: schoolId, p_class_id: classId, p_from_date: fromDate, p_to_date: toDate,
-    });
-    if (requestId !== reportRequestSequence.current) return;
+    let data: unknown = null;
+    let rpcError: { message: string } | null = null;
+    try {
+      const response = await supabase.rpc("get_student_attendance_report", {
+        p_school_id: schoolId, p_class_id: classId, p_from_date: fromDate, p_to_date: toDate,
+      });
+      data = response.data;
+      rpcError = response.error;
+    } catch (cause) {
+      rpcError = { message: cause instanceof Error ? cause.message : "Attendance report request failed." };
+    }
+    if (requestId !== reportRequestSequence.current || activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
     if (rpcError) {
       setReportRows([]);
       setReportError(rpcError.message || "Could not load the attendance report.");
@@ -208,14 +226,24 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       setReportRows(Array.isArray(data) ? data as AttendanceReportRow[] : []);
     }
     setReportLoading(false);
-  }, [schoolId, classId, fromDate, toDate, revision]);
+  }, [userId, schoolId, classId, fromDate, toDate, revision]);
 
   const loadStaff = useCallback(async () => {
+    const requestId = ++staffRequestSequence.current;
     if (!supabase || !schoolId || !canManageStaffAttendance) { setStaffRows([]); setStaffLoading(false); return; }
     setStaffLoading(true); setStaffError("");
-    const { data, error: rpcError } = await supabase.rpc("get_staff_attendance_register", {
-      p_school_id: schoolId, p_attendance_date: attendanceDate,
-    });
+    let data: unknown = null;
+    let rpcError: { message: string } | null = null;
+    try {
+      const response = await supabase.rpc("get_staff_attendance_register", {
+        p_school_id: schoolId, p_attendance_date: attendanceDate,
+      });
+      data = response.data;
+      rpcError = response.error;
+    } catch (cause) {
+      rpcError = { message: cause instanceof Error ? cause.message : "Staff attendance request failed." };
+    }
+    if (requestId !== staffRequestSequence.current || activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
     if (rpcError) {
       setStaffRows([]);
       setStaffError(rpcError.message || "Could not load the staff attendance register.");
@@ -223,15 +251,25 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       setStaffRows(Array.isArray(data) ? data as StaffAttendanceRow[] : []);
     }
     setStaffLoading(false);
-  }, [schoolId, attendanceDate, canManageStaffAttendance]);
+  }, [userId, schoolId, attendanceDate, canManageStaffAttendance]);
 
   const loadAlerts = useCallback(async () => {
+    const requestId = ++alertRequestSequence.current;
     if (!supabase || !schoolId) { setAlertRows([]); setAlertLoading(false); return; }
     if (fromDate > toDate) { setAlertRows([]); setAlertError("The start date must be before the end date."); setAlertLoading(false); return; }
     setAlertLoading(true); setAlertError("");
-    const { data, error: rpcError } = await supabase.rpc("get_parent_absence_alerts", {
-      p_school_id: schoolId, p_from_date: fromDate, p_to_date: toDate,
-    });
+    let data: unknown = null;
+    let rpcError: { message: string } | null = null;
+    try {
+      const response = await supabase.rpc("get_parent_absence_alerts", {
+        p_school_id: schoolId, p_from_date: fromDate, p_to_date: toDate,
+      });
+      data = response.data;
+      rpcError = response.error;
+    } catch (cause) {
+      rpcError = { message: cause instanceof Error ? cause.message : "Parent absence alerts request failed." };
+    }
+    if (requestId !== alertRequestSequence.current || activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
     if (rpcError) {
       setAlertRows([]);
       setAlertError(rpcError.message || "Could not load parent absence alerts.");
@@ -239,7 +277,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       setAlertRows(Array.isArray(data) ? data as ParentAbsenceAlert[] : []);
     }
     setAlertLoading(false);
-  }, [schoolId, fromDate, toDate]);
+  }, [userId, schoolId, fromDate, toDate]);
 
   useEffect(() => {
     const updateConnection = () => setIsOnline(navigator.onLine);
@@ -254,8 +292,20 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
   useEffect(() => {
     // Never leave one account's cached register visible while another account or school loads.
     setRows([]);
+    setReportRows([]);
+    setStaffRows([]);
+    setAlertRows([]);
     setPendingSyncCount(0);
+    setLoading(false);
+    setReportLoading(false);
+    setStaffLoading(false);
+    setAlertLoading(false);
+    setSaving(false);
+    setStaffSaving(false);
     setError("");
+    setReportError("");
+    setStaffError("");
+    setAlertError("");
     setNotice("");
   }, [userId, schoolId]);
 
@@ -370,22 +420,31 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       return;
     }
     setStaffSaving(true); setStaffError(""); setNotice("");
-    const { error: rpcError } = await supabase.rpc("save_staff_attendance_register", {
-      p_school_id: schoolId,
-      p_attendance_date: attendanceDate,
-      p_submit: submit,
-      p_records: staffRows.map(row => ({
-        membership_id: row.membership_id,
-        status: row.attendance_status,
-        remarks: row.remarks?.trim() || null,
-      })),
-    });
-    if (rpcError) setStaffError(rpcError.message || "Staff attendance could not be saved.");
-    else {
-      setNotice(submit ? "Staff attendance submitted successfully." : "Staff attendance draft saved.");
-      await loadStaff();
+    const requestUserId = userId, requestSchoolId = schoolId;
+    try {
+      const { error: rpcError } = await supabase.rpc("save_staff_attendance_register", {
+        p_school_id: schoolId,
+        p_attendance_date: attendanceDate,
+        p_submit: submit,
+        p_records: staffRows.map(row => ({
+          membership_id: row.membership_id,
+          status: row.attendance_status,
+          remarks: row.remarks?.trim() || null,
+        })),
+      });
+      if (activeScopeRef.current.userId !== requestUserId || activeScopeRef.current.schoolId !== requestSchoolId) return;
+      if (rpcError) setStaffError(rpcError.message || "Staff attendance could not be saved.");
+      else {
+        setNotice(submit ? "Staff attendance submitted successfully." : "Staff attendance draft saved.");
+        await loadStaff();
+      }
+    } catch (cause) {
+      if (activeScopeRef.current.userId === requestUserId && activeScopeRef.current.schoolId === requestSchoolId) {
+        setStaffError(cause instanceof Error ? cause.message : "Staff attendance could not be saved. Check your connection and try again.");
+      }
+    } finally {
+      if (activeScopeRef.current.userId === requestUserId && activeScopeRef.current.schoolId === requestSchoolId) setStaffSaving(false);
     }
-    setStaffSaving(false);
   };
 
   const save = async (submit: boolean) => {
@@ -402,7 +461,9 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
     }));
     const saveLocally = async () => {
       await queueAttendanceSync({ userId, schoolId, classId, attendanceDate, submit, records });
+      if (activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
       const pending = await getPendingAttendanceSyncs(userId, schoolId);
+      if (activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
       setPendingSyncCount(pending.length);
       setNotice(submit
         ? "Attendance is saved on this device and will be submitted when the connection returns."
@@ -414,13 +475,20 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       setSaving(false);
       return;
     }
-    const { error: rpcError } = await supabase.rpc("save_student_attendance_register", {
-      p_school_id: schoolId,
-      p_class_id: classId,
-      p_attendance_date: attendanceDate,
-      p_submit: submit,
-      p_records: records,
-    });
+    let rpcError: { message: string } | null = null;
+    try {
+      const response = await supabase.rpc("save_student_attendance_register", {
+        p_school_id: schoolId,
+        p_class_id: classId,
+        p_attendance_date: attendanceDate,
+        p_submit: submit,
+        p_records: records,
+      });
+      rpcError = response.error;
+    } catch (cause) {
+      rpcError = { message: cause instanceof Error ? cause.message : "Attendance save request failed." };
+    }
+    if (activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
     if (rpcError) {
       const networkFailure = !navigator.onLine || /failed to fetch|network|timeout|load failed/i.test(rpcError.message);
       if (networkFailure) {
