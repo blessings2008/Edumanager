@@ -107,6 +107,8 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
   const [revision, setRevision] = useState(0);
   const requestSequence = useRef(0);
   const reportRequestSequence = useRef(0);
+  const alertRequestSequence = useRef(0);
+  const staffRequestSequence = useRef(0);
 
   useEffect(() => {
     if (!activeClasses.length) { setClassId(""); return; }
@@ -227,6 +229,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
   }, [schoolId, classId, fromDate, toDate, revision]);
 
   const loadStaff = useCallback(async () => {
+    const requestId = ++staffRequestSequence.current;
     if (!supabase || !schoolId || !canManageStaffAttendance) { setStaffRows([]); setStaffLoading(false); return; }
     setStaffLoading(true); setStaffError("");
     let data: unknown = null;
@@ -240,7 +243,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
     } catch (cause) {
       rpcError = { message: cause instanceof Error ? cause.message : "Staff attendance request failed." };
     }
-    if (activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
+    if (requestId !== staffRequestSequence.current || activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
     if (rpcError) {
       setStaffRows([]);
       setStaffError(rpcError.message || "Could not load the staff attendance register.");
@@ -248,9 +251,10 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       setStaffRows(Array.isArray(data) ? data as StaffAttendanceRow[] : []);
     }
     setStaffLoading(false);
-  }, [schoolId, attendanceDate, canManageStaffAttendance]);
+  }, [userId, schoolId, attendanceDate, canManageStaffAttendance]);
 
   const loadAlerts = useCallback(async () => {
+    const requestId = ++alertRequestSequence.current;
     if (!supabase || !schoolId) { setAlertRows([]); setAlertLoading(false); return; }
     if (fromDate > toDate) { setAlertRows([]); setAlertError("The start date must be before the end date."); setAlertLoading(false); return; }
     setAlertLoading(true); setAlertError("");
@@ -265,7 +269,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
     } catch (cause) {
       rpcError = { message: cause instanceof Error ? cause.message : "Parent absence alerts request failed." };
     }
-    if (activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
+    if (requestId !== alertRequestSequence.current || activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
     if (rpcError) {
       setAlertRows([]);
       setAlertError(rpcError.message || "Could not load parent absence alerts.");
@@ -273,7 +277,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       setAlertRows(Array.isArray(data) ? data as ParentAbsenceAlert[] : []);
     }
     setAlertLoading(false);
-  }, [schoolId, fromDate, toDate]);
+  }, [userId, schoolId, fromDate, toDate]);
 
   useEffect(() => {
     const updateConnection = () => setIsOnline(navigator.onLine);
