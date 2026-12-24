@@ -75,8 +75,8 @@ export function readConfig(env: Environment = process.env): ApiConfig {
     } catch { throw new Error("API_PUBLIC_URL must be a public HTTPS origin without a path."); }
   }
   if (paychanguMode !== "test" && paychanguMode !== "live") throw new Error("PAYCHANGU_MODE must be test or live.");
-  if (paychanguSecretKey && (paychanguSecretKey.length < 20 || /\s/.test(paychanguSecretKey))) throw new Error("PAYCHANGU_SECRET_KEY must be a valid server-side API key.");
-  if (paychanguWebhookSecret && paychanguWebhookSecret.length < 24) throw new Error("PAYCHANGU_WEBHOOK_SECRET must contain at least 24 characters.");
+  if (paychanguSecretKey && (paychanguSecretKey.length < 20 || /\s/.test(paychanguSecretKey) || /replace_with|placeholder|change_me/i.test(paychanguSecretKey))) throw new Error("PAYCHANGU_SECRET_KEY must be a valid server-side API key.");
+  if (paychanguWebhookSecret && (paychanguWebhookSecret.length < 24 || /replace_with|placeholder|change_me/i.test(paychanguWebhookSecret))) throw new Error("PAYCHANGU_WEBHOOK_SECRET must contain at least 24 characters.");
   if (tumasendWebhookSecret && tumasendWebhookSecret.length < 24) {
     throw new Error("TUMASEND_WEBHOOK_SECRET must contain at least 24 characters.");
   }
