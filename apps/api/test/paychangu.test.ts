@@ -86,3 +86,17 @@ test("rejects a payment verified in the wrong PayChangu environment", async () =
     }));
   }
 });
+
+
+test("rejects checkout creation when PayChangu returns the wrong environment or billing snapshot", async () => {
+  await assert.rejects(() => createPayChanguCheckout({
+    secretKey: "test-secret-key-123456789", amount: 150000, currency: "MWK",
+    expectedMode: "test", txRef: "edu_test_20261224_0006",
+    callbackUrl: "https://api.example.com/callback", returnUrl: "https://app.example.com/return",
+    title: "EduManager", description: "Test",
+    fetcher: async () => new Response(JSON.stringify({ status: "success", data: {
+      checkout_url: "https://test-checkout.paychangu.com/session/123",
+      data: { tx_ref: "edu_test_20261224_0006", currency: "MWK", amount: 150000, mode: "live", status: "pending" },
+    } }), { status: 200 }),
+  }));
+});
