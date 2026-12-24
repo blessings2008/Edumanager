@@ -540,7 +540,6 @@ function InvoicesTab({ invoices }: PlatformViewProps) {
       </div>
       <h3 className="pb-h3">Payments recorded</h3>
       {selected.payments.length ? <ul className="pb-mini-list">{selected.payments.map((payment) => <li key={payment.id}><span>{formatDate(payment.receivedAt)} · reference {payment.reference || "none"}</span><span>{formatAmount(payment.amount, payment.currency)}</span></li>)}</ul> : <p className="platform-billing-muted">No payments recorded yet.</p>}
-      {selected.outstanding > 0 && ["issued", "partially_paid", "overdue"].includes(selected.status) && <PaymentForm key={selected.id} invoice={selected} run={run} saving={saving} accessToken={accessToken} />}
     </section>}
   </>;
 }
