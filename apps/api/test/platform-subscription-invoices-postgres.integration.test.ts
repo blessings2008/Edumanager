@@ -221,6 +221,9 @@ DECLARE
   confirmed jsonb;
   replay jsonb;
 BEGIN
+  UPDATE private.school_subscriptions SET status='trialing'
+    WHERE school_id='10000000-0000-4000-8000-000000000001';
+
   SELECT v.id INTO target_version
   FROM private.platform_subscription_plan_versions v
   JOIN private.platform_subscription_plans p ON p.id=v.plan_id
