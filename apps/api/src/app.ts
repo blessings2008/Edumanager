@@ -744,12 +744,12 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid plan version and request ID." });
     }
     if (!config.paychanguSecretKey || !config.paychanguWebhookSecret || !config.apiPublicUrl
-      || !dependencies.createPayChanguCheckoutIntent || !dependencies.attachPayChanguCheckout) {
+      || !protectedDependencies.createPayChanguCheckoutIntent || !protectedDependencies.attachPayChanguCheckout) {
       return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu checkout is not configured yet." });
     }
     try {
       const txRef = `edu_${randomUUID().replace(/-/g, "")}`;
-      const intentValue = await dependencies.createPayChanguCheckoutIntent({
+      const intentValue = await protectedDependencies.createPayChanguCheckoutIntent({
         schoolId: context.schoolId, planVersionId: body.planVersionId,
         txRef, idempotencyKey: body.requestId,
       });
@@ -773,7 +773,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
           description: typeof intentValue.billingInterval === "string" ? `Platform subscription · ${intentValue.billingInterval}` : "EduManager platform subscription",
         });
         checkoutUrl = session.checkoutUrl;
-        await dependencies.attachPayChanguCheckout({ txRef: intentValue.txRef, checkoutUrl });
+        await protectedDependencies.attachPayChanguCheckout({ txRef: intentValue.txRef, checkoutUrl });
       }
       return reply.code(201).send({ data: {
         status: "checkout_created", txRef: intentValue.txRef,
@@ -798,11 +798,11 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (context.role !== "school_owner" && context.role !== "school_admin") {
       return reply.code(403).send({ error: "Forbidden", message: "Only school owners and administrators can check subscription payments." });
     }
-    if (!config.paychanguSecretKey || !dependencies.readPayChanguCheckoutIntent || !dependencies.confirmPayChanguPayment) {
+    if (!config.paychanguSecretKey || !protectedDependencies.readPayChanguCheckoutIntent || !protectedDependencies.confirmPayChanguPayment) {
       return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu payment verification is not configured." });
     }
     try {
-      const intent = await dependencies.readPayChanguCheckoutIntent({ txRef });
+      const intent = await protectedDependencies.readPayChanguCheckoutIntent({ txRef });
       if (!isRecord(intent) || intent.schoolId !== context.schoolId) {
         return reply.code(404).send({ error: "Not Found", message: "The payment reference was not found for this school." });
       }
@@ -811,7 +811,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         secretKey: config.paychanguSecretKey, txRef,
         expectedAmount: Number(intent.amount), expectedCurrency: "MWK",
       });
-      const data = await dependencies.confirmPayChanguPayment({
+      const data = await protectedDependencies.confirmPayChanguPayment({
         txRef, providerReference: verified.providerReference,
         amount: verified.amount, currency: verified.currency, mode: verified.mode ?? config.paychanguMode,
       });
@@ -850,18 +850,18 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     const eventStatus = typeof payload.status === "string" ? payload.status
       : eventData && typeof eventData.status === "string" ? eventData.status : null;
     if (eventStatus && eventStatus.toLowerCase() !== "success") return reply.code(200).send({ received: true });
-    if (!config.paychanguSecretKey || !dependencies.readPayChanguCheckoutIntent || !dependencies.confirmPayChanguPayment) {
+    if (!config.paychanguSecretKey || !protectedDependencies.readPayChanguCheckoutIntent || !protectedDependencies.confirmPayChanguPayment) {
       return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu payment verification is not configured." });
     }
     try {
-      const intent = await dependencies.readPayChanguCheckoutIntent({ txRef });
+      const intent = await protectedDependencies.readPayChanguCheckoutIntent({ txRef });
       if (!isRecord(intent)) return reply.code(404).send({ error: "Not Found", message: "Checkout reference was not found." });
       if (intent.status === "confirmed") return reply.code(200).send({ received: true, status: "confirmed" });
       const verified = await verifyPayChanguPayment({
         secretKey: config.paychanguSecretKey, txRef,
         expectedAmount: Number(intent.amount), expectedCurrency: "MWK",
       });
-      await dependencies.confirmPayChanguPayment({
+      await protectedDependencies.confirmPayChanguPayment({
         txRef, providerReference: verified.providerReference,
         amount: verified.amount, currency: verified.currency, mode: verified.mode ?? config.paychanguMode,
       });
