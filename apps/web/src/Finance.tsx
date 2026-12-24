@@ -57,6 +57,8 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   const [reversalPayment, setReversalPayment] = useState<FeePayment | null>(null);
   const [reversalReason, setReversalReason] = useState("");
   const receiptRequestVersion = useRef(0);
+  const activeFinanceScope = useRef({ schoolId, accessToken, canRead });
+  activeFinanceScope.current = { schoolId, accessToken, canRead };
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [invoiceFilter, setInvoiceFilter] = useState<"all" | "outstanding" | "paid" | "overdue">("all");
   const [loading, setLoading] = useState(true);
@@ -105,7 +107,10 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     receiptRequestVersion.current += 1;
     setSelectedReceipt(null); setReceiptError(""); setReceiptLoading(false);
     setReversalPayment(null); setReversalReason("");
-  }, [schoolId, accessToken]);
+    setInvoices([]); setPayments([]); setAdjustments([]); setCategories([]); setStructures([]);
+    setLoading(canRead); setPaymentsLoading(canRead); setAdjustmentsLoading(canRead); setCatalogLoading(canRead);
+    setLoadError(""); setPaymentsError(""); setCatalogError(""); setActionError(""); setNotice("");
+  }, [schoolId, accessToken, canRead]);
 
   const activeYear = useMemo(() => years.find(year => year.status === "active") ?? years[0], [years]);
   const applicableStructures = useMemo(() => structures.filter(item => item.status === "active"
@@ -163,6 +168,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   }
 
   const loadInvoices = useCallback(async () => {
+    const requestSchoolId = schoolId, requestAccessToken = accessToken, requestCanRead = canRead;
     if (!canRead) { setInvoices([]); setLoading(false); return; }
     setLoading(true); setLoadError("");
     try {
@@ -191,16 +197,18 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
         if (body.data.length < 100) { complete = true; break; }
       }
       if (!complete) throw new Error("This school has more than 10,000 issued invoices. Please narrow the finance report before continuing.");
-      setInvoices(allInvoices);
+      if (activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead && activeFinanceScope.current.canRead === requestCanRead) setInvoices(allInvoices);
     } catch (error) {
+      if (!(activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead)) return;
       setLoadError(error instanceof Error ? error.message : "Finance records could not be loaded.");
-    } finally { setLoading(false); }
+    } finally { if (activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead) setLoading(false); }
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => { void loadInvoices(); }, [loadInvoices]);
 
   const loadPayments = useCallback(async () => {
-    if (!canRead) { setPayments([]); return; }
+    const requestSchoolId = schoolId, requestAccessToken = accessToken, requestCanRead = canRead;
+    if (!canRead) { setPayments([]); setPaymentsLoading(false); return; }
     setPaymentsLoading(true); setPaymentsError("");
     try {
       const allPayments: FeePayment[] = [];
@@ -225,16 +233,18 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
         if (body.data.length < 100) { complete = true; break; }
       }
       if (!complete) throw new Error("This school has more than 10,000 payment records. Please narrow the register before continuing.");
-      setPayments(allPayments);
+      if (activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead) setPayments(allPayments);
     } catch (error) {
+      if (!(activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead)) return;
       setPaymentsError(error instanceof Error ? error.message : "Payment records could not be loaded.");
-    } finally { setPaymentsLoading(false); }
+    } finally { if (activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead) setPaymentsLoading(false); }
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => { void loadPayments(); }, [loadPayments]);
 
   const loadAdjustments = useCallback(async () => {
-    if (!canRead) { setAdjustments([]); return; }
+    const requestSchoolId = schoolId, requestAccessToken = accessToken, requestCanRead = canRead;
+    if (!canRead) { setAdjustments([]); setAdjustmentsLoading(false); return; }
     setAdjustmentsLoading(true);
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/adjustments?limit=100&offset=0`, {
@@ -249,16 +259,18 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
         && typeof row.reason === "string" && typeof row.status === "string"
         && typeof row.created_at === "string" && typeof row.review_note === "string");
       if (rows.length !== body.data.length) throw new Error("EduManager received an invalid fee adjustment.");
-      setAdjustments(rows);
+      if (activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead) setAdjustments(rows);
     } catch (error) {
+      if (!(activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead)) return;
       setActionError(error instanceof Error ? error.message : "Fee adjustments could not be loaded.");
-    } finally { setAdjustmentsLoading(false); }
+    } finally { if (activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead) setAdjustmentsLoading(false); }
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => { void loadAdjustments(); }, [loadAdjustments]);
 
   const loadCatalog = useCallback(async () => {
-    if (!canRead) { setCategories([]); setStructures([]); return; }
+    const requestSchoolId = schoolId, requestAccessToken = accessToken, requestCanRead = canRead;
+    if (!canRead) { setCategories([]); setStructures([]); setCatalogLoading(false); return; }
     setCatalogLoading(true); setCatalogError("");
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/catalog`, {
@@ -282,10 +294,11 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
       if (nextCategories.length !== body.data.categories.length || nextStructures.length !== body.data.structures.length) {
         throw new Error("EduManager received invalid fee setup records.");
       }
-      setCategories(nextCategories); setStructures(nextStructures);
+      if (activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead) { setCategories(nextCategories); setStructures(nextStructures); }
     } catch (error) {
+      if (!(activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead)) return;
       setCatalogError(error instanceof Error ? error.message : "Fee setup could not be loaded.");
-    } finally { setCatalogLoading(false); }
+    } finally { if (activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead) setCatalogLoading(false); }
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
