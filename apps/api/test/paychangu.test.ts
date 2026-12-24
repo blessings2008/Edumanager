@@ -72,3 +72,17 @@ test("checks PayChangu HMAC signatures using the exact raw request bytes", () =>
   assert.equal(verifyPayChanguWebhookSignature(raw, "0".repeat(64), secret), false);
   assert.equal(verifyPayChanguWebhookSignature(raw, undefined, secret), false);
 });
+
+
+test("rejects a payment verified in the wrong PayChangu environment", async () => {
+  for (const [expectedMode, returnedMode] of [["test", "live"], ["live", "sandbox"]] as const) {
+    await assert.rejects(() => verifyPayChanguPayment({
+      secretKey: "test-secret-key-123456789", txRef: "edu_test_20261224_0005",
+      expectedAmount: 150000, expectedCurrency: "MWK", expectedMode,
+      fetcher: async () => new Response(JSON.stringify({ status: "success", data: {
+        tx_ref: "edu_test_20261224_0005", status: "success", currency: "MWK", amount: 150000,
+        reference: "PC-MODE-1", mode: returnedMode,
+      } }), { status: 200 }),
+    }));
+  }
+});
