@@ -138,6 +138,18 @@ export default function OverviewDashboard(props: OverviewDashboardProps) {
   const noticesWanted = plan.latestNotices || plan.draftNotices;
   const notices = useSection(noticesWanted, scope, () => rpcRows<Notice>("get_school_notices", { p_school_id: schoolId, p_status: "all", p_category: null, p_search: null, p_limit: 200 }, "Notices could not be loaded."));
 
+  const sections = [invoices, leaveReview, ownLeave, payroll, assessments, notices];
+  const refreshing = sections.some((section) => section.status === "loading");
+  const refreshOverview = () => {
+    if (plan.invoices) invoices.reload();
+    if (plan.leaveReview) leaveReview.reload();
+    if (plan.ownLeave) ownLeave.reload();
+    if (plan.payrollApproval) payroll.reload();
+    if (plan.draftAssessments) assessments.reload();
+    if (noticesWanted) notices.reload();
+  };
+  const hasRemoteSections = plan.invoices || plan.leaveReview || plan.ownLeave || plan.payrollApproval || plan.draftAssessments || noticesWanted;
+
   const totals = useMemo(() => summariseInvoices(invoices.data ?? [], today), [invoices.data, today]);
   const overdueList = useMemo(() => overdueInvoices(invoices.data ?? [], today, 5), [invoices.data, today]);
   const studentById = useMemo(() => new Map(students.map((student) => [student.id, student])), [students]);
@@ -192,6 +204,11 @@ export default function OverviewDashboard(props: OverviewDashboardProps) {
   const showPeriod = years.length > 0 || terms.length > 0;
 
   return <div className="ov" data-testid="overview-dashboard">
+    {hasRemoteSections && <div className="ov-refresh">
+      <button type="button" onClick={refreshOverview} disabled={refreshing} aria-label="Refresh overview sections">
+        <RefreshCw size={15} aria-hidden="true" /> {refreshing ? "Refreshing…" : "Refresh overview"}
+      </button>
+    </div>}
     {showPeriod && <section className="ov-period" aria-label="Academic period">
       <CalendarDays size={17} aria-hidden="true" />
       <span><strong>{activeYear ? activeYear.name : "No active academic year"}</strong>{activeYear && <> · {activeTerm ? `${activeTerm.name} (${shortDate(activeTerm.starts_on)} – ${shortDate(activeTerm.ends_on)})` : "No active term"}</>}</span>
