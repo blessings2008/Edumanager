@@ -837,7 +837,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       });
       const data = await protectedDependencies.confirmPayChanguPayment({
         txRef, providerReference: verified.providerReference,
-        amount: verified.amount, currency: verified.currency, mode: verified.mode ?? config.paychanguMode,
+        amount: verified.amount, currency: verified.currency, mode: verified.mode ?? config.paychanguMode ?? "test",
       });
       return { data };
     } catch (error) {
@@ -887,7 +887,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       });
       await protectedDependencies.confirmPayChanguPayment({
         txRef, providerReference: verified.providerReference,
-        amount: verified.amount, currency: verified.currency, mode: verified.mode ?? config.paychanguMode,
+        amount: verified.amount, currency: verified.currency, mode: verified.mode ?? config.paychanguMode ?? "test",
       });
       return reply.code(200).send({ received: true });
     } catch (error) {
