@@ -254,6 +254,12 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
   const [students, setStudents] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  useEffect(() => {
+    const currentCode = currentSubscription?.plan.code as PlanCode | undefined;
+    if (currentCode && PLAN_CODES.includes(currentCode)) setPlan(currentCode);
+    const currentCycle = currentSubscription?.plan.billingInterval;
+    if (currentCycle === "termly" || currentCycle === "annual") setCycle(currentCycle);
+  }, [currentSubscription]);
   const count = Number(students);
   const price = cyclePrice(plan, count, cycle);
   const maxStudents = count <= 200 ? 200 : count <= 500 ? 500 : 1000;
