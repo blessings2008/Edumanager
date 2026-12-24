@@ -83,8 +83,8 @@ export function readConfig(env: Environment = process.env): ApiConfig {
   if (Boolean(tumasendApiKey) !== Boolean(tumasendSmsSenderId)) {
     throw new Error("TUMASEND_API_KEY and TUMASEND_SMS_SENDER_ID must be configured together.");
   }
-  // TumaSend dashboard-issued keys are opaque; their format does not reliably
-  // identify test vs live mode. Validate only basic secret hygiene here.
+  // TumaSend keys identify their environment by prefix (ts_test_ / ts_live_).
+  // The school-notice dispatcher enforces ts_test_ until KYC and sender approval.
   if (tumasendApiKey && (tumasendApiKey.length < 16 || /\s/.test(tumasendApiKey))) {
     throw new Error("TUMASEND_API_KEY must be at least 16 characters and contain no whitespace.");
   }
