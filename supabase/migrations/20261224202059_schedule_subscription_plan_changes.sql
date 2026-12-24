@@ -51,6 +51,7 @@ create index if not exists platform_subscription_checkout_effective_period_idx
   on private.platform_subscription_checkout_sessions (subscription_id, period_start desc)
   where status = 'confirmed';
 
+
 CREATE OR REPLACE FUNCTION public.create_school_paychangu_checkout_intent(p_school_id uuid, p_plan_version_id uuid, p_tx_ref text, p_idempotency_key text)
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -76,6 +77,10 @@ begin
     or p_tx_ref is null or p_tx_ref !~ '^[A-Za-z0-9_-]{12,100}$'
     or p_idempotency_key is null or length(p_idempotency_key) < 8 or length(p_idempotency_key) > 120
   then raise exception 'A valid school, plan, transaction reference and idempotency key are required'; end if;
+
+  -- Serialize checkout creation per school, including first-time subscriptions.
+  perform 1 from public.schools where id = p_school_id for update;
+  if not found then raise exception 'School not found'; end if;
 
   select * into prior_intent from private.platform_subscription_checkout_sessions
     where idempotency_key = p_idempotency_key;
@@ -103,9 +108,6 @@ begin
   select * into target_plan from private.platform_subscription_plans
     where id=target_version.plan_id and status='active';
   if not found then raise exception 'The selected subscription plan is not active'; end if;
-
-  perform 1 from public.schools where id = p_school_id for update;
-  if not found then raise exception 'School not found'; end if;
 
   select * into current_subscription from private.school_subscriptions
     where school_id=p_school_id and status not in ('cancelled','expired')
@@ -525,6 +527,76 @@ $function$
     'studentLimit', student_limit,
     'planName', plan_name
   );
+end;
+$function$
+
+
+CREATE OR REPLACE FUNCTION public.platform_admin_list_school_subscriptions(p_actor_auth_user_id uuid)
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SECURITY DEFINER
+ SET search_path TO ''
+AS $function$
+declare
+  ignored_app_user_id uuid;
+  result jsonb;
+begin
+  ignored_app_user_id := private.assert_platform_founder(p_actor_auth_user_id);
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'schoolId', s.id,
+    'schoolName', s.name,
+    'schoolNumber', s.school_number,
+    'schoolStatus', s.status,
+    'subscription', (
+      select jsonb_build_object(
+        'id', ss.id,
+        'status', effective.subscription_status,
+        'periodStart', effective.period_start,
+        'periodEnd', effective.period_end,
+        'planName', p.display_name,
+        'planCode', p.code,
+        'currency', pv.currency,
+        'amount', pv.amount,
+        'billingInterval', pv.billing_interval,
+        'upcomingChange', coalesce((
+          select jsonb_build_object(
+            'planName', next_plan.display_name,
+            'planCode', next_plan.code,
+            'amount', next_version.amount,
+            'currency', next_version.currency,
+            'billingInterval', next_version.billing_interval,
+            'studentLimit', case when next_version.limits ->> 'maxStudents' ~ '^[0-9]+
+    )
+  ) order by s.created_at desc), '[]'::jsonb)
+  into result
+  from public.schools s;
+  return result;
+end;
+$function$
+
+              then (next_version.limits ->> 'maxStudents')::integer else null end,
+            'periodStart', next_checkout.period_start,
+            'periodEnd', next_checkout.period_end
+          )
+          from private.platform_subscription_checkout_sessions next_checkout
+          join private.platform_subscription_plan_versions next_version on next_version.id = next_checkout.plan_version_id
+          join private.platform_subscription_plans next_plan on next_plan.id = next_version.plan_id
+          where next_checkout.subscription_id = effective.subscription_id
+            and next_checkout.status = 'confirmed'
+            and next_checkout.period_start > statement_timestamp()
+            and next_checkout.period_start >= effective.period_end
+          order by next_checkout.period_start asc limit 1
+        ), 'null'::jsonb)
+      )
+      from private.get_effective_school_subscription(s.id, statement_timestamp()) effective
+      join private.school_subscriptions ss on ss.id = effective.subscription_id
+      join private.platform_subscription_plan_versions pv on pv.id = effective.plan_version_id
+      join private.platform_subscription_plans p on p.id = pv.plan_id
+    )
+  ) order by s.created_at desc), '[]'::jsonb)
+  into result
+  from public.schools s;
+  return result;
 end;
 $function$
 
