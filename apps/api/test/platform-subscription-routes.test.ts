@@ -51,7 +51,7 @@ test("Founder can update billing durations with an audit reason", async () => {
     authenticateRequest: async () => ({ userId, authUserId, userStatus: "active" }),
     updatePlatformSubscriptionBillingSettings: async (input) => {
       calls.push(input);
-      return { monthlyDurationMonths: 1, termlyDurationMonths: 3, annualDurationMonths: 12 };
+      return { monthlyDurationMonths: 1, termlyDurationMonths: 3, annualDurationMonths: 9 };
     },
   });
   try {
@@ -59,7 +59,7 @@ test("Founder can update billing durations with an audit reason", async () => {
       method: "PUT", url: "/api/v1/platform/subscription-billing-settings",
       payload: {
         requestId: "60000000-0000-4000-8000-000000000021",
-        monthlyDurationMonths: 1, termlyDurationMonths: 3, annualDurationMonths: 12,
+        monthlyDurationMonths: 1, termlyDurationMonths: 3, annualDurationMonths: 9,
         reason: "Align termly subscription duration with approved policy",
       },
     });
@@ -68,7 +68,7 @@ test("Founder can update billing durations with an audit reason", async () => {
     assert.deepEqual(calls[0], {
       actorAuthUserId: authUserId,
       requestId: "60000000-0000-4000-8000-000000000021",
-      monthlyDurationMonths: 1, termlyDurationMonths: 3, annualDurationMonths: 12,
+      monthlyDurationMonths: 1, termlyDurationMonths: 3, annualDurationMonths: 9,
       reason: "Align termly subscription duration with approved policy",
     });
   } finally { await app.close(); }
