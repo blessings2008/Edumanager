@@ -791,8 +791,8 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         const session = await createPayChanguCheckout({
           secretKey: config.paychanguSecretKey,
           amount: Number(intentValue.amount), currency: "MWK", expectedMode: config.paychanguMode ?? "test", txRef: intentValue.txRef,
-          callbackUrl: `${config.apiPublicUrl}/api/v1/payments/paychangu/callback`,
-          returnUrl: `${config.webOrigins[0]}/?payment=return&tx_ref=${encodeURIComponent(intentValue.txRef)}`,
+          callbackUrl: `${config.apiPublicUrl}/api/v1/payments/paychangu/callback?schoolId=${encodeURIComponent(context.schoolId)}`,
+          returnUrl: `${config.webOrigins[0]}/?page=Subscription&schoolId=${encodeURIComponent(context.schoolId)}&payment=return&tx_ref=${encodeURIComponent(intentValue.txRef)}`,
           title: typeof intentValue.planName === "string" ? `EduManager ${intentValue.planName}` : "EduManager subscription",
           description: typeof intentValue.billingInterval === "string" ? `Platform subscription · ${intentValue.billingInterval}` : "EduManager platform subscription",
         });
@@ -847,17 +847,19 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
 
-  const payChanguReturnUrl = (txRef?: string) => {
+  const payChanguReturnUrl = (txRef?: string, schoolId?: string) => {
     const base = config.webOrigins[0]!;
+    const schoolQuery = schoolId && /^[0-9a-f-]{36}$/i.test(schoolId) ? `&schoolId=${encodeURIComponent(schoolId)}` : "";
     return txRef && /^[A-Za-z0-9_-]{12,100}$/.test(txRef)
-      ? `${base}/?payment=return&tx_ref=${encodeURIComponent(txRef)}`
-      : `${base}/?payment=return`;
+      ? `${base}/?page=Subscription&payment=return&tx_ref=${encodeURIComponent(txRef)}${schoolQuery}`
+      : `${base}/?page=Subscription&payment=return${schoolQuery}`;
   };
 
   app.get("/api/v1/payments/paychangu/callback", async (request, reply) => {
-    const query = request.query as { tx_ref?: unknown };
+    const query = request.query as { tx_ref?: unknown; schoolId?: unknown };
     const txRef = typeof query.tx_ref === "string" ? query.tx_ref : undefined;
-    return reply.redirect(payChanguReturnUrl(txRef), 303);
+    const schoolId = typeof query.schoolId === "string" ? query.schoolId : undefined;
+    return reply.redirect(payChanguReturnUrl(txRef, schoolId), 303);
   });
 
   app.post("/api/v1/payments/paychangu/callback", async (request, reply) => {
@@ -867,9 +869,11 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     const txRef = typeof body.tx_ref === "string" ? body.tx_ref
       : data && typeof data.tx_ref === "string" ? data.tx_ref
       : nested && typeof nested.tx_ref === "string" ? nested.tx_ref : undefined;
+    const query = request.query as { schoolId?: unknown };
+    const schoolId = typeof query.schoolId === "string" ? query.schoolId : undefined;
     // This endpoint only returns the customer to the app. The webhook and status
     // endpoints independently verify the provider transaction before activation.
-    return reply.redirect(payChanguReturnUrl(txRef), 303);
+    return reply.redirect(payChanguReturnUrl(txRef, schoolId), 303);
   });
 
   app.post("/api/v1/payments/paychangu/webhook", async (request, reply) => {
