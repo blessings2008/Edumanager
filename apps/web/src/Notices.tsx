@@ -74,6 +74,9 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState<NoticeCategory | "all">("all");
   const [tab, setTab] = useState<"all" | NoticeStatus>("all");
+  const [audience, setAudience] = useState<NoticeAudience | "all">("all");
+  const hasFilters = Boolean(query.trim() || category !== "all" || tab !== "all" || audience !== "all");
+  const clearFilters = () => { setQuery(""); setCategory("all"); setTab("all"); setAudience("all"); };
   const [compose, setCompose] = useState(false);
   const [selected, setSelected] = useState<Notice | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -119,12 +122,13 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
   const filtered = useMemo(() => items.filter((notice) =>
     (tab === "all" || notice.notice_status === tab)
     && (category === "all" || notice.category === category)
+    && (audience === "all" || notice.audience === audience)
     && [notice.title, notice.body, notice.author_name, audienceLabel(notice.audience)]
       .join(" ").toLowerCase().includes(query.trim().toLowerCase())
   ).sort((a, b) =>
     Number(b.pinned) - Number(a.pinned)
     || new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
-  ), [items, tab, category, query]);
+  ), [items, tab, category, audience, query]);
 
   const counts = useMemo(() => ({
     all: items.length,
@@ -296,6 +300,11 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
           <select aria-label="Filter by category" value={category} onChange={(event) => setCategory(event.target.value as NoticeCategory | "all")}>
             {categories.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
           </select>
+          <select aria-label="Filter by audience" value={audience} onChange={(event) => setAudience(event.target.value as NoticeAudience | "all")}>
+            <option value="all">All audiences</option>
+            {audiences.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
+          </select>
+          {hasFilters && <button type="button" className="notice-button notice-button-light" onClick={clearFilters}><X size={14}/> Clear filters</button>}
         </div>
       </div>
 
@@ -304,9 +313,9 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
       {loading ? <WorkspaceContentSkeleton />
         : filtered.length === 0 ? <div className="notice-empty">
           <span className="notice-empty-icon"><BellRing size={22}/></span>
-          <strong>{query || category !== "all" || tab !== "all" ? "No matching notices" : "No notices yet"}</strong>
-          <span>{query || category !== "all" || tab !== "all" ? "Try changing your search or filters." : "Create the first announcement for your school community."}</span>
-          {canWrite && !query && category === "all" && tab === "all" && <button className="notice-button notice-button-primary" onClick={() => openComposer()}><Plus size={15}/> Create first notice</button>}
+          <strong>{hasFilters ? "No matching notices" : "No notices yet"}</strong>
+          <span>{hasFilters ? "Try changing your search or filters." : "Create the first announcement for your school community."}</span>
+          {canWrite && !hasFilters && <button className="notice-button notice-button-primary" onClick={() => openComposer()}><Plus size={15}/> Create first notice</button>}
         </div> : <div className="notice-list">
           {filtered.map((notice) => <article className={"notice-card " + (notice.pinned ? "notice-card-pinned" : "")} key={notice.notice_id}>
             <div className={"notice-card-icon " + notice.category}>{notice.category === "urgent" ? <BellRing size={18}/> : <Megaphone size={18}/>}</div>
