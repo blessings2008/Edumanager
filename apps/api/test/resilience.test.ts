@@ -81,3 +81,29 @@ test("rate limits use the forwarded client IP only when the proxy is explicitly 
     await app.close();
   }
 });
+
+test("parent authentication also has a per-client IP ceiling across many student IDs", async () => {
+  const app = Fastify();
+  registerRateLimiting(app);
+  let handlerCalls = 0;
+  app.post("/api/v1/parent/access/verify", async () => { handlerCalls += 1; return { ok: true }; });
+  await app.ready();
+  const request = (studentIdNumber: string) => app.inject({
+    method: "POST",
+    url: "/api/v1/parent/access/verify",
+    remoteAddress: "198.51.100.30",
+    payload: { studentIdNumber, accessCode: "1234" },
+  });
+  try {
+    for (let index = 0; index < 300; index += 1) {
+      const response = await request(`STUDENT-${String(index).padStart(4, "0")}`);
+      assert.equal(response.statusCode, 200);
+    }
+    const limited = await request("STUDENT-0300");
+    assert.equal(limited.statusCode, 429);
+    assert.equal(limited.json().code, "RATE_LIMITED");
+    assert.equal(handlerCalls, 300);
+  } finally {
+    await app.close();
+  }
+});
