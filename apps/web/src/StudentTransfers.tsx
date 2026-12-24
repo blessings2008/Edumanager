@@ -53,9 +53,9 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
   const [confirmDecline, setConfirmDecline] = useState(false);
   const [referenceCopyState, setReferenceCopyState] = useState<"idle" | "copied" | "unavailable">("idle");
   const activeSchoolIdRef = useRef(schoolId);
+  activeSchoolIdRef.current = schoolId;
 
   useEffect(() => {
-    activeSchoolIdRef.current = schoolId;
     setSchoolNumber(""); setStudentId(""); setDestinationSchool(""); setTransferCode(""); setGeneratedCode("");
     setSummary(null); setDestinationClasses([]); setDestinationYears([]); setSelectedClassId("");
     setHandoverResult(null); setHandoverDetails(null); setBusy(false); setMessage(""); setError("");
@@ -135,8 +135,9 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
       if (row.transfer_status === "completed") {
         const { data: details, error: detailsError } = await supabase.rpc("get_student_transfer_handover", { p_transfer_code: requestCode });
         if (activeSchoolIdRef.current !== requestSchoolId) return;
-        if (detailsError) throw detailsError;
-        if (details && typeof details === "object") {
+        if (detailsError) {
+          setMessage("This transfer is already complete, but its academic history could not be loaded. Refresh the page and try again.");
+        } else if (details && typeof details === "object") {
           const record = details as HandoverDetails;
           setHandoverDetails(record);
           setHandoverResult({
@@ -182,7 +183,10 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
       setHandoverResult(row);
       const { data: details, error: detailsError } = await supabase.rpc("get_student_transfer_handover", { p_transfer_code: requestCode });
       if (activeSchoolIdRef.current !== requestSchoolId) return;
-      if (detailsError) throw detailsError;
+      if (detailsError) {
+        setMessage("Records handover completed. The student has a new record and enrolment, but the academic history summary could not be loaded. Refresh to try again.");
+        return;
+      }
       if (details && typeof details === "object") setHandoverDetails(details as HandoverDetails);
       setMessage("Records handover completed. The student now has a new record and enrolment in this school.");
     } catch (cause) {
