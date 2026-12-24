@@ -152,8 +152,8 @@ export default function StudentTransfers({ schoolId, canManage, onUpdated, onOpe
             attendance_records_count: record.academicHistory?.attendance?.length ?? 0,
             guardian_count: Array.isArray((record as { guardians?: unknown[] }).guardians) ? (record as { guardians: unknown[] }).guardians.length : 0,
           });
-          onUpdated();
         }
+        onUpdated();
       }
       setMessage(row.transfer_status === "completed"
         ? handoverDetailsUnavailable
