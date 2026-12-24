@@ -1294,7 +1294,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to record fee payments." });
     }
     const body = request.body;
-    const methods = ["cash", "bank_transfer", "mobile_money", "cheque", "other"];
+    const methods = ["cash", "bank_transfer", "mobile_money", "airtel_money", "mpamba", "cheque", "other"];
     if (!isRecord(body) || !financeUuid.test(String(body.invoiceId ?? ""))
       || typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount <= 0
       || Math.round(body.amount * 100) !== body.amount * 100
