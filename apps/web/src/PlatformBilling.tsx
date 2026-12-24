@@ -398,10 +398,10 @@ function BillingSettingsTab({ accessToken }: { accessToken: string }) {
         "/api/v1/platform/subscription-billing-settings", accessToken,
         { method: "PUT", body: JSON.stringify({
           requestId: crypto.randomUUID(), monthlyDurationMonths: monthly,
-          termlyDurationMonths: termly, annualDurationMonths: annual, reason,
+          termlyDurationMonths: termly, annualDurationMonths: termly * 3, reason,
         }) },
       );
-      setMonthly(value.monthlyDurationMonths); setTermly(value.termlyDurationMonths); setAnnual(value.annualDurationMonths);
+      setMonthly(value.monthlyDurationMonths); setTermly(value.termlyDurationMonths);
       setReason(""); setSettingsNotice("Billing durations saved. Existing paid periods and checkout sessions are unchanged.");
     } catch (error) {
       setSettingsError(error instanceof Error ? error.message : "Unable to save billing settings.");
@@ -420,7 +420,7 @@ function BillingSettingsTab({ accessToken }: { accessToken: string }) {
       </div>
       <Field label="Reason for change"><input value={reason} maxLength={500} onChange={(event) => setReason(event.target.value)} placeholder="e.g. Align termly billing with the approved school calendar" /></Field>
       <p className="platform-billing-muted">Default values: 1 month, 4 months and 12 months. Durations are measured in calendar months, not fixed 30-day blocks.</p>
-      <button className="workspace-primary" type="button" disabled={savingSettings || !Number.isInteger(monthly) || monthly < 1 || monthly > 12 || !Number.isInteger(termly) || termly < 1 || termly > 12 || !Number.isInteger(annual) || annual < 1 || annual > 36 || reason.trim().length < 3} onClick={() => void saveSettings()}>
+      <button className="workspace-primary" type="button" disabled={savingSettings || !Number.isInteger(monthly) || monthly < 1 || monthly > 12 || !Number.isInteger(termly) || termly < 1 || termly > 12 || reason.trim().length < 3} onClick={() => void saveSettings()}>
         {savingSettings ? "Saving…" : "Save billing periods"}
       </button>
     </>}
