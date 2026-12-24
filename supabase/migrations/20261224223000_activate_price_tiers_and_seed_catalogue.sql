@@ -133,6 +133,12 @@ begin
           and limits=jsonb_build_object('maxStudents',tier_row.max_students)
         order by version desc limit 1;
 
+        update private.platform_subscription_plan_versions
+          set status='retired'
+          where plan_id=target_plan_id and status='active'
+            and billing_interval=tier_row.billing_interval
+            and coalesce(limits->>'maxStudents','__none__')=tier_row.max_students::text;
+
         if existing_version_id is not null then
           update private.platform_subscription_plan_versions
             set status='active',effective_from=coalesce(effective_from,now())
