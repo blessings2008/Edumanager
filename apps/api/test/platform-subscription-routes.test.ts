@@ -29,6 +29,71 @@ function tenantDependencies(role = "school_admin", overrides: Partial<ApiDepende
   };
 }
 
+test("Founder can read current subscription billing durations", async () => {
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, authUserId, userStatus: "active" }),
+    readPlatformSubscriptionBillingSettings: async (input) => {
+      assert.equal(input.actorAuthUserId, authUserId);
+      return { monthlyDurationMonths: 1, termlyDurationMonths: 4, annualDurationMonths: 12 };
+    },
+  });
+  try {
+    const response = await app.inject({ method: "GET", url: "/api/v1/platform/subscription-billing-settings" });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(response.json().data, { monthlyDurationMonths: 1, termlyDurationMonths: 4, annualDurationMonths: 12 });
+  } finally { await app.close(); }
+});
+
+test("Founder can update billing durations with an audit reason", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, authUserId, userStatus: "active" }),
+    updatePlatformSubscriptionBillingSettings: async (input) => {
+      calls.push(input);
+      return { monthlyDurationMonths: 1, termlyDurationMonths: 3, annualDurationMonths: 12 };
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "PUT", url: "/api/v1/platform/subscription-billing-settings",
+      payload: {
+        requestId: "60000000-0000-4000-8000-000000000021",
+        monthlyDurationMonths: 1, termlyDurationMonths: 3, annualDurationMonths: 12,
+        reason: "Align termly subscription duration with approved policy",
+      },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().data.termlyDurationMonths, 3);
+    assert.deepEqual(calls[0], {
+      actorAuthUserId: authUserId,
+      requestId: "60000000-0000-4000-8000-000000000021",
+      monthlyDurationMonths: 1, termlyDurationMonths: 3, annualDurationMonths: 12,
+      reason: "Align termly subscription duration with approved policy",
+    });
+  } finally { await app.close(); }
+});
+
+test("billing duration updates reject invalid ranges before reaching the database", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, {
+    authenticateRequest: async () => ({ userId, authUserId, userStatus: "active" }),
+    updatePlatformSubscriptionBillingSettings: async () => { calls += 1; return {}; },
+  });
+  try {
+    const response = await app.inject({
+      method: "PUT", url: "/api/v1/platform/subscription-billing-settings",
+      payload: {
+        requestId: "60000000-0000-4000-8000-000000000022",
+        monthlyDurationMonths: 1, termlyDurationMonths: 13, annualDurationMonths: 12,
+        reason: "Invalid term duration",
+      },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(calls, 0);
+  } finally { await app.close(); }
+});
+
 test("school subscription endpoint returns only the authenticated tenant's admin-visible subscription", async () => {
   const calls: unknown[] = [];
   const app = buildApp(config, false, tenantDependencies("school_owner", {
