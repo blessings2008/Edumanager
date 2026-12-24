@@ -222,7 +222,7 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
     {paymentError && <p className="platform-billing-alert" role="alert">{paymentError}</p>}
     {paymentNotice && <p className="platform-billing-notice" role="status">{paymentNotice}</p>}
     {checkingPayment && <p className="platform-billing-muted" role="status">Checking your PayChangu payment…</p>}
-    <SchoolPlanSelector schoolId={schoolId} accessToken={accessToken} plans={plans} onRefresh={onRefresh} />
+    <SchoolPlanSelector schoolId={schoolId} accessToken={accessToken} plans={plans} currentSubscription={subscription} onRefresh={onRefresh} />
     <section className="workspace-card platform-billing-card">
       <div className="workspace-card-heading">
         <div><span className="workspace-eyebrow">YOUR EDUMANAGER PLAN</span><h2>Subscription</h2><p>What your school pays Tambala Technologies to use EduManager. It is separate from the school fees parents pay your school.</p></div>
@@ -246,8 +246,8 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
   </div>;
 }
 
-function SchoolPlanSelector({ schoolId, accessToken, plans, onRefresh }: {
-  schoolId: string; accessToken: string; plans: SchoolCheckoutPlan[]; onRefresh: () => void;
+function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription, onRefresh }: {
+  schoolId: string; accessToken: string; plans: SchoolCheckoutPlan[]; currentSubscription: SchoolSubscription | null; onRefresh: () => void;
 }) {
   const [plan, setPlan] = useState<PlanCode>("standard");
   const [cycle, setCycle] = useState<BillingCycle>("termly");
@@ -259,6 +259,13 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, onRefresh }: {
   const maxStudents = count <= 200 ? 200 : count <= 500 ? 500 : 1000;
   const selectedVersion = plans.find((item) => item.planCode === plan && item.billingInterval === cycle
     && item.currency === CURRENCY && item.amount === price && item.limits?.maxStudents === maxStudents);
+  const activePaidSubscription = currentSubscription?.status === "active";
+  const matchesCurrentPaidPlan = Boolean(selectedVersion && currentSubscription
+    && selectedVersion.planCode === currentSubscription.plan.code
+    && selectedVersion.amount === currentSubscription.plan.amount
+    && selectedVersion.billingInterval === currentSubscription.plan.billingInterval
+    && selectedVersion.limits?.maxStudents === currentSubscription.plan.limits?.maxStudents);
+  const canCheckout = !activePaidSubscription || matchesCurrentPaidPlan;
   async function startCheckout() {
     setError("");
     if (!schoolId || !selectedVersion || price === null) {
@@ -297,8 +304,10 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, onRefresh }: {
         <div><small>Estimated price</small><strong>{price === null ? (count > 1000 ? "Custom quotation required" : "Enter student count") : `${formatMwk(price)} ${cycle === "annual" ? "per year" : "per term"}`}</strong></div>
       </div>
       {error && <p className="platform-billing-alert" role="alert">{error}</p>}
-      <p className="platform-billing-muted">{selectedVersion ? "The selected price is available for checkout." : "This plan and student bracket is not yet configured for online payment. Contact Tambala Technologies if you need help."} Payment is processed by PayChangu. EduManager activates the plan only after server-side payment verification.</p>
-      <button className="workspace-primary" type="button" disabled={saving || !selectedVersion || price === null || !Number.isInteger(count) || count < 1} onClick={() => void startCheckout()}>
+      <p className="platform-billing-muted">{activePaidSubscription && !matchesCurrentPaidPlan
+        ? "Changing a paid plan, billing cycle or student bracket before the current period ends needs a separate billing decision. You can renew your current plan here; contact Tambala Technologies for a plan change."
+        : selectedVersion ? "The selected price is available for checkout." : "This plan and student bracket is not yet configured for online payment. Contact Tambala Technologies if you need help."} Payment is processed by PayChangu. EduManager activates the plan only after server-side payment verification.</p>
+      <button className="workspace-primary" type="button" disabled={saving || !selectedVersion || !canCheckout || price === null || !Number.isInteger(count) || count < 1} onClick={() => void startCheckout()}>
         {saving ? "Preparing secure checkout…" : `Continue to PayChangu · ${price === null ? "" : formatMwk(price)}`}
       </button>
     </div>
