@@ -253,3 +253,31 @@ The first pilot school and first administrator remain Founder-controlled decisio
 A read-only production SQL inspection confirmed that both the public and private current/legacy school-onboarding routines are `SECURITY DEFINER` functions. The production database grants `EXECUTE` to `authenticated` on all four routines, including the legacy onboarding RPC. The v2 function can create a school, an active `school_owner` membership, an academic year, and an initial class without checking Founder approval.
 
 The no-membership UI gate is now paired with a repository migration that revokes `EXECUTE` from `PUBLIC`, `anon`, and `authenticated` on all four current/legacy public/private routines, while retaining explicit `service_role` access for a future server-side Founder-authorized workflow. A dedicated PostgreSQL integration test checks role privileges and verifies that authenticated calls are rejected while service-role calls remain possible. These changes are committed on the open draft provisioning PR and require CI and review. They have **not** been applied to production; the live RPC exposure remains until the Founder approves and the migration is applied.
+
+
+## Verified live checkpoint — 2026-12-23
+
+This dated checkpoint supersedes older live-state counts above where they differ. It records read-only observations from the connected production Supabase project and Render services; it does not authorize school provisioning or production changes.
+
+### Supabase production
+- Project `rtcpeatxwuisefdymocp` reports `ACTIVE_HEALTHY`, PostgreSQL 17.11, region `eu-west-1`.
+- Migration history contains 90 applied migrations. Latest: `20261222163311_founder_support_operations_centre`.
+- Public schema inventory: 53 tables; all 53 have RLS enabled. The current security advisor reports 34 RLS-enabled tables without policies (informational; several are deliberately server-only and have no browser-role grants), 74 authenticated-executable SECURITY DEFINER functions (warning), and leaked-password protection disabled (warning).
+- Performance advisor reports 88 unindexed foreign keys and 16 unused indexes (informational). Health advisor returned no findings.
+- A follow-up read-only privilege check found that the 34 no-policy tables have no direct `anon` or `authenticated` table grants. It also found zero public `SECURITY DEFINER` functions without a pinned `search_path`. The 74 authenticated-executable functions still need body-level review of identity, school membership, resource relationships and role checks; a pinned search path alone is not authorization.
+- Founder Support tables `platform_support_tickets` and `platform_support_notes` are present in the live schema and currently contain zero rows.
+- Aggregate production records: 2 schools, 3 users, 5 school memberships, 178 students, 178 guardians, 880 attendance records and 2,816 assessment scores. These records conflict with the still-unselected pilot-school position. Their origin and authorization remain unreconciled; do not delete, alter, seed or provision records until the Founder resolves ownership and authorizes the next step.
+- No production rows, migrations, grants, RLS policies or Auth settings were changed during this checkpoint.
+
+### Render and CI
+- The intended web service `edumanager-web` and API service `edumanager-api-live` both report live deployments from `main` at commit `3e40f121562adae5b62c99a894ef08a6cf99a4b1`.
+- Both services have automatic deployment on commits. The API `healthCheckPath` is currently empty and remains an operational readiness item.
+- Render request-log queries for HTTP 5xx responses over 2026-12-22 07:00 UTC through 2026-12-23 07:00 UTC returned no matching entries for either service. This is not a full end-to-end health assertion.
+- Main CI run `51110887632` completed successfully. PR #144's previous run failed web type-checking due to a stale `setAuthMode` reference; a correction and regression assertion are now pending CI. PR #159 contains the corrected test-cluster `service_role BYPASSRLS` fixture and is pending CI.
+
+### Current release blockers
+- Reconcile the existing production school-specific records with the Founder before selecting or provisioning a pilot school.
+- Complete the invitation-only Auth UI correction and verify CI; Supabase public signup restriction remains configured, but the main-branch UI still exposed a signup path at this checkpoint.
+- Review the 74 authenticated-executable SECURITY DEFINER functions individually, including pinned search paths, internal authorization checks, and narrow EXECUTE grants. Do not apply blanket revocations.
+- Enable leaked-password protection only after compatibility review and explicit configuration approval.
+- Configure and verify a real API health endpoint before relying on Render readiness checks.
