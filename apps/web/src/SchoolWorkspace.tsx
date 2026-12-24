@@ -168,7 +168,9 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const [saving, setSaving] = useState(false);
   const [notice, setNotice] = useState("");
   const [error, setError] = useState("");
-  const [subscriptionAccess, setSubscriptionAccess] = useState<SubscriptionAccess | null>(null);
+  const [rawSubscriptionAccess, setRawSubscriptionAccess] = useState<Scoped<SubscriptionAccess | null>>({ scope: workspaceScope, value: null });
+  const subscriptionAccess = scopedValue<SubscriptionAccess | null>(rawSubscriptionAccess, workspaceScope, null);
+  const setSubscriptionAccess = useCallback((value: SubscriptionAccess | null) => setRawSubscriptionAccess({ scope: workspaceScope, value }), [workspaceScope]);
   const [newSchoolName, setNewSchoolName] = useState("");
   const [newSchoolType, setNewSchoolType] = useState("private");
   const [creatingSchool, setCreatingSchool] = useState(false);
@@ -547,7 +549,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
           </section>}
           {canManage && subscriptionAccess?.accessMode === "full" && subscriptionAccess.studentLimit
             && studentUsagePercent >= 80 && <section className="subscription-access-banner is-limit" role="status">
-              <div><strong>Student capacity is {studentUsagePercent}% used.</strong><p>Your school has {subscriptionAccess.studentCount?.toLocaleString("en-MW") ?? 0} active students out of {subscriptionAccess.studentLimit.toLocaleString("en-MW")} on the {subscriptionAccess.planName ?? "current"} plan. Review your plan before reaching the limit.</p></div>
+              <div><strong>{studentUsagePercent >= 100 ? "Your active student count is above the plan limit." : `Student capacity is ${studentUsagePercent}% used.`}</strong><p>Your school has {subscriptionAccess.studentCount?.toLocaleString("en-MW") ?? 0} active students against a limit of {subscriptionAccess.studentLimit.toLocaleString("en-MW")} on the {subscriptionAccess.planName ?? "current"} plan. {studentUsagePercent >= 100 ? "There is no automatic charge or immediate lockout during the paid period. Choose a plan covering your current count before renewal." : "Review your plan before reaching the limit."}</p></div>
               <button type="button" onClick={() => setPage("Subscription")}>Review plan</button>
             </section>}
           {canManage && subscriptionAccess?.allowed === false && subscriptionAccess.reason === "subscription_missing"
