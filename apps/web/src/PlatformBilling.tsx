@@ -222,6 +222,7 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
     {paymentError && <p className="platform-billing-alert" role="alert">{paymentError}</p>}
     {paymentNotice && <p className="platform-billing-notice" role="status">{paymentNotice}</p>}
     {checkingPayment && <p className="platform-billing-muted" role="status">Checking your PayChangu payment…</p>}
+    <PlanCards />
     <SchoolPlanSelector schoolId={schoolId} accessToken={accessToken} plans={plans} currentSubscription={subscription} onRefresh={onRefresh} />
     <section className="workspace-card platform-billing-card">
       <div className="workspace-card-heading">
