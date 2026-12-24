@@ -70,3 +70,5 @@
 
 .auth-switch{border:0;background:none;color:#218477;font:600 13px "DM Sans",sans-serif;cursor:pointer;padding:12px 0 0;text-align:center}
 .auth-switch:hover{text-decoration:underline}
+
+.auth-parent-link{color:#218477;font-weight:600;text-decoration:none}.auth-parent-link:hover{text-decoration:underline}
