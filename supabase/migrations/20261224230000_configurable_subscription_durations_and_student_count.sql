@@ -12,8 +12,8 @@ returns jsonb
 language plpgsql
 stable
 security definer
-set search_path = ''
-as $fn$
+set search_path to ''
+as $function$
 declare
   actor_auth_user_id uuid := auth.uid();
   actor_app_user_id uuid;
@@ -26,6 +26,7 @@ begin
   select u.id into actor_app_user_id
   from public.users u
   where u.auth_user_id = actor_auth_user_id and u.status = 'active';
+
   if actor_app_user_id is null or not exists (
     select 1
     from public.school_memberships m
@@ -66,6 +67,18 @@ begin
       order by ss.created_at desc
       limit 1
     ), 'null'::jsonb),
+    'trial',
+    coalesce((
+      select jsonb_build_object(
+        'isTrial', true,
+        'grantedAt', g.granted_at,
+        'expiresAt', g.expires_at,
+        'daysRemaining', greatest(0, ceil(extract(epoch from (g.expires_at - statement_timestamp())) / 86400.0)::integer),
+        'expired', g.expires_at <= statement_timestamp()
+      )
+      from private.school_trial_grants g
+      where g.school_id = p_school_id
+    ), 'null'::jsonb),
     'studentCount', (select count(*)::integer from public.students where school_id = p_school_id and status = 'active'),
     'invoices',
     coalesce((
@@ -86,10 +99,10 @@ begin
       where i.school_id = p_school_id
     ), '[]'::jsonb)
   ) into result;
+
   return result;
 end;
-$fn$;
-
+$function$;
 
 revoke all on function public.get_my_school_platform_subscription(uuid) from public, anon;
 grant execute on function public.get_my_school_platform_subscription(uuid) to authenticated;
