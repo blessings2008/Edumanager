@@ -13,7 +13,7 @@ export type ApiConfig = {
   tumasendWebhookSecret?: string;
   paychanguSecretKey?: string;
   paychanguWebhookSecret?: string;
-  paychanguMode: "test" | "live";
+  paychanguMode?: "test" | "live";
   apiPublicUrl?: string;
 };
 
