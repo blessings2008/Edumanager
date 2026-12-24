@@ -7,7 +7,7 @@ type SchoolClass = { id: string; name: string; stream: string | null; academic_y
 type AcademicYear = { id: string; name: string; status: string };
 type Student = { first_name: string; last_name: string; date_of_birth: string | null };
 type Row = Record<string, string>;
-type PreviewRow = { line: number; values: Row; errors: string[]; classId: string; yearId: string; imported?: boolean };
+type PreviewRow = { line: number; values: Row; errors: string[]; classId: string; yearId: string; imported?: boolean; registrationError?: string };
 
 const REQUIRED_HEADERS = ["first_name", "last_name", "admission_date", "class_name", "academic_year"] as const;
 
@@ -183,10 +183,10 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
       } catch (cause) {
         rpcError = { message: cause instanceof Error ? cause.message : "Registration request failed" };
       }
-      if (rpcError) { failed++; row.errors.push(rpcError.message || "Registration failed"); }
-      else imported++;
+      if (rpcError) { failed++; row.registrationError = rpcError.message || "Registration failed"; }
+      else { imported++; row.registrationError = undefined; }
       setProgress({ done: index + 1, total: pending.length });
-      setRows(current => current.map(item => item.line === row.line ? { ...item, errors: [...row.errors], imported: !rpcError } : item));
+      setRows(current => current.map(item => item.line === row.line ? { ...item, errors: [...row.errors], imported: !rpcError, registrationError: row.registrationError } : item));
     }
     setBusy(false); setResult({ imported, failed, skipped: invalidCount });
     if (imported) onImported();
@@ -204,12 +204,12 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
       {rows.length > 0 && <>
         <p className="workspace-muted">{rows.length} rows · {validCount} ready · {invalidCount} need attention. You can import ready rows while correcting the others. No records are created until you select Import.</p>
         <div className="workspace-table-wrap"><table className="workspace-table"><thead><tr><th>Line</th><th>Student</th><th>Class / year</th><th>Validation</th></tr></thead><tbody>
-          {rows.slice(0, 30).map(row => <tr key={row.line}><td>{row.line}</td><td>{[row.values.first_name,row.values.other_names,row.values.last_name].filter(Boolean).join(" ")}</td><td>{row.values.class_name} · {row.values.academic_year}</td><td>{row.imported ? "Imported" : row.errors.length ? row.errors.join("; ") : "Ready"}</td></tr>)}
+          {rows.slice(0, 30).map(row => <tr key={row.line}><td>{row.line}</td><td>{[row.values.first_name,row.values.other_names,row.values.last_name].filter(Boolean).join(" ")}</td><td>{row.values.class_name} · {row.values.academic_year}</td><td>{row.imported ? "Imported" : row.errors.length ? row.errors.join("; ") : row.registrationError ?? "Ready"}</td></tr>)}
         </tbody></table></div>
         {rows.length > 30 && <p className="workspace-muted">Showing first 30 rows. All {rows.length} rows are validated.</p>}
         <button type="button" className="workspace-primary compact" disabled={busy || !validCount} onClick={() => void importRows()}>{busy ? "Importing…" : `Import ${validCount} students`}</button>
         {busy && <p role="status">Imported {progress.done} of {progress.total} rows…</p>}
-        {result && <p role="status">Import finished: {result.imported} registered, {result.failed} registration failures, {result.skipped} skipped because of validation. Imported rows are marked so they cannot be submitted twice in this preview. Fix skipped rows and upload the corrected file again.</p>}
+        {result && <p role="status">Import finished: {result.imported} registered, {result.failed} registration failures, {result.skipped} skipped because of validation. Imported rows are marked so they cannot be submitted twice in this preview. Registration failures remain retryable; fix validation issues and upload the corrected file again.</p>}
       </>}
     </div>
   </details>;
