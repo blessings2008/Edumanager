@@ -17,6 +17,7 @@ declare
   has_entitlement boolean;
   checked_at timestamptz := statement_timestamp();
   grace_deadline timestamptz;
+  access_mode text;
 begin
   if p_actor_auth_user_id is null or p_school_id is null
     or p_entitlement_key is null
@@ -100,79 +101,67 @@ begin
     );
   end if;
 
-  select * into target_version
-  from private.platform_subscription_plan_versions pv
-  where pv.id = target_subscription.plan_version_id;
-  if not found then
-    return jsonb_build_object(
-      'allowed', false,
-      'enforcementEnabled', true,
-      'entitlementKey', p_entitlement_key,
-      'reason', 'plan_version_missing'
-    );
-  end if;
-
-  has_entitlement := coalesce(
-    target_version.entitlements @> jsonb_build_object(p_entitlement_key, true),
-    false
-  );
-
-  if not has_entitlement then
-    return jsonb_build_object(
-      'allowed', false,
-      'enforcementEnabled', true,
-      'entitlementKey', p_entitlement_key,
-      'subscriptionStatus', target_subscription.status,
-      'reason', 'entitlement_not_in_plan'
-    );
-  end if;
-
   if target_subscription.status in ('active', 'trialing')
     and target_subscription.current_period_end > checked_at
   then
-    return jsonb_build_object(
-      'allowed', true,
-      'enforcementEnabled', true,
-      'accessMode', 'full',
-      'entitlementKey', p_entitlement_key,
-      'subscriptionStatus', target_subscription.status,
-      'periodEndsAt', target_subscription.current_period_end,
-      'reason', 'entitlement_granted'
+    access_mode := 'full';
+  else
+    -- A grace window is never shorter than seven days. A founder-set grace_until
+    -- may extend it, but cannot shorten the promised seven-day period.
+    grace_deadline := greatest(
+      coalesce(
+        target_subscription.grace_until,
+        target_subscription.current_period_end + interval '7 days'
+      ),
+      target_subscription.current_period_end + interval '7 days'
     );
+    access_mode := case when checked_at <= grace_deadline then 'grace' else 'read_only' end;
   end if;
 
-  -- A grace window is never shorter than seven days. A founder-set grace_until
-  -- may extend it, but cannot shorten the promised seven-day period.
-  grace_deadline := greatest(
-    coalesce(
-      target_subscription.grace_until,
-      target_subscription.current_period_end + interval '7 days'
-    ),
-    target_subscription.current_period_end + interval '7 days'
-  );
+  -- This internal key checks only subscription state for write protection.
+  -- It deliberately does not grant any feature entitlement.
+  if p_entitlement_key <> 'school_access' then
+    select * into target_version
+    from private.platform_subscription_plan_versions pv
+    where pv.id = target_subscription.plan_version_id;
+    if not found then
+      return jsonb_build_object(
+        'allowed', false,
+        'enforcementEnabled', true,
+        'entitlementKey', p_entitlement_key,
+        'reason', 'plan_version_missing'
+      );
+    end if;
 
-  if checked_at <= grace_deadline then
-    return jsonb_build_object(
-      'allowed', true,
-      'enforcementEnabled', true,
-      'accessMode', 'grace',
-      'entitlementKey', p_entitlement_key,
-      'subscriptionStatus', target_subscription.status,
-      'periodEndsAt', target_subscription.current_period_end,
-      'graceUntil', grace_deadline,
-      'reason', 'subscription_grace_period'
+    has_entitlement := coalesce(
+      target_version.entitlements @> jsonb_build_object(p_entitlement_key, true),
+      false
     );
+
+    if not has_entitlement then
+      return jsonb_build_object(
+        'allowed', false,
+        'enforcementEnabled', true,
+        'entitlementKey', p_entitlement_key,
+        'subscriptionStatus', target_subscription.status,
+        'reason', 'entitlement_not_in_plan'
+      );
+    end if;
   end if;
 
   return jsonb_build_object(
     'allowed', true,
     'enforcementEnabled', true,
-    'accessMode', 'read_only',
+    'accessMode', access_mode,
     'entitlementKey', p_entitlement_key,
     'subscriptionStatus', target_subscription.status,
     'periodEndsAt', target_subscription.current_period_end,
     'graceUntil', grace_deadline,
-    'reason', 'subscription_expired_read_only'
+    'reason', case access_mode
+      when 'full' then 'entitlement_granted'
+      when 'grace' then 'subscription_grace_period'
+      else 'subscription_expired_read_only'
+    end
   );
 end;
 $function$;
