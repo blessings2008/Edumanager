@@ -6,7 +6,9 @@ type SchoolClass = { id: string; name: string; stream: string | null; academic_y
 type AcademicYear = { id: string; name: string; status: string };
 type Student = { first_name: string; last_name: string; date_of_birth: string | null };
 type Row = Record<string, string>;
-type PreviewRow = { line: number; values: Row; errors: string[]; classId: string; yearId: string };
+type PreviewRow = { line: number; values: Row; errors: string[]; classId: string; yearId: string; imported?: boolean };
+
+const REQUIRED_HEADERS = ["first_name", "last_name", "admission_date", "class_name", "academic_year"] as const;
 
 const HEADERS = [
   "first_name", "last_name", "other_names", "date_of_birth", "admission_date", "sex", "nationality",
@@ -67,27 +69,29 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
-  const [result, setResult] = useState<{ imported: number; failed: number } | null>(null);
+  const [result, setResult] = useState<{ imported: number; failed: number; skipped: number } | null>(null);
 
-  const validCount = useMemo(() => rows.filter(row => !row.errors.length).length, [rows]);
+  const validCount = useMemo(() => rows.filter(row => !row.errors.length && !row.imported).length, [rows]);
   const invalidCount = rows.length - validCount;
 
   async function chooseFile(file?: File) {
     setError(""); setResult(null); setRows([]); setFileName("");
     if (!file) return;
     if (file.size > 2 * 1024 * 1024) { setError("The file is larger than 2 MB. Split it into smaller files and import them separately."); return; }
-    if (!file.name.toLowerCase().endsWith(".csv")) { setError("Please upload a CSV file. You can open the template in Excel and save it as CSV UTF-8."); return; }
+    if (!file.name.toLowerCase().endsWith(".csv")) { setError("Please upload a CSV file. Open the template in Excel and save it as CSV UTF-8. Native .xlsx uploads are not supported yet."); return; }
     try {
       const parsed = parseCsv(await file.text());
       if (parsed.length < 2) throw new Error("The file has no student rows yet.");
       const headers = parsed[0].map(value => value.trim().toLowerCase());
-      const missing = HEADERS.filter(header => !headers.includes(header));
+      const duplicates = headers.filter((header, index) => headers.indexOf(header) !== index);
+      if (duplicates.length) throw new Error("The file contains duplicate column headings: " + [...new Set(duplicates)].join(", "));
+      const missing = REQUIRED_HEADERS.filter(header => !headers.includes(header));
       if (missing.length) throw new Error("Missing columns: " + missing.join(", "));
       if (parsed.length - 1 > 500) throw new Error("This import contains more than 500 students. Split it into batches of 500 or fewer.");
       const seen = new Set<string>();
       const preview = parsed.slice(1).map((cells, index) => {
-        const values: Row = {};
-        headers.forEach((header, column) => { values[header] = (cells[column] ?? "").trim(); });
+        const values: Row = Object.fromEntries(HEADERS.map(header => [header, ""]));
+        headers.forEach((header, column) => { if (header in values) values[header] = (cells[column] ?? "").trim(); });
         const errors: string[] = [];
         if (!values.first_name) errors.push("First name is required");
         if (!values.last_name) errors.push("Last name is required");
@@ -164,14 +168,14 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
       if (rpcError) { failed++; row.errors.push(rpcError.message || "Registration failed"); }
       else imported++;
       setProgress({ done: index + 1, total: pending.length });
-      setRows(current => current.map(item => item.line === row.line ? { ...item, errors: [...row.errors] } : item));
+      setRows(current => current.map(item => item.line === row.line ? { ...item, errors: [...row.errors], imported: !rpcError } : item));
     }
-    setBusy(false); setResult({ imported, failed });
+    setBusy(false); setResult({ imported, failed, skipped: invalidCount });
     if (imported) onImported();
   }
 
   return <details className="workspace-bulk-import">
-    <summary><FileSpreadsheet size={16} /> Import students from Excel-compatible CSV</summary>
+    <summary><FileSpreadsheet size={16} /> Import students from Excel (CSV UTF-8)</summary>
     <div className="workspace-bulk-import-body">
       <p>Use the template to prepare student and guardian details in Excel. Required columns: <strong>first_name, last_name, admission_date, class_name, academic_year</strong>. Add class_stream when class names repeat. Save as <strong>CSV UTF-8</strong>, then preview it before importing.</p>
       <button type="button" className="workspace-secondary" onClick={downloadTemplate}><Download size={14} /> Download import template</button>
@@ -180,14 +184,14 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
       {fileName && <span className="workspace-muted">{fileName}</span>}
       {error && <p className="workspace-form-error" role="alert">{error}</p>}
       {rows.length > 0 && <>
-        <p className="workspace-muted">{rows.length} rows · {validCount} ready · {invalidCount} need attention. No records are created until you select Import.</p>
+        <p className="workspace-muted">{rows.length} rows · {validCount} ready · {invalidCount} need attention. You can import ready rows while correcting the others. No records are created until you select Import.</p>
         <div className="workspace-table-wrap"><table className="workspace-table"><thead><tr><th>Line</th><th>Student</th><th>Class / year</th><th>Validation</th></tr></thead><tbody>
-          {rows.slice(0, 30).map(row => <tr key={row.line}><td>{row.line}</td><td>{[row.values.first_name,row.values.other_names,row.values.last_name].filter(Boolean).join(" ")}</td><td>{row.values.class_name} · {row.values.academic_year}</td><td>{row.errors.length ? row.errors.join("; ") : "Ready"}</td></tr>)}
+          {rows.slice(0, 30).map(row => <tr key={row.line}><td>{row.line}</td><td>{[row.values.first_name,row.values.other_names,row.values.last_name].filter(Boolean).join(" ")}</td><td>{row.values.class_name} · {row.values.academic_year}</td><td>{row.imported ? "Imported" : row.errors.length ? row.errors.join("; ") : "Ready"}</td></tr>)}
         </tbody></table></div>
         {rows.length > 30 && <p className="workspace-muted">Showing first 30 rows. All {rows.length} rows are validated.</p>}
-        <button type="button" className="workspace-primary compact" disabled={busy || invalidCount > 0 || !validCount} onClick={() => void importRows()}>{busy ? "Importing…" : `Import ${validCount} students`}</button>
+        <button type="button" className="workspace-primary compact" disabled={busy || !validCount} onClick={() => void importRows()}>{busy ? "Importing…" : `Import ${validCount} students`}</button>
         {busy && <p role="status">Imported {progress.done} of {progress.total} rows…</p>}
-        {result && <p role="status">Import finished: {result.imported} registered, {result.failed} failed. Failed rows are marked above; correct them and re-import only those rows.</p>}
+        {result && <p role="status">Import finished: {result.imported} registered, {result.failed} registration failures, {result.skipped} skipped because of validation. Imported rows are marked so they cannot be submitted twice in this preview. Fix skipped rows and upload the corrected file again.</p>}
       </>}
     </div>
   </details>;
