@@ -790,7 +790,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       if (!checkoutUrl) {
         const session = await createPayChanguCheckout({
           secretKey: config.paychanguSecretKey,
-          amount: Number(intentValue.amount), currency: "MWK", txRef: intentValue.txRef,
+          amount: Number(intentValue.amount), currency: "MWK", expectedMode: config.paychanguMode ?? "test", txRef: intentValue.txRef,
           callbackUrl: `${config.apiPublicUrl}/api/v1/payments/paychangu/callback`,
           returnUrl: `${config.webOrigins[0]}/?payment=return&tx_ref=${encodeURIComponent(intentValue.txRef)}`,
           title: typeof intentValue.planName === "string" ? `EduManager ${intentValue.planName}` : "EduManager subscription",
