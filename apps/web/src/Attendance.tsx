@@ -8,6 +8,7 @@ import {
 } from "./attendance-offline";
 import "./attendance.css";
 import { downloadExcelReport } from "./excel-export";
+import { localDate, monthStart, displayDate } from "./attendance-date";
 
 type SchoolClass = { id: string; name: string; stream: string | null; status: string; academic_year_id?: string };
 type AcademicYear = { id: string; name: string; status: string };
@@ -67,7 +68,6 @@ const statuses: { value: AttendanceStatus; label: string }[] = [
   { value: "late", label: "Late" },
   { value: "excused", label: "Excused" },
 ];
-import { localDate, monthStart, displayDate } from "./attendance-date";
 function studentName(row: AttendanceRow) {
   return [row.first_name, row.other_names, row.last_name].filter(Boolean).join(" ");
 }
