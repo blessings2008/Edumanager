@@ -288,8 +288,20 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
   useEffect(() => {
     // Never leave one account's cached register visible while another account or school loads.
     setRows([]);
+    setReportRows([]);
+    setStaffRows([]);
+    setAlertRows([]);
     setPendingSyncCount(0);
+    setLoading(false);
+    setReportLoading(false);
+    setStaffLoading(false);
+    setAlertLoading(false);
+    setSaving(false);
+    setStaffSaving(false);
     setError("");
+    setReportError("");
+    setStaffError("");
+    setAlertError("");
     setNotice("");
   }, [userId, schoolId]);
 
@@ -404,22 +416,31 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       return;
     }
     setStaffSaving(true); setStaffError(""); setNotice("");
-    const { error: rpcError } = await supabase.rpc("save_staff_attendance_register", {
-      p_school_id: schoolId,
-      p_attendance_date: attendanceDate,
-      p_submit: submit,
-      p_records: staffRows.map(row => ({
-        membership_id: row.membership_id,
-        status: row.attendance_status,
-        remarks: row.remarks?.trim() || null,
-      })),
-    });
-    if (rpcError) setStaffError(rpcError.message || "Staff attendance could not be saved.");
-    else {
-      setNotice(submit ? "Staff attendance submitted successfully." : "Staff attendance draft saved.");
-      await loadStaff();
+    const requestUserId = userId, requestSchoolId = schoolId;
+    try {
+      const { error: rpcError } = await supabase.rpc("save_staff_attendance_register", {
+        p_school_id: schoolId,
+        p_attendance_date: attendanceDate,
+        p_submit: submit,
+        p_records: staffRows.map(row => ({
+          membership_id: row.membership_id,
+          status: row.attendance_status,
+          remarks: row.remarks?.trim() || null,
+        })),
+      });
+      if (activeScopeRef.current.userId !== requestUserId || activeScopeRef.current.schoolId !== requestSchoolId) return;
+      if (rpcError) setStaffError(rpcError.message || "Staff attendance could not be saved.");
+      else {
+        setNotice(submit ? "Staff attendance submitted successfully." : "Staff attendance draft saved.");
+        await loadStaff();
+      }
+    } catch (cause) {
+      if (activeScopeRef.current.userId === requestUserId && activeScopeRef.current.schoolId === requestSchoolId) {
+        setStaffError(cause instanceof Error ? cause.message : "Staff attendance could not be saved. Check your connection and try again.");
+      }
+    } finally {
+      if (activeScopeRef.current.userId === requestUserId && activeScopeRef.current.schoolId === requestSchoolId) setStaffSaving(false);
     }
-    setStaffSaving(false);
   };
 
   const save = async (submit: boolean) => {
@@ -436,7 +457,9 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
     }));
     const saveLocally = async () => {
       await queueAttendanceSync({ userId, schoolId, classId, attendanceDate, submit, records });
+      if (activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
       const pending = await getPendingAttendanceSyncs(userId, schoolId);
+      if (activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
       setPendingSyncCount(pending.length);
       setNotice(submit
         ? "Attendance is saved on this device and will be submitted when the connection returns."
@@ -448,13 +471,20 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       setSaving(false);
       return;
     }
-    const { error: rpcError } = await supabase.rpc("save_student_attendance_register", {
-      p_school_id: schoolId,
-      p_class_id: classId,
-      p_attendance_date: attendanceDate,
-      p_submit: submit,
-      p_records: records,
-    });
+    let rpcError: { message: string } | null = null;
+    try {
+      const response = await supabase.rpc("save_student_attendance_register", {
+        p_school_id: schoolId,
+        p_class_id: classId,
+        p_attendance_date: attendanceDate,
+        p_submit: submit,
+        p_records: records,
+      });
+      rpcError = response.error;
+    } catch (cause) {
+      rpcError = { message: cause instanceof Error ? cause.message : "Attendance save request failed." };
+    }
+    if (activeScopeRef.current.userId !== userId || activeScopeRef.current.schoolId !== schoolId) return;
     if (rpcError) {
       const networkFailure = !navigator.onLine || /failed to fetch|network|timeout|load failed/i.test(rpcError.message);
       if (networkFailure) {
