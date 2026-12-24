@@ -16,7 +16,7 @@ test("bulk student import is permission-gated and uses the existing registration
 
 test("bulk student import previews and validates before creating records", () => {
   assert.match(importer, /No records are created until you select Import/);
-  assert.match(importer, /if \(rows\.length > 1/);
+  assert.match(importer, /parsed\\.length < 2/);
   assert.match(importer, /This import contains more than 500 students/);
   assert.match(importer, /Duplicate student row in this file/);
   assert.match(importer, /Possible duplicate of an existing student/);
