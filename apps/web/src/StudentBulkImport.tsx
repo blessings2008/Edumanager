@@ -1,7 +1,6 @@
 import { useMemo, useRef, useState } from "react";
 import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { supabase } from "./supabase";
-import type { SchoolMembership } from "./SchoolWorkspace";
 
 type SchoolClass = { id: string; name: string; stream: string | null; academic_year_id?: string };
 type AcademicYear = { id: string; name: string; status: string };
@@ -116,7 +115,9 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
     let imported = 0, failed = 0;
     for (let index = 0; index < pending.length; index++) {
       const row = pending[index], value = (key: string) => row.values[key] || null;
-      const { error: rpcError } = await supabase.rpc("register_student", {
+      let rpcError: { message: string } | null = null;
+      try {
+      const response = await supabase.rpc("register_student", {
         p_school_id: schoolId,
         p_first_name: row.values.first_name,
         p_last_name: row.values.last_name,
@@ -143,6 +144,10 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
         p_class_id: row.classId,
         p_academic_year_id: row.yearId,
       });
+      rpcError = response.error;
+      } catch (cause) {
+        rpcError = { message: cause instanceof Error ? cause.message : "Registration request failed" };
+      }
       if (rpcError) { failed++; row.errors.push(rpcError.message || "Registration failed"); }
       else imported++;
       setProgress({ done: index + 1, total: pending.length });
