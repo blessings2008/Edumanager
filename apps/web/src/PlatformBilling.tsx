@@ -47,7 +47,7 @@ type SchoolSubscription = {
   plan: { code: string; name: string; currency: string; amount: number | null; billingInterval: string; entitlements: Record<string, unknown>; limits: Record<string, unknown> };
 };
 type SchoolTrial = { isTrial: boolean; grantedAt: string; expiresAt: string; daysRemaining: number; expired: boolean };
-type SchoolSubscriptionData = { subscription: SchoolSubscription | null; trial: SchoolTrial | null; invoices: SchoolInvoice[]; studentCount?: number };
+type SchoolSubscriptionData = { subscription: SchoolSubscription | null; trial: SchoolTrial | null; invoices: SchoolInvoice[]; studentCount?: number; accessMode?: "full" | "grace" | "read_only"; graceUntil?: string | null };
 type SchoolCheckoutPlan = { id: string; planCode: PlanCode; planName: string; version: number; currency: string; amount: number; billingInterval: string; limits: Record<string, unknown> };
 type Tab = "overview" | "plans" | "assign" | "invoices" | "schools" | "settings";
 type Run = (task: () => Promise<string | void>, fallbackError: string) => Promise<boolean>;
@@ -86,8 +86,8 @@ async function request<T>(path: string, accessToken: string, init?: RequestInit)
   return payload.data as T;
 }
 
-function StatusPill({ status }: { status: string }) {
-  return <span className={`platform-billing-status status-${status}`}>{plainStatus(status)}</span>;
+function StatusPill({ status, label }: { status: string; label?: string }) {
+  return <span className={`platform-billing-status status-${status}`}>{label ?? plainStatus(status)}</span>;
 }
 function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
   return <label className="pb-field"><span>{label}</span>{children}{hint && <small>{hint}</small>}</label>;
@@ -179,6 +179,8 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
 }) {
   const subscription = data?.subscription ?? null;
   const trial = data?.trial ?? null;
+  const accessMode = data?.accessMode ?? "full";
+  const graceUntil = data?.graceUntil ?? subscription?.graceUntil ?? null;
   const [paymentNotice, setPaymentNotice] = useState("");
   const [paymentError, setPaymentError] = useState("");
   const [checkingPayment, setCheckingPayment] = useState(false);
@@ -217,6 +219,16 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
     expired: "Your plan has expired. Contact Tambala Technologies to renew it.",
     cancelled: "Your plan was cancelled. Your school's data is kept. Contact Tambala Technologies to resume.",
   };
+  const accessNotice = accessMode === "grace"
+    ? `Your paid period has ended. Full access continues${graceUntil ? ` until ${formatDate(graceUntil)}` : " during the seven-day grace period"}. Renew before then to avoid read-only access.`
+    : accessMode === "read_only"
+      ? "Your seven-day grace period has ended. Your school is now read-only. Your records are safe; renew below to restore full access."
+      : attention[subscription?.status ?? ""] ?? "";
+  const accessPill = accessMode === "grace"
+    ? { status: "grace", label: "Grace period" }
+    : accessMode === "read_only"
+      ? { status: "expired", label: "Read-only" }
+      : { status: subscription?.status ?? "active", label: undefined };
   return <div className="platform-billing-stack">
     {error && <p className="platform-billing-alert" role="alert">{error}</p>}
     {paymentError && <p className="platform-billing-alert" role="alert">{paymentError}</p>}
@@ -230,11 +242,11 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
         <button className="workspace-secondary" type="button" onClick={onRefresh}><RefreshCw size={14} /> Refresh</button>
       </div>
       {subscription ? <>
-        {trial?.isTrial && <div className={`platform-billing-trial ${trial.expired ? "is-expired" : ""}`} role="status"><div><strong>{trial.expired ? "Your free trial has ended" : `${trial.daysRemaining} ${trial.daysRemaining === 1 ? "day" : "days"} left in your free trial`}</strong><p>{trial.expired ? "Your school's records remain safe and have not been deleted. Choose a paid plan below to continue." : `Your Premium trial ends on ${formatDate(trial.expiresAt)}. You have full Premium access during the trial.`}</p></div><span>FREE TRIAL</span></div>}
-        {attention[subscription.status] && <p className="platform-billing-alert" role="status">{attention[subscription.status]}</p>}
+        {trial?.isTrial && <div className={`platform-billing-trial ${trial.expired ? "is-expired" : ""}`} role="status"><div><strong>{trial.expired ? "Your free trial has ended" : `${trial.daysRemaining} ${trial.daysRemaining === 1 ? "day" : "days"} left in your free trial`}</strong><p>{trial.expired ? accessMode === "grace" ? "Your trial has ended, but full access continues during the seven-day grace period. Choose a paid plan below before grace ends." : "Your school's records remain safe and have not been deleted. Choose a paid plan below to restore full access." : `Your Premium trial ends on ${formatDate(trial.expiresAt)}. You have full Premium access during the trial.`}</p></div><span>FREE TRIAL</span></div>}
+        {accessNotice && <p className="platform-billing-alert" role="status">{accessNotice}</p>}
         <div className="pb-plan-head">
           <div><strong className="pb-plan-name">{subscription.plan.name}</strong><span className="pb-muted">{formatAmount(subscription.plan.amount, subscription.plan.currency)} {intervalLabel(subscription.plan.billingInterval)}</span></div>
-          <StatusPill status={subscription.status} />
+          <StatusPill status={accessPill.status} label={accessPill.label} />
         </div>
         <div className="platform-billing-facts">
           <div><small>Current period</small><strong>{formatDate(subscription.currentPeriodStart)} – {formatDate(subscription.currentPeriodEnd)}</strong></div>
@@ -261,8 +273,12 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
     if (currentCycle === "termly" || currentCycle === "annual") setCycle(currentCycle);
   }, [currentSubscription]);
   const count = studentCount;
-  const price = cyclePrice(plan, count, cycle);
-  const maxStudents = count <= 200 ? 200 : count <= 500 ? 500 : 1000;
+  const currentCapacity = Number(currentSubscription?.plan.limits?.maxStudents ?? 0);
+  const maxStudents = currentCapacity >= count && currentCapacity > 0
+    ? currentCapacity
+    : count <= 200 ? 200 : count <= 500 ? 500 : 1000;
+  const currentCapacityLabel = currentCapacity <= 200 ? "up to 200" : currentCapacity <= 500 ? "201–500" : currentCapacity <= 1000 ? "501–1,000" : "custom";
+  const price = cyclePrice(plan, maxStudents, cycle);
   const selectedVersion = plans.find((item) => item.planCode === plan && item.billingInterval === cycle
     && item.currency === CURRENCY && item.amount === price && item.limits?.maxStudents === maxStudents);
   const activePaidSubscription = currentSubscription?.status === "active";
@@ -295,7 +311,7 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
     <div className="workspace-card-heading"><div><span className="workspace-eyebrow">PLAN OPTIONS</span><h2>Choose a subscription</h2><p>Compare plans and pay securely through PayChangu. Your plan changes only after payment is verified.</p></div></div>
     <div className="pb-form">
       <div className="pb-form-grid pb-two">
-        <div className="pb-field"><span>Current active students</span><strong>{count.toLocaleString("en-GB")}</strong><small>Calculated from your school records. Applicants, transferred, withdrawn, graduated and archived students are excluded.</small></div>
+        <div className="pb-field"><span>Current active students</span><strong>{count.toLocaleString("en-GB")}</strong><small>{currentCapacity > 0 ? `Your current subscription is the ${currentCapacityLabel} student bracket (up to ${currentCapacity.toLocaleString("en-GB")} students).` : "Calculated from your school records. Applicants, transferred, withdrawn, graduated and archived students are excluded."}</small></div>
         <Field label="Billing cycle"><select value={cycle} onChange={(event) => setCycle(event.target.value as BillingCycle)}><option value="termly">Per term</option><option value="annual">Annual (10% discount)</option></select></Field>
       </div>
       <fieldset className="pb-addons"><legend>Select a plan</legend>
