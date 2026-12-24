@@ -1,6 +1,7 @@
 import { useMemo, useRef, useState } from "react";
 import { Download, FileSpreadsheet, Upload } from "lucide-react";
 import { supabase } from "./supabase";
+import { readSheet } from "read-excel-file/browser";
 
 type SchoolClass = { id: string; name: string; stream: string | null; academic_year_id?: string };
 type AcademicYear = { id: string; name: string; status: string };
@@ -175,12 +176,12 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
   }
 
   return <details className="workspace-bulk-import">
-    <summary><FileSpreadsheet size={16} /> Import students from Excel (CSV UTF-8)</summary>
+    <summary><FileSpreadsheet size={16} /> Import students from Excel or CSV</summary>
     <div className="workspace-bulk-import-body">
       <p>Use the template to prepare student and guardian details in Excel. Required columns: <strong>first_name, last_name, admission_date, class_name, academic_year</strong>. Add class_stream when class names repeat. Save as <strong>CSV UTF-8</strong>, then preview it before importing.</p>
       <button type="button" className="workspace-secondary" onClick={downloadTemplate}><Download size={14} /> Download import template</button>
-      <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={event => { void chooseFile(event.target.files?.[0]); event.currentTarget.value = ""; }} />
-      <button type="button" className="workspace-secondary" disabled={busy} onClick={() => fileRef.current?.click()}><Upload size={14} /> Choose CSV file</button>
+      <input ref={fileRef} type="file" accept=".csv,.xlsx,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden onChange={event => { void chooseFile(event.target.files?.[0]); event.currentTarget.value = ""; }} />
+      <button type="button" className="workspace-secondary" disabled={busy} onClick={() => fileRef.current?.click()}><Upload size={14} /> Choose Excel / CSV file</button>
       {fileName && <span className="workspace-muted">{fileName}</span>}
       {error && <p className="workspace-form-error" role="alert">{error}</p>}
       {rows.length > 0 && <>
