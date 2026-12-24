@@ -527,7 +527,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (!isRecord(body) || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
       || typeof body.monthlyDurationMonths !== "number" || !Number.isInteger(body.monthlyDurationMonths) || body.monthlyDurationMonths < 1 || body.monthlyDurationMonths > 12
       || typeof body.termlyDurationMonths !== "number" || !Number.isInteger(body.termlyDurationMonths) || body.termlyDurationMonths < 1 || body.termlyDurationMonths > 12
-      || typeof body.annualDurationMonths !== "number" || !Number.isInteger(body.annualDurationMonths) || body.annualDurationMonths < 1 || body.annualDurationMonths > 36
+      || typeof body.annualDurationMonths !== "number" || !Number.isInteger(body.annualDurationMonths) || body.annualDurationMonths !== body.termlyDurationMonths * 3
       || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.length > 500) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide valid billing durations and an audit reason." });
     }
