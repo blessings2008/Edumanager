@@ -6,7 +6,7 @@ const dates = await readFile(new URL("../src/attendance-date.ts", import.meta.ur
 const attendance = await readFile(new URL("../src/Attendance.tsx", import.meta.url), "utf8");
 
 test("attendance date defaults are calculated in Africa/Blantyre", () => {
-  assert.match(dates, /const MALAWI_TIME_ZONE = "Africa\\/Blantyre"/);
+  assert.ok(dates.includes('const MALAWI_TIME_ZONE = "Africa/Blantyre"'));
   assert.match(dates, /timeZone: MALAWI_TIME_ZONE/);
   assert.match(dates, /export function localDate\(now = new Date\(\)\)/);
   assert.match(dates, /export function monthStart\(now = new Date\(\)\)/);
