@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowLeftRight, CheckCircle2, Copy, ShieldCheck } from "lucide-react";
 import { supabase } from "./supabase";
@@ -52,6 +52,15 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
   const [error, setError] = useState("");
   const [confirmDecline, setConfirmDecline] = useState(false);
   const [referenceCopyState, setReferenceCopyState] = useState<"idle" | "copied" | "unavailable">("idle");
+  const activeSchoolIdRef = useRef(schoolId);
+  activeSchoolIdRef.current = schoolId;
+
+  useEffect(() => {
+    setSchoolNumber(""); setStudentId(""); setDestinationSchool(""); setTransferCode(""); setGeneratedCode("");
+    setSummary(null); setDestinationClasses([]); setDestinationYears([]); setSelectedClassId("");
+    setHandoverResult(null); setHandoverDetails(null); setBusy(false); setMessage(""); setError("");
+    setConfirmDecline(false); setReferenceCopyState("idle");
+  }, [schoolId]);
 
   async function copyTransferReference() {
     try {
@@ -86,89 +95,129 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
   async function initiate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !canManage) return;
+    const requestSchoolId = schoolId;
     setBusy(true); setError(""); setMessage(""); setGeneratedCode(""); setReferenceCopyState("idle");
-    const { data, error: rpcError } = await supabase.rpc("initiate_student_transfer", {
-      p_student_id_number: studentId.trim(),
-      p_destination_school_number: destinationSchool.trim(),
-    });
-    setBusy(false);
-    if (rpcError) { setError(rpcError.message); return; }
-    const row = Array.isArray(data) ? data[0] : data;
-    if (!row?.transfer_code) { setError("EduManager did not return a transfer reference. Please try again."); return; }
-    setGeneratedCode(String(row.transfer_code));
-    setMessage("Transfer request created. Share this reference securely with the receiving school administrator. It expires in 14 days.");
+    try {
+      const { data, error: rpcError } = await supabase.rpc("initiate_student_transfer", {
+        p_student_id_number: studentId.trim(),
+        p_destination_school_number: destinationSchool.trim(),
+      });
+      if (activeSchoolIdRef.current !== requestSchoolId) return;
+      if (rpcError) { setError(rpcError.message); return; }
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row?.transfer_code) { setError("EduManager did not return a transfer reference. Please try again."); return; }
+      setGeneratedCode(String(row.transfer_code));
+      setMessage("Transfer request created. Share this reference securely with the receiving school administrator. It expires in 14 days.");
+    } catch (cause) {
+      if (activeSchoolIdRef.current === requestSchoolId) setError(cause instanceof Error ? cause.message : "The transfer request could not be created. Check your connection and try again.");
+    } finally {
+      if (activeSchoolIdRef.current === requestSchoolId) setBusy(false);
+    }
   }
 
   async function accept(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !canManage) return;
+    const requestSchoolId = schoolId;
+    const requestCode = transferCode.trim();
     setBusy(true); setError(""); setMessage(""); setSummary(null); setHandoverResult(null); setHandoverDetails(null); setConfirmDecline(false);
-    const { data, error: rpcError } = await supabase.rpc("accept_student_transfer", { p_transfer_code: transferCode.trim() });
-    setBusy(false);
-    if (rpcError) { setError(rpcError.message); return; }
-    const row = Array.isArray(data) ? data[0] : data;
-    if (row?.transfer_status === "expired") {
-      setError("This transfer reference has expired. Ask the source school to create a new reference.");
-      return;
-    }
-    if (!row?.student_id_number) { setError("The transfer could not be verified. Please check the reference and try again."); return; }
-    setSummary(row as TransferSummary);
-    if (row.transfer_status === "completed") {
-      const { data: details } = await supabase.rpc("get_student_transfer_handover", { p_transfer_code: transferCode.trim() });
-      if (details && typeof details === "object") {
-        const record = details as HandoverDetails;
-        setHandoverDetails(record);
-        setHandoverResult({
-          transfer_status: "completed",
-          destination_student_id_number: record.destinationStudentIdNumber ?? "",
-          destination_admission_number: record.destinationAdmissionNumber ?? "",
-          academic_records_count: record.academicHistory?.assessments?.length ?? 0,
-          attendance_records_count: record.academicHistory?.attendance?.length ?? 0,
-          guardian_count: Array.isArray((record as { guardians?: unknown[] }).guardians) ? (record as { guardians: unknown[] }).guardians.length : 0,
-        });
+    try {
+      const { data, error: rpcError } = await supabase.rpc("accept_student_transfer", { p_transfer_code: requestCode });
+      if (activeSchoolIdRef.current !== requestSchoolId) return;
+      if (rpcError) { setError(rpcError.message); return; }
+      const row = Array.isArray(data) ? data[0] : data;
+      if (row?.transfer_status === "expired") {
+        setError("This transfer reference has expired. Ask the source school to create a new reference.");
+        return;
       }
+      if (!row?.student_id_number) { setError("The transfer could not be verified. Please check the reference and try again."); return; }
+      setSummary(row as TransferSummary);
+      let handoverDetailsUnavailable = false;
+      if (row.transfer_status === "completed") {
+        const { data: details, error: detailsError } = await supabase.rpc("get_student_transfer_handover", { p_transfer_code: requestCode });
+        if (activeSchoolIdRef.current !== requestSchoolId) return;
+        if (detailsError) {
+          handoverDetailsUnavailable = true;
+        } else if (details && typeof details === "object") {
+          const record = details as HandoverDetails;
+          setHandoverDetails(record);
+          setHandoverResult({
+            transfer_status: "completed",
+            destination_student_id_number: record.destinationStudentIdNumber ?? "",
+            destination_admission_number: record.destinationAdmissionNumber ?? "",
+            academic_records_count: record.academicHistory?.assessments?.length ?? 0,
+            attendance_records_count: record.academicHistory?.attendance?.length ?? 0,
+            guardian_count: Array.isArray((record as { guardians?: unknown[] }).guardians) ? (record as { guardians: unknown[] }).guardians.length : 0,
+          });
+        }
+      }
+      setMessage(row.transfer_status === "completed"
+        ? handoverDetailsUnavailable
+          ? "This transfer is already complete, but its academic history could not be loaded. Refresh the page and try again."
+          : "This transfer has already been handed over. The destination student and academic history are shown below."
+        : "Transfer accepted. Select the destination class below to complete the records handover.");
+    } catch (cause) {
+      if (activeSchoolIdRef.current === requestSchoolId) setError(cause instanceof Error ? cause.message : "The transfer could not be verified. Check your connection and try again.");
+    } finally {
+      if (activeSchoolIdRef.current === requestSchoolId) setBusy(false);
     }
-    setMessage(row.transfer_status === "completed"
-      ? "This transfer has already been handed over. The destination student and academic history are shown below."
-      : "Transfer accepted. Select the destination class below to complete the records handover.");
   }
 
   async function completeHandover() {
     if (!supabase || !canManage || !summary || !selectedClassId) return;
     const destinationClass = destinationClasses.find(item => item.id === selectedClassId);
     if (!destinationClass) { setError("Select a valid destination class."); return; }
+    const requestSchoolId = schoolId;
+    const requestCode = transferCode.trim();
     setBusy(true); setError(""); setMessage("");
-    const { data, error: rpcError } = await supabase.rpc("complete_student_transfer", {
-      p_transfer_code: transferCode.trim(),
-      p_destination_class_id: destinationClass.id,
-      p_destination_academic_year_id: destinationClass.academic_year_id,
-    });
-    setBusy(false);
-    if (rpcError) { setError(rpcError.message); return; }
-    const row = (Array.isArray(data) ? data[0] : data) as HandoverResult | null;
-    if (!row?.destination_student_id_number) {
-      setError("The handover did not return the new destination student record. Please refresh and check the transfer status.");
-      return;
+    try {
+      const { data, error: rpcError } = await supabase.rpc("complete_student_transfer", {
+        p_transfer_code: requestCode,
+        p_destination_class_id: destinationClass.id,
+        p_destination_academic_year_id: destinationClass.academic_year_id,
+      });
+      if (activeSchoolIdRef.current !== requestSchoolId) return;
+      if (rpcError) { setError(rpcError.message); return; }
+      const row = (Array.isArray(data) ? data[0] : data) as HandoverResult | null;
+      if (!row?.destination_student_id_number) {
+        setError("The handover did not return the new destination student record. Please refresh and check the transfer status.");
+        return;
+      }
+      setHandoverResult(row);
+      const { data: details, error: detailsError } = await supabase.rpc("get_student_transfer_handover", { p_transfer_code: requestCode });
+      if (activeSchoolIdRef.current !== requestSchoolId) return;
+      if (detailsError) {
+        setMessage("Records handover completed. The student has a new record and enrolment, but the academic history summary could not be loaded. Refresh to try again.");
+        return;
+      }
+      if (details && typeof details === "object") setHandoverDetails(details as HandoverDetails);
+      setMessage("Records handover completed. The student now has a new record and enrolment in this school.");
+    } catch (cause) {
+      if (activeSchoolIdRef.current === requestSchoolId) setError(cause instanceof Error ? cause.message : "The records handover could not be completed. Check the transfer status before retrying.");
+    } finally {
+      if (activeSchoolIdRef.current === requestSchoolId) setBusy(false);
     }
-    setHandoverResult(row);
-    const { data: details } = await supabase.rpc("get_student_transfer_handover", { p_transfer_code: transferCode.trim() });
-    if (details && typeof details === "object") setHandoverDetails(details as HandoverDetails);
-    setMessage("Records handover completed. The student now has a new record and enrolment in this school.");
   }
 
   async function decline() {
     if (!supabase || !canManage || !transferCode.trim()) return;
+    const requestSchoolId = schoolId;
     setBusy(true); setError(""); setMessage("");
-    const { error: rpcError } = await supabase.rpc("decline_student_transfer", { p_transfer_code: transferCode.trim() });
-    setBusy(false);
-    if (rpcError) { setError(rpcError.message); return; }
-    setMessage("Transfer request declined.");
-    setConfirmDecline(false);
-    setSummary(null);
-    setHandoverResult(null);
-    setHandoverDetails(null);
+    try {
+      const { error: rpcError } = await supabase.rpc("decline_student_transfer", { p_transfer_code: transferCode.trim() });
+      if (activeSchoolIdRef.current !== requestSchoolId) return;
+      if (rpcError) { setError(rpcError.message); return; }
+      setMessage("Transfer request declined.");
+      setConfirmDecline(false);
+      setSummary(null);
+      setHandoverResult(null);
+      setHandoverDetails(null);
+    } catch (cause) {
+      if (activeSchoolIdRef.current === requestSchoolId) setError(cause instanceof Error ? cause.message : "The transfer could not be declined. Check your connection and try again.");
+    } finally {
+      if (activeSchoolIdRef.current === requestSchoolId) setBusy(false);
+    }
   }
-
 
   return <section className="workspace-card" style={{ maxWidth: 900 }}>
     <div className="workspace-card-heading"><div><h2><ArrowLeftRight size={19} style={{ verticalAlign: "middle", marginRight: 8 }} />Student transfers</h2><p>Verify student identity, accept the transfer, then securely hand over the academic record and create a new enrolment.</p></div><ShieldCheck size={22} /></div>
