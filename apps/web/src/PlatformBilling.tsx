@@ -276,7 +276,10 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
   }, [currentSubscription]);
   const count = studentCount;
   const price = cyclePrice(plan, count, cycle);
-  const maxStudents = count <= 200 ? 200 : count <= 500 ? 500 : 1000;
+  const currentCapacity = Number(currentSubscription?.plan.limits?.maxStudents ?? 0);
+  const maxStudents = currentCapacity >= count && currentCapacity > 0
+    ? currentCapacity
+    : count <= 200 ? 200 : count <= 500 ? 500 : 1000;
   const selectedVersion = plans.find((item) => item.planCode === plan && item.billingInterval === cycle
     && item.currency === CURRENCY && item.amount === price && item.limits?.maxStudents === maxStudents);
   const activePaidSubscription = currentSubscription?.status === "active";
@@ -309,7 +312,7 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
     <div className="workspace-card-heading"><div><span className="workspace-eyebrow">PLAN OPTIONS</span><h2>Choose a subscription</h2><p>Compare plans and pay securely through PayChangu. Your plan changes only after payment is verified.</p></div></div>
     <div className="pb-form">
       <div className="pb-form-grid pb-two">
-        <div className="pb-field"><span>Current active students</span><strong>{count.toLocaleString("en-GB")}</strong><small>Calculated from your school records. Applicants, transferred, withdrawn, graduated and archived students are excluded.</small></div>
+        <div className="pb-field"><span>Current active students</span><strong>{count.toLocaleString("en-GB")}</strong><small>{currentCapacity > 0 ? `Your current subscription covers up to ${currentCapacity.toLocaleString("en-GB")} students.` : "Calculated from your school records. Applicants, transferred, withdrawn, graduated and archived students are excluded."}</small></div>
         <Field label="Billing cycle"><select value={cycle} onChange={(event) => setCycle(event.target.value as BillingCycle)}><option value="termly">Per term</option><option value="annual">Annual (10% discount)</option></select></Field>
       </div>
       <fieldset className="pb-addons"><legend>Select a plan</legend>
