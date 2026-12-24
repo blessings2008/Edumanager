@@ -833,7 +833,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       if (intent.status === "confirmed") return { data: { status: "confirmed", txRef } };
       const verified = await verifyPayChanguPayment({
         secretKey: config.paychanguSecretKey, txRef,
-        expectedAmount: Number(intent.amount), expectedCurrency: "MWK",
+        expectedAmount: Number(intent.amount), expectedCurrency: "MWK", expectedMode: config.paychanguMode ?? "test",
       });
       const data = await protectedDependencies.confirmPayChanguPayment({
         txRef, providerReference: verified.providerReference,
