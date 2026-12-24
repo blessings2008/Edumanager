@@ -791,7 +791,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         const session = await createPayChanguCheckout({
           secretKey: config.paychanguSecretKey,
           amount: Number(intentValue.amount), currency: "MWK", txRef: intentValue.txRef,
-          callbackUrl: `${config.apiPublicUrl}/api/v1/payments/paychangu/webhook`,
+          callbackUrl: `${config.apiPublicUrl}/api/v1/payments/paychangu/callback`,
           returnUrl: `${config.webOrigins[0]}/?payment=return&tx_ref=${encodeURIComponent(intentValue.txRef)}`,
           title: typeof intentValue.planName === "string" ? `EduManager ${intentValue.planName}` : "EduManager subscription",
           description: typeof intentValue.billingInterval === "string" ? `Platform subscription · ${intentValue.billingInterval}` : "EduManager platform subscription",
@@ -844,6 +844,32 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       request.log.error({ err: error, txRef }, "PayChangu return verification failed");
       return reply.code(503).send({ error: "Service Unavailable", message: "Payment is not yet confirmed. Please check again shortly." });
     }
+  });
+
+
+  const payChanguReturnUrl = (txRef?: string) => {
+    const base = config.webOrigins[0]!;
+    return txRef && /^[A-Za-z0-9_-]{12,100}$/.test(txRef)
+      ? `${base}/?payment=return&tx_ref=${encodeURIComponent(txRef)}`
+      : `${base}/?payment=return`;
+  };
+
+  app.get("/api/v1/payments/paychangu/callback", async (request, reply) => {
+    const query = request.query as { tx_ref?: unknown };
+    const txRef = typeof query.tx_ref === "string" ? query.tx_ref : undefined;
+    return reply.redirect(payChanguReturnUrl(txRef), 303);
+  });
+
+  app.post("/api/v1/payments/paychangu/callback", async (request, reply) => {
+    const body = isRecord(request.body) ? request.body : {};
+    const data = isRecord(body.data) ? body.data : null;
+    const nested = data && isRecord(data.data) ? data.data : null;
+    const txRef = typeof body.tx_ref === "string" ? body.tx_ref
+      : data && typeof data.tx_ref === "string" ? data.tx_ref
+      : nested && typeof nested.tx_ref === "string" ? nested.tx_ref : undefined;
+    // This endpoint only returns the customer to the app. The webhook and status
+    // endpoints independently verify the provider transaction before activation.
+    return reply.redirect(payChanguReturnUrl(txRef), 303);
   });
 
   app.post("/api/v1/payments/paychangu/webhook", async (request, reply) => {
