@@ -8,6 +8,7 @@ import {
 } from "./attendance-offline";
 import "./attendance.css";
 import { downloadExcelReport } from "./excel-export";
+import { localDate, monthStart, displayDate } from "./attendance-date";
 
 type SchoolClass = { id: string; name: string; stream: string | null; status: string; academic_year_id?: string };
 type AcademicYear = { id: string; name: string; status: string };
@@ -67,19 +68,8 @@ const statuses: { value: AttendanceStatus; label: string }[] = [
   { value: "late", label: "Late" },
   { value: "excused", label: "Excused" },
 ];
-function localDate() {
-  const now = new Date();
-  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), String(now.getDate()).padStart(2, "0")].join("-");
-}
-function monthStart() {
-  const now = new Date();
-  return [now.getFullYear(), String(now.getMonth() + 1).padStart(2, "0"), "01"].join("-");
-}
 function studentName(row: AttendanceRow) {
   return [row.first_name, row.other_names, row.last_name].filter(Boolean).join(" ");
-}
-function displayDate(value: string) {
-  return new Date(`${value}T00:00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short", year: "numeric" });
 }
 export default function Attendance({ userId, schoolId, classes, years, canWrite, canManageStaffAttendance }: {
   userId: string; schoolId: string; classes: SchoolClass[]; years: AcademicYear[]; canWrite: boolean; canManageStaffAttendance: boolean;
