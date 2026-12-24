@@ -2042,3 +2042,107 @@ test("TumaSend batch summary is acknowledged without inventing individual recipi
     await app.close();
   }
 });
+
+
+test("expired subscriptions retain read-only access to entitled school records", async () => {
+  let reads = 0;
+  const app = buildApp(config, false, financeDependencies(["students:read"], {
+    enforceSchoolEntitlements: true,
+    checkSchoolEntitlement: async () => ({
+      allowed: true, enforcementEnabled: true, accessMode: "read_only",
+      reason: "subscription_expired_read_only",
+    }),
+    readSchoolRecords: async () => { reads += 1; return [{ id: "student-1" }]; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: `/api/v1/schools/${financeSchoolId}/records/students`,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["x-edumanager-access-mode"], "read_only");
+    assert.deepEqual(response.json().data, [{ id: "student-1" }]);
+    assert.equal(reads, 1);
+  } finally {
+    await app.close();
+  }
+});
+
+test("expired subscriptions cannot write finance records while in read-only mode", async () => {
+  let writes = 0;
+  const app = buildApp(config, false, financeDependencies(["finance:read", "finance:write"], {
+    enforceSchoolEntitlements: true,
+    checkSchoolEntitlement: async () => ({
+      allowed: true, enforcementEnabled: true, accessMode: "read_only",
+      reason: "subscription_expired_read_only",
+    }),
+    recordFinancePayment: async () => { writes += 1; return { id: financeInvoiceId }; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/finance/payments`,
+      payload: {
+        invoiceId: financeInvoiceId, amount: 1000, paymentMethod: "cash",
+      },
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.json().code, "SUBSCRIPTION_READ_ONLY");
+    assert.equal(writes, 0);
+  } finally {
+    await app.close();
+  }
+});
+
+
+test("the seven-day subscription grace period keeps school write operations available", async () => {
+  let writes = 0;
+  let checkedKey = "";
+  const noticeId = "b8000000-0000-4000-8000-000000000008";
+  const app = buildApp(config, false, financeDependencies(["notices:write"], {
+    enforceSchoolEntitlements: true,
+    checkSchoolEntitlement: async (input) => {
+      checkedKey = input.entitlementKey;
+      return { allowed: true, accessMode: "grace", reason: "subscription_grace_period" };
+    },
+    dispatchSchoolNoticeSms: async () => { writes += 1; return { queued: 1, failed: 0, batches: 1 }; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/notices/${noticeId}/dispatch-sms`,
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["x-edumanager-access-mode"], "grace");
+    assert.equal(checkedKey, "school_access");
+    assert.equal(writes, 1);
+  } finally {
+    await app.close();
+  }
+});
+
+test("read-only subscription mode blocks school writes outside feature-specific routes", async () => {
+  let writes = 0;
+  let checkedKey = "";
+  const noticeId = "b8000000-0000-4000-8000-000000000008";
+  const app = buildApp(config, false, financeDependencies(["notices:write"], {
+    enforceSchoolEntitlements: true,
+    checkSchoolEntitlement: async (input) => {
+      checkedKey = input.entitlementKey;
+      return { allowed: true, accessMode: "read_only", reason: "subscription_expired_read_only" };
+    },
+    dispatchSchoolNoticeSms: async () => { writes += 1; return { queued: 1, failed: 0, batches: 1 }; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/notices/${noticeId}/dispatch-sms`,
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(response.json().code, "SUBSCRIPTION_READ_ONLY");
+    assert.equal(checkedKey, "school_access");
+    assert.equal(writes, 0);
+  } finally {
+    await app.close();
+  }
+});

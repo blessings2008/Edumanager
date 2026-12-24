@@ -247,8 +247,72 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
           entitlement: entitlementKey,
         });
       }
+      const accessMode = result.accessMode;
+      if (accessMode !== undefined && accessMode !== "full" && accessMode !== "grace" && accessMode !== "read_only") {
+        throw new Error("Invalid subscription access mode");
+      }
+      if (accessMode === "read_only") {
+        reply.header("X-EduManager-Access-Mode", "read_only");
+        if (!["GET", "HEAD", "OPTIONS"].includes(request.method)) {
+          return reply.code(403).send({
+            error: "Forbidden",
+            message: "This school's subscription has expired. Records are available in read-only mode; renew the subscription to make changes.",
+            code: "SUBSCRIPTION_READ_ONLY",
+            entitlement: entitlementKey,
+          });
+        }
+      } else if (accessMode === "grace") {
+        reply.header("X-EduManager-Access-Mode", "grace");
+      }
     } catch (error) {
       request.log.error({ err: error, schoolId: context.schoolId, entitlementKey }, "School subscription entitlement check failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Subscription access could not be verified." });
+    }
+  };
+
+  const requireSchoolSubscriptionWritable = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!protectedDependencies.enforceSchoolEntitlements) return;
+    const principal = request.authenticatedPrincipal;
+    const context = request.tenantContext;
+    if (!principal?.accessToken || !context) {
+      return reply.code(401).send({ error: "Unauthorized", message: "Authentication is required." });
+    }
+    const checker = protectedDependencies.checkSchoolEntitlement;
+    if (!checker) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "Subscription access checks are not configured." });
+    }
+    try {
+      // Internal access-state check; it does not grant any product entitlement.
+      const result = await checker({
+        accessToken: principal.accessToken,
+        schoolId: context.schoolId,
+        entitlementKey: "school_access",
+      });
+      if (!isRecord(result) || typeof result.allowed !== "boolean") {
+        throw new Error("Invalid school subscription access response");
+      }
+      if (!result.allowed) {
+        return reply.code(403).send({
+          error: "Forbidden",
+          message: "An active EduManager subscription is required to make changes.",
+          code: "SUBSCRIPTION_REQUIRED",
+        });
+      }
+      const accessMode = result.accessMode;
+      if (accessMode !== undefined && accessMode !== "full" && accessMode !== "grace" && accessMode !== "read_only") {
+        throw new Error("Invalid subscription access mode");
+      }
+      if (accessMode === "read_only") {
+        reply.header("X-EduManager-Access-Mode", "read_only");
+        return reply.code(403).send({
+          error: "Forbidden",
+          message: "This school's subscription has expired. Records are available in read-only mode; renew the subscription to make changes.",
+          code: "SUBSCRIPTION_READ_ONLY",
+        });
+      }
+      if (accessMode === "grace") reply.header("X-EduManager-Access-Mode", "grace");
+    } catch (error) {
+      request.log.error({ err: error, schoolId: context.schoolId }, "School subscription write-access check failed");
       return reply.code(503).send({ error: "Service Unavailable", message: "Subscription access could not be verified." });
     }
   };
@@ -1257,7 +1321,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
 
 
   app.post("/api/v1/schools/:schoolId/students/:studentId/guardians/:guardianId/parent-access-code", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -1296,7 +1360,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.delete("/api/v1/schools/:schoolId/parent-access-codes/:codeId", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -1357,7 +1421,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/notices/:noticeId/dispatch-sms", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -1610,7 +1674,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
 
 
   app.get("/api/v1/schools/:schoolId/finance/payments", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     reply.header("Cache-Control", "no-store");
@@ -1633,7 +1697,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.get("/api/v1/schools/:schoolId/finance/payments/:paymentId/receipt", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     reply.header("Cache-Control", "no-store");
@@ -1661,7 +1725,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/payments/:paymentId/reverse", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     reply.header("Cache-Control", "no-store");
