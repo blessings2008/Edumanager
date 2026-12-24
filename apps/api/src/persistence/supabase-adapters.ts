@@ -1162,3 +1162,9 @@ export function createPayChanguPaymentConfirmer(config: SupabaseAdapterConfig) {
       p_paid_amount: input.amount, p_currency: input.currency, p_provider_mode: input.mode,
     });
 }
+
+
+export function createSchoolPayChanguCheckoutOptionsReader(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "list_school_paychangu_checkout_options");
+  return () => rpc({});
+}
