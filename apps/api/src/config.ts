@@ -66,7 +66,7 @@ export function readConfig(env: Environment = process.env): ApiConfig {
   const paychanguWebhookSecret = env.PAYCHANGU_WEBHOOK_SECRET?.trim();
   const paychanguMode = (env.PAYCHANGU_MODE ?? "test").trim().toLowerCase();
   if (paychanguMode !== "test" && paychanguMode !== "live") throw new Error("PAYCHANGU_MODE must be test or live.");
-  if (paychanguSecretKey && (paychanguSecretKey.length < 20 || /\\s/.test(paychanguSecretKey))) throw new Error("PAYCHANGU_SECRET_KEY must be a valid server-side API key.");
+  if (paychanguSecretKey && (paychanguSecretKey.length < 20 || /\s/.test(paychanguSecretKey))) throw new Error("PAYCHANGU_SECRET_KEY must be a valid server-side API key.");
   if (paychanguWebhookSecret && paychanguWebhookSecret.length < 24) throw new Error("PAYCHANGU_WEBHOOK_SECRET must contain at least 24 characters.");
   if (tumasendWebhookSecret && tumasendWebhookSecret.length < 24) {
     throw new Error("TUMASEND_WEBHOOK_SECRET must contain at least 24 characters.");
