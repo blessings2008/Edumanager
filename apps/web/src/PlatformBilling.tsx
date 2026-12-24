@@ -219,6 +219,18 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
     expired: "Your plan has expired. Contact Tambala Technologies to renew it.",
     cancelled: "Your plan was cancelled. Your school's data is kept. Contact Tambala Technologies to resume.",
   };
+  const accessMode = data?.accessMode ?? "full";
+  const graceUntil = data?.graceUntil ?? subscription?.graceUntil ?? null;
+  const accessNotice = accessMode === "grace"
+    ? `Your paid period has ended. Full access continues${graceUntil ? ` until ${formatDate(graceUntil)}` : " during the seven-day grace period"}. Renew before then to avoid read-only access.`
+    : accessMode === "read_only"
+      ? "Your seven-day grace period has ended. Your school is now read-only. Your records are safe; renew below to restore full access."
+      : attention[subscription?.status ?? ""] ?? "";
+  const accessPill = accessMode === "grace"
+    ? { status: "grace", label: "Grace period" }
+    : accessMode === "read_only"
+      ? { status: "expired", label: "Read-only" }
+      : { status: subscription?.status ?? "active", label: undefined };
   return <div className="platform-billing-stack">
     {error && <p className="platform-billing-alert" role="alert">{error}</p>}
     {paymentError && <p className="platform-billing-alert" role="alert">{paymentError}</p>}
