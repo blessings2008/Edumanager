@@ -163,6 +163,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const [showFounderSchoolForm, setShowFounderSchoolForm] = useState(false);
   const isPlatformFounder = session.user.id === "0f010e28-cfeb-4bef-845c-fc548dc07167";
   const selectedSchool = useMemo(() => schools.find((school) => school.id === selectedSchoolId) ?? null, [schools, selectedSchoolId]);
+  useEffect(() => { setQuery(""); setStudentStatusFilter("all"); setStudentYearFilter("all"); setStudentClassFilter("all"); setSelectedStudentId(null); }, [selectedSchoolId]);
   const canManage = selectedSchool?.role === "school_owner" || selectedSchool?.role === "school_admin";
   const canManageMembers = permissions.includes("users:manage");
   const canReadStudents = permissions.includes("students:read");
