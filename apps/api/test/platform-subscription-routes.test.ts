@@ -464,10 +464,10 @@ test("PayChangu browser callback redirects with the transaction reference but do
   try {
     const response = await app.inject({
       method: "GET",
-      url: "/api/v1/payments/paychangu/callback?tx_ref=edu_test_callback_0001",
+      url: `/api/v1/payments/paychangu/callback?tx_ref=edu_test_callback_0001&schoolId=${schoolId}`,
     });
     assert.equal(response.statusCode, 303);
-    assert.equal(response.headers.location, "http://localhost:5173/?page=Subscription&payment=return&tx_ref=edu_test_callback_0001");
+    assert.equal(response.headers.location, "http://localhost:5173/?page=Subscription&payment=return&tx_ref=edu_test_callback_0001&schoolId=10000000-0000-4000-8000-000000000001");
   } finally { await app.close(); }
 });
 
