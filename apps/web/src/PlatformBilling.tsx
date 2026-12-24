@@ -48,6 +48,7 @@ type SchoolSubscription = {
 };
 type SchoolTrial = { isTrial: boolean; grantedAt: string; expiresAt: string; daysRemaining: number; expired: boolean };
 type SchoolSubscriptionData = { subscription: SchoolSubscription | null; trial: SchoolTrial | null; invoices: SchoolInvoice[] };
+type SchoolCheckoutPlan = { id: string; planCode: PlanCode; planName: string; version: number; currency: string; amount: number; billingInterval: string; limits: Record<string, unknown> };
 type Tab = "overview" | "plans" | "assign" | "invoices" | "schools";
 type Run = (task: () => Promise<string | void>, fallbackError: string) => Promise<boolean>;
 
@@ -96,6 +97,7 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
   schoolId?: string; accessToken: string; mode: "school" | "platform";
 }) {
   const [schoolData, setSchoolData] = useState<SchoolSubscriptionData | null>(null);
+  const [schoolCheckoutPlans, setSchoolCheckoutPlans] = useState<SchoolCheckoutPlan[]>([]);
   const [plans, setPlans] = useState<Plan[]>([]);
   const [schools, setSchools] = useState<SchoolSummary[]>([]);
   const [invoices, setInvoices] = useState<PlatformInvoice[]>([]);
@@ -116,8 +118,14 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
     try {
       if (mode === "school") {
         if (!schoolId) throw new Error("Select a school to view its subscription.");
-        const result = await request<SchoolSubscriptionData>(`/api/v1/schools/${encodeURIComponent(schoolId)}/subscription`, accessToken);
-        if (generation === loadGeneration.current) setSchoolData(result);
+        const [result, checkoutPlans] = await Promise.all([
+          request<SchoolSubscriptionData>(`/api/v1/schools/${encodeURIComponent(schoolId)}/subscription`, accessToken),
+          request<SchoolCheckoutPlan[]>(`/api/v1/schools/${encodeURIComponent(schoolId)}/subscription/paychangu/options`, accessToken),
+        ]);
+        if (generation === loadGeneration.current) {
+          setSchoolData(result);
+          setSchoolCheckoutPlans(Array.isArray(checkoutPlans) ? checkoutPlans : []);
+        }
       } else {
         const [planRows, schoolRows, invoiceRows] = await Promise.all([
           request<Plan[]>("/api/v1/platform/subscription-plans", accessToken),
@@ -155,7 +163,7 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
 
   if (loading) return <WorkspaceContentSkeleton />;
 
-  if (mode === "school") return <SchoolSubscriptionView data={schoolData} error={error} onRefresh={() => setRefreshKey((v) => v + 1)} />;
+  if (mode === "school") return <SchoolSubscriptionView data={schoolData} plans={schoolCheckoutPlans} schoolId={schoolId ?? ""} accessToken={accessToken} error={error} onRefresh={() => setRefreshKey((v) => v + 1)} />;
 
   return <PlatformView
     tab={tab} setTab={setTab} plans={plans} schools={schools} invoices={invoices} accessToken={accessToken}
@@ -166,9 +174,35 @@ export default function PlatformBilling({ schoolId, accessToken, mode }: {
 
 /* ───────────────────────────── School owner / admin: read-only ───────────────────────────── */
 
-function SchoolSubscriptionView({ data, error, onRefresh }: { data: SchoolSubscriptionData | null; error: string; onRefresh: () => void }) {
+function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onRefresh }: {
+  data: SchoolSubscriptionData | null; plans: SchoolCheckoutPlan[]; schoolId: string; accessToken: string; error: string; onRefresh: () => void;
+}) {
   const subscription = data?.subscription ?? null;
   const trial = data?.trial ?? null;
+  const [paymentNotice, setPaymentNotice] = useState("");
+  const [paymentError, setPaymentError] = useState("");
+  const [checkingPayment, setCheckingPayment] = useState(false);
+  const checkedReturn = useRef("");
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("payment") !== "return") return;
+    const txRef = params.get("tx_ref");
+    if (!txRef || checkedReturn.current === txRef) return;
+    checkedReturn.current = txRef;
+    setCheckingPayment(true);
+    void request<{ status?: string }>(`/api/v1/payments/paychangu/status/${encodeURIComponent(txRef)}`, accessToken)
+      .then((result) => {
+        if (result.status === "confirmed") { setPaymentNotice("Payment confirmed. Your subscription has been updated."); onRefresh(); }
+        else setPaymentNotice("Your payment is still processing. Refresh shortly to check the latest status.");
+      })
+      .catch(() => setPaymentError("We could not confirm the payment yet. It has not been marked as complete; please refresh shortly."))
+      .finally(() => {
+        setCheckingPayment(false);
+        params.delete("payment"); params.delete("tx_ref");
+        const query = params.toString();
+        window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+      });
+  }, [accessToken, onRefresh]);
   const features = subscription
     ? (() => {
       const labels = entitlementLabels(subscription.plan.entitlements);
@@ -185,14 +219,17 @@ function SchoolSubscriptionView({ data, error, onRefresh }: { data: SchoolSubscr
   };
   return <div className="platform-billing-stack">
     {error && <p className="platform-billing-alert" role="alert">{error}</p>}
-    <SchoolPlanSelector />
+    {paymentError && <p className="platform-billing-alert" role="alert">{paymentError}</p>}
+    {paymentNotice && <p className="platform-billing-notice" role="status">{paymentNotice}</p>}
+    {checkingPayment && <p className="platform-billing-muted" role="status">Checking your PayChangu payment…</p>}
+    <SchoolPlanSelector schoolId={schoolId} accessToken={accessToken} plans={plans} onRefresh={onRefresh} />
     <section className="workspace-card platform-billing-card">
       <div className="workspace-card-heading">
         <div><span className="workspace-eyebrow">YOUR EDUMANAGER PLAN</span><h2>Subscription</h2><p>What your school pays Tambala Technologies to use EduManager. It is separate from the school fees parents pay your school.</p></div>
         <button className="workspace-secondary" type="button" onClick={onRefresh}><RefreshCw size={14} /> Refresh</button>
       </div>
       {subscription ? <>
-        {trial?.isTrial && <div className={`platform-billing-trial ${trial.expired ? "is-expired" : ""}`} role="status"><div><strong>{trial.expired ? "Your free trial has ended" : `${trial.daysRemaining} ${trial.daysRemaining === 1 ? "day" : "days"} left in your free trial`}</strong><p>{trial.expired ? "Your school's records remain safe and have not been deleted. Contact Tambala Technologies to activate a paid plan." : `Your Premium trial ends on ${formatDate(trial.expiresAt)}. You have full Premium access during the trial.`}</p></div><span>FREE TRIAL</span></div>}
+        {trial?.isTrial && <div className={`platform-billing-trial ${trial.expired ? "is-expired" : ""}`} role="status"><div><strong>{trial.expired ? "Your free trial has ended" : `${trial.daysRemaining} ${trial.daysRemaining === 1 ? "day" : "days"} left in your free trial`}</strong><p>{trial.expired ? "Your school's records remain safe and have not been deleted. Choose a paid plan below to continue." : `Your Premium trial ends on ${formatDate(trial.expiresAt)}. You have full Premium access during the trial.`}</p></div><span>FREE TRIAL</span></div>}
         {attention[subscription.status] && <p className="platform-billing-alert" role="status">{attention[subscription.status]}</p>}
         <div className="pb-plan-head">
           <div><strong className="pb-plan-name">{subscription.plan.name}</strong><span className="pb-muted">{formatAmount(subscription.plan.amount, subscription.plan.currency)} {intervalLabel(subscription.plan.billingInterval)}</span></div>
@@ -204,10 +241,68 @@ function SchoolSubscriptionView({ data, error, onRefresh }: { data: SchoolSubscr
           {subscription.graceUntil && <div><small>Grace period ends</small><strong>{formatDate(subscription.graceUntil)}</strong></div>}
         </div>
         {features.length > 0 && <div className="pb-included"><h3>What is included</h3><ul>{features.map((feature) => <li key={feature}><CheckCircle2 size={15} aria-hidden="true" />{feature}</li>)}</ul></div>}
-        <p className="platform-billing-muted">Plans and prices are managed by Tambala Technologies. Contact them for plan changes, add-ons or billing questions. Your school keeps its data when a plan changes.</p>
-      </> : <div className="platform-billing-empty"><ShieldCheck size={24} /><strong>No plan assigned yet</strong><p>Your school does not have an EduManager subscription record yet. Contact Tambala Technologies to get set up.</p></div>}
+      </> : <div className="platform-billing-empty"><ShieldCheck size={24} /><strong>No plan assigned yet</strong><p>Your school can choose a paid plan below. Your school's records remain safe during plan changes.</p></div>}
     </section>
   </div>;
+}
+
+function SchoolPlanSelector({ schoolId, accessToken, plans, onRefresh }: {
+  schoolId: string; accessToken: string; plans: SchoolCheckoutPlan[]; onRefresh: () => void;
+}) {
+  const [plan, setPlan] = useState<PlanCode>("standard");
+  const [cycle, setCycle] = useState<BillingCycle>("termly");
+  const [students, setStudents] = useState("");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState("");
+  const count = Number(students);
+  const price = cyclePrice(plan, count, cycle);
+  const maxStudents = count <= 200 ? 200 : count <= 500 ? 500 : 1000;
+  const selectedVersion = plans.find((item) => item.planCode === plan && item.billingInterval === cycle
+    && item.currency === CURRENCY && item.amount === price && item.limits?.maxStudents === maxStudents);
+  async function startCheckout() {
+    setError("");
+    if (!schoolId || !selectedVersion || price === null) {
+      setError(count > 1000 ? "Schools above 1,000 students need a custom quotation." : "An active price for this plan and student bracket is not configured yet.");
+      return;
+    }
+    setSaving(true);
+    try {
+      const result = await request<{ status: string; txRef: string; checkoutUrl?: string }>(
+        `/api/v1/schools/${encodeURIComponent(schoolId)}/subscription/paychangu/checkout`, accessToken,
+        { method: "POST", body: JSON.stringify({ planVersionId: selectedVersion.id, requestId: crypto.randomUUID() }) },
+      );
+      if (result.status === "confirmed") { onRefresh(); return; }
+      if (!result.checkoutUrl) throw new Error("The payment provider did not return a checkout link.");
+      window.location.assign(result.checkoutUrl);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Unable to start PayChangu checkout.");
+      setSaving(false);
+    }
+  }
+  return <section className="workspace-card platform-billing-card">
+    <div className="workspace-card-heading"><div><span className="workspace-eyebrow">PLAN OPTIONS</span><h2>Choose a subscription</h2><p>Compare plans and pay securely through PayChangu. Your plan changes only after payment is verified.</p></div></div>
+    <div className="pb-form">
+      <div className="pb-form-grid pb-two">
+        <Field label="Number of students"><input type="number" min={1} step={1} inputMode="numeric" value={students} onChange={(event) => setStudents(event.target.value)} /></Field>
+        <Field label="Billing cycle"><select value={cycle} onChange={(event) => setCycle(event.target.value as BillingCycle)}><option value="termly">Per term</option><option value="annual">Annual (10% discount)</option></select></Field>
+      </div>
+      <fieldset className="pb-addons"><legend>Select a plan</legend>
+        {PLAN_CODES.map((code) => <label className="pb-check" key={code}>
+          <input type="radio" name="school-plan" value={code} checked={plan === code} onChange={() => setPlan(code)} />
+          <span><strong>{PLAN_NAMES[code]}</strong> — {allPlanFeatures(code).join(", ")}</span>
+        </label>)}
+      </fieldset>
+      <div className="platform-billing-facts" aria-live="polite">
+        <div><small>Selected plan</small><strong>{PLAN_NAMES[plan]}</strong></div>
+        <div><small>Estimated price</small><strong>{price === null ? (count > 1000 ? "Custom quotation required" : "Enter student count") : `${formatMwk(price)} ${cycle === "annual" ? "per year" : "per term"}`}</strong></div>
+      </div>
+      {error && <p className="platform-billing-alert" role="alert">{error}</p>}
+      <p className="platform-billing-muted">{selectedVersion ? "The selected price is available for checkout." : "This plan and student bracket is not yet configured for online payment. Contact Tambala Technologies if you need help."} Payment is processed by PayChangu. EduManager activates the plan only after server-side payment verification.</p>
+      <button className="workspace-primary" type="button" disabled={saving || !selectedVersion || price === null || !Number.isInteger(count) || count < 1} onClick={() => void startCheckout()}>
+        {saving ? "Preparing secure checkout…" : `Continue to PayChangu · ${price === null ? "" : formatMwk(price)}`}
+      </button>
+    </div>
+  </section>;
 }
 
 /* A selection and estimate only. Activation requires a server-authorized checkout. */
