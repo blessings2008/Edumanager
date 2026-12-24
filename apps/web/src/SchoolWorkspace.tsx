@@ -249,17 +249,17 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   const studentYearClasses = useMemo(() => data?.classes.filter(item =>
     item.status === "active" && (studentYearFilter === "all" || item.academic_year_id === studentYearFilter)
   ) ?? [], [data?.classes, studentYearFilter]);
-  const filteredStudents = useMemo(() => (data?.students ?? []).filter((student) => {
-    const enrolments = (data?.enrolments ?? []).filter(item =>
-      item.student_id === student.id && item.status === "active"
-      && (studentYearFilter === "all" || item.academic_year_id === studentYearFilter)
-      && (studentClassFilter === "all" || item.class_id === studentClassFilter)
-    );
-    return [displayName(student), student.student_id_number, student.admission_number, student.status].join(" ").toLowerCase().includes(query.toLowerCase())
-      && (studentStatusFilter === "all" || student.status === studentStatusFilter)
-      && (studentYearFilter === "all" || enrolments.length > 0)
-      && (studentClassFilter === "all" || enrolments.length > 0);
-  }), [data?.students, data?.enrolments, query, studentStatusFilter, studentYearFilter, studentClassFilter]);
+  const enrolledStudentIds = useMemo(() => new Set((data?.enrolments ?? []).filter(item =>
+    item.status === "active"
+    && (studentYearFilter === "all" || item.academic_year_id === studentYearFilter)
+    && (studentClassFilter === "all" || item.class_id === studentClassFilter)
+  ).map(item => item.student_id)), [data?.enrolments, studentYearFilter, studentClassFilter]);
+  const filteredStudents = useMemo(() => (data?.students ?? []).filter(student =>
+    [displayName(student), student.student_id_number, student.admission_number, student.status].join(" ").toLowerCase().includes(query.toLowerCase())
+    && (studentStatusFilter === "all" || student.status === studentStatusFilter)
+    && (studentYearFilter === "all" || enrolledStudentIds.has(student.id))
+    && (studentClassFilter === "all" || enrolledStudentIds.has(student.id))
+  ), [data?.students, query, studentStatusFilter, studentYearFilter, studentClassFilter, enrolledStudentIds]);
 
   async function saveRecord(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
