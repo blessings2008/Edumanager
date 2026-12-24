@@ -6,6 +6,7 @@ export type PayChanguCheckoutInput = {
   secretKey: string;
   amount: number;
   currency: "MWK";
+  expectedMode?: "test" | "live";
   txRef: string;
   email?: string;
   firstName?: string;
@@ -71,8 +72,14 @@ export async function createPayChanguCheckout(input: PayChanguCheckoutInput): Pr
     ? checkoutData.checkout_url : null;
   const returnedTxRef = nestedData && typeof nestedData.tx_ref === "string"
     ? nestedData.tx_ref : checkoutData && typeof checkoutData.tx_ref === "string" ? checkoutData.tx_ref : null;
+  const returnedMode = nestedData && typeof nestedData.mode === "string" ? nestedData.mode.toLowerCase() : "";
+  const returnedAmount = nestedData && (typeof nestedData.amount === "number" || typeof nestedData.amount === "string")
+    ? Number(nestedData.amount) : NaN;
   if (!response.ok || !isRecord(payload) || payload.status !== "success"
-    || !checkoutUrlValue || returnedTxRef !== input.txRef) {
+    || !checkoutUrlValue || returnedTxRef !== input.txRef
+    || !nestedData || nestedData.currency !== input.currency || returnedAmount !== input.amount
+    || input.expectedMode === "test" && !["test", "sandbox"].includes(returnedMode)
+    || input.expectedMode === "live" && returnedMode !== "live") {
     throw new Error("PayChangu could not create a checkout session.");
   }
   const checkoutUrl = new URL(checkoutUrlValue);
