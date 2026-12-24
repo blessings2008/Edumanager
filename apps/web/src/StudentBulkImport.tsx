@@ -55,7 +55,7 @@ function downloadTemplate() {
   const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
   const link = document.createElement("a");
   link.href = url; link.download = "edumanager-student-import-template.csv"; link.click();
-  URL.revokeObjectURL(url);
+  window.setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
 export default function StudentBulkImport({ schoolId, classes, years, students, onImported }: {
@@ -173,9 +173,9 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
   return <details className="workspace-bulk-import">
     <summary><FileSpreadsheet size={16} /> Import students from Excel-compatible CSV</summary>
     <div className="workspace-bulk-import-body">
-      <p>Use the template to prepare student and guardian details in Excel. Save the completed sheet as <strong>CSV UTF-8</strong>, then preview it before importing.</p>
+      <p>Use the template to prepare student and guardian details in Excel. Required columns: <strong>first_name, last_name, admission_date, class_name, academic_year</strong>. Add class_stream when class names repeat. Save as <strong>CSV UTF-8</strong>, then preview it before importing.</p>
       <button type="button" className="workspace-secondary" onClick={downloadTemplate}><Download size={14} /> Download import template</button>
-      <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={event => void chooseFile(event.target.files?.[0])} />
+      <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={event => { void chooseFile(event.target.files?.[0]); event.currentTarget.value = ""; }} />
       <button type="button" className="workspace-secondary" disabled={busy} onClick={() => fileRef.current?.click()}><Upload size={14} /> Choose CSV file</button>
       {fileName && <span className="workspace-muted">{fileName}</span>}
       {error && <p className="workspace-form-error" role="alert">{error}</p>}
