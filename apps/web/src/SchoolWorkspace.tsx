@@ -207,7 +207,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
         studentLimit: typeof data.studentLimit === "number" ? data.studentLimit : null,
         planName: stringOrNull(data.planName),
       });
-    }).catch(() => {
+    }, () => {
       if (active) setSubscriptionAccess(null);
     });
     return () => { active = false; };
