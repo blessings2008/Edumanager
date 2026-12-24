@@ -1,0 +1,176 @@
+import { useMemo, useRef, useState } from "react";
+import { Download, FileSpreadsheet, Upload } from "lucide-react";
+import { supabase } from "./supabase";
+import type { SchoolMembership } from "./SchoolWorkspace";
+
+type SchoolClass = { id: string; name: string; stream: string | null; academic_year_id?: string };
+type AcademicYear = { id: string; name: string; status: string };
+type Student = { first_name: string; last_name: string; date_of_birth: string | null };
+type Row = Record<string, string>;
+type PreviewRow = { line: number; values: Row; errors: string[]; classId: string; yearId: string };
+
+const HEADERS = [
+  "first_name", "last_name", "other_names", "date_of_birth", "admission_date", "sex", "nationality",
+  "district", "traditional_authority", "village", "residential_address", "student_phone", "student_email",
+  "previous_school", "guardian_1_name", "guardian_1_relationship", "guardian_1_phone", "guardian_1_email",
+  "guardian_2_name", "guardian_2_relationship", "guardian_2_phone", "guardian_2_email", "class_name", "academic_year",
+] as const;
+
+function parseCsv(source: string): string[][] {
+  const input = source.replace(/^\uFEFF/, "");
+  const rows: string[][] = [];
+  let row: string[] = [], value = "", quoted = false;
+  for (let i = 0; i < input.length; i++) {
+    const char = input[i];
+    if (char === '"' && quoted && input[i + 1] === '"') { value += '"'; i++; }
+    else if (char === '"') quoted = !quoted;
+    else if (char === "," && !quoted) { row.push(value); value = ""; }
+    else if ((char === "\n" || char === "\r") && !quoted) {
+      if (char === "\r" && input[i + 1] === "\n") i++;
+      row.push(value); value = "";
+      if (row.some(cell => cell.trim())) rows.push(row);
+      row = [];
+    } else value += char;
+  }
+  row.push(value);
+  if (row.some(cell => cell.trim())) rows.push(row);
+  if (quoted) throw new Error("The CSV contains an unfinished quoted field. Check the file and try again.");
+  return rows;
+}
+
+function downloadTemplate() {
+  const example = [
+    "Aisha", "Banda", "Grace", "", "2027-01-12", "Female", "Malawian", "Ntcheu", "", "Boma",
+    "Ntcheu", "", "", "Example Primary School", "John Banda", "Father", "+265...", "", "", "", "", "",
+    "Standard 1", "2027",
+  ];
+  const quote = (v: string) => '"' + v.replace(/"/g, '""') + '"';
+  const csv = "\uFEFF" + [HEADERS.join(","), example.map(quote).join(",")].join("\r\n");
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const link = document.createElement("a");
+  link.href = url; link.download = "edumanager-student-import-template.csv"; link.click();
+  URL.revokeObjectURL(url);
+}
+
+export default function StudentBulkImport({ schoolId, classes, years, students, onImported }: {
+  schoolId: string; classes: SchoolClass[]; years: AcademicYear[]; students: Student[]; onImported: () => void;
+}) {
+  const fileRef = useRef<HTMLInputElement>(null);
+  const [rows, setRows] = useState<PreviewRow[]>([]);
+  const [fileName, setFileName] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [progress, setProgress] = useState({ done: 0, total: 0 });
+  const [result, setResult] = useState<{ imported: number; failed: number } | null>(null);
+
+  const validCount = useMemo(() => rows.filter(row => !row.errors.length).length, [rows]);
+  const invalidCount = rows.length - validCount;
+
+  async function chooseFile(file?: File) {
+    setError(""); setResult(null); setRows([]); setFileName("");
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) { setError("The file is larger than 2 MB. Split it into smaller files and import them separately."); return; }
+    if (!file.name.toLowerCase().endsWith(".csv")) { setError("Please upload a CSV file. You can open the template in Excel and save it as CSV UTF-8."); return; }
+    try {
+      const parsed = parseCsv(await file.text());
+      if (parsed.length < 2) throw new Error("The file has no student rows yet.");
+      const headers = parsed[0].map(value => value.trim().toLowerCase());
+      const missing = HEADERS.filter(header => !headers.includes(header));
+      if (missing.length) throw new Error("Missing columns: " + missing.join(", "));
+      if (parsed.length - 1 > 500) throw new Error("This import contains more than 500 students. Split it into batches of 500 or fewer.");
+      const seen = new Set<string>();
+      const preview = parsed.slice(1).map((cells, index) => {
+        const values: Row = {};
+        headers.forEach((header, column) => { values[header] = (cells[column] ?? "").trim(); });
+        const errors: string[] = [];
+        if (!values.first_name) errors.push("First name is required");
+        if (!values.last_name) errors.push("Last name is required");
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(values.admission_date) || Number.isNaN(Date.parse(values.admission_date))) errors.push("Admission date must be YYYY-MM-DD");
+        if (values.date_of_birth && (!/^\d{4}-\d{2}-\d{2}$/.test(values.date_of_birth) || Number.isNaN(Date.parse(values.date_of_birth)))) errors.push("Date of birth must be YYYY-MM-DD");
+        if (values.student_email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(values.student_email)) errors.push("Student email is invalid");
+        const year = years.find(item => item.name.toLowerCase() === values.academic_year.toLowerCase() && item.status === "active");
+        if (!year) errors.push("Academic year must match an active year");
+        const schoolClass = classes.find(item => item.name.toLowerCase() === values.class_name.toLowerCase()
+          && (!item.academic_year_id || item.academic_year_id === year?.id) && (!year || item.academic_year_id === year.id));
+        if (!schoolClass) errors.push("Class does not match the selected academic year");
+        const duplicateKey = [values.first_name, values.last_name, values.date_of_birth].map(v => v.toLowerCase()).join("|");
+        if (values.first_name && values.last_name && seen.has(duplicateKey)) errors.push("Duplicate student row in this file");
+        if (values.first_name && values.last_name) seen.add(duplicateKey);
+        const existing = students.some(student => student.first_name.toLowerCase() === values.first_name.toLowerCase()
+          && student.last_name.toLowerCase() === values.last_name.toLowerCase()
+          && (student.date_of_birth ?? "") === values.date_of_birth);
+        if (existing) errors.push("Possible duplicate of an existing student");
+        return { line: index + 2, values, errors, classId: schoolClass?.id ?? "", yearId: year?.id ?? "" };
+      });
+      setRows(preview); setFileName(file.name);
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "The file could not be read.");
+    }
+  }
+
+  async function importRows() {
+    if (!supabase || busy || !rows.length || invalidCount) return;
+    setBusy(true); setError(""); setResult(null);
+    const pending = rows.filter(row => !row.errors.length);
+    setProgress({ done: 0, total: pending.length });
+    let imported = 0, failed = 0;
+    for (let index = 0; index < pending.length; index++) {
+      const row = pending[index], value = (key: string) => row.values[key] || null;
+      const { error: rpcError } = await supabase.rpc("register_student", {
+        p_school_id: schoolId,
+        p_first_name: row.values.first_name,
+        p_last_name: row.values.last_name,
+        p_other_names: value("other_names"),
+        p_date_of_birth: value("date_of_birth"),
+        p_admission_date: value("admission_date"),
+        p_sex: value("sex"),
+        p_nationality: value("nationality"),
+        p_district: value("district"),
+        p_traditional_authority: value("traditional_authority"),
+        p_village: value("village"),
+        p_residential_address: value("residential_address"),
+        p_student_phone: value("student_phone"),
+        p_student_email: value("student_email"),
+        p_previous_school: value("previous_school"),
+        p_guardian_1_name: value("guardian_1_name"),
+        p_guardian_1_relationship: value("guardian_1_relationship"),
+        p_guardian_1_phone: value("guardian_1_phone"),
+        p_guardian_1_email: value("guardian_1_email"),
+        p_guardian_2_name: value("guardian_2_name"),
+        p_guardian_2_relationship: value("guardian_2_relationship"),
+        p_guardian_2_phone: value("guardian_2_phone"),
+        p_guardian_2_email: value("guardian_2_email"),
+        p_class_id: row.classId,
+        p_academic_year_id: row.yearId,
+      });
+      if (rpcError) { failed++; row.errors.push(rpcError.message || "Registration failed"); }
+      else imported++;
+      setProgress({ done: index + 1, total: pending.length });
+      setRows(current => current.map(item => item.line === row.line ? { ...item, errors: [...row.errors] } : item));
+    }
+    setBusy(false); setResult({ imported, failed });
+    if (imported) onImported();
+  }
+
+  return <details className="workspace-bulk-import">
+    <summary><FileSpreadsheet size={16} /> Import students from Excel-compatible CSV</summary>
+    <div className="workspace-bulk-import-body">
+      <p>Use the template to prepare student and guardian details in Excel. Save the completed sheet as <strong>CSV UTF-8</strong>, then preview it before importing.</p>
+      <button type="button" className="workspace-secondary" onClick={downloadTemplate}><Download size={14} /> Download import template</button>
+      <input ref={fileRef} type="file" accept=".csv,text/csv" hidden onChange={event => void chooseFile(event.target.files?.[0])} />
+      <button type="button" className="workspace-secondary" disabled={busy} onClick={() => fileRef.current?.click()}><Upload size={14} /> Choose CSV file</button>
+      {fileName && <span className="workspace-muted">{fileName}</span>}
+      {error && <p className="workspace-form-error" role="alert">{error}</p>}
+      {rows.length > 0 && <>
+        <p className="workspace-muted">{rows.length} rows · {validCount} ready · {invalidCount} need attention. No records are created until you select Import.</p>
+        <div className="workspace-table-wrap"><table className="workspace-table"><thead><tr><th>Line</th><th>Student</th><th>Class / year</th><th>Validation</th></tr></thead><tbody>
+          {rows.slice(0, 30).map(row => <tr key={row.line}><td>{row.line}</td><td>{[row.values.first_name,row.values.other_names,row.values.last_name].filter(Boolean).join(" ")}</td><td>{row.values.class_name} · {row.values.academic_year}</td><td>{row.errors.length ? row.errors.join("; ") : "Ready"}</td></tr>)}
+        </tbody></table></div>
+        {rows.length > 30 && <p className="workspace-muted">Showing first 30 rows. All {rows.length} rows are validated.</p>}
+        <button type="button" className="workspace-primary compact" disabled={busy || invalidCount > 0 || !validCount} onClick={() => void importRows()}>{busy ? "Importing…" : `Import ${validCount} students`}</button>
+        {busy && <p role="status">Imported {progress.done} of {progress.total} rows…</p>}
+        {result && <p role="status">Import finished: {result.imported} registered, {result.failed} failed. Failed rows are marked above; correct them and re-import only those rows.</p>}
+      </>}
+    </div>
+  </details>;
+}
