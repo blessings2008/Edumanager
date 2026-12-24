@@ -494,6 +494,25 @@ test("PayChangu status denies a school member who is not an owner or administrat
   }
 });
 
+test("PayChangu status rejects malformed transaction references before reading checkout data", async () => {
+  let readerCalled = false;
+  const app = buildApp({ ...config, paychanguSecretKey: "paychangu_test_secret" }, false, tenantDependencies("school_owner", {
+    readPayChanguCheckoutIntent: async () => { readerCalled = true; return { schoolId, status: "confirmed" }; },
+    confirmPayChanguPayment: async () => ({ status: "confirmed" }),
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/payments/paychangu/status/invalid",
+      headers: { authorization: "Bearer valid.subscription.access.token" },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(readerCalled, false);
+  } finally {
+    await app.close();
+  }
+});
+
 test("PayChangu webhook rejects unsigned or incorrectly signed requests", async () => {
   const app = buildApp({
     ...config,
