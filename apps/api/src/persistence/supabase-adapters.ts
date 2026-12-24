@@ -992,6 +992,12 @@ export function createTumaSendSchoolNoticeSmsDispatcher(
   const fetcher = config.fetcher ?? fetch;
 
   return async ({ schoolId, noticeId, accessToken }) => {
+    if (!tumasendApiKey.startsWith("ts_test_")) {
+      throw Object.assign(
+        new Error("EduManager is in TumaSend test mode until KYC and sender approval are complete. Configure a TumaSend ts_test_ API key."),
+        { statusCode: 503 },
+      );
+    }
     if (!isUuid(schoolId) || !isUuid(noticeId) || accessToken.length < 20) {
       throw Object.assign(new Error("A valid authenticated school and notice are required."), { statusCode: 400 });
     }
