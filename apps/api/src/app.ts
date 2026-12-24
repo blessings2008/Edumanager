@@ -270,6 +270,53 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
   };
 
+  const requireSchoolSubscriptionWritable = async (request: FastifyRequest, reply: FastifyReply) => {
+    if (!protectedDependencies.enforceSchoolEntitlements) return;
+    const principal = request.authenticatedPrincipal;
+    const context = request.tenantContext;
+    if (!principal?.accessToken || !context) {
+      return reply.code(401).send({ error: "Unauthorized", message: "Authentication is required." });
+    }
+    const checker = protectedDependencies.checkSchoolEntitlement;
+    if (!checker) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "Subscription access checks are not configured." });
+    }
+    try {
+      // Internal access-state check; it does not grant any product entitlement.
+      const result = await checker({
+        accessToken: principal.accessToken,
+        schoolId: context.schoolId,
+        entitlementKey: "school_access",
+      });
+      if (!isRecord(result) || typeof result.allowed !== "boolean") {
+        throw new Error("Invalid school subscription access response");
+      }
+      if (!result.allowed) {
+        return reply.code(403).send({
+          error: "Forbidden",
+          message: "An active EduManager subscription is required to make changes.",
+          code: "SUBSCRIPTION_REQUIRED",
+        });
+      }
+      const accessMode = result.accessMode;
+      if (accessMode !== undefined && accessMode !== "full" && accessMode !== "grace" && accessMode !== "read_only") {
+        throw new Error("Invalid subscription access mode");
+      }
+      if (accessMode === "read_only") {
+        reply.header("X-EduManager-Access-Mode", "read_only");
+        return reply.code(403).send({
+          error: "Forbidden",
+          message: "This school's subscription has expired. Records are available in read-only mode; renew the subscription to make changes.",
+          code: "SUBSCRIPTION_READ_ONLY",
+        });
+      }
+      if (accessMode === "grace") reply.header("X-EduManager-Access-Mode", "grace");
+    } catch (error) {
+      request.log.error({ err: error, schoolId: context.schoolId }, "School subscription write-access check failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Subscription access could not be verified." });
+    }
+  };
+
   const schoolRecordEntitlements: Record<string, string> = {
     "students": "students",
     "academic-years": "academics",
