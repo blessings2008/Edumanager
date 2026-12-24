@@ -268,3 +268,26 @@ grant execute on function public.create_school_paychangu_checkout_intent(uuid,uu
 grant execute on function public.attach_school_paychangu_checkout(text,text) to service_role;
 grant execute on function public.get_school_paychangu_checkout_intent(text) to service_role;
 grant execute on function public.confirm_school_paychangu_payment(text,text,numeric,text,text) to service_role;
+
+
+create or replace function public.list_school_paychangu_checkout_options()
+returns jsonb
+language sql
+stable
+security definer
+set search_path = ''
+as $fn$
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'id',v.id,'planCode',p.code,'planName',p.display_name,'version',v.version,
+    'currency',v.currency,'amount',v.amount,'billingInterval',v.billing_interval,
+    'limits',v.limits,'entitlements',v.entitlements
+  ) order by p.code,v.billing_interval,v.amount), '[]'::jsonb)
+  from private.platform_subscription_plan_versions v
+  join private.platform_subscription_plans p on p.id=v.plan_id
+  where p.status='active' and v.status='active'
+    and v.effective_from is not null and v.effective_from <= now()
+    and v.currency='MWK' and v.amount is not null and v.amount > 0;
+$fn$;
+
+revoke all on function public.list_school_paychangu_checkout_options() from public,anon,authenticated;
+grant execute on function public.list_school_paychangu_checkout_options() to service_role;
