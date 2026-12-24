@@ -11,6 +11,9 @@ export type ApiConfig = {
   tumasendApiKey?: string;
   tumasendSmsSenderId?: string;
   tumasendWebhookSecret?: string;
+  paychanguSecretKey?: string;
+  paychanguWebhookSecret?: string;
+  paychanguMode: "test" | "live";
 };
 
 type Environment = Record<string, string | undefined>;
@@ -59,6 +62,12 @@ export function readConfig(env: Environment = process.env): ApiConfig {
   const tumasendApiKey = env.TUMASEND_API_KEY?.trim();
   const tumasendSmsSenderId = env.TUMASEND_SMS_SENDER_ID?.trim();
   const tumasendWebhookSecret = env.TUMASEND_WEBHOOK_SECRET?.trim();
+  const paychanguSecretKey = env.PAYCHANGU_SECRET_KEY?.trim();
+  const paychanguWebhookSecret = env.PAYCHANGU_WEBHOOK_SECRET?.trim();
+  const paychanguMode = (env.PAYCHANGU_MODE ?? "test").trim().toLowerCase();
+  if (paychanguMode !== "test" && paychanguMode !== "live") throw new Error("PAYCHANGU_MODE must be test or live.");
+  if (paychanguSecretKey && (paychanguSecretKey.length < 20 || /\\s/.test(paychanguSecretKey))) throw new Error("PAYCHANGU_SECRET_KEY must be a valid server-side API key.");
+  if (paychanguWebhookSecret && paychanguWebhookSecret.length < 24) throw new Error("PAYCHANGU_WEBHOOK_SECRET must contain at least 24 characters.");
   if (tumasendWebhookSecret && tumasendWebhookSecret.length < 24) {
     throw new Error("TUMASEND_WEBHOOK_SECRET must contain at least 24 characters.");
   }
@@ -106,5 +115,8 @@ export function readConfig(env: Environment = process.env): ApiConfig {
     ...(supabaseSecretKey ? { supabaseSecretKey } : {}),
     ...(tumasendApiKey && tumasendSmsSenderId ? { tumasendApiKey, tumasendSmsSenderId } : {}),
     ...(tumasendWebhookSecret ? { tumasendWebhookSecret } : {}),
+    ...(paychanguSecretKey ? { paychanguSecretKey } : {}),
+    ...(paychanguWebhookSecret ? { paychanguWebhookSecret } : {}),
+    paychanguMode: paychanguMode as "test" | "live",
   };
 }
