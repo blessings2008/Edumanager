@@ -237,7 +237,7 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
     {paymentError && <p className="platform-billing-alert" role="alert">{paymentError}</p>}
     {paymentNotice && <p className="platform-billing-notice" role="status">{paymentNotice}</p>}
     {checkingPayment && <p className="platform-billing-muted" role="status">Checking your PayChangu payment…</p>}
-    {upcomingChange && <p className="platform-billing-notice" role="status">Next renewal scheduled: <strong>{upcomingChange.planName}</strong> · {formatAmount(upcomingChange.amount, upcomingChange.currency)} {intervalLabel(upcomingChange.billingInterval)} · starts {formatDate(upcomingChange.periodStart)}. Your current plan remains active until that date.</p>}
+    {upcomingChange && <p className="platform-billing-notice" role="status">Next renewal paid and scheduled: <strong>{upcomingChange.planName}</strong> · {formatAmount(upcomingChange.amount, upcomingChange.currency)} {intervalLabel(upcomingChange.billingInterval)} · starts {formatDate(upcomingChange.periodStart)}. Your current plan remains active until that date.</p>}
     <PlanCards />
     <SchoolPlanSelector schoolId={schoolId} accessToken={accessToken} plans={plans} currentSubscription={subscription} studentCount={data?.studentCount ?? 0} accessMode={accessMode} upcomingChange={upcomingChange} onRefresh={onRefresh} />
     <section className="workspace-card platform-billing-card">
@@ -333,9 +333,9 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
       <p className="platform-billing-muted">{upcomingChange
         ? "A next-renewal payment is already scheduled. Your current plan remains active until the scheduled date; another plan change can be scheduled after that period begins."
         : activePaidSubscription && !matchesCurrentPaidPlan
-          ? `This payment schedules ${PLAN_NAMES[plan]} for your next renewal on ${formatDate(currentSubscription?.currentPeriodEnd)}. Your current plan and access remain unchanged until then.`
+          ? `This payment is collected now and schedules ${PLAN_NAMES[plan]} to begin on ${formatDate(currentSubscription?.currentPeriodEnd)}. Your current plan and access remain unchanged until then.`
           : activePaidSubscription
-            ? `This payment renews your current ${PLAN_NAMES[plan]} plan from ${formatDate(currentSubscription?.currentPeriodEnd)}.`
+            ? `This payment is collected now and renews your current ${PLAN_NAMES[plan]} plan from ${formatDate(currentSubscription?.currentPeriodEnd)}.`
             : selectedVersion ? "The selected price is available for checkout. Your paid access will begin after server-side payment verification." : "This plan and student bracket is not yet configured for online payment. Contact Tambala Technologies if you need help."} Payment is processed by PayChangu. EduManager activates the paid period only after server-side payment verification.</p>
       <button className="workspace-primary" type="button" disabled={saving || !selectedVersion || !canCheckout || price === null || !Number.isInteger(count) || count < 1} onClick={() => void startCheckout()}>
         {saving ? "Preparing secure checkout…" : upcomingChange ? "Next renewal already scheduled" : !selectedVersion || price === null ? "Online checkout unavailable" : activePaidSubscription && !matchesCurrentPaidPlan ? `Schedule next renewal · ${formatMwk(price)}` : activePaidSubscription ? `Renew with PayChangu · ${formatMwk(price)}` : `Continue to PayChangu · ${formatMwk(price)}`}
