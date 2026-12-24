@@ -21,5 +21,7 @@ test("transfer RPC failures are presented to the user instead of leaving the for
   assert.match(transfers, /The transfer request could not be created\. Check your connection and try again\./);
   assert.match(transfers, /The transfer could not be verified\. Check your connection and try again\./);
   assert.match(transfers, /The records handover could not be completed/);
+  assert.match(transfers, /handoverDetailsUnavailable/);
+  assert.match(transfers, /Records handover completed\. The student has a new record and enrolment, but the academic history summary could not be loaded/);
   assert.match(transfers, /The transfer could not be declined/);
 });
