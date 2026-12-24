@@ -226,7 +226,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       setReportRows(Array.isArray(data) ? data as AttendanceReportRow[] : []);
     }
     setReportLoading(false);
-  }, [schoolId, classId, fromDate, toDate, revision]);
+  }, [userId, schoolId, classId, fromDate, toDate, revision]);
 
   const loadStaff = useCallback(async () => {
     const requestId = ++staffRequestSequence.current;
