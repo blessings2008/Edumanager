@@ -46,6 +46,10 @@ import {
   createSchoolEntitlementChecker,
   createTumaSendSchoolNoticeSmsDispatcher,
   createTumaSendDeliveryEventRecorder,
+  createPayChanguCheckoutIntentCreator,
+  createPayChanguCheckoutAttacher,
+  createPayChanguCheckoutIntentReader,
+  createPayChanguPaymentConfirmer,
 } from "./persistence/supabase-adapters.js";
 
 const config = readConfig();
@@ -108,6 +112,10 @@ const app = buildApp(config, true, supabase ? {
     issuePlatformSubscriptionInvoice: createPlatformSubscriptionInvoiceIssuer(supabase),
     confirmPlatformSubscriptionPayment: createPlatformSubscriptionPaymentConfirmer(supabase),
     listPlatformSubscriptionInvoices: createPlatformSubscriptionInvoicesReader(supabase),
+    createPayChanguCheckoutIntent: createPayChanguCheckoutIntentCreator(supabase),
+    attachPayChanguCheckout: createPayChanguCheckoutAttacher(supabase),
+    readPayChanguCheckoutIntent: createPayChanguCheckoutIntentReader(supabase),
+    confirmPayChanguPayment: createPayChanguPaymentConfirmer(supabase),
   } : {}),
   ...(supabase.secretKey ? {
     verifyParentAccess: createSupabaseParentAccessVerifier(supabase),
