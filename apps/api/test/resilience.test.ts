@@ -53,3 +53,31 @@ test("a failing adapter opens its own circuit without blocking healthy adapters"
   );
   assert.equal(await adapters.healthy(), "ok");
 });
+
+test("rate limits use the forwarded client IP only when the proxy is explicitly trusted", async () => {
+  const app = Fastify({ trustProxy: ["127.0.0.1"] });
+  registerRateLimiting(app);
+  let handlerCalls = 0;
+  app.post("/api/v1/test-write", async () => { handlerCalls += 1; return { ok: true }; });
+  await app.ready();
+  const request = (clientIp: string) => app.inject({
+    method: "POST",
+    url: "/api/v1/test-write",
+    remoteAddress: "127.0.0.1",
+    headers: { "x-forwarded-for": clientIp },
+    payload: {},
+  });
+  try {
+    for (let index = 0; index < 300; index += 1) {
+      const response = await request("198.51.100.10");
+      assert.equal(response.statusCode, 200);
+    }
+    const limitedClient = await request("198.51.100.10");
+    assert.equal(limitedClient.statusCode, 429);
+    const separateClient = await request("203.0.113.20");
+    assert.equal(separateClient.statusCode, 200);
+    assert.equal(handlerCalls, 301);
+  } finally {
+    await app.close();
+  }
+});
