@@ -14,6 +14,7 @@ export type ApiConfig = {
   paychanguSecretKey?: string;
   paychanguWebhookSecret?: string;
   paychanguMode: "test" | "live";
+  apiPublicUrl?: string;
 };
 
 type Environment = Record<string, string | undefined>;
@@ -65,6 +66,14 @@ export function readConfig(env: Environment = process.env): ApiConfig {
   const paychanguSecretKey = env.PAYCHANGU_SECRET_KEY?.trim();
   const paychanguWebhookSecret = env.PAYCHANGU_WEBHOOK_SECRET?.trim();
   const paychanguMode = (env.PAYCHANGU_MODE ?? "test").trim().toLowerCase();
+  const apiPublicUrl = env.API_PUBLIC_URL?.trim();
+  if (apiPublicUrl) {
+    try {
+      const parsed = new URL(apiPublicUrl);
+      if (parsed.protocol !== "https:" || parsed.origin !== apiPublicUrl || parsed.pathname !== "/"
+        || parsed.search || parsed.hash || parsed.username || parsed.password) throw new Error();
+    } catch { throw new Error("API_PUBLIC_URL must be a public HTTPS origin without a path."); }
+  }
   if (paychanguMode !== "test" && paychanguMode !== "live") throw new Error("PAYCHANGU_MODE must be test or live.");
   if (paychanguSecretKey && (paychanguSecretKey.length < 20 || /\s/.test(paychanguSecretKey))) throw new Error("PAYCHANGU_SECRET_KEY must be a valid server-side API key.");
   if (paychanguWebhookSecret && paychanguWebhookSecret.length < 24) throw new Error("PAYCHANGU_WEBHOOK_SECRET must contain at least 24 characters.");
@@ -118,5 +127,6 @@ export function readConfig(env: Environment = process.env): ApiConfig {
     ...(paychanguSecretKey ? { paychanguSecretKey } : {}),
     ...(paychanguWebhookSecret ? { paychanguWebhookSecret } : {}),
     paychanguMode: paychanguMode as "test" | "live",
+    ...(apiPublicUrl ? { apiPublicUrl } : {}),
   };
 }
