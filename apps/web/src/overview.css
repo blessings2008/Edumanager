@@ -103,3 +103,8 @@
 .ov-warnline { margin: 8px 0 0; padding: 10px 14px; border-radius: var(--atlas-radius); background: #fdf1ef; color: #8a2b1d; font-size: 14px; }
 
 .ov-card .workspace-card-heading button { white-space: nowrap; flex: none; }
+
+.ov-refresh { display: flex; justify-content: flex-end; margin-bottom: .75rem; }
+.ov-refresh button { display: inline-flex; align-items: center; gap: .45rem; padding: .5rem .8rem; border: 1px solid currentColor; border-radius: .5rem; background: transparent; color: inherit; font: inherit; cursor: pointer; }
+.ov-refresh button:disabled { opacity: .65; cursor: wait; }
+.ov-refresh button:focus-visible { outline: 2px solid currentColor; outline-offset: 3px; }
