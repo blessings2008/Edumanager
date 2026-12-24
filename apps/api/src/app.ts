@@ -1321,7 +1321,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
 
 
   app.post("/api/v1/schools/:schoolId/students/:studentId/guardians/:guardianId/parent-access-code", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -1360,7 +1360,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.delete("/api/v1/schools/:schoolId/parent-access-codes/:codeId", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -1421,7 +1421,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/notices/:noticeId/dispatch-sms", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -1725,7 +1725,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/payments/:paymentId/reverse", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     reply.header("Cache-Control", "no-store");
