@@ -29,3 +29,30 @@ test("bulk import UI has responsive preview styling", () => {
   assert.match(styles, /\.workspace-bulk-import/);
   assert.match(styles, /@media\(max-width:560px\)\{\.workspace-bulk-import/);
 });
+
+
+test("only essential columns are mandatory and optional profile fields default to blank", () => {
+  assert.match(importer, /const REQUIRED_HEADERS = \["first_name", "last_name", "admission_date", "class_name", "academic_year"\]/);
+  assert.match(importer, /REQUIRED_HEADERS\.filter\(header => !headers\.includes\(header\)\)/);
+  assert.match(importer, /Object\.fromEntries\(HEADERS\.map\(header => \[header, ""\]\)\)/);
+  assert.match(importer, /duplicate column headings/);
+});
+
+test("valid rows can be imported while invalid rows are corrected, without duplicate submission", () => {
+  assert.match(importer, /rows\.filter\(row => !row\.errors\.length && !row\.imported\)/);
+  assert.match(importer, /const pending = rows\.filter\(row => !row\.errors\.length && !row\.imported\)/);
+  assert.match(importer, /registrationError = rpcError\.message/);
+  assert.match(importer, /registrationError: row\.registrationError/);
+  assert.match(importer, /imported: !rpcError/);
+  assert.match(importer, /skipped: invalidCount/);
+  assert.match(importer, /You can import ready rows while correcting the others/);
+});
+
+
+test("student import accepts native XLSX and CSV workbooks", () => {
+  assert.match(importer, /readSheet\(file, \{ worker: false \}\)/);
+  assert.match(importer, /readSpreadsheet\(file\)/);
+  assert.ok(importer.includes('endsWith(".xlsx")'));
+  assert.match(importer, /accept="\.csv,\.xlsx/);
+  assert.match(importer, /cell\.getUTCFullYear\(\)/);
+});
