@@ -211,9 +211,9 @@
 .student-placement-panel{display:grid;gap:13px;margin-top:18px;padding:18px;border:1px solid #e4ece8;border-radius:10px;background:#f9fbfa}
 .student-placement-panel h3{display:flex;align-items:center;gap:7px;margin:0;color:#315a50;font-size:13px}
 .student-placement-panel p{margin:5px 0 0;color:#6b7672;font-size:12px;line-height:1.5}
-.student-register-filters{display:flex;align-items:center;gap:10px;margin:5px 0 18px;max-width:620px}
-.student-register-filters .workspace-search{flex:1;margin:0}
-.student-status-filter{min-width:145px;padding:10px 11px;border:1px solid #e4e9ea;border-radius:8px;background:#fff;color:#53666d;font:13px "DM Sans",Arial,sans-serif}
+.student-register-filters{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin:5px 0 18px;max-width:100%}
+.student-register-filters .workspace-search{flex:1 1 240px;min-width:220px;margin:0}
+.student-status-filter{flex:0 1 165px;min-width:145px;padding:10px 11px;border:1px solid #e4e9ea;border-radius:8px;background:#fff;color:#53666d;font:13px "DM Sans",Arial,sans-serif}
 .student-profile-grid h3{display:flex;align-items:center;gap:7px}
 @media(max-width:560px){.student-register-filters{align-items:stretch;flex-direction:column}.student-status-filter{width:100%}.student-profile-actions{align-items:flex-start;flex-direction:column}}
 
