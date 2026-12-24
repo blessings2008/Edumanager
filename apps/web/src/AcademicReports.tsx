@@ -127,6 +127,43 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
     });
   };
 
+  // A report card is limited to a single term and published results.
+  const exportReportCard = () => {
+    if (!selectedStudent || !termId || !rows.length || loading) return;
+    const term = terms.find(t => t.id === termId);
+    const year = years.find(y => y.id === term?.academic_year_id);
+    if (!term || !year) return;
+    const page = window.open("", "_blank");
+    if (!page) { setError("Allow pop-ups to open the report card for printing or saving as PDF."); return; }
+    const doc = page.document;
+    doc.title = `Report card - ${displayStudent(selectedStudent)}`;
+    const style = doc.createElement("style");
+    style.textContent = "body{font:14px Arial,sans-serif;color:#172536;margin:32px}h1{margin-bottom:4px}p{line-height:1.5}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{border:1px solid #b8c2ce;padding:8px;text-align:left}th{background:#eef2f6}tr{break-inside:avoid}.actions{margin-bottom:20px}@media print{.actions{display:none}body{margin:12mm}thead{display:table-header-group}}";
+    doc.head.appendChild(style);
+    const add = (tag: string, content: string, parent: HTMLElement = doc.body) => {
+      const element = doc.createElement(tag); element.textContent = content; parent.appendChild(element); return element;
+    };
+    const actions = add("div", ""); actions.className = "actions";
+    const print = add("button", "Print / Save as PDF", actions);
+    print.addEventListener("click", () => page.print());
+    add("h1", "Student report card");
+    add("p", `${year.name} · ${term.name}`);
+    add("p", `Student: ${displayStudent(selectedStudent)}\nStudent ID: ${selectedStudent.student_id_number} · Admission: ${selectedStudent.admission_number}`);
+    const classNames = [...new Set(rows.map(row => row.class_name + (row.stream ? " · " + row.stream : "")))];
+    add("p", `Class: ${classNames.join(", ")}`);
+    const table = doc.createElement("table"); doc.body.appendChild(table);
+    const head = table.createTHead().insertRow();
+    ["Subject", "Assessment", "Result", "Percentage", "Grade", "Remarks"].forEach(label => { const cell = doc.createElement("th"); cell.textContent = label; head.appendChild(cell); });
+    const body = table.createTBody();
+    rows.forEach(row => {
+      const tr = body.insertRow();
+      [row.subject_name, row.assessment_title, row.score_status === "scored" ? `${row.marks} / ${row.total_marks}` : row.score_status,
+       row.percentage === null ? "—" : `${row.percentage.toFixed(1)}%`, row.grade_code || "—", row.remarks || "—"].forEach(value => { tr.insertCell().textContent = value; });
+    });
+    add("p", "Published assessment results only. No overall average or class position has been calculated.");
+    page.focus();
+  };
+
   const scoredCount = rows.filter(row => row.score_status === "scored").length;
   const statusCount = rows.length - scoredCount;
 
@@ -136,6 +173,7 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
     <section className="workspace-card academic-reports-card">
       <div className="workspace-card-heading">
         <div><span className="workspace-eyebrow">ACADEMIC RECORDS</span><h2>Student transcript</h2><p>A consolidated record of published assessment outcomes across academic years and terms.</p></div>
+        <button className="workspace-secondary" onClick={exportReportCard} disabled={!termId || !rows.length || loading}>Print report card / PDF</button>
         <button className="workspace-secondary" onClick={exportTranscript} disabled={!rows.length || loading}><Download size={14}/> Export Excel</button>
       </div>
       <div className="academic-reports-filters">
@@ -143,6 +181,7 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
         <label>Academic year<select value={yearId} onChange={event => { setYearId(event.target.value); setTermId(""); }}><option value="">All academic years</option>{years.map(year => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label>
         <label>Term<select value={termId} onChange={event => setTermId(event.target.value)}><option value="">All terms</option>{availableTerms.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}</select></label>
       </div>
+      <p className="academic-reports-note">Select a term to print or save a report card as PDF.</p>
       {selectedStudent && <div className="academic-reports-student"><div><small>STUDENT</small><strong>{displayStudent(selectedStudent)}</strong></div><div><small>STUDENT ID</small><strong>{selectedStudent.student_id_number}</strong></div><div><small>ADMISSION NUMBER</small><strong>{selectedStudent.admission_number}</strong></div><div><small>STATUS</small><strong>{selectedStudent.status}</strong></div></div>}
     </section>
     {error && <div className="workspace-error"><AlertCircle size={16}/>{error}</div>}
