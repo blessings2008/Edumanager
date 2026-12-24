@@ -57,8 +57,8 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   const [reversalPayment, setReversalPayment] = useState<FeePayment | null>(null);
   const [reversalReason, setReversalReason] = useState("");
   const receiptRequestVersion = useRef(0);
-  const activeFinanceScope = useRef({ schoolId, accessToken });
-  activeFinanceScope.current = { schoolId, accessToken };
+  const activeFinanceScope = useRef({ schoolId, accessToken, canRead });
+  activeFinanceScope.current = { schoolId, accessToken, canRead };
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [invoiceFilter, setInvoiceFilter] = useState<"all" | "outstanding" | "paid" | "overdue">("all");
   const [loading, setLoading] = useState(true);
@@ -168,7 +168,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   }
 
   const loadInvoices = useCallback(async () => {
-    const requestSchoolId = schoolId, requestAccessToken = accessToken;
+    const requestSchoolId = schoolId, requestAccessToken = accessToken, requestCanRead = canRead;
     if (!canRead) { setInvoices([]); setLoading(false); return; }
     setLoading(true); setLoadError("");
     try {
@@ -197,7 +197,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
         if (body.data.length < 100) { complete = true; break; }
       }
       if (!complete) throw new Error("This school has more than 10,000 issued invoices. Please narrow the finance report before continuing.");
-      if (activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken) setInvoices(allInvoices);
+      if (activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead) setInvoices(allInvoices);
     } catch (error) {
       if (!(activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken)) return;
       setLoadError(error instanceof Error ? error.message : "Finance records could not be loaded.");
@@ -208,7 +208,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
 
   const loadPayments = useCallback(async () => {
     const requestSchoolId = schoolId, requestAccessToken = accessToken;
-    if (!canRead) { setPayments([]); return; }
+    if (!canRead) { setPayments([]); setPaymentsLoading(false); return; }
     setPaymentsLoading(true); setPaymentsError("");
     try {
       const allPayments: FeePayment[] = [];
@@ -244,7 +244,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
 
   const loadAdjustments = useCallback(async () => {
     const requestSchoolId = schoolId, requestAccessToken = accessToken;
-    if (!canRead) { setAdjustments([]); return; }
+    if (!canRead) { setAdjustments([]); setAdjustmentsLoading(false); return; }
     setAdjustmentsLoading(true);
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/adjustments?limit=100&offset=0`, {
@@ -270,7 +270,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
 
   const loadCatalog = useCallback(async () => {
     const requestSchoolId = schoolId, requestAccessToken = accessToken;
-    if (!canRead) { setCategories([]); setStructures([]); return; }
+    if (!canRead) { setCategories([]); setStructures([]); setCatalogLoading(false); return; }
     setCatalogLoading(true); setCatalogError("");
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/catalog`, {
