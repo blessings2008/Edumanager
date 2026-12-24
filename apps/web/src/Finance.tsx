@@ -43,8 +43,8 @@ function schoolToday() {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
-export default function Finance({ schoolId, accessToken, canRead, canWrite, students, years, classes, enrolments }: {
-  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean;
+export default function Finance({ schoolId, accessToken, canRead, canWrite, manualOnly = false, students, years, classes, enrolments }: {
+  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; manualOnly?: boolean;
   students: StudentOption[]; years: YearOption[]; classes: ClassOption[]; enrolments: EnrolmentOption[];
 }) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -244,7 +244,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
 
   const loadAdjustments = useCallback(async () => {
     const requestSchoolId = schoolId, requestAccessToken = accessToken, requestCanRead = canRead;
-    if (!canRead) { setAdjustments([]); setAdjustmentsLoading(false); return; }
+    if (manualOnly || !canRead) { setAdjustments([]); setAdjustmentsLoading(false); return; }
     setAdjustmentsLoading(true);
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/adjustments?limit=100&offset=0`, {
@@ -264,7 +264,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
       if (!(activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead)) return;
       setActionError(error instanceof Error ? error.message : "Fee adjustments could not be loaded.");
     } finally { if (activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead) setAdjustmentsLoading(false); }
-  }, [schoolId, accessToken, canRead]);
+  }, [schoolId, accessToken, canRead, manualOnly]);
 
   useEffect(() => { void loadAdjustments(); }, [loadAdjustments]);
 
@@ -519,12 +519,12 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     {draft && <section className="workspace-card finance-draft-card"><div><span className="workspace-eyebrow">DRAFT READY</span><h2>{draft.invoice_number}</h2><p>{draft.studentName} · {formatMoney(draft.amount, draft.currency_code)}. Add any required adjustments and review them before issuing this invoice.</p></div><form className="finance-form" onSubmit={createAdjustment}><label>Adjustment type<select value={adjustmentType} onChange={event=>setAdjustmentType(event.target.value)}><option value="scholarship">Scholarship</option><option value="discount">Discount</option><option value="waiver">Waiver</option><option value="credit">Credit</option><option value="debit">Debit</option></select></label><label>Adjustment amount<input required type="number" min="0.01" step="0.01" value={adjustmentAmount} onChange={event=>setAdjustmentAmount(event.target.value)}/></label><label>Reason<input required minLength={3} maxLength={500} value={adjustmentReason} onChange={event=>setAdjustmentReason(event.target.value)} placeholder="Explain why this adjustment is needed"/></label><div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy}>{busy?"Submitting…":"Submit adjustment for review"}</button></div></form><div className="finance-draft-actions"><button className="workspace-secondary" onClick={() => setDraft(null)} disabled={busy}>Keep as draft</button><button className="workspace-primary" onClick={() => void issueDraft()} disabled={busy || adjustments.some(a=>a.invoice_id===draft.invoice_id&&a.status==="pending")}>{busy ? "Issuing…" : "Issue invoice"}</button></div></section>}
 
 
-    <section className="workspace-card finance-invoice-card">
+    {!manualOnly && <section className="workspace-card finance-invoice-card">
       <div className="workspace-card-heading"><div><h2>Fee adjustments</h2><p>Scholarships, discounts, waivers, credits and debits require review before they affect an invoice.</p></div><button className="workspace-secondary" onClick={() => void loadAdjustments()} disabled={adjustmentsLoading}><RefreshCw size={14}/> Refresh</button></div>
       {adjustmentsLoading ? <WorkspaceContentSkeleton />
         : adjustments.length ? <div className="workspace-table-wrap"><table><thead><tr><th>INVOICE</th><th>TYPE</th><th>AMOUNT</th><th>REASON</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{adjustments.map(adjustment => <tr key={adjustment.id}><td>{adjustment.invoice_id.slice(0,8).toUpperCase()}</td><td>{adjustment.adjustment_type.replaceAll("_"," ")}</td><td>{formatMoney(adjustment.amount,currency)}</td><td>{adjustment.reason}</td><td>{adjustment.status}</td><td>{canWrite && adjustment.status === "pending" && <div className="finance-heading-actions"><button className="finance-table-action" disabled={busy} onClick={() => void reviewAdjustment(adjustment,"approved")}>Approve</button><button className="finance-table-action" disabled={busy} onClick={() => void reviewAdjustment(adjustment,"rejected")}>Reject</button></div>}</td></tr>)}</tbody></table></div>
         : <div className="finance-empty-note">No fee adjustments have been submitted.</div>}
-    </section>
+    </section>}
 
     {showFeeSetup && <section className="workspace-card finance-form-card">
       <div className="workspace-card-heading"><div><h2>Fee setup</h2><p>Create reusable categories and school or class-level fee structures</p></div><button className="workspace-secondary" onClick={() => setShowFeeSetup(false)}>Close</button></div>
@@ -577,7 +577,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
       <div className="workspace-card-heading"><div><h2>Payment register</h2><p>Recorded school-fee receipts, including reversed entries. Original records remain visible for audit purposes.</p></div><button className="workspace-secondary" onClick={() => void loadPayments()} disabled={paymentsLoading}><RefreshCw size={14}/> Refresh</button></div>
       {paymentsError && <div className="finance-message finance-error"><AlertCircle size={16}/>{paymentsError}</div>}
       {paymentsLoading ? <WorkspaceContentSkeleton />
-        : payments.length ? <div className="workspace-table-wrap"><table><thead><tr><th>RECEIPT</th><th>DATE</th><th>PAYER</th><th>METHOD</th><th>REFERENCE</th><th>AMOUNT</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>{payments.map(payment => <tr key={payment.id}><td><strong>{payment.receipt_number}</strong>{payment.notes && <small className="finance-student-id">{payment.notes}</small>}</td><td>{new Date(payment.paid_at).toLocaleDateString("en-MW",{timeZone:"Africa/Blantyre"})}</td><td>{payment.payer_name || "—"}</td><td>{payment.payment_method.replaceAll("_"," ")}</td><td>{payment.reference || "—"}</td><td>{formatMoney(payment.amount,payment.currency_code)}</td><td><strong>{payment.status}</strong>{payment.reversal_reason && <small className="finance-student-id">{payment.reversal_reason}</small>}</td><td><div className="finance-payment-actions"><button className="finance-table-action" onClick={() => void viewPaymentReceipt(payment)} disabled={receiptLoading}>View receipt</button>{canWrite && payment.status === "confirmed" && <button className="finance-table-action finance-reverse-action" onClick={() => { setReversalPayment(payment); setReversalReason(""); setActionError(""); }}>Reverse</button>}</div></td></tr>)}</tbody></table></div>
+        : payments.length ? <div className="workspace-table-wrap"><table><thead><tr><th>RECEIPT</th><th>DATE</th><th>PAYER</th><th>METHOD</th><th>REFERENCE</th><th>AMOUNT</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>{payments.map(payment => <tr key={payment.id}><td><strong>{payment.receipt_number}</strong>{payment.notes && <small className="finance-student-id">{payment.notes}</small>}</td><td>{new Date(payment.paid_at).toLocaleDateString("en-MW",{timeZone:"Africa/Blantyre"})}</td><td>{payment.payer_name || "—"}</td><td>{payment.payment_method.replaceAll("_"," ")}</td><td>{payment.reference || "—"}</td><td>{formatMoney(payment.amount,payment.currency_code)}</td><td><strong>{payment.status}</strong>{payment.reversal_reason && <small className="finance-student-id">{payment.reversal_reason}</small>}</td><td><div className="finance-payment-actions"><button className="finance-table-action" onClick={() => void viewPaymentReceipt(payment)} disabled={receiptLoading}>View receipt</button>{!manualOnly && canWrite && payment.status === "confirmed" && <button className="finance-table-action finance-reverse-action" onClick={() => { setReversalPayment(payment); setReversalReason(""); setActionError(""); }}>Reverse</button>}</div></td></tr>)}</tbody></table></div>
         : <div className="finance-empty-note">No fee payments have been recorded yet.</div>}
     </section>
 
@@ -600,7 +600,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
       {selectedReceipt.status === "reversed" && <p className="finance-receipt-note"><strong>Reversal reason:</strong> {selectedReceipt.reversalReason}<br/><strong>Reversed at:</strong> {selectedReceipt.reversedAt ? new Date(selectedReceipt.reversedAt).toLocaleString("en-MW",{timeZone:"Africa/Blantyre"}) : "—"}</p>}
       <p className="finance-receipt-footer">This receipt records a payment entered by the school. It does not independently confirm bank settlement or a mobile-money provider transaction.</p>
     </section>}
-    {reversalPayment && <section className="workspace-card finance-form-card finance-reversal-form">
+    {!manualOnly && reversalPayment && <section className="workspace-card finance-form-card finance-reversal-form">
       <div className="workspace-card-heading"><div><h2>Reverse receipt</h2><p>{reversalPayment.receipt_number} · {formatMoney(reversalPayment.amount, reversalPayment.currency_code)}</p></div><button className="workspace-secondary" onClick={() => setReversalPayment(null)}>Close</button></div>
       <div className="finance-message finance-error"><AlertCircle size={16}/>This is an accounting correction only. It will remove the payment from the invoice's paid balance while preserving the original receipt and audit history. It does not refund money to the payer.</div>
       <form className="finance-form" onSubmit={submitPaymentReversal}>
