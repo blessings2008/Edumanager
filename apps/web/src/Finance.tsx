@@ -57,6 +57,8 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
   const [reversalPayment, setReversalPayment] = useState<FeePayment | null>(null);
   const [reversalReason, setReversalReason] = useState("");
   const receiptRequestVersion = useRef(0);
+  const activeFinanceScope = useRef({ schoolId, accessToken });
+  activeFinanceScope.current = { schoolId, accessToken };
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [invoiceFilter, setInvoiceFilter] = useState<"all" | "outstanding" | "paid" | "overdue">("all");
   const [loading, setLoading] = useState(true);
@@ -105,7 +107,10 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, stud
     receiptRequestVersion.current += 1;
     setSelectedReceipt(null); setReceiptError(""); setReceiptLoading(false);
     setReversalPayment(null); setReversalReason("");
-  }, [schoolId, accessToken]);
+    setInvoices([]); setPayments([]); setAdjustments([]); setCategories([]); setStructures([]);
+    setLoading(canRead); setPaymentsLoading(canRead); setAdjustmentsLoading(canRead); setCatalogLoading(canRead);
+    setLoadError(""); setPaymentsError(""); setCatalogError(""); setActionError(""); setNotice("");
+  }, [schoolId, accessToken, canRead]);
 
   const activeYear = useMemo(() => years.find(year => year.status === "active") ?? years[0], [years]);
   const applicableStructures = useMemo(() => structures.filter(item => item.status === "active"
