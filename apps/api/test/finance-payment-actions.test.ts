@@ -137,3 +137,28 @@ test("payment reversal validates reason length before calling persistence", asyn
     await app.close();
   }
 });
+
+for (const method of ["airtel_money", "mpamba"]) {
+  test(`manual payment accepts ${method}`, async () => {
+    const calls: unknown[] = [];
+    const app = buildApp(config, false, dependencies(["finance:write"], {
+      recordFinancePayment: async (input) => {
+        calls.push(input);
+        return { payment_id: paymentId, receipt_number: "EDU-2026-12345678" };
+      },
+    }));
+    try {
+      const response = await app.inject({
+        method: "POST",
+        url: `/api/v1/schools/${schoolId}/finance/payments`,
+        headers: { authorization: "Bearer valid.finance.actions.access.token" },
+        payload: { invoiceId: paymentId, amount: 2500, paymentMethod: method, reference: "REF123", payerName: "Test payer", paidAt: "2026-12-24T10:00:00Z", notes: "" },
+      });
+      assert.equal(response.statusCode, 201);
+      assert.equal(calls.length, 1);
+      assert.equal((calls[0] as { paymentMethod: string }).paymentMethod, method);
+    } finally {
+      await app.close();
+    }
+  });
+}
