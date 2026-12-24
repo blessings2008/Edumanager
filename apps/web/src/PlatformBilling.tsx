@@ -247,7 +247,7 @@ type PlatformViewProps = {
 };
 const TABS: { id: Tab; label: string }[] = [
   { id: "overview", label: "Overview" }, { id: "plans", label: "Plans" }, { id: "assign", label: "Assign" },
-  { id: "invoices", label: "Invoices" }, { id: "schools", label: "School billing" },
+  { id: "schools", label: "School billing" },
 ];
 
 function PlatformView(props: PlatformViewProps) {
@@ -285,44 +285,19 @@ function PlatformView(props: PlatformViewProps) {
   </div>;
 }
 
-function OverviewTab({ schools, invoices, setTab, setFocusSchool }: PlatformViewProps) {
-  const now = Date.now();
-  const summary = useMemo(() => billingSummary(invoices, now), [invoices, now]);
-  const collected = useMemo(() => revenueCollected(invoices), [invoices]);
-  const unassigned = schoolsWithoutSubscription(schools);
-  const needInvoice = subscriptionsNeedingInvoice(schools, invoices);
-  const pending = pendingSubscriptions(schools, now);
-  const overdue = invoices.filter((invoice) => isOverdue(invoice, now));
+function OverviewTab({ schools, setTab, setFocusSchool }: PlatformViewProps) {
   const active = schools.filter((school) => school.subscription?.status === "active").length;
-  const unpaidCount = invoices.filter((invoice) => invoice.status !== "void" && invoice.outstanding > 0).length;
-  const nothing = !unassigned.length && !needInvoice.length && !overdue.length;
-  const open = (id: string, target: Tab) => { setFocusSchool(id); setTab(target); };
-  if (schools.length === 0) return <section className="workspace-card platform-billing-card">
-    <div className="platform-billing-empty"><ShieldCheck size={26} /><strong>No schools to bill yet</strong>
-      <p>Schools appear here once they are registered on EduManager. You can already review the agreed packages and prices under Plans.</p>
-      <button className="workspace-secondary" type="button" onClick={() => setTab("plans")}>View plans</button></div>
-  </section>;
+  const pending = pendingSubscriptions(schools, Date.now());
+  const unassigned = schoolsWithoutSubscription(schools);
   return <>
-    <section className="pb-tiles" aria-label="Billing summary">
-      <div><small>Active subscriptions</small><strong>{active}</strong><span>of {schools.length} school{schools.length === 1 ? "" : "s"}</span></div>
-      <div><small>Pending subscriptions</small><strong>{pending.length}</strong><span>{pending.length ? "start in a future period" : "none waiting to start"}</span></div>
-      <div><small>Outstanding invoices</small><strong>{unpaidCount}</strong>
-        <span>{summary.outstanding.length ? summary.outstanding.map((item) => formatAmount(item.amount, item.currency)).join(" · ") + " owed" : "nothing owed"}</span></div>
-      <div><small>Payments recorded</small>{collected.length
-        ? collected.map((item) => <strong key={item.currency}>{formatAmount(item.amount, item.currency)}</strong>)
-        : <strong>None yet</strong>}<span>manual records; not independently verified settlements</span></div>
+    <section className="pb-tiles" aria-label="Subscription summary">
+      <div><small>Active subscriptions</small><strong>{active}</strong><span>of {schools.length} schools</span></div>
+      <div><small>Pending subscriptions</small><strong>{pending.length}</strong><span>scheduled to start</span></div>
+      <div><small>Schools without a plan</small><strong>{unassigned.length}</strong></div>
     </section>
     <section className="workspace-card platform-billing-card">
-      <div className="workspace-card-heading"><div><h2>Needs attention</h2><p>The next things to do, most important first.</p></div></div>
-      {nothing ? <div className="platform-billing-empty"><CheckCircle2 size={22} /><strong>All up to date</strong><p>Every school has a plan, every active subscription has an invoice for its current period, and nothing is overdue.</p></div>
-        : <ul className="pb-attention">
-          {overdue.map((invoice) => <li key={`o-${invoice.id}`}><div><strong>{invoice.schoolName}</strong><span>Invoice {invoice.invoiceNumber} is overdue: {formatAmount(invoice.outstanding, invoice.currency)} outstanding</span></div>
-            <button type="button" className="workspace-secondary" onClick={() => setTab("invoices")}>View invoice</button></li>)}
-          {needInvoice.map((school) => <li key={`i-${school.schoolId}`}><div><strong>{school.schoolName}</strong><span>No invoice yet for the current period ({school.subscription?.planName})</span></div>
-            <button type="button" className="workspace-secondary" onClick={() => open(school.schoolId, "schools")}>Issue invoice</button></li>)}
-          {unassigned.map((school) => <li key={`u-${school.schoolId}`}><div><strong>{school.schoolName}</strong><span>No plan assigned yet</span></div>
-            <button type="button" className="workspace-secondary" onClick={() => open(school.schoolId, "assign")}>Assign plan</button></li>)}
-        </ul>}
+      <div className="workspace-card-heading"><div><h2>Schools without a plan</h2><p>Review school subscription status.</p></div></div>
+      {unassigned.length ? <ul className="pb-attention">{unassigned.map((school) => <li key={school.schoolId}><strong>{school.schoolName}</strong><button type="button" className="workspace-secondary" onClick={() => { setFocusSchool(school.schoolId); setTab("schools"); }}>View school</button></li>)}</ul> : <p className="platform-billing-muted">No schools without a plan.</p>}
     </section>
   </>;
 }
@@ -352,64 +327,15 @@ function SchoolsTab({ schools, plans, invoices, run, saving, accessToken, focusS
   </section>;
 }
 
-function SchoolDetail({ school, invoices, run, saving, accessToken, setTab }: { school: SchoolSummary; invoices: PlatformInvoice[]; run: Run; saving: boolean; accessToken: string; setTab: (tab: Tab) => void }) {
+function SchoolDetail({ school, invoices }: { school: SchoolSummary; invoices: PlatformInvoice[]; run: Run; saving: boolean; accessToken: string; setTab: (tab: Tab) => void }) {
   const sub = school.subscription;
-  const [dueAt, setDueAt] = useState("");
-  const [tax, setTax] = useState("");
-  const [reason, setReason] = useState("");
-  if (!sub) return <div className="platform-billing-empty">
-    <ShieldCheck size={22} /><strong>{school.schoolName} has no plan yet</strong>
-    <p>Assign Basic, Standard or Premium to start billing this school.</p>
-    <button className="workspace-primary" type="button" onClick={() => setTab("assign")}>Assign a plan</button>
-  </div>;
-  const subscriptionId = sub.id;
-  const mine = invoices.filter((invoice) => invoice.subscriptionId === subscriptionId);
-  const canIssue = sub.status === "active" && !!sub.periodStart && !!sub.periodEnd && !mine.some((invoice) => invoice.billingPeriodStart && sub.periodStart && Date.parse(invoice.billingPeriodStart) === Date.parse(sub.periodStart));
-  const taxOk = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,2})?$/.test(tax);
-  const ready = canIssue && !!dueAt && taxOk && reason.trim().length >= 3;
-
-  function submit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!ready) return;
-    void run(async () => {
-      const due = malawiDayBoundary(dueAt, true);
-      if (Number.isNaN(due.getTime())) throw new Error("Enter a valid invoice due date.");
-      const result = await request<{ invoiceNumber: string }>("/api/v1/platform/subscription-invoices/issue", accessToken, {
-        method: "POST",
-        body: JSON.stringify({ requestId: crypto.randomUUID(), subscriptionId, dueAt: due.toISOString(), taxAmount: tax, reason: reason.trim() }),
-      });
-      setDueAt(""); setTax(""); setReason("");
-      return `Invoice ${result.invoiceNumber} issued.`;
-    }, "Invoice issuance failed.");
-  }
+  const history = invoices.filter((invoice) => invoice.schoolId === school.schoolId);
   return <div className="pb-form">
-    <div className="pb-plan-head"><div><strong className="pb-plan-name">{sub.planName}</strong><span className="pb-muted">{formatAmount(sub.amount, sub.currency)} {intervalLabel(sub.billingInterval)}</span></div><StatusPill status={sub.status} /></div>
-    <div className="platform-billing-facts">
-      <div><small>Current plan</small><strong>{sub.planName}</strong></div>
-      <div><small>Subscription period</small><strong>{formatDate(sub.periodStart)} – {formatDate(sub.periodEnd)}</strong></div>
-      <div><small>Billing</small><strong>{intervalLabel(sub.billingInterval)}</strong></div>
-    </div>
-    <div className="pb-callout"><strong>Add-ons</strong><p>The billing system does not store add-ons yet, so they can't be listed here or charged on an invoice. Add-ons agreed at assignment are written into the audit note only.</p></div>
-    <div>
-      <h3>Invoices and payments</h3>
-      {mine.length ? <ul className="pb-history">{mine.map((invoice) => <li key={invoice.id}>
-        <div className="pb-history-head"><span><strong>{invoice.invoiceNumber}</strong><small>{formatDate(invoice.billingPeriodStart)} – {formatDate(invoice.billingPeriodEnd)} · due {formatDate(invoice.dueAt)}</small></span>
-          <span className="pb-row-end"><strong>{formatAmount(invoice.total, invoice.currency)}</strong><StatusPill status={invoice.status} /></span></div>
-        {invoice.payments.length > 0 && <ul className="pb-mini-list">{invoice.payments.map((payment) => <li key={payment.id}><span>Paid {formatDate(payment.receivedAt)} · ref {payment.reference || "none"}</span><span>{formatAmount(payment.amount, payment.currency)}</span></li>)}</ul>}
-      </li>)}</ul> : <p className="platform-billing-muted">No invoices for this school yet.</p>}
-      {mine.length > 0 && <button type="button" className="pb-link pb-link-block" onClick={() => setTab("invoices")}>Go to invoices to record a payment</button>}
-    </div>
-    <p className="platform-billing-muted">Plan changes, renewals, cancellation and suspension are not available yet. They need backend support and an approved policy.</p>
-    {canIssue && <form className="pb-form" onSubmit={submit}>
-      <h3>Issue an invoice for the current period</h3>
-      <div className="pb-form-grid pb-two">
-        <Field label="Due date"><input type="date" value={dueAt} onChange={(event) => setDueAt(event.target.value)} required /></Field>
-        <Field label="Tax amount" hint="Enter the approved amount. Use 0 only if no tax applies."><input type="number" inputMode="decimal" min="0" step="0.01" value={tax} onChange={(event) => setTax(event.target.value)} required /></Field>
-      </div>
-      <Field label="Reason or approval reference (audit trail)"><textarea value={reason} onChange={(event) => setReason(event.target.value)} minLength={3} maxLength={500} rows={2} required /></Field>
-      <p className="platform-billing-muted">The invoice bills the plan price only. Add-ons, setup and migration fees cannot be added to an invoice yet.</p>
-      <button className="workspace-primary" type="submit" disabled={saving || !ready}><ReceiptText size={15} /> Issue invoice</button>
-    </form>}
+    {sub ? <>
+      <div className="pb-plan-head"><div><strong className="pb-plan-name">{sub.planName}</strong><span className="pb-muted">{formatAmount(sub.amount, sub.currency)} {intervalLabel(sub.billingInterval)}</span></div><StatusPill status={sub.status} /></div>
+      <div className="platform-billing-facts"><div><small>Subscription period</small><strong>{formatDate(sub.periodStart)} – {formatDate(sub.periodEnd)}</strong></div></div>
+    </> : <p className="platform-billing-muted">No subscription record yet.</p>}
+    {history.length > 0 && <div><h3>Historical invoices</h3><ul className="pb-history">{history.map((invoice) => <li key={invoice.id}><strong>{invoice.invoiceNumber}</strong> · {formatAmount(invoice.total, invoice.currency)} · {plainStatus(invoice.status)}</li>)}</ul></div>}
   </div>;
 }
 
