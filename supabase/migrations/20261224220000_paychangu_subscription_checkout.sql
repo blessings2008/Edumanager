@@ -43,6 +43,7 @@ declare
   target_version private.platform_subscription_plan_versions%rowtype;
   target_plan private.platform_subscription_plans%rowtype;
   current_subscription private.school_subscriptions%rowtype;
+  current_version private.platform_subscription_plan_versions%rowtype;
   start_at timestamptz;
   end_at timestamptz;
   created_intent private.platform_subscription_checkout_sessions%rowtype;
@@ -84,9 +85,21 @@ begin
     where school_id=p_school_id and status not in ('cancelled','expired')
     order by created_at desc limit 1 for update;
 
+  if current_subscription.id is not null and current_subscription.status='active' then
+    select * into current_version from private.platform_subscription_plan_versions
+      where id=current_subscription.plan_version_id;
+    if current_version.id is null
+      or current_version.plan_id <> target_version.plan_id
+      or current_version.billing_interval <> target_version.billing_interval
+      or coalesce(current_version.limits->>'maxStudents','__none__')
+        <> coalesce(target_version.limits->>'maxStudents','__none__')
+    then
+      raise exception 'Changing a paid plan, billing cycle or student bracket requires a separately approved billing policy; use the current plan to renew';
+    end if;
+  end if;
+
   start_at := now();
-  if found and current_subscription.status = 'active'
-    and current_subscription.plan_version_id = p_plan_version_id
+  if current_subscription.id is not null and current_subscription.status = 'active'
     and current_subscription.current_period_end > now()
   then start_at := current_subscription.current_period_end; end if;
 
