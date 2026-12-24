@@ -92,7 +92,8 @@ INSERT INTO private.school_subscriptions(
 )
 SELECT '10000000-0000-4000-8000-000000000001',id,'active',now()-interval '1 day',
   now()-interval '1 day',now()+interval '89 days'
-FROM private.platform_subscription_plan_versions;
+FROM private.platform_subscription_plan_versions
+WHERE plan_id=(SELECT id FROM private.platform_subscription_plans WHERE code='test-plan');
 
 SET request.jwt.claim.role='service_role';
 SET request.jwt.claim.sub='20000000-0000-4000-8000-000000000001';
