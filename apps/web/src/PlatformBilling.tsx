@@ -279,7 +279,7 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
   const maxStudents = currentCapacity >= count && currentCapacity > 0
     ? currentCapacity
     : count <= 200 ? 200 : count <= 500 ? 500 : 1000;
-  const currentCapacityLabel = currentCapacity <= 200 ? "up to 200" : currentCapacity <= 500 ? "201–500" : "501–1,000";
+  const currentCapacityLabel = currentCapacity <= 200 ? "up to 200" : currentCapacity <= 500 ? "201–500" : currentCapacity <= 1000 ? "501–1,000" : "custom";
   const price = cyclePrice(plan, maxStudents, cycle);
   const selectedVersion = plans.find((item) => item.planCode === plan && item.billingInterval === cycle
     && item.currency === CURRENCY && item.amount === price && item.limits?.maxStudents === maxStudents);
