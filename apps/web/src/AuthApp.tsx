@@ -358,7 +358,7 @@ export default function AuthApp() {
           <button type="button" className="auth-switch" onClick={() => { setAuthMode(authMode === "signin" ? "signup" : "signin"); setMessage(""); setPassword(""); }}>{authMode === "signin" ? "New to EduManager? Create an account" : "Already have an account? Sign in"}</button>
         </div>
       </section>
-      <footer className="auth-footer">© 2026 EduManager <span>·</span> A Tambala Technologies product</footer>
+      <footer className="auth-footer">© 2026 EduManager <span>·</span> A Tambala Technologies product <span>·</span> <a className="auth-parent-link" href="/parent">Parent Portal</a></footer>
     </main>
   );
 }
