@@ -414,7 +414,7 @@ function BillingSettingsTab({ accessToken }: { accessToken: string }) {
     {settingsError && <p className="platform-billing-alert" role="alert">{settingsError}</p>}
     {settingsNotice && <p className="platform-billing-notice" role="status">{settingsNotice}</p>}
     {!loadingSettings && <>
-      <div className="pb-form-grid pb-three">
+      <div className="pb-form-grid pb-two">
         <Field label="Monthly duration (months)"><input type="number" min={1} max={12} step={1} value={monthly} onChange={(event) => setMonthly(Number(event.target.value))} /></Field>
         <Field label="Termly duration (months)"><input type="number" min={1} max={12} step={1} value={termly} onChange={(event) => setTermly(Number(event.target.value))} /></Field>
         <Field label="Annual duration (months)"><input type="number" min={1} max={36} step={1} value={annual} onChange={(event) => setAnnual(Number(event.target.value))} /></Field>
