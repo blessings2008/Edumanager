@@ -21,7 +21,7 @@ test("attendance reports, parent alerts and staff registers handle thrown reques
 test("attendance views clear old school data and ignore stale asynchronous responses", () => {
   assert.match(attendance, /setReportRows\(\[\]\);\s*setStaffRows\(\[\]\);\s*setAlertRows\(\[\]\);/);
   assert.match(attendance, /requestId !== alertRequestSequence\.current/);
-  assert.match(attendance, /\\}, \\[userId, schoolId, classId, fromDate, toDate, revision\\]\\)/);
+  assert.ok(attendance.includes("}, [userId, schoolId, classId, fromDate, toDate, revision]);"));
   assert.match(attendance, /requestId !== staffRequestSequence\.current/);
   assert.match(attendance, /activeScopeRef\.current\.userId !== userId \|\| activeScopeRef\.current\.schoolId !== schoolId/);
 });
