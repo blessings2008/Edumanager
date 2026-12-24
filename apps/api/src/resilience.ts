@@ -72,7 +72,7 @@ return { current, ttl }
 `;
 
 function ratePolicy(method: string, route: string): RatePolicy {
-  if (route.includes("/api/v1/parent/access/verify") || route.includes("/api/v1/parent/access/setup")) return { name: "parent-auth", ipLimit: 10_000, subjectLimit: 5 };
+  if (route.includes("/api/v1/parent/access/verify") || route.includes("/api/v1/parent/access/setup")) return { name: "parent-auth", ipLimit: 300, subjectLimit: 5 };
   if (route.includes("/parent/session") && method === "DELETE") return { name: "parent-session", ipLimit: 120, subjectLimit: 10 };
   if (/parent-access-code|parent-access-codes/.test(route)) return { name: "parent-code", ipLimit: 300, subjectLimit: 10 };
   if (route.includes("/finance/") && !["GET", "HEAD", "OPTIONS"].includes(method)) return { name: "finance-write", ipLimit: 180, subjectLimit: 60 };
