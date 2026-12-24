@@ -90,7 +90,7 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
   const [result, setResult] = useState<{ imported: number; failed: number; skipped: number } | null>(null);
 
   const validCount = useMemo(() => rows.filter(row => !row.errors.length && !row.imported).length, [rows]);
-  const invalidCount = rows.length - validCount;
+  const invalidCount = rows.filter(row => row.errors.length > 0).length;
 
   async function chooseFile(file?: File) {
     setError(""); setResult(null); setRows([]); setFileName("");
@@ -143,7 +143,7 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
   }
 
   async function importRows() {
-    if (!supabase || busy || !rows.length || invalidCount) return;
+    if (!supabase || busy || !rows.length || !validCount) return;
     setBusy(true); setError(""); setResult(null);
     const pending = rows.filter(row => !row.errors.length && !row.imported);
     setProgress({ done: 0, total: pending.length });
