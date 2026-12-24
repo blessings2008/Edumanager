@@ -206,17 +206,6 @@ function SchoolSubscriptionView({ data, error, onRefresh }: { data: SchoolSubscr
         <p className="platform-billing-muted">Plans and prices are managed by Tambala Technologies. Contact them for plan changes, add-ons or billing questions. Your school keeps its data when a plan changes.</p>
       </> : <div className="platform-billing-empty"><ShieldCheck size={24} /><strong>No plan assigned yet</strong><p>Your school does not have an EduManager subscription record yet. Contact Tambala Technologies to get set up.</p></div>}
     </section>
-    <section className="workspace-card platform-billing-card">
-      <div className="workspace-card-heading"><div><h2>Invoices from Tambala Technologies</h2><p>Invoices for EduManager platform access.</p></div></div>
-      {data?.invoices.length ? <>
-        <div className="pb-table-wrap pb-desktop-only"><table className="platform-billing-table"><thead><tr><th scope="col">Invoice</th><th scope="col">Issued</th><th scope="col">Due</th><th scope="col">Total</th><th scope="col">Status</th></tr></thead>
-          <tbody>{data.invoices.map((invoice) => <tr key={invoice.id}><td><strong>{invoice.invoiceNumber}</strong></td><td>{formatDate(invoice.issuedAt)}</td><td>{formatDate(invoice.dueAt)}</td><td>{formatAmount(invoice.total, invoice.currency)}</td><td><StatusPill status={invoice.status} /></td></tr>)}</tbody></table></div>
-        <div className="pb-cards pb-mobile-only">{data.invoices.map((invoice) => <article key={invoice.id} className="pb-row-card">
-          <div><strong>{invoice.invoiceNumber}</strong><span className="pb-muted">Due {formatDate(invoice.dueAt)}</span></div>
-          <div className="pb-row-end"><strong>{formatAmount(invoice.total, invoice.currency)}</strong><StatusPill status={invoice.status} /></div>
-        </article>)}</div>
-      </> : <div className="platform-billing-empty"><ReceiptText size={22} /><strong>No invoices yet</strong><p>Invoices from Tambala Technologies will appear here.</p></div>}
-    </section>
   </div>;
 }
 
