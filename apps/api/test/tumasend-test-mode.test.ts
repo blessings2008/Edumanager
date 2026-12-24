@@ -5,11 +5,13 @@ import { createTumaSendSchoolNoticeSmsDispatcher } from "../src/persistence/supa
 test("TumaSend notification dispatch refuses live API keys while test mode is required", async () => {
   let fetchCalls = 0;
   const dispatcher = createTumaSendSchoolNoticeSmsDispatcher({
+    url: "https://example.supabase.co",
+    publishableKey: "test-publishable-key",
     fetcher: async () => {
       fetchCalls += 1;
       return new Response("[]", { status: 200, headers: { "content-type": "application/json" } });
     },
-  } as never, "ts_live_placeholder_never_send", "EduManager");
+  }, "ts_live_placeholder_never_send", "EduManager");
 
   await assert.rejects(
     dispatcher({
