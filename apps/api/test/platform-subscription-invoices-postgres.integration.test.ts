@@ -235,6 +235,11 @@ DECLARE
   attached jsonb;
   confirmed jsonb;
   replay jsonb;
+  renewal jsonb;
+  renewal_attached jsonb;
+  renewed jsonb;
+  prior_period_start timestamptz;
+  prior_period_end timestamptz;
 BEGIN
   UPDATE private.school_subscriptions SET status='trialing'
     WHERE school_id='10000000-0000-4000-8000-000000000001';
@@ -274,6 +279,29 @@ BEGIN
     OR (SELECT count(*) FROM private.platform_subscription_payments
         WHERE idempotency_key='edu_test_paychangu_0001' AND provider='paychangu' AND status='confirmed') <> 1
   THEN RAISE EXCEPTION 'PayChangu payment confirmation or idempotent replay failed'; END IF;
+
+  SELECT current_period_start,current_period_end
+    INTO prior_period_start,prior_period_end
+    FROM private.school_subscriptions
+    WHERE id=(confirmed->>'subscriptionId')::uuid;
+
+  renewal := public.create_school_paychangu_checkout_intent(
+    '10000000-0000-4000-8000-000000000001',target_version,
+    'edu_test_paychangu_0002','60000000-0000-4000-8000-000000000002'
+  );
+  renewal_attached := public.attach_school_paychangu_checkout(
+    'edu_test_paychangu_0002','https://test-checkout.paychangu.com/session/456'
+  );
+  renewed := public.confirm_school_paychangu_payment(
+    'edu_test_paychangu_0002','PAYCHANGU-REF-002',150000,'MWK','sandbox'
+  );
+  IF renewal->>'status' <> 'pending' OR renewal_attached->>'status' <> 'checkout_created'
+    OR renewed->>'status' <> 'confirmed'
+    OR (SELECT current_period_start FROM private.school_subscriptions
+        WHERE id=(confirmed->>'subscriptionId')::uuid) IS DISTINCT FROM prior_period_start
+    OR (SELECT current_period_end FROM private.school_subscriptions
+        WHERE id=(confirmed->>'subscriptionId')::uuid) <= prior_period_end
+  THEN RAISE EXCEPTION 'Prepaid renewal did not extend the period without interrupting current access'; END IF;
 END
 $paychangu$;
 `);
