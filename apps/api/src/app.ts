@@ -30,6 +30,11 @@ export type FinanceReceiptReader = (input: { schoolId: string; paymentId: string
 export type FinancePaymentReverser = (input: { schoolId: string; paymentId: string; reason: string; accessToken: string }) => Promise<unknown | null>;
 
 export type SchoolPlatformSubscriptionReader = (input: { schoolId: string; accessToken: string }) => Promise<unknown>;
+export type PlatformSubscriptionBillingSettingsReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
+export type PlatformSubscriptionBillingSettingsUpdater = (input: {
+  actorAuthUserId: string; requestId: string; monthlyDurationMonths: number;
+  termlyDurationMonths: number; annualDurationMonths: number; reason: string;
+}) => Promise<unknown>;
 export type PayChanguCheckoutIntentCreator = (input: { schoolId: string; planVersionId: string; txRef: string; idempotencyKey: string }) => Promise<unknown>;
 export type PayChanguCheckoutAttacher = (input: { txRef: string; checkoutUrl: string }) => Promise<unknown>;
 export type PayChanguCheckoutIntentReader = (input: { txRef: string }) => Promise<unknown>;
@@ -97,6 +102,8 @@ export interface ApiDependencies {
   createFinanceAdjustment?: FinanceAdjustmentCreator;
   reviewFinanceAdjustment?: FinanceAdjustmentReviewer;
   readSchoolPlatformSubscription?: SchoolPlatformSubscriptionReader;
+  readPlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsReader;
+  updatePlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsUpdater;
   readSchoolPayChanguCheckoutOptions?: SchoolPayChanguCheckoutOptionsReader;
   createPayChanguCheckoutIntent?: PayChanguCheckoutIntentCreator;
   attachPayChanguCheckout?: PayChanguCheckoutAttacher;
@@ -495,6 +502,50 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         error: denied ? "Forbidden" : "Unprocessable Entity",
         message: denied ? "Founder authorization required." : "The payment could not be confirmed. Check the invoice balance, currency and payment evidence.",
       });
+    }
+  });
+
+  app.get("/api/v1/platform/subscription-billing-settings", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    const reader = protectedDependencies.readPlatformSubscriptionBillingSettings;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "Subscription billing settings are not configured." });
+    try { return { data: await reader({ actorAuthUserId: principal.authUserId }) }; }
+    catch (error) {
+      request.log.error({ err: error }, "Subscription billing settings lookup failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 503).send({ error: denied ? "Forbidden" : "Service Unavailable", message: denied ? "Founder authorization required." : "Subscription billing settings are temporarily unavailable." });
+    }
+  });
+
+  app.put("/api/v1/platform/subscription-billing-settings", { preHandler: requireAuthentication }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const body = request.body;
+    if (!principal?.authUserId) return reply.code(403).send({ error: "Forbidden", message: "Founder authorization required." });
+    if (!isRecord(body) || typeof body.requestId !== "string" || !platformUuid.test(body.requestId)
+      || typeof body.monthlyDurationMonths !== "number" || !Number.isInteger(body.monthlyDurationMonths) || body.monthlyDurationMonths < 1 || body.monthlyDurationMonths > 12
+      || typeof body.termlyDurationMonths !== "number" || !Number.isInteger(body.termlyDurationMonths) || body.termlyDurationMonths < 1 || body.termlyDurationMonths > 12
+      || typeof body.annualDurationMonths !== "number" || !Number.isInteger(body.annualDurationMonths) || body.annualDurationMonths !== body.termlyDurationMonths * 3
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.length > 500) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide valid billing durations and an audit reason." });
+    }
+    const updater = protectedDependencies.updatePlatformSubscriptionBillingSettings;
+    if (!updater) return reply.code(503).send({ error: "Service Unavailable", message: "Subscription billing settings are not configured." });
+    try {
+      const data = await updater({
+        actorAuthUserId: principal.authUserId, requestId: body.requestId,
+        monthlyDurationMonths: Number(body.monthlyDurationMonths),
+        termlyDurationMonths: Number(body.termlyDurationMonths),
+        annualDurationMonths: Number(body.annualDurationMonths),
+        reason: body.reason.trim(),
+      });
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Subscription billing settings update failed");
+      const denied = isRecord(error) && (error.statusCode === 401 || error.statusCode === 403);
+      return reply.code(denied ? 403 : 422).send({ error: denied ? "Forbidden" : "Unprocessable Entity", message: denied ? "Founder authorization required." : "The billing settings could not be updated." });
     }
   });
 

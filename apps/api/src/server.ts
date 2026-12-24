@@ -51,6 +51,8 @@ import {
   createPayChanguCheckoutIntentReader,
   createPayChanguPaymentConfirmer,
   createSchoolPayChanguCheckoutOptionsReader,
+  createPlatformSubscriptionBillingSettingsReader,
+  createPlatformSubscriptionBillingSettingsUpdater,
 } from "./persistence/supabase-adapters.js";
 
 const config = readConfig();
@@ -98,6 +100,8 @@ const app = buildApp(config, true, supabase ? {
   readSchoolPlatformSubscription: createSchoolPlatformSubscriptionReader(supabase),
   ...(supabase.secretKey ? {
     listPlatformSubscriptionPlans: createPlatformSubscriptionPlansReader(supabase),
+    readPlatformSubscriptionBillingSettings: createPlatformSubscriptionBillingSettingsReader(supabase),
+    updatePlatformSubscriptionBillingSettings: createPlatformSubscriptionBillingSettingsUpdater(supabase),
     listPlatformSchoolSubscriptions: createPlatformSchoolSubscriptionsReader(supabase),
     readPlatformControlCentreOverview: createPlatformControlCentreOverviewReader(supabase),
     listPlatformUsers: createPlatformUserDirectoryReader(supabase),
