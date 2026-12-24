@@ -18,6 +18,7 @@ const config: ApiConfig = {
   host: "127.0.0.1",
   webOrigins: ["http://localhost:5173"],
   trustedProxies: [],
+  paychanguMode: "test",
   supabaseSecretKey: "sb_secret_test_parent_pin_pepper",
 };
 
