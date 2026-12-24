@@ -219,8 +219,6 @@ function SchoolSubscriptionView({ data, plans, schoolId, accessToken, error, onR
     expired: "Your plan has expired. Contact Tambala Technologies to renew it.",
     cancelled: "Your plan was cancelled. Your school's data is kept. Contact Tambala Technologies to resume.",
   };
-  const accessMode = data?.accessMode ?? "full";
-  const graceUntil = data?.graceUntil ?? subscription?.graceUntil ?? null;
   const accessNotice = accessMode === "grace"
     ? `Your paid period has ended. Full access continues${graceUntil ? ` until ${formatDate(graceUntil)}` : " during the seven-day grace period"}. Renew before then to avoid read-only access.`
     : accessMode === "read_only"
