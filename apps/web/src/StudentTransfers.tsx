@@ -287,8 +287,8 @@ export default function StudentTransfers({ schoolId, canManage, onUpdated, onOpe
         <h3>Handover complete</h3>
         <p>New student ID: <strong>{handoverResult.destination_student_id_number}</strong></p>
         <p>New admission number: <strong>{handoverResult.destination_admission_number}</strong></p>
-        <p>Academic results transferred: {handoverResult.academic_records_count}</p>
-        <p>Attendance records transferred: {handoverResult.attendance_records_count}</p>
+        <p>Academic results preserved (read-only): {handoverResult.academic_records_count}</p>
+        <p>Attendance history preserved (read-only): {handoverResult.attendance_records_count}</p>
         <p>Guardian links created: {handoverResult.guardian_count}</p>
         <p>The previous school's financial records remain there.</p>
          {handoverResult.destination_student_id && <button className="workspace-secondary" type="button" onClick={() => onOpenStudent(handoverResult.destination_student_id)}>Open transferred student profile</button>}
