@@ -125,6 +125,8 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   session: Session; schools: SchoolMembership[]; onSignOut: () => void; signingOut: boolean;
 }) {
   const [page, setPage] = useState<Page>("Overview");
+  const [staffEntryTab, setStaffEntryTab] = useState<"directory" | "leave">("directory");
+  useEffect(() => { if (page !== "Staff") setStaffEntryTab("directory"); }, [page]);
   const requestedSchoolId = new URLSearchParams(window.location.search).get("schoolId");
   const [selectedSchoolId, setSelectedSchoolId] = useState(
     schools.find(school => school.id === requestedSchoolId)?.id ?? schools[0]?.id ?? ""
@@ -511,14 +513,14 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
           {data && page === "Finance" && <Finance schoolId={selectedSchoolId} accessToken={session.access_token} canRead={permissions.includes("finance:read")} canWrite={permissions.includes("finance:write")} students={data.students} years={data.years} classes={data.classes} enrolments={data.enrolments} />}
           {page === "Notices" && canReadNotices && <Notices schoolId={selectedSchoolId} canRead={canReadNotices} canWrite={canWriteNotices} onNotify={setNotice} />}
           {page === "Settings" && canManageSettings && <SchoolSettings schoolId={selectedSchoolId} onNotify={setNotice} />}
-          {page === "Staff" && canReadStaff && <StaffManagement schoolId={selectedSchoolId} canManage={canManageMembers} canRead={canReadStaff} canRequestLeave={canRequestStaffLeave} onNotify={setNotice} />}
+          {page === "Staff" && canReadStaff && <StaffManagement schoolId={selectedSchoolId} canManage={canManageMembers} canRead={canReadStaff} canRequestLeave={canRequestStaffLeave} onNotify={setNotice} initialTab={staffEntryTab} />}
           {page === "Payroll" && canReadPayroll && <PayrollManagement schoolId={selectedSchoolId} canManage={canManagePayroll} canApprove={canApprovePayroll} onNotify={setNotice} />}
 
           {data && setupComplete && page === "Overview" && overviewPlan.hasContent && <OverviewDashboard
             key={workspaceScope} schoolId={selectedSchoolId} userId={session.user.id} accessToken={session.access_token} apiUrl={API_URL} permissions={permissions}
             years={data.years} terms={data.terms} classes={data.classes} students={data.students} enrolments={data.enrolments}
             availablePages={visibleNav.map((item) => item.label)}
-            onNavigate={(label) => { setPage(label as Page); setQuery(""); setSelectedStudentId(null); }}
+            onNavigate={(label, target) => { setStaffEntryTab(label === "Staff" && target === "leave" ? "leave" : "directory"); setPage(label as Page); setQuery(""); setSelectedStudentId(null); }}
             onOpenStudent={(studentId) => { setPage("Students"); setSelectedStudentId(studentId); }}
             onRegisterStudent={() => setModal("student")} />}
 

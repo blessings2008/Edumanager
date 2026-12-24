@@ -35,15 +35,15 @@ const leaveTypes = [
 function pretty(value: string) { return value.replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase()); }
 function dateLabel(value: string) { return new Date(value + "T00:00:00").toLocaleDateString(undefined,{day:"numeric",month:"short",year:"numeric"}); }
 
-export default function StaffManagement({ schoolId, canManage, canRead, canRequestLeave, onNotify }: {
-  schoolId: string; canManage: boolean; canRead: boolean; canRequestLeave: boolean; onNotify: (message: string) => void;
+export default function StaffManagement({ schoolId, canManage, canRead, canRequestLeave, onNotify, initialTab = "directory" }: {
+  schoolId: string; canManage: boolean; canRead: boolean; canRequestLeave: boolean; onNotify: (message: string) => void; initialTab?: "directory" | "leave";
 }) {
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
-  const [tab, setTab] = useState<"directory" | "leave" | "balances">("directory");
+  const [tab, setTab] = useState<"directory" | "leave" | "balances">(initialTab);
   const [profileMember, setProfileMember] = useState<StaffMember | null>(null);
   const [documentMember, setDocumentMember] = useState<StaffMember | null>(null);
   const [profileDraft, setProfileDraft] = useState<ProfileDraft>(emptyProfile);
