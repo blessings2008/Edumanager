@@ -18,6 +18,7 @@ type DestinationClass = {
 type DestinationYear = { id: string; name: string; status: string };
 type HandoverResult = {
   transfer_status: string;
+  destination_student_id: string;
   destination_student_id_number: string;
   destination_admission_number: string;
   academic_records_count: number;
@@ -25,6 +26,7 @@ type HandoverResult = {
   guardian_count: number;
 };
 type HandoverDetails = {
+  destinationStudentId?: string;
   destinationStudentIdNumber?: string;
   destinationAdmissionNumber?: string;
   academicHistory?: {
@@ -35,7 +37,7 @@ type HandoverDetails = {
   };
 };
 
-export default function StudentTransfers({ schoolId, canManage }: { schoolId: string; canManage: boolean }) {
+export default function StudentTransfers({ schoolId, canManage, onUpdated, onOpenStudent }: { schoolId: string; canManage: boolean; onUpdated: () => void; onOpenStudent: (studentId: string) => void }) {
   const [schoolNumber, setSchoolNumber] = useState("");
   const [studentId, setStudentId] = useState("");
   const [destinationSchool, setDestinationSchool] = useState("");
@@ -143,12 +145,14 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
           setHandoverDetails(record);
           setHandoverResult({
             transfer_status: "completed",
+            destination_student_id: record.destinationStudentId ?? "",
             destination_student_id_number: record.destinationStudentIdNumber ?? "",
             destination_admission_number: record.destinationAdmissionNumber ?? "",
             academic_records_count: record.academicHistory?.assessments?.length ?? 0,
             attendance_records_count: record.academicHistory?.attendance?.length ?? 0,
             guardian_count: Array.isArray((record as { guardians?: unknown[] }).guardians) ? (record as { guardians: unknown[] }).guardians.length : 0,
           });
+          onUpdated();
         }
       }
       setMessage(row.transfer_status === "completed"
@@ -187,10 +191,21 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
       const { data: details, error: detailsError } = await supabase.rpc("get_student_transfer_handover", { p_transfer_code: requestCode });
       if (activeSchoolIdRef.current !== requestSchoolId) return;
       if (detailsError) {
+        onUpdated();
         setMessage("Records handover completed. The student has a new record and enrolment, but the academic history summary could not be loaded. Refresh to try again.");
         return;
       }
-      if (details && typeof details === "object") setHandoverDetails(details as HandoverDetails);
+      if (details && typeof details === "object") {
+        const record = details as HandoverDetails;
+        setHandoverDetails(record);
+        setHandoverResult(previous => previous ? {
+          ...previous,
+          destination_student_id: record.destinationStudentId ?? previous.destination_student_id,
+          destination_student_id_number: record.destinationStudentIdNumber ?? previous.destination_student_id_number,
+          destination_admission_number: record.destinationAdmissionNumber ?? previous.destination_admission_number,
+        } : previous);
+      }
+      onUpdated();
       setMessage("Records handover completed. The student now has a new record and enrolment in this school.");
     } catch (cause) {
       if (activeSchoolIdRef.current === requestSchoolId) setError(cause instanceof Error ? cause.message : "The records handover could not be completed. Check the transfer status before retrying.");
@@ -264,7 +279,7 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
           </select>
         </label>
         {destinationClasses.length === 0 && <p>No active classes in an active or planned academic year are configured for this school yet.</p>}
-        <p>Academic history and guardian details will be copied. Parent portal credentials and messaging consent must be set up again by this school.</p>
+        <p>Published academic results and submitted attendance are preserved as read-only history; guardian details are copied. Parent portal credentials and messaging consent must be set up again by this school.</p>
         <p><strong>Financial records stay with the previous school.</strong> Outstanding balances, invoices, receipts and payment history will not be moved.</p>
         <button className="workspace-primary" type="button" onClick={() => void completeHandover()} disabled={!canManage || busy || !selectedClassId || summary.transfer_status !== "accepted"}>{busy ? "Handing over records…" : "Complete records handover"}</button>
       </>}
@@ -276,6 +291,7 @@ export default function StudentTransfers({ schoolId, canManage }: { schoolId: st
         <p>Attendance records transferred: {handoverResult.attendance_records_count}</p>
         <p>Guardian links created: {handoverResult.guardian_count}</p>
         <p>The previous school's financial records remain there.</p>
+         {handoverResult.destination_student_id && <button className="workspace-secondary" type="button" onClick={() => onOpenStudent(handoverResult.destination_student_id)}>Open transferred student profile</button>}
         {handoverDetails?.academicHistory?.sourceSchool && <p>Academic record supplied by: <strong>{handoverDetails.academicHistory.sourceSchool}</strong></p>}
         {!!handoverDetails?.academicHistory?.assessments?.length && <>
           <h4>Published academic results</h4>
