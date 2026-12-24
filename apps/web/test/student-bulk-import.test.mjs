@@ -56,3 +56,10 @@ test("student import accepts native XLSX and CSV workbooks", () => {
   assert.match(importer, /accept="\.csv,\.xlsx/);
   assert.match(importer, /cell\.getUTCFullYear\(\)/);
 });
+
+test("valid rows remain importable while invalid rows are corrected", () => {
+  assert.match(importer, /const invalidCount = rows\.filter\(row => row\.errors\.length > 0\)\.length/);
+  assert.match(importer, /if \(!supabase \|\| busy \|\| !rows\.length \|\| !validCount\) return/);
+  assert.match(importer, /const pending = rows\.filter\(row => !row\.errors\.length && !row\.imported\)/);
+  assert.match(importer, /skipped: invalidCount/);
+});
