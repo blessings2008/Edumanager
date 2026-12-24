@@ -83,7 +83,7 @@ export default function ParentPortal() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [data, setData] = useState<PortalData | null>(null);
-  const [section, setSection] = useState<"overview" | "fees" | "results" | "notices")("overview");
+  const [section, setSection] = useState<"overview" | "fees" | "results" | "notices">("overview");
   const [sessionLoading, setSessionLoading] = useState(true);
 
   useEffect(() => {
