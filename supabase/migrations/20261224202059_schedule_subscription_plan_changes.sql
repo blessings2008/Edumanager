@@ -505,16 +505,7 @@ begin
     and st.status = 'active';
 
   select
-    case when pv.limits ->> 'maxStudents' ~ '^[0-9]+
-
-  return result || jsonb_build_object(
-    'studentCount', active_student_count,
-    'studentLimit', student_limit,
-    'planName', plan_name
-  );
-end;
-$function$;
-
+    case when pv.limits ->> 'maxStudents' ~ '^[0-9]+$'
       then (pv.limits ->> 'maxStudents')::integer else null end,
     p.display_name
   into student_limit, plan_name
@@ -565,15 +556,7 @@ begin
             'amount', next_version.amount,
             'currency', next_version.currency,
             'billingInterval', next_version.billing_interval,
-            'studentLimit', case when next_version.limits ->> 'maxStudents' ~ '^[0-9]+
-    )
-  ) order by s.created_at desc), '[]'::jsonb)
-  into result
-  from public.schools s;
-  return result;
-end;
-$function$;
-
+            'studentLimit', case when next_version.limits ->> 'maxStudents' ~ '^[0-9]+$'
               then (next_version.limits ->> 'maxStudents')::integer else null end,
             'periodStart', next_checkout.period_start,
             'periodEnd', next_checkout.period_end
@@ -690,32 +673,7 @@ begin
         'amount', next_version.amount,
         'currency', next_version.currency,
         'billingInterval', next_version.billing_interval,
-        'studentLimit', case when next_version.limits ->> 'maxStudents' ~ '^[0-9]+
-    'graceUntil', access_result ->> 'graceUntil',
-    'invoices',
-    coalesce((
-      select jsonb_agg(jsonb_build_object(
-        'id', i.id,
-        'invoiceNumber', i.invoice_number,
-        'status', i.status,
-        'currency', i.currency,
-        'subtotal', i.subtotal,
-        'taxAmount', i.tax_amount,
-        'total', i.total,
-        'lineItems', i.line_items,
-        'issuedAt', i.issued_at,
-        'dueAt', i.due_at,
-        'paidAt', i.paid_at
-      ) order by i.created_at desc)
-      from private.platform_subscription_invoices i
-      where i.school_id = p_school_id
-    ), '[]'::jsonb)
-  ) into result;
-
-  return result;
-end;
-$function$;
-
+        'studentLimit', case when next_version.limits ->> 'maxStudents' ~ '^[0-9]+$'
           then (next_version.limits ->> 'maxStudents')::integer else null end,
         'periodStart', next_checkout.period_start,
         'periodEnd', next_checkout.period_end
