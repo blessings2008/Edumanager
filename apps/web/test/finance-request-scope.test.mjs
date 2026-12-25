@@ -18,6 +18,6 @@ test("finance loaders ignore responses and errors belonging to a previous scope"
 
 test("finance loading indicators are released when read permission is absent", () => {
   assert.match(finance, /if \(!canRead\) \{ setPayments\(\[\]\); setPaymentsLoading\(false\); return; \}/);
-  assert.match(finance, /if \(!canRead\) \{ setAdjustments\(\[\]\); setAdjustmentsLoading\(false\); return; \}/);
+  assert.match(finance, /if \(manualOnly \|\| !canRead\) \{ setAdjustments\(\[\]\); setAdjustmentsLoading\(false\); return; \}/);
   assert.match(finance, /if \(!canRead\) \{ setCategories\(\[\]\); setStructures\(\[\]\); setCatalogLoading\(false\); return; \}/);
 });
