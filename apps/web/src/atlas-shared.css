@@ -87,3 +87,19 @@
   .workspace-shell .school-reports-table td { white-space: nowrap; }
   .workspace-shell .school-reports-table { width: 100%; }
 }
+
+/* Phase 6: staff, notices, settings on phones */
+.notice-page-header > div:first-child { display: none; } /* the workspace page heading already names the page */
+.notice-page-header { justify-content: flex-end; }
+.staff-tabs, .notice-status-tabs { -webkit-overflow-scrolling: touch; }
+@media (max-width: 640px) {
+  .staff-tabs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px; overflow: visible; }
+  .staff-tabs button { flex-direction: column; justify-content: center; gap: 4px; min-height: 52px; padding: 8px 4px; font-size: 12.5px; text-align: center; white-space: normal; line-height: 1.2; }
+  .notice-status-tabs { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+  .notice-status-tabs::-webkit-scrollbar { display: none; }
+  .notice-status-tabs button { flex: none; min-height: 40px; }
+  .workspace-shell .notice-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .notice-page-header { flex-direction: column; align-items: stretch; gap: 12px; }
+  .notice-header-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
+  .notice-header-actions .notice-button { min-height: 44px; justify-content: center; }
+}
