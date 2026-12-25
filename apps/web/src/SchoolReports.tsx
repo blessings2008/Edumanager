@@ -4,6 +4,7 @@ import { AlertCircle, Download, FileSpreadsheet } from "lucide-react";
 import { supabase } from "./supabase";
 import { downloadExcelReport } from "./excel-export";
 import "./school-reports.css";
+import { Select } from "./SearchableSelect";
 
 type SchoolClass = { id: string; name: string; stream: string | null; status: string };
 type Student = { id: string; status: string };
@@ -357,7 +358,7 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
   return <div className="school-reports-workspace">
     {canReadStudents && <section className="workspace-card school-reports-card">
       <div className="workspace-card-heading"><div><span className="workspace-eyebrow">ENROLMENT</span><h2>Enrolment summary</h2><p>Active student enrolments grouped by class for the selected academic year.</p></div><button className="workspace-secondary" onClick={exportEnrolments} disabled={!enrolmentRows.length}><Download size={14}/> Export Excel</button></div>
-      <div className="school-reports-filters"><label>Academic year<select value={enrolmentYearId} onChange={event => setEnrolmentYearId(event.target.value)}><option value="">All academic years</option>{years.map(year => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label></div>
+      <div className="school-reports-filters"><label>Academic year<Select value={enrolmentYearId} onChange={event => setEnrolmentYearId(event.target.value)}><option value="">All academic years</option>{years.map(year => <option key={year.id} value={year.id}>{year.name}</option>)}</Select></label></div>
       <div className="school-reports-summary">
         <div><small>Active students</small><strong>{activeStudentCount}</strong></div>
         <div><small>Classes with enrolments</small><strong>{enrolmentRows.length}</strong></div>
@@ -402,7 +403,7 @@ export default function SchoolReports({ schoolId, classes, students, enrolments,
     {canReadAttendance && <section className="workspace-card school-reports-card">
       <div className="workspace-card-heading"><div><span className="workspace-eyebrow">ATTENDANCE</span><h2>Student attendance report</h2><p>Daily attendance totals from submitted class registers. Draft registers are excluded.</p></div><button className="workspace-secondary" onClick={exportAttendance} disabled={!attendanceRows.length}><Download size={14}/> Export Excel</button></div>
       <form className="school-reports-filters school-reports-attendance-filters" onSubmit={event => { event.preventDefault(); void loadAttendance(); }}>
-        <label>Class<select value={attendanceClassId} onChange={event => setAttendanceClassId(event.target.value)} required><option value="">Select a class</option>{classes.filter(item => item.status === "active").map(item => <option key={item.id} value={item.id}>{item.name}{item.stream ? ` · ${item.stream}` : ""}</option>)}</select></label>
+        <label>Class<Select value={attendanceClassId} onChange={event => setAttendanceClassId(event.target.value)} required><option value="">Select a class</option>{classes.filter(item => item.status === "active").map(item => <option key={item.id} value={item.id}>{item.name}{item.stream ? ` · ${item.stream}` : ""}</option>)}</Select></label>
         <label>From date<input type="date" value={fromDate} max={toDate} onChange={event => setFromDate(event.target.value)} required/></label>
         <label>To date<input type="date" value={toDate} min={fromDate} onChange={event => setToDate(event.target.value)} required/></label>
         <button className="workspace-primary" type="submit" disabled={attendanceLoading || !attendanceClassId}>{attendanceLoading ? "Generating…" : "Generate report"}</button>

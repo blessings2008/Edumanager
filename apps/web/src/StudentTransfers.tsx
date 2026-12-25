@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { ArrowLeftRight, CheckCircle2, Copy, ShieldCheck } from "lucide-react";
 import { supabase } from "./supabase";
+import { Select } from "./SearchableSelect";
 
 type TransferSummary = {
   student_id_number: string;
@@ -270,13 +271,13 @@ export default function StudentTransfers({ schoolId, canManage, onUpdated, onOpe
       {!handoverResult && <>
         <div className="workspace-form-section"><strong>Complete records handover</strong><span>Choose the class where the student will be enrolled in this school.</span></div>
         <label>Destination class
-          <select value={selectedClassId} onChange={event => setSelectedClassId(event.target.value)} disabled={!canManage || busy || destinationClasses.length === 0}>
+          <Select value={selectedClassId} onChange={event => setSelectedClassId(event.target.value)} disabled={!canManage || busy || destinationClasses.length === 0}>
             <option value="">Select class</option>
             {destinationClasses.map(item => {
               const year = destinationYears.find(candidate => candidate.id === item.academic_year_id);
               return <option key={item.id} value={item.id}>{item.name}{item.stream ? ` — ${item.stream}` : ""}{year ? ` (${year.name})` : ""}</option>;
             })}
-          </select>
+          </Select>
         </label>
         {destinationClasses.length === 0 && <p>No active classes in an active or planned academic year are configured for this school yet.</p>}
         <p>Published academic results and submitted attendance are preserved as read-only history; guardian details are copied. Parent portal credentials and messaging consent must be set up again by this school.</p>

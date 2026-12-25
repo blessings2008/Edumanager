@@ -2,6 +2,7 @@ import type { FormEvent } from "react";
 import "./timetable.css";
 import { useMemo, useState } from "react";
 import { CalendarDays, ChevronRight, Clock3, Plus, Search, ShieldCheck, Users, X } from "lucide-react";
+import { Select } from "./SearchableSelect";
 
 type Lesson = {
   id: number;
@@ -93,8 +94,8 @@ export function Timetable({ onNotify }: { onNotify: (message: string) => void })
       <div className="timetable-toolbar">
         <div><div className="toolbar-title">Weekly schedule</div><p className="toolbar-subtitle">Select a day to inspect its lessons.</p></div>
         <div className="timetable-filters">
-          <label><span>Class</span><select className="select-control" value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>{classes.map((item) => <option key={item}>{item}</option>)}</select></label>
-          <label><span>Teacher</span><select className="select-control" value={teacherFilter} onChange={(e) => setTeacherFilter(e.target.value)}>{teachers.map((item) => <option key={item}>{item}</option>)}</select></label>
+          <label><span>Class</span><Select className="select-control" value={classFilter} onChange={(e) => setClassFilter(e.target.value)}>{classes.map((item) => <option key={item}>{item}</option>)}</Select></label>
+          <label><span>Teacher</span><Select className="select-control" value={teacherFilter} onChange={(e) => setTeacherFilter(e.target.value)}>{teachers.map((item) => <option key={item}>{item}</option>)}</Select></label>
         </div>
       </div>
       <div className="timetable-day-tabs" role="tablist" aria-label="Weekday">
@@ -119,12 +120,12 @@ export function Timetable({ onNotify }: { onNotify: (message: string) => void })
     {showForm && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowForm(false); }}><section className="modal lesson-form-modal" role="dialog" aria-modal="true" aria-labelledby="lesson-form-title"><div className="modal-heading"><div><span className="page-eyebrow">WEEKLY SCHEDULE</span><h2 id="lesson-form-title">Add a lesson</h2><p>Create an illustrative timetable entry.</p></div><button className="icon-button" onClick={() => setShowForm(false)} aria-label="Close"><X size={18}/></button></div>
       <form onSubmit={addLesson}>
         <div className="lesson-form-grid">
-          <label>Day<select required value={draft.day} onChange={(e) => setDraft({...draft, day:e.target.value})}>{days.map((item) => <option key={item}>{item}</option>)}</select></label>
-          <label>Class<select required value={draft.className} onChange={(e) => setDraft({...draft, className:e.target.value})}>{classes.slice(1).map((item) => <option key={item}>{item}</option>)}</select></label>
-          <label>Subject<select required value={draft.subject} onChange={(e) => setDraft({...draft, subject:e.target.value})}>{subjects.map((item) => <option key={item}>{item}</option>)}</select></label>
-          <label>Teacher<select required value={draft.teacher} onChange={(e) => setDraft({...draft, teacher:e.target.value})}>{teachers.slice(1).map((item) => <option key={item}>{item}</option>)}</select></label>
-          <label>Start time<select required value={draft.start} onChange={(e) => setDraft({...draft, start:e.target.value})}>{times.map((item) => <option key={item}>{item}</option>)}</select></label>
-          <label>End time<select required value={draft.end} onChange={(e) => setDraft({...draft, end:e.target.value})}>{times.map((item) => <option key={item}>{item}</option>)}</select></label>
+          <label>Day<Select required value={draft.day} onChange={(e) => setDraft({...draft, day:e.target.value})}>{days.map((item) => <option key={item}>{item}</option>)}</Select></label>
+          <label>Class<Select required value={draft.className} onChange={(e) => setDraft({...draft, className:e.target.value})}>{classes.slice(1).map((item) => <option key={item}>{item}</option>)}</Select></label>
+          <label>Subject<Select required value={draft.subject} onChange={(e) => setDraft({...draft, subject:e.target.value})}>{subjects.map((item) => <option key={item}>{item}</option>)}</Select></label>
+          <label>Teacher<Select required value={draft.teacher} onChange={(e) => setDraft({...draft, teacher:e.target.value})}>{teachers.slice(1).map((item) => <option key={item}>{item}</option>)}</Select></label>
+          <label>Start time<Select required value={draft.start} onChange={(e) => setDraft({...draft, start:e.target.value})}>{times.map((item) => <option key={item}>{item}</option>)}</Select></label>
+          <label>End time<Select required value={draft.end} onChange={(e) => setDraft({...draft, end:e.target.value})}>{times.map((item) => <option key={item}>{item}</option>)}</Select></label>
           <label className="lesson-room-field">Room<input required maxLength={30} value={draft.room} onChange={(e) => setDraft({...draft, room:e.target.value})}/></label>
         </div>
         {error && <p className="lesson-form-error" role="alert">{error}</p>}

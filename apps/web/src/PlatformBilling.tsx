@@ -11,6 +11,7 @@ import {
 import type { BillingCycle, BracketId, PlanCode, SetupStep } from "./billingCatalogue";
 import { malawiDateTime, malawiDayBoundary } from "./billingDates";
 import "./platform-billing.css";
+import { Select } from "./SearchableSelect";
 
 /*
  * Platform billing = what schools pay Tambala Technologies for using EduManager.
@@ -317,7 +318,7 @@ function SchoolPlanSelector({ schoolId, accessToken, plans, currentSubscription,
     <div className="pb-form">
       <div className="pb-form-grid pb-two">
         <div className="pb-field"><span>Current active students</span><strong>{count.toLocaleString("en-GB")}</strong><small>{currentCapacity > 0 ? `Your current subscription is the ${currentCapacityLabel} student bracket (up to ${currentCapacity.toLocaleString("en-GB")} students).` : "Calculated from your school records. Applicants, transferred, withdrawn, graduated and archived students are excluded."}</small></div>
-        <Field label="Billing cycle"><select value={cycle} onChange={(event) => setCycle(event.target.value as BillingCycle)}><option value="termly">Per term</option><option value="annual">Annual (10% discount)</option></select></Field>
+        <Field label="Billing cycle"><Select value={cycle} onChange={(event) => setCycle(event.target.value as BillingCycle)}><option value="termly">Per term</option><option value="annual">Annual (10% discount)</option></Select></Field>
       </div>
       <fieldset className="pb-addons"><legend>Select a plan</legend>
         {PLAN_CODES.map((code) => <label className="pb-check" key={code}>
@@ -612,8 +613,8 @@ function AssignTab({ schools, plans, run, saving, accessToken, focusSchool, setT
       <div className="workspace-card-heading"><div><h2>Assign a subscription</h2><p>Follow the steps. The price is calculated from the agreed pricing.</p></div></div>
       <ol className="pb-step-list">
         <li><h3><span>1</span>School</h3>
-          <Field label="School without a plan"><select value={schoolId} onChange={(event) => setSchoolId(event.target.value)}>
-            <option value="">Choose a school</option>{eligible.map((item) => <option key={item.schoolId} value={item.schoolId}>{item.schoolName}{item.schoolNumber ? ` · ${item.schoolNumber}` : ""}</option>)}</select></Field></li>
+          <Field label="School without a plan"><Select value={schoolId} onChange={(event) => setSchoolId(event.target.value)}>
+            <option value="">Choose a school</option>{eligible.map((item) => <option key={item.schoolId} value={item.schoolId}>{item.schoolName}{item.schoolNumber ? ` · ${item.schoolNumber}` : ""}</option>)}</Select></Field></li>
         <li><h3><span>2</span>Plan</h3>
           <div className="pb-choices pb-three" role="radiogroup" aria-label="Plan">{PLAN_CODES.map((code) => {
             const price = planPrice(code);
@@ -639,9 +640,9 @@ function AssignTab({ schools, plans, run, saving, accessToken, focusSchool, setT
         <li><h3><span>6</span>Billing period and reason</h3>
           {custom && <>
             <p className="platform-billing-notice" role="status">Schools above 1,000 students need a custom quotation. Choose an active {PLAN_NAMES[plan]} version with {cycle} billing (create it under Plans → Advanced).</p>
-            <Field label="Custom plan version"><select value={customVersionId} onChange={(event) => setCustomVersionId(event.target.value)}>
+            <Field label="Custom plan version"><Select value={customVersionId} onChange={(event) => setCustomVersionId(event.target.value)}>
               <option value="">Choose a matching active version</option>
-              {customVersions.map(({ version }) => <option key={version.id} value={version.id}>v{version.version} · {formatAmount(version.amount, version.currency)} {intervalLabel(version.billingInterval)}</option>)}</select></Field></>}
+              {customVersions.map(({ version }) => <option key={version.id} value={version.id}>v{version.version} · {formatAmount(version.amount, version.currency)} {intervalLabel(version.billingInterval)}</option>)}</Select></Field></>}
           <div className="pb-form-grid pb-two">
             <Field label="Billing period starts"><input type="date" value={periodStart} onChange={(event) => setPeriodStart(event.target.value)} /></Field>
             <Field label="Billing period ends"><input type="date" value={periodEnd} onChange={(event) => setPeriodEnd(event.target.value)} /></Field>
@@ -681,8 +682,8 @@ function InvoicesTab({ invoices }: PlatformViewProps) {
   return <>
     <section className="workspace-card platform-billing-card">
       <div className="workspace-card-heading"><div><h2>Invoices and payments</h2><p>Invoices issued to schools for EduManager. Payments are manual records, not verified bank or mobile-money settlements.</p></div></div>
-      <Field label="Show"><select value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)}>
-        <option value="outstanding">Awaiting payment</option><option value="overdue">Overdue</option><option value="paid">Paid</option><option value="all">All invoices</option></select></Field>
+      <Field label="Show"><Select value={filter} onChange={(event) => setFilter(event.target.value as typeof filter)}>
+        <option value="outstanding">Awaiting payment</option><option value="overdue">Overdue</option><option value="paid">Paid</option><option value="all">All invoices</option></Select></Field>
       {shown.length === 0 ? <div className="platform-billing-empty"><ReceiptText size={22} /><strong>{invoices.length ? "No invoices in this view" : "No invoices have been issued"}</strong>
         <p>{invoices.length ? "Try another filter." : "Historical invoices will appear here."}</p></div> : <>
         <div className="pb-table-wrap pb-desktop-only"><table className="platform-billing-table"><thead><tr>
@@ -774,9 +775,9 @@ function QuoteCalculator() {
     <div className="workspace-card-heading"><div><h2>Price a school</h2><p>An estimate for quoting. It does not create a subscription or invoice.</p></div></div>
     <div className="pb-form">
       <div className="pb-form-grid">
-        <Field label="Plan"><select value={plan} onChange={(event) => setPlan(event.target.value as PlanCode)}>{PLAN_CODES.map((code) => <option key={code} value={code}>{PLAN_NAMES[code]}</option>)}</select></Field>
+        <Field label="Plan"><Select value={plan} onChange={(event) => setPlan(event.target.value as PlanCode)}>{PLAN_CODES.map((code) => <option key={code} value={code}>{PLAN_NAMES[code]}</option>)}</Select></Field>
         <Field label="Number of students"><input type="number" inputMode="numeric" min={1} step={1} value={students} onChange={(event) => setStudents(event.target.value)} /></Field>
-        <Field label="Billing"><select value={cycle} onChange={(event) => setCycle(event.target.value as BillingCycle)}><option value="termly">Per term</option><option value="annual">Annual</option></select></Field>
+        <Field label="Billing"><Select value={cycle} onChange={(event) => setCycle(event.target.value as BillingCycle)}><option value="termly">Per term</option><option value="annual">Annual</option></Select></Field>
       </div>
       <fieldset className="pb-addons"><legend>Optional add-ons</legend>
         <label className="pb-check"><input type="checkbox" checked={parentPortal && !addOnIncluded("parentPortal", plan)} disabled={addOnIncluded("parentPortal", plan)} onChange={(event) => setParentPortal(event.target.checked)} /><span>Parent portal {addOnIncluded("parentPortal", plan) ? "(already included)" : `(${formatMwk(ADD_ON_PRICES.parentPortal)} per term)`}</span></label>
@@ -938,12 +939,12 @@ function AdvancedPlans({ plans, run, saving, accessToken }: { plans: Plan[]; run
         </form>
         <form className="pb-form" onSubmit={createVersion}>
           <h3>Add a plan version</h3>
-          <Field label="Plan"><select value={planId} onChange={(event) => setSelectedPlanId(event.target.value)} required><option value="">Choose a plan</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {plainStatus(plan.status)}</option>)}</select></Field>
+          <Field label="Plan"><Select value={planId} onChange={(event) => setSelectedPlanId(event.target.value)} required><option value="">Choose a plan</option>{plans.map((plan) => <option key={plan.id} value={plan.id}>{plan.name} · {plainStatus(plan.status)}</option>)}</Select></Field>
           <div className="pb-form-grid pb-two">
             <Field label="Currency"><input value={currency} onChange={(event) => setCurrency(event.target.value.toUpperCase())} placeholder="MWK" maxLength={3} minLength={3} required /></Field>
             <Field label="Price" hint="Blank keeps it unpriced and unactivatable."><input type="number" value={amount} onChange={(event) => setAmount(event.target.value)} min="0" step="0.01" /></Field>
           </div>
-          <Field label="Billing interval"><select value={billingInterval} onChange={(event) => setBillingInterval(event.target.value)} required><option value="">Choose interval</option><option value="monthly">Monthly</option><option value="termly">Per term</option><option value="annual">Per year</option></select></Field>
+          <Field label="Billing interval"><Select value={billingInterval} onChange={(event) => setBillingInterval(event.target.value)} required><option value="">Choose interval</option><option value="monthly">Monthly</option><option value="termly">Per term</option><option value="annual">Per year</option></Select></Field>
           <Field label="Feature entitlements (JSON)"><textarea value={entitlementsText} onChange={(event) => setEntitlementsText(event.target.value)} rows={3} spellCheck={false} /></Field>
           <Field label="Usage limits (JSON)"><textarea value={limitsText} onChange={(event) => setLimitsText(event.target.value)} rows={3} spellCheck={false} /></Field>
           <button className="workspace-primary" type="submit" disabled={saving || !plans.length}><Plus size={15} /> Save draft version</button>

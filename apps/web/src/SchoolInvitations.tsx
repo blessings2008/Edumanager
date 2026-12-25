@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { Mail, ShieldCheck, Users, Check, X, RefreshCw, UserRound, Clock3, Ban, ChevronDown, Save } from "lucide-react";
 import { supabase } from "./supabase";
+import { Select } from "./SearchableSelect";
 
 type IncomingInvitation = { id: string; school_id: string; school_name: string; school_id_number: string; email: string; role: string; status: string; expires_at: string; created_at: string };
 type Person = {
@@ -178,7 +179,7 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
       {error && <div className="invitation-error">{error}</div>}
       <form className="school-invite-form" onSubmit={invite}>
         <label>Email address<input type="email" required value={email} onChange={e => setEmail(e.target.value)} placeholder="teacher@example.com" /></label>
-        <label>School role<select value={role} onChange={e => setRole(e.target.value)}>{invitationRoleOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+        <label>School role<Select value={role} onChange={e => setRole(e.target.value)}>{invitationRoleOptions.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</Select></label>
         <button className="workspace-primary" type="submit" disabled={busy}>{busy ? "Sending invitation…" : "Send invitation"} <Mail size={16} /></button>
       </form>
       <p className="invitation-footnote"><ShieldCheck size={14} /> Access activates only after the invited person verifies their email and accepts. Ownership changes only after the invited person accepts the transfer.</p>
@@ -197,9 +198,9 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
       </div>
       <div className="school-people-toolbar">
         <input aria-label="Search people" value={query} onChange={event => setQuery(event.target.value)} placeholder="Search by name, email or role…" />
-        <select aria-label="Filter people" value={filter} onChange={event => setFilter(event.target.value)}>
+        <Select aria-label="Filter people" value={filter} onChange={event => setFilter(event.target.value)}>
           <option value="all">Everyone</option><option value="members">Members</option><option value="invitations">Invitations</option><option value="active">Active</option><option value="pending">Pending</option><option value="suspended">Suspended</option><option value="revoked">Revoked</option><option value="expired">Expired</option>
-        </select>
+        </Select>
       </div>
       {error && <div className="invitation-error">{error}</div>}
       {visibleItems.length === 0 ? <p className="school-invitations-empty">{items.length ? "No people match this search or filter." : "No members or invitations have been added to this school yet."}</p> :
@@ -222,8 +223,8 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
               </div>
             </div>}
             {person.record_type === "member" && person.role !== "school_owner" && canManageMembers && <div className="school-person-actions">
-              <label>Change role<select value={person.role} disabled={busy} onChange={event => void perform(() => supabase!.rpc("update_school_member_role", {p_school_id:schoolId,p_membership_id:person.id,p_role:event.target.value}), "Member role updated.")}>{ROLE_OPTIONS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
-              <label>Membership status<select value={person.status} disabled={busy} onChange={event => void perform(() => supabase!.rpc("update_school_member_status", {p_school_id:schoolId,p_membership_id:person.id,p_status:event.target.value}), "Membership status updated.")}><option value="active">Active</option><option value="suspended">Suspended</option><option value="revoked">Revoked</option></select></label>
+              <label>Change role<Select value={person.role} disabled={busy} onChange={event => void perform(() => supabase!.rpc("update_school_member_role", {p_school_id:schoolId,p_membership_id:person.id,p_role:event.target.value}), "Member role updated.")}>{ROLE_OPTIONS.map(item => <option key={item.value} value={item.value}>{item.label}</option>)}</Select></label>
+              <label>Membership status<Select value={person.status} disabled={busy} onChange={event => void perform(() => supabase!.rpc("update_school_member_status", {p_school_id:schoolId,p_membership_id:person.id,p_status:event.target.value}), "Membership status updated.")}><option value="active">Active</option><option value="suspended">Suspended</option><option value="revoked">Revoked</option></Select></label>
             </div>}
             {person.record_type === "invitation" && person.status === "pending" && canManageMembers && <button className="people-revoke-invite" type="button" disabled={busy} onClick={() => void perform(() => supabase!.rpc("revoke_school_invitation", {p_school_id:schoolId,p_invitation_id:person.id}), "Invitation revoked.")}><Ban size={14}/> Revoke invitation</button>}
             {person.record_type === "member" && <small className="school-person-joined"><Clock3 size={13}/> Joined {new Date(person.created_at).toLocaleDateString()}</small>}

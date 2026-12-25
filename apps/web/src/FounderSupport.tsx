@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { AlertCircle, ArrowUpRight, ClipboardList, MessageSquare, Plus, RefreshCw, Search, ShieldCheck, X } from "lucide-react";
 import "./founder-support.css";
+import { Select } from "./SearchableSelect";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 type School = { schoolId: string; schoolName: string; schoolStatus: string; subscriptionStatus?: string };
@@ -127,8 +128,8 @@ export default function FounderSupport({ accessToken, schools }: { accessToken: 
     </div>
     <div className="support-toolbar">
       <label className="support-search"><Search size={16}/><input value={search} onChange={e=>setSearch(e.target.value)} placeholder="Search ticket, school or reporter"/></label>
-      <select aria-label="Filter by status" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">All statuses</option>{statuses.map(s=><option key={s} value={s}>{label(s)}</option>)}</select>
-      <select aria-label="Filter by priority" value={priorityFilter} onChange={e=>setPriorityFilter(e.target.value)}><option value="">All priorities</option>{priorities.map(p=><option key={p} value={p}>{label(p)}</option>)}</select>
+      <Select aria-label="Filter by status" value={statusFilter} onChange={e=>setStatusFilter(e.target.value)}><option value="">All statuses</option>{statuses.map(s=><option key={s} value={s}>{label(s)}</option>)}</Select>
+      <Select aria-label="Filter by priority" value={priorityFilter} onChange={e=>setPriorityFilter(e.target.value)}><option value="">All priorities</option>{priorities.map(p=><option key={p} value={p}>{label(p)}</option>)}</Select>
       <button onClick={()=>void load()} disabled={loading}><RefreshCw size={15}/> Refresh</button>
       <button onClick={()=>void load()} disabled={loading}>Search</button>
     </div>
@@ -161,15 +162,15 @@ export default function FounderSupport({ accessToken, schools }: { accessToken: 
       </section>
     </div>
     {showCreate && <div className="support-modal-backdrop" role="presentation"><form className="support-modal" onSubmit={createTicket}><div className="support-modal-head"><div><span className="founder-eyebrow">NEW SUPPORT RECORD</span><h3>Create a ticket</h3></div><button type="button" onClick={()=>setShowCreate(false)} aria-label="Close"><X size={18}/></button></div>
-      <label>Affected school<select required value={schoolId} onChange={e=>setSchoolId(e.target.value)}><option value="">Select school</option>{schools.map(s=><option key={s.schoolId} value={s.schoolId}>{s.schoolName}</option>)}</select></label>
+      <label>Affected school<Select required value={schoolId} onChange={e=>setSchoolId(e.target.value)}><option value="">Select school</option>{schools.map(s=><option key={s.schoolId} value={s.schoolId}>{s.schoolName}</option>)}</Select></label>
       <div className="support-form-grid"><label>Reporter name<input required minLength={2} maxLength={120} value={reporterName} onChange={e=>setReporterName(e.target.value)} placeholder="Name of person reporting"/></label><label>Reporter email (optional)<input type="email" maxLength={254} value={reporterEmail} onChange={e=>setReporterEmail(e.target.value)} placeholder="name@school.mw"/></label></div>
-      <div className="support-form-grid"><label>Category<select value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label><label>Priority<select value={priority} onChange={e=>setPriority(e.target.value)}>{priorities.map(p=><option key={p} value={p}>{label(p)}</option>)}</select></label></div>
+      <div className="support-form-grid"><label>Category<Select value={category} onChange={e=>setCategory(e.target.value)}>{categories.map(([v,l])=><option key={v} value={v}>{l}</option>)}</Select></label><label>Priority<Select value={priority} onChange={e=>setPriority(e.target.value)}>{priorities.map(p=><option key={p} value={p}>{label(p)}</option>)}</Select></label></div>
       <label>Issue title<input required minLength={5} maxLength={180} value={title} onChange={e=>setTitle(e.target.value)} placeholder="Briefly describe the problem"/></label>
       <label>What happened?<textarea required minLength={10} maxLength={5000} value={description} onChange={e=>setDescription(e.target.value)} placeholder="Include the affected module, what the user expected, what happened instead, and any error shown."/></label>
       <div className="support-modal-actions"><button type="button" onClick={()=>setShowCreate(false)}>Cancel</button><button className="support-primary" disabled={saving || !schoolId}>{saving?"Creating…":"Create ticket"}</button></div>
     </form></div>}
     {showUpdate && selected && <div className="support-modal-backdrop" role="presentation"><form className="support-modal" onSubmit={updateTicket}><div className="support-modal-head"><div><span className="founder-eyebrow">{selected.ticketNumber}</span><h3>Manage ticket</h3></div><button type="button" onClick={()=>setShowUpdate(false)} aria-label="Close"><X size={18}/></button></div>
-      <div className="support-form-grid"><label>Status<select value={nextStatus} onChange={e=>setNextStatus(e.target.value)}>{statuses.map(s=><option key={s} value={s}>{label(s)}</option>)}</select></label><label>Priority<select value={nextPriority} onChange={e=>setNextPriority(e.target.value)}>{priorities.map(p=><option key={p} value={p}>{label(p)}</option>)}</select></label></div>
+      <div className="support-form-grid"><label>Status<Select value={nextStatus} onChange={e=>setNextStatus(e.target.value)}>{statuses.map(s=><option key={s} value={s}>{label(s)}</option>)}</Select></label><label>Priority<Select value={nextPriority} onChange={e=>setNextPriority(e.target.value)}>{priorities.map(p=><option key={p} value={p}>{label(p)}</option>)}</Select></label></div>
       <label>Assignee label (optional)<input maxLength={120} value={assignee} onChange={e=>setAssignee(e.target.value)} placeholder="e.g. Founder / API engineering"/></label>
       <label>Resolution (required when resolving)<textarea value={resolution} onChange={e=>setResolution(e.target.value)} maxLength={4000} placeholder="Record the verified fix or outcome."/></label>
       <label>Reason for this change (required)<textarea value={reason} onChange={e=>setReason(e.target.value)} minLength={3} maxLength={500} required placeholder="Why is this status, priority or assignment changing?"/></label>

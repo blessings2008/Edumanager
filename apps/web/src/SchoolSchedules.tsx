@@ -3,6 +3,7 @@ import { WorkspaceContentSkeleton } from "./Skeleton";
 import type { FormEvent } from "react";
 import { CalendarRange, CheckCircle2, Clock3, Plus, RefreshCw, ShieldCheck } from "lucide-react";
 import { supabase } from "./supabase";
+import { Select } from "./SearchableSelect";
 
 type AcademicYear = { id: string; name: string; status: string; starts_on?: string | null; ends_on?: string | null };
 type SchoolClass = { id: string; name: string; stream: string | null; status: string; academic_year_id?: string };
@@ -242,8 +243,8 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
       <h3>Create a schedule</h3>
       <form className="schedule-form-grid" onSubmit={createSchedule}>
         <label>Schedule name<input value={scheduleDraft.name} onChange={(event) => setScheduleDraft({ ...scheduleDraft, name: event.target.value })} placeholder="e.g. 2027 Term 1 Class Timetable" maxLength={120} required /></label>
-        <label>Academic year<select value={scheduleDraft.academic_year_id} onChange={(event) => setScheduleDraft({ ...scheduleDraft, academic_year_id: event.target.value })} required>{years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label>
-        <label>Schedule type<select value={scheduleDraft.schedule_type} onChange={(event) => setScheduleDraft({ ...scheduleDraft, schedule_type: event.target.value })}>{Object.entries(scheduleTypes).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</select></label>
+        <label>Academic year<Select value={scheduleDraft.academic_year_id} onChange={(event) => setScheduleDraft({ ...scheduleDraft, academic_year_id: event.target.value })} required>{years.map((year) => <option key={year.id} value={year.id}>{year.name}</option>)}</Select></label>
+        <label>Schedule type<Select value={scheduleDraft.schedule_type} onChange={(event) => setScheduleDraft({ ...scheduleDraft, schedule_type: event.target.value })}>{Object.entries(scheduleTypes).map(([value,label]) => <option key={value} value={value}>{label}</option>)}</Select></label>
         <label>Effective from<input type="date" value={scheduleDraft.effective_from} onChange={(event) => setScheduleDraft({ ...scheduleDraft, effective_from: event.target.value })}/></label>
         <label>Effective to<input type="date" value={scheduleDraft.effective_to} onChange={(event) => setScheduleDraft({ ...scheduleDraft, effective_to: event.target.value })}/></label>
         <button className="workspace-primary" type="submit" disabled={busy}>{busy ? "Creating…" : "Create schedule and assign number"}</button>
@@ -265,8 +266,8 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
           <div className="schedule-meta"><span>Status: <strong>{selectedSchedule.status}</strong></span><span>Effective: <strong>{selectedSchedule.effective_from || "Not set"} – {selectedSchedule.effective_to || "Not set"}</strong></span><span><strong>{selectedEntries.length}</strong> entries</span></div>
           <div className="schedule-entries-heading"><div><h4>Schedule entries</h4><p>Each lesson has its own reference number.</p></div>{canManage && selectedSchedule.status === "draft" && <button className="workspace-primary compact" onClick={() => { setError(""); setShowEntryForm((value) => !value); }}><Plus size={15}/>{showEntryForm ? "Close" : "Add lesson"}</button>}</div>
           {showEntryForm && <form className="schedule-entry-form" onSubmit={createEntry}>
-            <label>Class<select value={entryDraft.class_id} onChange={(event) => setEntryDraft({ ...entryDraft, class_id: event.target.value })} required>{activeClasses.map((item) => <option key={item.id} value={item.id}>{className(item.id)}</option>)}</select></label>
-            <label>Day<select value={entryDraft.day_of_week} onChange={(event) => setEntryDraft({ ...entryDraft, day_of_week: event.target.value })}>{weekdays.map((day,index) => <option key={day} value={index+1}>{day}</option>)}</select></label>
+            <label>Class<Select value={entryDraft.class_id} onChange={(event) => setEntryDraft({ ...entryDraft, class_id: event.target.value })} required>{activeClasses.map((item) => <option key={item.id} value={item.id}>{className(item.id)}</option>)}</Select></label>
+            <label>Day<Select value={entryDraft.day_of_week} onChange={(event) => setEntryDraft({ ...entryDraft, day_of_week: event.target.value })}>{weekdays.map((day,index) => <option key={day} value={index+1}>{day}</option>)}</Select></label>
             <label>Subject<input value={entryDraft.subject} onChange={(event) => setEntryDraft({ ...entryDraft, subject: event.target.value })} maxLength={100} required placeholder="e.g. Mathematics"/></label>
             <label>Teacher (optional)<input value={entryDraft.teacher_name} onChange={(event) => setEntryDraft({ ...entryDraft, teacher_name: event.target.value })} maxLength={120} placeholder="Teacher name"/></label>
             <label>Start time<input type="time" value={entryDraft.start_time} onChange={(event) => setEntryDraft({ ...entryDraft, start_time: event.target.value })} required/></label>
