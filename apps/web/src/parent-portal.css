@@ -9,3 +9,20 @@
 .parent-overview-grid button small, .parent-overview-link { display: inline-flex; align-items: center; gap: 5px; color: #1d4a3a; font-weight: 600; }
 .parent-overview-link { border: 0; background: transparent; cursor: pointer; padding: 6px; }
 .parent-tabs { flex-wrap: wrap; }
+
+/* Phase 5 polish: parent portal */
+.parent-overview-grid button{background:#f7f9f6}
+.parent-balance-grid article:nth-child(3){grid-column:1/-1;order:-1;background:#14402f;border-color:#14402f;color:#fff}
+.parent-balance-grid article:nth-child(3) span{color:#c9d8cf}
+.parent-balance-grid article:nth-child(3) strong{color:#fff;font-size:26px}
+.parent-form input,.parent-code-input input{min-height:48px;font-size:16px}
+.parent-form button[type="submit"],.parent-form .parent-primary{min-height:48px}
+@media(max-width:640px){
+  .parent-page{padding:0 14px 24px}
+  .parent-dashboard,.parent-login-card{padding:20px 16px}
+  .parent-tabs{display:grid;grid-template-columns:repeat(4,1fr);gap:2px;overflow:visible}
+  .parent-tabs button{flex-direction:column;justify-content:center;gap:4px;padding:10px 2px;font-size:12px;white-space:nowrap;min-width:0}
+  .parent-balance-grid{grid-template-columns:1fr 1fr;gap:10px}
+  .parent-balance-grid article{padding:14px}
+  .parent-balance-grid article strong{font-size:17px;white-space:nowrap}
+}
