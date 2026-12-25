@@ -79,7 +79,7 @@
 .ov-error { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; margin-top: 8px; padding: 12px 14px; border-radius: var(--atlas-radius); background: #fdf1ef; border: 1px solid #efc9c2; color: #8a2b1d; font-size: 14px; }
 .ov-error button { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 8px 14px; border: 1px solid #d9a69d; border-radius: 8px; background: #fff; color: #8a2b1d; font: inherit; font-weight: 600; cursor: pointer; }
 .ov-skeleton { display: grid; gap: 8px; }
-.ov-skeleton span { display: block; height: 44px; border-radius: 8px; background: linear-gradient(90deg, #eceee9 25%, #f6f7f4 50%, #eceee9 75%); background-size: 200% 100%; animation: ov-shimmer 1.4s linear infinite; }
+.ov-skeleton span { display: block; height: 44px; border-radius: 8px; background: linear-gradient(90deg, #ebeee9 25%, #f3f5f1 50%, #ebeee9 75%); background-size: 200% 100%; animation: ov-shimmer 1.4s linear infinite; }
 @keyframes ov-shimmer { to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .ov-skeleton span { animation: none; } }
 

@@ -14,29 +14,29 @@
   align-items: flex-start;
   gap: 18px;
   padding: 22px 0;
-  border-bottom: 1px solid var(--border-subtle, #e7ebf1);
+  border-bottom: 1px solid var(--border-subtle, #ebeee9);
 }
 .finance-receipt-heading > div { display: grid; gap: 5px; }
 .finance-receipt-heading > div > span {
-  color: var(--text-secondary, #64748b);
-  font-size: 10px;
+  color: var(--text-secondary, #1d4a3a);
+  font-size:12px;
   font-weight: 800;
   letter-spacing: .18em;
 }
 .finance-receipt-heading h2 {
   margin: 0;
-  color: var(--text-primary, #172033);
+  color: var(--text-primary, #18231c);
   font-size: 19px;
   letter-spacing: .03em;
 }
-.finance-receipt-heading small { color: var(--text-secondary, #64748b); font-size: 12px; }
+.finance-receipt-heading small { color: var(--text-secondary, #1d4a3a); font-size: 12px; }
 .finance-receipt-heading > strong {
   padding: 6px 10px;
   border-radius: 999px;
-  font-size: 10px;
+  font-size:12px;
   letter-spacing: .08em;
 }
-.finance-receipt-confirmed { color: #176b51; background: #e8f6ee; }
+.finance-receipt-confirmed { color: #14402f; background: #e8f6ee; }
 .finance-receipt-reversed { color: #a33b36; background: #fff1ef; }
 .finance-receipt-facts {
   display: grid;
@@ -45,18 +45,18 @@
   padding: 20px 0;
 }
 .finance-receipt-facts > div { display: grid; gap: 5px; min-width: 0; }
-.finance-receipt-facts small { color: var(--text-secondary, #748094); font-size: 11px; }
-.finance-receipt-facts strong { color: var(--text-primary, #172033); font-size: 13px; overflow-wrap: anywhere; text-transform: capitalize; }
+.finance-receipt-facts small { color: var(--text-secondary, #2f6b55); font-size:12px; }
+.finance-receipt-facts strong { color: var(--text-primary, #18231c); font-size: 13px; overflow-wrap: anywhere; text-transform: capitalize; }
 .finance-receipt-allocation { margin-top: 8px; }
-.finance-receipt-allocation h3 { margin: 0 0 10px; font-size: 14px; color: var(--text-primary, #172033); }
+.finance-receipt-allocation h3 { margin: 0 0 10px; font-size: 14px; color: var(--text-primary, #18231c); }
 .finance-receipt-note,
 .finance-receipt-footer {
   margin: 14px 0 0;
-  color: var(--text-secondary, #64748b);
+  color: var(--text-secondary, #1d4a3a);
   font-size: 12px;
   line-height: 1.6;
 }
-.finance-receipt-footer { padding-top: 12px; border-top: 1px dashed var(--border-subtle, #dfe5ed); }
+.finance-receipt-footer { padding-top: 12px; border-top: 1px dashed var(--border-subtle, #dce0da); }
 .finance-reversal-form .finance-message { margin-bottom: 14px; }
 @media (max-width: 620px) {
   .finance-receipt-facts { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }

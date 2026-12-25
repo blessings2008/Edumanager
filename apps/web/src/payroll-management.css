@@ -4,7 +4,7 @@
 .payroll-intro p,.payroll-card .workspace-card-heading p{margin:4px 0;color:var(--text-muted);font-size:13px}
 .payroll-tabs{display:flex;gap:8px;border-bottom:1px solid var(--border-color);overflow-x:auto}
 .payroll-tabs button{border:0;background:transparent;color:var(--text-muted);padding:11px 14px;border-bottom:2px solid transparent;white-space:nowrap;cursor:pointer}
-.payroll-tabs button.active{color:var(--text-primary);border-bottom-color:var(--accent,#2563eb);font-weight:650}
+.payroll-tabs button.active{color:var(--text-primary);border-bottom-color:var(--accent,#2f6b55);font-weight:650}
 .payroll-tabs small{margin-left:5px}
 .payroll-card{padding:18px}
 .payroll-staff-select,.payroll-form label,.payroll-create label{display:grid;gap:6px;color:var(--text-secondary);font-size:12px;font-weight:600}

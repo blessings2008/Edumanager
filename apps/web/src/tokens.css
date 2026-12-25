@@ -1,0 +1,13 @@
+/* Single source for fonts and Atlas design tokens, loaded once for every surface
+   (sign-in, school workspace, founder console, parent portal). */
+@import url('https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;600;700&family=Inter:wght@400;500;600;700&display=swap');
+:root {
+  --atlas-forest-900: #0e2f24; --atlas-forest-800: #14402f; --atlas-forest-700: #1d4a3a; --atlas-forest-100: #e3ede7;
+  --atlas-gold-500: #c9a24a; --atlas-gold-700: #7a5c14;
+  --atlas-ink: #18231c; --atlas-muted: #556158; --atlas-line: #dce0da; --atlas-line-soft: #ebeee9;
+  --atlas-surface: #ffffff; --atlas-canvas: #f3f5f1;
+  --atlas-font-display: "Space Grotesk", "DM Sans", Arial, sans-serif;
+  --atlas-font-body: "Inter", "DM Sans", Arial, sans-serif;
+  --atlas-radius: 8px;
+}
+body { font-family: var(--atlas-font-body); color: var(--atlas-ink); background: var(--atlas-canvas); -webkit-font-smoothing: antialiased; }
