@@ -1,0 +1,54 @@
+/* Atlas shared patterns — phone layout, forms, modals, tables.
+   Loaded after workspace.css and atlas.css; overrides legacy per-screen values. */
+
+/* Card headings with actions */
+.workspace-card-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px 16px; flex-wrap: wrap; }
+.workspace-card-heading > div:first-child { min-width: 0; flex: 1 1 220px; }
+.finance-heading-actions, .workspace-heading-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* Buttons: comfortable touch targets */
+.workspace-primary, .workspace-secondary { min-height: 44px; border-radius: var(--atlas-radius); }
+.workspace-secondary { border: 1px solid var(--atlas-line); background: var(--atlas-surface); color: var(--atlas-forest-800); font: 600 13px var(--atlas-font-body); padding: 0 14px; }
+.workspace-secondary:hover:not(:disabled) { background: var(--atlas-forest-100); }
+.workspace-secondary:disabled, .workspace-primary:disabled { opacity: .55; cursor: not-allowed; }
+
+/* Form controls */
+.workspace-shell label { color: var(--atlas-ink); font-family: var(--atlas-font-body); }
+.workspace-shell input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="search"]),
+.workspace-shell select,
+.workspace-shell textarea {
+  box-sizing: border-box; min-height: 44px; border: 1px solid var(--atlas-line); border-radius: var(--atlas-radius);
+  background: var(--atlas-surface); color: var(--atlas-ink); font-family: var(--atlas-font-body);
+}
+.workspace-shell textarea { min-height: 88px; padding: 10px 12px; }
+.workspace-shell input:focus-visible, .workspace-shell select:focus-visible, .workspace-shell textarea:focus-visible {
+  border-color: var(--atlas-forest-800); outline: 3px solid rgba(20, 64, 47, .22); outline-offset: 0;
+}
+
+/* Tables scroll inside their card instead of widening the page */
+.workspace-table-wrap { max-width: 100%; overflow-x: auto; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+
+@media (max-width: 760px) {
+  /* 16px stops iOS/Android zoom-on-focus */
+  .workspace-shell input, .workspace-shell select, .workspace-shell textarea { font-size: 16px; }
+  .workspace-card { padding: 16px; }
+  .workspace-onboarding-panel h2 { font-size: 24px; }
+  .workspace-onboarding-panel > p { font-size: 15px; line-height: 1.55; }
+}
+
+@media (max-width: 640px) {
+  .workspace-card-heading > div:first-child { flex-basis: 100%; }
+  .workspace-card-heading > button { flex: 0 0 auto; }
+  .finance-heading-actions, .workspace-heading-actions { width: 100%; display: grid; grid-template-columns: 1fr 1fr; }
+  .finance-heading-actions > .workspace-primary { grid-column: 1 / -1; order: -1; }
+  .finance-heading-actions > button { width: 100%; justify-content: center; }
+
+  /* Modals become bottom sheets, matching the select picker */
+  .workspace-modal-backdrop { place-items: end center; padding: 0; }
+  .workspace-modal {
+    width: 100%; max-width: 100%; max-height: 92dvh; border-radius: 16px 16px 0 0;
+    padding: 20px 18px max(20px, env(safe-area-inset-bottom)); box-sizing: border-box;
+  }
+}
+
+.workspace-modal h2 { font: 500 20px var(--atlas-font-display); color: var(--atlas-ink); letter-spacing: -.01em; }
