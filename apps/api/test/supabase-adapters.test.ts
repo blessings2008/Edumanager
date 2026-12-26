@@ -930,7 +930,7 @@ test("reconciliation adapters load school-scoped statement and ledger data and c
   await actions.importLines({
     schoolId, reconciliationId, lines: [
       { transactionDate: "2030-01-11", description: "Second deposit", signedAmount: 250, externalReference: "BANK-2" },
-    ], accessToken: token,
+    ], sourceName: "bank.csv", accessToken: token,
   });
   await actions.match({ schoolId, reconciliationId, lineId, journalLineId, accessToken: token });
   await actions.ignore({ schoolId, reconciliationId, lineId, reason: "Duplicate statement row", accessToken: token });
@@ -940,5 +940,6 @@ test("reconciliation adapters load school-scoped statement and ledger data and c
   assert.equal((createRpc?.body as Record<string, unknown>).p_school_id, schoolId);
   assert.equal((matchRpc?.body as Record<string, unknown>).p_journal_line_id, journalLineId);
   assert.equal((importRpc?.body as Record<string, unknown>).p_reconciliation_id, reconciliationId);
+  assert.equal((importRpc?.body as Record<string, unknown>).p_source_name, "bank.csv");
   assert.equal(((importRpc?.body as Record<string, unknown>).p_lines as unknown[]).length, 1);
 });
