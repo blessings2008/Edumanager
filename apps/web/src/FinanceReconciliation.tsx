@@ -62,7 +62,7 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
     setActiveId(""); setSelectedLines({}); setReasons({}); void load();
   }, [schoolId, accessToken, canRead, load]);
 
-  useEffect(() => { if (activeId) void load(activeId); }, [activeId]);
+  useEffect(() => { if (activeId) void load(activeId); }, [activeId, load]);
 
   const entryById = useMemo(() => new Map(workspace.ledgerEntries.map(entry => [entry.id, entry])), [workspace.ledgerEntries]);
   const matchedLedgerIds = useMemo(() => new Set(workspace.matchedLedgerLineIds), [workspace.matchedLedgerLineIds]);
