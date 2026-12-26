@@ -89,18 +89,36 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
 
   useEffect(() => { void loadAccounts(); }, [loadAccounts]);
   useEffect(() => {
-    if (!canRead) return;
-    void fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/catalog`, {
-      headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+    setAccounts([]);
+    setCategories([]);
+    setError("");
+    setNotice("");
+    setReceipt(null);
+    setLoading(canRead);
+    setSelectedStudent(studentScopeId ?? "");
+    setSelectedYear(years.find(y => y.status === "active")?.id ?? years[0]?.id ?? "");
+  }, [schoolId, accessToken, canRead, studentScopeId]);
+
+  useEffect(() => {
+    const requestSchoolId = schoolId;
+    const requestAccessToken = accessToken;
+    const requestCanRead = canRead;
+    const isCurrent = () => activeScope.current.schoolId === requestSchoolId
+      && activeScope.current.accessToken === requestAccessToken
+      && activeScope.current.canRead === requestCanRead;
+    if (!canRead) { setCategories([]); return; }
+    void fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(requestSchoolId)}/finance/catalog`, {
+      headers: { Authorization: `Bearer ${requestAccessToken}`, Accept: "application/json" }, cache: "no-store",
     }).then(async response => {
       if (!response.ok) throw new Error("Fee categories could not be loaded.");
       const body: unknown = await response.json();
       const data = body && typeof body === "object" && "data" in body ? (body as {data?:{categories?:unknown}}).data : null;
       if (!data || !Array.isArray(data.categories)) throw new Error("Fee category response was incomplete.");
-      setCategories(data.categories.filter((item): item is Category => !!item && typeof item === "object"
+      const nextCategories = data.categories.filter((item): item is Category => !!item && typeof item === "object"
         && typeof (item as Category).id === "string" && typeof (item as Category).name === "string"
-        && typeof (item as Category).is_active === "boolean" && (item as Category).is_active));
-    }).catch(e => setError(e instanceof Error ? e.message : "Fee categories could not be loaded."));
+        && typeof (item as Category).is_active === "boolean" && (item as Category).is_active);
+      if (isCurrent()) setCategories(nextCategories);
+    }).catch(e => { if (isCurrent()) setError(e instanceof Error ? e.message : "Fee categories could not be loaded."); });
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => { if (studentScopeId) setSelectedStudent(studentScopeId); }, [studentScopeId]);
