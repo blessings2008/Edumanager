@@ -109,6 +109,31 @@ revoke all on public.school_finance_reconciliations,public.school_finance_reconc
 grant select on public.school_finance_reconciliations,public.school_finance_reconciliation_lines
   to authenticated;
 
+create table public.school_finance_reconciliation_events (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null,
+  reconciliation_id uuid not null,
+  line_id uuid,
+  actor_user_id uuid not null references public.users(id) on delete restrict,
+  event_type text not null check (event_type in ('created','line_added','matched','unmatched','ignored','unignored','completed','cancelled')),
+  reason text,
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  constraint school_finance_reconciliation_event_parent_fk
+    foreign key (school_id,reconciliation_id)
+    references public.school_finance_reconciliations(school_id,id) on delete restrict,
+  constraint school_finance_reconciliation_event_line_fk
+    foreign key (school_id,line_id)
+    references public.school_finance_reconciliation_lines(school_id,id) on delete restrict
+);
+
+alter table public.school_finance_reconciliation_events enable row level security;
+create policy school_finance_reconciliation_events_read
+  on public.school_finance_reconciliation_events for select to authenticated
+  using (private.has_school_permission(school_id,'finance:read'));
+revoke all on public.school_finance_reconciliation_events from public,anon,authenticated,service_role;
+grant select on public.school_finance_reconciliation_events to authenticated;
+
 create or replace function public.create_school_finance_reconciliation(
   p_school_id uuid,
   p_account_id uuid,
@@ -334,31 +359,6 @@ begin
   return jsonb_build_object('lineId',p_line_id,'journalLineId',p_journal_line_id,'matched',true);
 end;
 $function$;
-
-create table public.school_finance_reconciliation_events (
-  id uuid primary key default gen_random_uuid(),
-  school_id uuid not null,
-  reconciliation_id uuid not null,
-  line_id uuid,
-  actor_user_id uuid not null references public.users(id) on delete restrict,
-  event_type text not null check (event_type in ('created','line_added','matched','unmatched','ignored','unignored','completed','cancelled')),
-  reason text,
-  details jsonb not null default '{}'::jsonb,
-  created_at timestamptz not null default now(),
-  constraint school_finance_reconciliation_event_parent_fk
-    foreign key (school_id,reconciliation_id)
-    references public.school_finance_reconciliations(school_id,id) on delete restrict,
-  constraint school_finance_reconciliation_event_line_fk
-    foreign key (school_id,line_id)
-    references public.school_finance_reconciliation_lines(school_id,id) on delete restrict
-);
-
-alter table public.school_finance_reconciliation_events enable row level security;
-create policy school_finance_reconciliation_events_read
-  on public.school_finance_reconciliation_events for select to authenticated
-  using (private.has_school_permission(school_id,'finance:read'));
-revoke all on public.school_finance_reconciliation_events from public,anon,authenticated,service_role;
-grant select on public.school_finance_reconciliation_events to authenticated;
 
 create or replace function public.unmatch_school_finance_reconciliation_line(
   p_school_id uuid,
