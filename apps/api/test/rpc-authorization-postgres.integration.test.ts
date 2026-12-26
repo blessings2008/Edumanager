@@ -173,6 +173,30 @@ describe("RPC authorization test database safety", () => {
       assert.equal(taggedExpense, "true");
     });
 
+
+    it("supports delegated expense approval without granting manual journal write access", () => {
+      const delegated = runPsql(asCaller({ person: "owner" },
+        "SELECT public.manage_school_member_permissions('" + S1 + "','" + membership(13) + "'::uuid,ARRAY['finance:read','finance:approve']::text[])->>'membership_id'"));
+      assert.equal(delegated, membership(13));
+      const permissions = runPsql(asCaller({ person: "financeApprover" },
+        "SELECT private.has_school_permission('" + S1 + "','finance:approve')::text || ':' || private.has_school_permission('" + S1 + "','finance:write')::text"));
+      assert.equal(permissions, "true:false");
+      const periodId = runPsql(asCaller({ person: "admin" },
+        "SELECT public.create_school_financial_period('" + S1 + "','Delegated Approval Period','2026-01-01'::date,'2026-12-31'::date)->>'id'"));
+      const supplierId = runPsql(asCaller({ person: "admin" },
+        "SELECT public.create_school_finance_supplier('" + S1 + "','Delegated Approval Supplier',NULL,NULL,NULL,NULL,NULL)->>'id'"));
+      const centreId = runPsql(asCaller({ person: "admin" },
+        "SELECT public.create_school_finance_cost_centre('" + S1 + "','DELEGATED','Delegated Approval','')->>'id'"));
+      const expenseId = runPsql(asCaller({ person: "admin" },
+        "SELECT public.create_school_finance_expense('" + S1 + "','" + supplierId + "'::uuid,'Delegated approval test','2026-12-26'::date,NULL,2500,'MWK',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='" + S1 + "' AND system_key='utilities'),'DELEGATED-TEST','Approval-only reviewer test','" + centreId + "'::uuid)->>'id'"));
+      const approval = runPsql(asCaller({ person: "financeApprover" },
+        "SELECT public.review_school_finance_expense('" + S1 + "','" + expenseId + "'::uuid,'approve',NULL)->>'status'"));
+      assert.equal(approval, "approved");
+      rejected({ person: "financeApprover" },
+        "public.post_school_finance_journal('" + S1 + "',NULL,'2026-12-26'::date,'Manual journal attempt','manual',NULL,'approval-only-manual-journal','[]'::jsonb)",
+        /permission to post school journal entries/i);
+    });
+
     it("allows separate cost-centre budget allocations for the same expense account", () => {
       const periodId = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Budget Test Period','2028-01-01'::date,'2028-12-31'::date)->>'id'
@@ -354,7 +378,7 @@ const S3 = school(3);          // a suspended school
 const people = {
   owner: 1, admin: 2, teacher1: 3, teacher2: 4, student: 5, outsiderS2Admin: 6,
   revokedAdmin: 7, suspendedAdmin: 8, invitedAdmin: 9, disabledUserAdmin: 10,
-  suspendedSchoolAdmin: 11, narrowedTeacher: 12, nobody: 13,
+  suspendedSchoolAdmin: 11, narrowedTeacher: 12, nobody: 13, financeApprover: 14,
 } as const;
 type Person = keyof typeof people;
 const sub = (person: Person) => authUser(people[person]);
@@ -442,6 +466,7 @@ INSERT INTO public.school_memberships (id, school_id, user_id, role, status, per
     m(11, S3, "suspendedSchoolAdmin", "school_admin"),
     // Active teacher whose permissions were narrowed by an administrator to school:read only.
     m(12, S1, "narrowedTeacher", "teacher", "active", "ARRAY['school:read']::text[]"),
+    m(13, S1, "financeApprover", "school_staff"),
   ].join(",\n  ")};
 
 -- Leave requests. S1: teacher1 x2, teacher2 x1, admin x1. S2: the outsider's own request.
