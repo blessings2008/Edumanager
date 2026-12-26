@@ -95,3 +95,16 @@ test("CSV statement import requires a clean preview and uses the atomic school-s
   assert.match(reconciliation, /The ledger was not changed/);
   assert.match(reconciliation, /setCsvPreview\(null\)/);
 });
+
+
+test("bank reconciliation reports ageing, unmatched deposits/payments, period history and variance without ledger adjustments", () => {
+  assert.match(reconciliation, /Unmatched statement deposits/);
+  assert.match(reconciliation, /Unmatched statement payments/);
+  assert.match(reconciliation, /Outstanding ledger deposits/);
+  assert.match(reconciliation, /Outstanding ledger payments/);
+  assert.match(reconciliation, /Expected ledger closing/);
+  assert.match(reconciliation, /Statement less expected ledger/);
+  assert.match(reconciliation, /Period reconciliation history/);
+  assert.match(reconciliation, /ageDays\(line\.transaction_date\)/);
+  assert.match(reconciliation, /No adjustment or journal is created automatically/);
+});
