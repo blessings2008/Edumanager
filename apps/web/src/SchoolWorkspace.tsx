@@ -8,6 +8,7 @@ import {
 import { supabase } from "./supabase";
 import "./workspace.css";
 import "./atlas.css";
+import "./atlas-shared.css";
 import StudentProfile from "./StudentProfile";
 import StudentTransfers from "./StudentTransfers";
 import StudentBulkImport from "./StudentBulkImport";
