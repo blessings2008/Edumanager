@@ -727,10 +727,11 @@ test("CSV reconciliation import validates the entire batch and rejects duplicate
       payload: { lines: [
         { transactionDate: "2026-12-10", description: "Cash deposit", signedAmount: 1000, externalReference: "BANK-1" },
         { transactionDate: "2026-12-11", description: "Mobile money settlement", signedAmount: -250, externalReference: "MM-2" },
+        { transactionDate: "2026-12-12", description: "Small bank charge", signedAmount: -1.15, externalReference: "BANK-3" },
       ] },
     });
     assert.equal(response.statusCode, 201);
-    assert.equal(response.json().data.importedCount, 2);
+    assert.equal(response.json().data.importedCount, 3);
     const invalid = await app.inject({
       method: "POST", url, headers,
       payload: { lines: [
@@ -747,6 +748,7 @@ test("CSV reconciliation import validates the entire batch and rejects duplicate
     assert.deepEqual((calls[0] as { lines: unknown[] }).lines, [
       { transactionDate: "2026-12-10", description: "Cash deposit", signedAmount: 1000, externalReference: "BANK-1" },
       { transactionDate: "2026-12-11", description: "Mobile money settlement", signedAmount: -250, externalReference: "MM-2" },
+      { transactionDate: "2026-12-12", description: "Small bank charge", signedAmount: -1.15, externalReference: "BANK-3" },
     ]);
   } finally { await app.close(); }
 });
