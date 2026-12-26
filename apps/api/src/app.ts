@@ -1619,7 +1619,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || typeof body.depositAccountId !== "string" || !financeUuid.test(body.depositAccountId) || !financeDate(body.entryDate)
       || !Array.isArray(body.allocations) || body.allocations.length < 1 || body.allocations.length > 50
       || !body.allocations.every((a: unknown) => isRecord(a) && typeof a.chargeId === "string" && financeUuid.test(a.chargeId)
-        && typeof a.amount === "number" && Number.isFinite(a.amount) && a.amount > 0 && Math.round(a.amount * 100) === a.amount * 100)
+        && typeof a.amount === "number" && Number.isFinite(a.amount) && a.amount > 0 && Math.abs(Math.round(a.amount * 100) - a.amount * 100) < 0.000001)
       || new Set(body.allocations.map((a: { chargeId: string }) => a.chargeId)).size !== body.allocations.length) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid payment, period, deposit account, date and unique charge allocations." });
     }
