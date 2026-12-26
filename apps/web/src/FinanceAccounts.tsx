@@ -4,6 +4,7 @@ import type { FormEvent } from "react";
 import { AlertCircle, CheckCircle2, ReceiptText, Wallet, BookOpen } from "lucide-react";
 import FinanceAccounting from "./FinanceAccounting";
 import FinancePaymentRegister from "./FinancePaymentRegister";
+import FinanceExpenses from "./FinanceExpenses";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
@@ -28,7 +29,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   students: StudentOption[]; years: YearOption[]; classes: ClassOption[]; enrolments: EnrolmentOption[];
 }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
-  const [activeSection, setActiveSection] = useState<"student-accounts" | "accounting">("student-accounts");
+  const [activeSection, setActiveSection] = useState<"student-accounts" | "accounting" | "expenses">("student-accounts");
   const activeScope = useRef({ schoolId, accessToken, canRead });
   activeScope.current = { schoolId, accessToken, canRead };
   const [loading, setLoading] = useState(true);
@@ -191,8 +192,12 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   const availableStudents = students.filter(s => accountStudentIds.has(s.id) && (!studentScopeId || s.id === studentScopeId));
 
   if (activeSection === "accounting" && canRead && !manualOnly) return <section className="finance-accounts space-y-6">
-    <div className="fa-section-switch"><button type="button" onClick={() => setActiveSection("student-accounts")}><Wallet size={15}/> Student accounts</button><span><BookOpen size={15}/> Accounting</span></div>
+    <div className="fa-section-switch"><button type="button" onClick={() => setActiveSection("student-accounts")}><Wallet size={15}/> Student accounts</button><button type="button" onClick={() => setActiveSection("expenses")}><ReceiptText size={15}/> Expenses</button><span><BookOpen size={15}/> Accounting</span></div>
     <FinanceAccounting schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite}/>
+  </section>;
+  if (activeSection === "expenses" && canRead && !manualOnly) return <section className="finance-accounts space-y-6">
+    <div className="fa-section-switch"><button type="button" onClick={() => setActiveSection("student-accounts")}><Wallet size={15}/> Student accounts</button><span><ReceiptText size={15}/> Expenses</span><button type="button" onClick={() => setActiveSection("accounting")}><BookOpen size={15}/> Accounting</button></div>
+    <FinanceExpenses schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite}/>
   </section>;
 
   return <section className="finance-accounts space-y-6">
@@ -200,7 +205,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
       <div><h2 className="text-xl font-semibold">Student fee balances</h2><p className="mt-1 text-sm text-slate-500">Class fee structures create balances directly. Record payments and issue receipts.</p></div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600"><Wallet className="mr-2 inline h-4 w-4" /> Account-based fee ledger</div>
-        {canRead && !manualOnly && <button type="button" onClick={() => setActiveSection("accounting")}><BookOpen className="mr-2 inline h-4 w-4"/> Accounting</button>}
+        {canRead && !manualOnly && <button type="button" onClick={() => setActiveSection("accounting")}><BookOpen className="mr-2 inline h-4 w-4"/> Accounting</button><button type="button" onClick={() => setActiveSection("expenses")}><ReceiptText className="mr-2 inline h-4 w-4"/> Expenses</button>}
       </div>
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
