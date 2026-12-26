@@ -214,7 +214,7 @@ begin
   if not found or expense_row.status<>'approved' then
     raise exception 'Only approved expenses can be paid';
   end if;
-  if p_paid_at is null or p_payment_method not in ('cash','bank_transfer','airtel_money','mpamba','cheque','other') then
+  if p_paid_at is null or p_payment_method is null or p_payment_method not in ('cash','bank_transfer','airtel_money','mpamba','cheque','other') then
     raise exception 'Provide a valid payment date and method';
   end if;
   select * into payment_account from public.school_chart_of_accounts a
