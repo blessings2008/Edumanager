@@ -113,7 +113,9 @@ export interface ApiDependencies {
   closeFinancePeriod?: FinancePeriodCloser;
   postFinanceJournal?: FinanceJournalPoster;
   reverseManualFinanceJournal?: FinanceManualJournalReverser;
-  readFinanceStatements?: FinanceStatementReader;\n  readFinanceBudgetWorkspace?: FinanceBudgetWorkspaceReader;\n  createFinanceBudget?: FinanceBudgetCreator;
+  readFinanceStatements?: FinanceStatementReader;
+  readFinanceBudgetWorkspace?: FinanceBudgetWorkspaceReader;
+  createFinanceBudget?: FinanceBudgetCreator;
   readFinanceExpenseWorkspace?: FinanceExpenseWorkspaceReader;
   createFinanceCostCentre?: FinanceCostCentreCreator;
   createFinanceSupplier?: FinanceSupplierCreator;
@@ -1817,7 +1819,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Expense management is not configured." });
     try {
       const data = await reader({ schoolId: context.schoolId, accessToken });
-      if (!data || ![data.suppliers,data.expenses,data.expenseAccounts,data.paymentAccounts].every(Array.isArray)) throw new Error("Invalid expense workspace response");
+      if (!data || ![data.suppliers,data.expenses,data.expenseAccounts,data.paymentAccounts,data.costCentres].every(Array.isArray)) throw new Error("Invalid expense workspace response");
       return { data };
     } catch (error) {
       request.log.error({ err: error }, "Finance expense workspace reader failed");
@@ -2535,7 +2537,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     const body = request.body;
     const validLines = isRecord(body) && Array.isArray(body.lines) && body.lines.length >= 1 && body.lines.length <= 100
       && body.lines.every((line: unknown) => isRecord(line)
-        && financeUuid.test(String(line.accountId ?? ""))
+        && financeUuid.test(String(line.accountId ?? "")) && financeUuid.test(String(line.costCentreId ?? ""))
         && typeof line.department === "string" && line.department.trim().length >= 1 && line.department.trim().length <= 100
         && typeof line.amount === "number" && Number.isFinite(line.amount) && line.amount > 0
         && Math.round(line.amount * 100) === line.amount * 100
