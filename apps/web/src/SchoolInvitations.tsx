@@ -93,7 +93,7 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
         supabase.rpc("get_school_settings", { p_school_id: schoolId }),
       ]);
       if (limitsResult.error) {
-        setError("Expense approval limits could not be loaded. Refresh and try again.");
+        setError("Finance approval limits could not be loaded. Refresh and try again.");
       } else {
         const limits = Array.isArray(limitsResult.data) ? limitsResult.data as ApprovalLimit[] : [];
         const byMembership = Object.fromEntries(limits.map(limit => [limit.membership_id, limit]));
@@ -186,7 +186,7 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
     });
     setBusy(false);
     if (saveError) { setError(saveError.message); return; }
-    setMessage(remove ? "Expense approval limit removed." : "Expense approval limit updated.");
+    setMessage(remove ? "Finance approval limit removed." : "Finance approval limit updated.");
     if (remove) setApprovalLimitDrafts(current => ({ ...current, [person.id]: "" }));
     await load();
   }
@@ -281,7 +281,7 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
               </div>
             </div>}
             {person.record_type === "member" && person.role !== "school_owner" && isOwner && (person.permissions ?? []).includes("finance:approve") && <div className="member-permissions-editor">
-              <div><strong>Expense approval ceiling</strong><small>Maximum value this member may approve per expense. An explicit limit is required for every approver except the school owner.</small></div>
+              <div><strong>Finance approval ceiling</strong><small>Maximum value this member may approve per expense or manual journal. An explicit limit is required for every approver except the school owner.</small></div>
               <label>Maximum approval amount ({schoolCurrency})<input type="number" min="0.01" step="0.01" value={approvalLimitDrafts[person.id] ?? (approvalLimits[person.id] ? String(approvalLimits[person.id].max_approval_amount) : "")} disabled={busy} onChange={event => setApprovalLimitDrafts(current => ({ ...current, [person.id]: event.target.value }))} placeholder="e.g. 50000.00"/></label>
               <div className="member-permissions-actions">
                 <button className="workspace-primary" type="button" disabled={busy} onClick={() => void saveApprovalLimit(person)}><Save size={15}/> Save approval limit</button>
