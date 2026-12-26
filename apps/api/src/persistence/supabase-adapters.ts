@@ -419,7 +419,7 @@ export type FinancePaymentRecorder = (input: {
   accessToken: string;
 }) => Promise<unknown | null>;
 export type FinancePaymentReader = (input: {
-  schoolId: string; limit: number; offset: number; accessToken: string;
+  schoolId: string; limit: number; offset: number; accessToken: string; studentId?: string;
 }) => Promise<unknown[] | null>;
 export type FinanceReceiptReader = (input: {
   schoolId: string; paymentId: string; accessToken: string;
@@ -455,8 +455,8 @@ export function createSupabaseFinancePaymentReverser(config: SupabaseAdapterConf
 
 export function createSupabaseFinancePaymentReader(config: SupabaseAdapterConfig): FinancePaymentReader {
   const api = createDataApi(config);
-  return async ({ schoolId, limit, offset, accessToken }) => {
-    if (!isUuid(schoolId) || accessToken.length < 20) return null;
+  return async ({ schoolId, limit, offset, accessToken, studentId }) => {
+    if (!isUuid(schoolId) || (studentId !== undefined && !isUuid(studentId)) || accessToken.length < 20) return null;
     const params = new URLSearchParams({
       select: "id,receipt_number,amount,currency_code,payment_method,status,payer_name,reference,notes,paid_at,created_at,reversal_reason,reversed_at",
       school_id: `eq.${schoolId}`,
@@ -464,6 +464,10 @@ export function createSupabaseFinancePaymentReader(config: SupabaseAdapterConfig
       limit: String(limit),
       offset: String(offset),
     });
+    if (studentId) {
+      params.set("select", params.get("select") + ",fee_payment_allocations!fee_payment_allocations_school_payment_fk!inner(student_invoices!fee_payment_allocations_school_invoice_fk!inner(student_id))");
+      params.set("fee_payment_allocations.student_invoices.student_id", `eq.${studentId}`);
+    }
     const rows = await api.request<unknown>(`/rest/v1/fee_payments?${params.toString()}`, accessToken);
     return Array.isArray(rows) ? rows : null;
   };
