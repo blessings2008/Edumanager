@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceExpenseWorkspaceReader, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceExpenseWorkspaceReader, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -113,6 +113,8 @@ export interface ApiDependencies {
   createFinanceExpense?: FinanceExpenseCreator;
   reviewFinanceExpense?: FinanceExpenseReviewer;
   payFinanceExpense?: FinanceExpensePayer;
+  readFinanceIncomeWorkspace?: FinanceIncomeWorkspaceReader;
+  recordFinanceIncome?: FinanceIncomeRecorder;
   readSchoolPlatformSubscription?: SchoolPlatformSubscriptionReader;
   readPlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsReader;
   updatePlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsUpdater;
@@ -1794,6 +1796,63 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Finance expense payment failed");
       return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "The expense could not be paid." });
+    }
+  });
+
+  app.get("/api/v1/schools/:schoolId/finance/income", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:read")) return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to view income records." });
+    const reader = protectedDependencies.readFinanceIncomeWorkspace;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Income management is not configured." });
+    try {
+      const data = await reader({ schoolId: context.schoolId, accessToken });
+      if (!data || ![data.incomeRecords,data.incomeAccounts,data.depositAccounts].every(Array.isArray)) throw new Error("Invalid income workspace response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance income workspace reader failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Income records are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/income", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to record income." });
+    const body = request.body;
+    const incomeDate = isRecord(body) && typeof body.incomeDate === "string" ? body.incomeDate : "";
+    const sources = ["grant","donation","rental","investment","other"];
+    const methods = ["cash","bank_transfer","airtel_money","mpamba","cheque","other"];
+    if (!isRecord(body) || typeof body.incomeSource !== "string" || !sources.includes(body.incomeSource)
+      || typeof body.description !== "string" || body.description.trim().length < 3 || body.description.length > 500
+      || !financeDate(incomeDate) || typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount <= 0
+      || Math.round(body.amount*100) !== body.amount*100 || typeof body.currencyCode !== "string" || !/^[A-Z]{3}$/.test(body.currencyCode)
+      || typeof body.incomeAccountId !== "string" || !financeUuid.test(body.incomeAccountId)
+      || typeof body.depositAccountId !== "string" || !financeUuid.test(body.depositAccountId)
+      || typeof body.paymentMethod !== "string" || !methods.includes(body.paymentMethod)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid income source, description, date, amount, currency, income account, deposit account and payment method." });
+    }
+    const recorder = protectedDependencies.recordFinanceIncome;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!recorder || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Income recording is not configured." });
+    try {
+      const data = await recorder({
+        schoolId: context.schoolId, incomeSource: body.incomeSource, description: body.description.trim(),
+        incomeDate, amount: body.amount, currencyCode: body.currencyCode,
+        incomeAccountId: body.incomeAccountId, depositAccountId: body.depositAccountId,
+        paymentMethod: body.paymentMethod,
+        reference: typeof body.reference === "string" ? body.reference.trim().slice(0,160) : "",
+        notes: typeof body.notes === "string" ? body.notes.trim().slice(0,1000) : "", accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid income recording response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Finance income recording failed");
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Income could not be recorded." });
     }
   });
 
