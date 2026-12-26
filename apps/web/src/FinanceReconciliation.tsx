@@ -294,6 +294,11 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
         <article><span>Expected ledger closing</span><strong>{money(expectedLedgerClosing,active.currency_code)}</strong><small>Opening balance + posted ledger movements in this statement period</small></article>
         <article><span>Statement less expected ledger</span><strong>{money(statementVariance,active.currency_code)}</strong><small>{Math.abs(statementVariance)<0.005 ? "No unexplained variance at this stage" : "Review timing items and unmatched movements"}</small></article>
       </div>
+      {unmatchedLedgerLines.length > 0 && <div className="fa-accounting-table-wrap">
+        <table><thead><tr><th>OUTSTANDING LEDGER MOVEMENT</th><th>JOURNAL</th><th>AMOUNT</th><th>AGE</th></tr></thead><tbody>
+          {unmatchedLedgerLines.map(line=>{const entry=entryById.get(line.journal_entry_id);const movement=Number(line.debit)-Number(line.credit);const date=entry?.entry_date ?? active.statement_start;const age=ageDays(date);return <tr key={line.id}><td><strong>{date}</strong><small className="fa-payment-note">{entry?.description ?? line.description}</small></td><td>{entry?.entry_number ?? "Posted journal"}</td><td>{money(movement,active.currency_code)}</td><td>{age} days</td></tr>;})}
+        </tbody></table>
+      </div>}
       {unmatchedStatementLines.length > 0 && <div className="fa-accounting-table-wrap">
         <table><thead><tr><th>UNMATCHED STATEMENT ITEM</th><th>AMOUNT</th><th>AGE</th><th>AGEING</th></tr></thead><tbody>
           {unmatchedStatementLines.map(line=>{const age=ageDays(line.transaction_date);return <tr key={line.id}><td><strong>{line.transaction_date}</strong><small className="fa-payment-note">{line.description}</small></td><td>{money(Number(line.signed_amount),active.currency_code)}</td><td>{age} days</td><td>{age>=30?"30+ days":age>=14?"14–29 days":age>=7?"7–13 days":"0–6 days"}</td></tr>;})}
