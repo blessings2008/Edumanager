@@ -5,13 +5,14 @@ import { AlertCircle, CheckCircle2, Plus, RefreshCw } from "lucide-react";
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 type Supplier = { id: string; supplier_name: string; contact_name?: string | null; phone?: string | null; status: string };
 type Account = { id: string; account_code: string; account_name: string; system_key?: string | null };
+type CostCentre = { id: string; cost_centre_code: string; cost_centre_name: string; description?: string; is_active: boolean };
 type Expense = {
   id: string; expense_number: string; supplier_id: string | null; description: string; expense_date: string;
-  due_date: string | null; amount: number; currency_code: string; expense_account_id: string; status: string;
+  due_date: string | null; amount: number; currency_code: string; expense_account_id: string; cost_centre_id: string; status: string;
   reference: string | null; notes: string | null; rejection_reason: string | null; payment_method: string | null;
   payment_reference: string | null; paid_at: string | null;
 };
-type Workspace = { suppliers: Supplier[]; expenses: Expense[]; expenseAccounts: Account[]; paymentAccounts: Account[] };
+type Workspace = { suppliers: Supplier[]; expenses: Expense[]; expenseAccounts: Account[]; paymentAccounts: Account[]; costCentres: CostCentre[] };
 function record(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
 function money(amount: number, currency: string) {
   try { return new Intl.NumberFormat("en-MW", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount); }
@@ -22,7 +23,7 @@ function today() { return new Date().toLocaleDateString("en-CA", { timeZone: "Af
 export default function FinanceExpenses({ schoolId, accessToken, canRead, canWrite, currencyCode = "MWK" }: {
   schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; currencyCode?: string;
 }) {
-  const [workspace, setWorkspace] = useState<Workspace>({ suppliers: [], expenses: [], expenseAccounts: [], paymentAccounts: [] });
+  const [workspace, setWorkspace] = useState<Workspace>({ suppliers: [], expenses: [], expenseAccounts: [], paymentAccounts: [], costCentres: [] });
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -39,6 +40,10 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
   const [dueDate, setDueDate] = useState("");
   const [amount, setAmount] = useState("");
   const [expenseAccount, setExpenseAccount] = useState("");
+  const [expenseCostCentre, setExpenseCostCentre] = useState("");
+  const [showCostCentre, setShowCostCentre] = useState(false);
+  const [costCentreCode, setCostCentreCode] = useState("");
+  const [costCentreName, setCostCentreName] = useState("");
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
   const [reviewExpense, setReviewExpense] = useState<Expense | null>(null);
@@ -64,15 +69,17 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
       if (!response.ok) throw new Error(record(body) && typeof body.message === "string" ? body.message : "Expense records could not be loaded.");
       const data = record(body) && record(body.data) ? body.data : null;
       if (!data || !Array.isArray(data.suppliers) || !Array.isArray(data.expenses)
-        || !Array.isArray(data.expenseAccounts) || !Array.isArray(data.paymentAccounts)) throw new Error("The expense workspace response was incomplete.");
+        || !Array.isArray(data.expenseAccounts) || !Array.isArray(data.paymentAccounts) || !Array.isArray(data.costCentres)) throw new Error("The expense workspace response was incomplete.");
       const valid = (rows: unknown[]) => rows.every(record);
-      if (![data.suppliers, data.expenses, data.expenseAccounts, data.paymentAccounts].every(valid)) throw new Error("The expense workspace contains an invalid record.");
+      if (![data.suppliers, data.expenses, data.expenseAccounts, data.paymentAccounts, data.costCentres].every(valid)) throw new Error("The expense workspace contains an invalid record.");
       if (current()) {
         const expenseAccounts = data.expenseAccounts as unknown as Account[];
         const paymentAccounts = data.paymentAccounts as unknown as Account[];
         setWorkspace(data as unknown as Workspace);
         setExpenseAccount(old => expenseAccounts.some(a => a.id === old) ? old : expenseAccounts[0]?.id ?? "");
         setPaymentAccount(old => paymentAccounts.some(a => a.id === old) ? old : paymentAccounts[0]?.id ?? "");
+        const centres = data.costCentres as unknown as CostCentre[];
+        setExpenseCostCentre(old => centres.some(x => x.id === old) ? old : centres[0]?.id ?? "");
       }
     } catch (e) { if (current()) setError(e instanceof Error ? e.message : "Expense records could not be loaded."); }
     finally { if (current()) setLoading(false); }
@@ -110,9 +117,14 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
     if (!Number.isFinite(value) || value <= 0 || Math.round(value * 100) !== value * 100) { setError("Enter a valid amount with no more than two decimal places."); return; }
     const ok = await submit("expenses", {
       supplierId: expenseSupplier || null, description, expenseDate, dueDate: dueDate || null,
-      amount: value, currencyCode, expenseAccountId: expenseAccount, reference, notes,
+      amount: value, currencyCode, expenseAccountId: expenseAccount, costCentreId: expenseCostCentre, reference, notes,
     }, "Expense submitted for approval.");
     if (ok) { setDescription(""); setAmount(""); setReference(""); setNotes(""); setDueDate(""); setExpenseSupplier(""); setShowExpense(false); }
+  }
+  async function addCostCentre(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const ok = await submit("cost-centres", { code: costCentreCode, name: costCentreName }, "Cost centre created.");
+    if (ok) { setCostCentreCode(""); setCostCentreName(""); setShowCostCentre(false); }
   }
   async function review(decision: "approve" | "reject") {
     if (!reviewExpense) return;
@@ -146,7 +158,14 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
     {canWrite && <div className="fa-expense-actions">
       <button type="button" onClick={()=>setShowExpense(v=>!v)}><Plus size={14}/> Record expense</button>
       <button type="button" onClick={()=>setShowSupplier(v=>!v)}><Plus size={14}/> Add supplier</button>
+      <button type="button" onClick={()=>setShowCostCentre(v=>!v)}><Plus size={14}/> Add cost centre</button>
     </div>}
+    {showCostCentre && canWrite && <form className="fa-expense-form" onSubmit={addCostCentre}>
+      <h3>New cost centre</h3><p>Cost centres identify which school department or activity is responsible for a transaction.</p>
+      <div className="fa-expense-form-grid"><label>Code<input required minLength={2} maxLength={24} pattern="[A-Za-z0-9_-]+" value={costCentreCode} onChange={e=>setCostCentreCode(e.target.value.toUpperCase())} placeholder="e.g. ADMIN"/></label>
+      <label>Name<input required minLength={2} maxLength={120} value={costCentreName} onChange={e=>setCostCentreName(e.target.value)} placeholder="e.g. Administration"/></label></div>
+      <div className="fa-expense-form-actions"><button type="button" onClick={()=>setShowCostCentre(false)} disabled={busy}>Cancel</button><button disabled={busy}>{busy?"Saving…":"Save cost centre"}</button></div>
+    </form>}
     {showSupplier && canWrite && <form className="fa-expense-form" onSubmit={addSupplier}>
       <h3>New supplier</h3>
       <div className="fa-expense-form-grid">
@@ -163,6 +182,7 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
       <div className="fa-expense-form-grid">
         <label>Description<input required minLength={3} maxLength={500} value={description} onChange={e=>setDescription(e.target.value)} placeholder="e.g. Electricity bill for December"/></label>
         <label>Supplier<select value={expenseSupplier} onChange={e=>setExpenseSupplier(e.target.value)}><option value="">Direct / no supplier</option>{workspace.suppliers.filter(s=>s.status==="active").map(s=><option key={s.id} value={s.id}>{s.supplier_name}</option>)}</select></label>
+        <label>Cost centre<select required value={expenseCostCentre} onChange={e=>setExpenseCostCentre(e.target.value)}><option value="">Choose department / cost centre</option>{workspace.costCentres.map(c=><option key={c.id} value={c.id}>{c.cost_centre_code} · {c.cost_centre_name}</option>)}</select></label>
         <label>Expense category<select required value={expenseAccount} onChange={e=>setExpenseAccount(e.target.value)}><option value="">Choose account</option>{workspace.expenseAccounts.map(a=><option key={a.id} value={a.id}>{a.account_code} · {a.account_name}</option>)}</select></label>
         <label>Amount ({currencyCode})<input required type="number" min="0.01" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="0.00"/></label>
         <label>Expense date<input required type="date" value={expenseDate} onChange={e=>setExpenseDate(e.target.value)}/></label>
@@ -170,12 +190,12 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
         <label>Reference<input value={reference} onChange={e=>setReference(e.target.value)} placeholder="Invoice / receipt reference"/></label>
         <label>Notes<input value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Additional details"/></label>
       </div>
-      <div className="fa-expense-form-actions"><button type="button" onClick={()=>setShowExpense(false)} disabled={busy}>Cancel</button><button disabled={busy || !expenseAccount}>{busy ? "Submitting…" : "Submit for approval"}</button></div>
+      <div className="fa-expense-form-actions"><button type="button" onClick={()=>setShowExpense(false)} disabled={busy}>Cancel</button><button disabled={busy || !expenseAccount || !expenseCostCentre}>{busy ? "Submitting…" : "Submit for approval"}</button></div>
     </form>}
-    {loading ? <p className="fa-accounting-empty">Loading expense records…</p> : <div className="fa-accounting-table-wrap"><table><thead><tr><th>EXPENSE</th><th>SUPPLIER</th><th>CATEGORY</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>
+    {loading ? <p className="fa-accounting-empty">Loading expense records…</p> : <div className="fa-accounting-table-wrap"><table><thead><tr><th>EXPENSE</th><th>SUPPLIER</th><th>CATEGORY</th><th>COST CENTRE</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>
       {workspace.expenses.map(expense=><tr key={expense.id}>
         <td><strong>{expense.expense_number}</strong><small className="fa-payment-note">{expense.description}</small>{expense.rejection_reason && <small className="fa-payment-note">Reason: {expense.rejection_reason}</small>}</td>
-        <td>{supplierNameFor(expense.supplier_id)}</td><td>{accountNameFor(expense.expense_account_id)}</td>
+        <td>{supplierNameFor(expense.supplier_id)}</td><td>{accountNameFor(expense.expense_account_id)}</td><td>{workspace.costCentres.find(c=>c.id===expense.cost_centre_id)?.cost_centre_name ?? "Unassigned"}</td>
         <td>{new Date(expense.expense_date+"T00:00:00").toLocaleDateString("en-MW")}</td>
         <td>{money(expense.amount,expense.currency_code)}</td><td><span className={"fa-status "+(expense.status==="paid"?"open":expense.status==="rejected"||expense.status==="void"?"closed":"pending")}>{expense.status.replaceAll("_"," ")}</span></td>
         <td><div className="fa-payment-actions">
@@ -183,7 +203,7 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
           {canWrite && expense.status==="approved" && <button type="button" onClick={()=>{setPayExpense(expense);setPaymentDate(today());}}>Record payment</button>}
         </div></td>
       </tr>)}
-      {!workspace.expenses.length && <tr><td colSpan={7} className="fa-accounting-empty">No expenses have been recorded yet.</td></tr>}
+      {!workspace.expenses.length && <tr><td colSpan={8} className="fa-accounting-empty">No expenses have been recorded yet.</td></tr>}
     </tbody></table></div>}
     <div className="fa-supplier-register"><div><h3>Supplier directory</h3><span>{workspace.suppliers.length} supplier{workspace.suppliers.length===1?"":"s"}</span></div>
       {workspace.suppliers.map(s=><div key={s.id}><strong>{s.supplier_name}</strong><span>{[s.contact_name,s.phone].filter(Boolean).join(" · ") || "No contact details"}</span></div>)}
