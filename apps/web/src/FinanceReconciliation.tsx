@@ -7,7 +7,8 @@ type Reconciliation = { id: string; account_id: string; financial_period_id: str
 type StatementLine = { id: string; line_number: number; transaction_date: string; description: string; external_reference: string | null; signed_amount: number; matched_journal_line_id: string | null; ignored_at: string | null; ignored_reason: string | null };
 type LedgerEntry = { id: string; entry_number: string; entry_date: string; description: string; source_type: string };
 type LedgerLine = { id: string; journal_entry_id: string; line_number: number; description: string; debit: number; credit: number };
-type Workspace = { accounts: Account[]; periods: Period[]; reconciliations: Reconciliation[]; lines: StatementLine[]; ledgerEntries: LedgerEntry[]; ledgerLines: LedgerLine[]; matchedLedgerLineIds: string[]; events: unknown[] };
+type ReconciliationEvent = { id: string; line_id: string | null; event_type: string; reason: string | null; details: Record<string, unknown>; created_at: string };
+type Workspace = { accounts: Account[]; periods: Period[]; reconciliations: Reconciliation[]; lines: StatementLine[]; ledgerEntries: LedgerEntry[]; ledgerLines: LedgerLine[]; matchedLedgerLineIds: string[]; events: ReconciliationEvent[] };
 function record(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
 function money(value: number, currency: string) { try { return new Intl.NumberFormat("en-MW", { style: "currency", currency, maximumFractionDigits: 2 }).format(value); } catch { return currency + " " + value.toLocaleString("en-MW"); } }
 function today() { return new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Blantyre" }); }
@@ -70,6 +71,8 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
   const ignoredCount = workspace.lines.filter(line => line.ignored_at).length;
   const unresolvedCount = workspace.lines.length - matchedCount - ignoredCount;
   const selectedAccount = workspace.accounts.find(item => item.id === accountId);
+  const completionEvent = workspace.events.find(event => event.event_type === "completed");
+  const completionDetails = completionEvent?.details ?? null;
 
   async function post(path: string, payload: Record<string, unknown>, success: string) {
     if (!canWrite || busy) return false;
@@ -176,7 +179,20 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
         {!workspace.lines.length && <tr><td colSpan={5} className="fa-accounting-empty">No statement lines have been entered for this session.</td></tr>}
       </tbody></table></div>
       {active.status === "in_progress" && canWrite && <div className="fa-expense-form-actions"><button type="button" disabled={busy || unresolvedCount>0 || workspace.lines.length===0} onClick={()=>void complete()}>{busy ? "Completing…" : "Complete reconciliation"}</button><span className="fa-payment-note">All lines must be matched or explicitly ignored, and statement opening + movements must equal the closing balance.</span></div>}
-      {active.status === "completed" && <p className="fa-payment-note">This reconciliation is complete and locked. Original statement lines and match history remain available for audit.</p>}
+      {active.status === "completed" && <>
+        <p className="fa-payment-note">This reconciliation is complete and locked. Original statement lines and match history remain available for audit.</p>
+        {completionDetails && <div className="fa-finance-overview">
+          <article><span>Statement closing balance</span><strong>{money(Number(completionDetails.statementClosingBalance ?? active.closing_balance),active.currency_code)}</strong></article>
+          <article><span>Ledger closing balance</span><strong>{money(Number(completionDetails.ledgerClosingBalance ?? 0),active.currency_code)}</strong></article>
+          <article><span>Ledger less statement</span><strong>{money(Number(completionDetails.ledgerMinusStatement ?? 0),active.currency_code)}</strong></article>
+        </div>}
+      </>}
+      {workspace.events.length > 0 && <details className="fa-reconciliation-audit">
+        <summary>Reconciliation audit history ({workspace.events.length})</summary>
+        <div className="fa-accounting-table-wrap"><table><thead><tr><th>EVENT</th><th>DATE</th><th>REASON / DETAILS</th></tr></thead><tbody>
+          {workspace.events.map(event=><tr key={event.id}><td>{event.event_type.replaceAll("_"," ")}</td><td>{new Date(event.created_at).toLocaleString("en-MW")}</td><td>{event.reason || (event.line_id ? "Statement line " + event.line_id : "Session event")}</td></tr>)}
+        </tbody></table></div>
+      </details>}
     </>}
     {loading && <p className="fa-accounting-empty">Loading reconciliation records…</p>}
   </section>;
