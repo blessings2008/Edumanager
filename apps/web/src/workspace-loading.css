@@ -1,0 +1,7 @@
+.workspace-loading { min-height: 100vh; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; background: #f8fafc; color: #15263c; }
+.workspace-loading-mark { width: 72px; height: 72px; display: grid; place-items: center; border-radius: 22px; background: #2563eb; color: white; animation: edu-mark-breathe 1.5s ease-in-out infinite; }
+.workspace-loading strong { font-size: 25px; letter-spacing: -1px; }
+.workspace-loading strong span { color: #2563eb; }
+.workspace-loading p { margin: 0; color: #64748b; font-size: 14px; }
+@keyframes edu-mark-breathe { 0%, 100% { transform: scale(1); border-radius: 22px; } 50% { transform: scale(1.13); border-radius: 28px; } }
+@media (prefers-reduced-motion: reduce) { .workspace-loading-mark { animation: none; } }

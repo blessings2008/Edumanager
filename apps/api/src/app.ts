@@ -1691,7 +1691,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee payment access is not configured." });
     try {
-      const rows = await reader({ schoolId: context.schoolId, ...page, accessToken, studentId: typeof studentId === "string" ? studentId : undefined });
+      const rows = await reader({ schoolId: context.schoolId, ...page, accessToken, ...(typeof studentId === "string" ? { studentId } : {}) });
       if (!Array.isArray(rows)) throw new Error("Invalid payment response");
       return { data: rows, pagination: page };
     } catch (error) {

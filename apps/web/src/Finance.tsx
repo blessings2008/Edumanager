@@ -597,6 +597,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
         <div><small>Payment date</small><strong>{new Date(selectedReceipt.paidAt).toLocaleString("en-MW",{timeZone:"Africa/Blantyre"})}</strong></div>
         <div><small>Payment method</small><strong>{selectedReceipt.paymentMethod.replaceAll("_"," ")}</strong></div>
         <div><small>Recorded by</small><strong>{selectedReceipt.recordedBy}</strong></div>
+        <div><small>Recorded at</small><strong>{selectedReceipt.recordedAt ? new Date(selectedReceipt.recordedAt).toLocaleString("en-MW",{timeZone:"Africa/Blantyre"}) : "—"}</strong></div>
         <div><small>Payer</small><strong>{selectedReceipt.payerName || "—"}</strong></div>
         <div><small>Reference</small><strong>{selectedReceipt.reference || "—"}</strong></div>
       </div>
