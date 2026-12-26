@@ -483,3 +483,60 @@ test("budget creation rejects malformed allocation amounts before persistence", 
     assert.equal(called, false);
   } finally { await app.close(); }
 });
+
+
+test("cost-centre listing is scoped to the active school and finance readers", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, dependencies(["finance:read"], {
+    readFinanceCostCentres: async input => { calls.push(input); return [{ id: periodId, cost_centre_code: "ADMIN", cost_centre_name: "Administration", is_active: true }]; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${schoolId}/finance/cost-centres`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.json().data.costCentres[0].cost_centre_code, "ADMIN");
+    assert.deepEqual(calls, [{ schoolId, accessToken: "valid.finance.accounting.access.token" }]);
+  } finally { await app.close(); }
+});
+
+test("cost-centre creation requires finance write permission and validates code", async () => {
+  let called = false;
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    createFinanceCostCentre: async input => { called = true; return { id: periodId, code: input.code, name: input.name }; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/cost-centres`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { code: "ADMIN", name: "Administration" },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().data.code, "ADMIN");
+    const invalid = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/cost-centres`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { code: "bad code!", name: "Bad centre" },
+    });
+    assert.equal(invalid.statusCode, 400);
+    assert.equal(called, true);
+  } finally { await app.close(); }
+});
+
+test("expense creation rejects a missing cost centre before persistence", async () => {
+  let called = false;
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    createFinanceExpense: async () => { called = true; return { id: periodId }; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/expenses`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { description: "School electricity bill", expenseDate: "2026-12-26", amount: 5000,
+        currencyCode: "MWK", expenseAccountId: debitAccountId },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(called, false);
+  } finally { await app.close(); }
+});
