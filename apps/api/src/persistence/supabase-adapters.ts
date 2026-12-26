@@ -625,6 +625,33 @@ export function createSupabaseFinanceStructureCreator(config: SupabaseAdapterCon
 }
 
 
+export type FinancePackageCreator = (input: {
+  schoolId: string; academicYearId: string; classId: string | null; name: string;
+  dueDate: string | null; items: { categoryId: string; name: string; amount: number; isMandatory?: boolean }[];
+  accessToken: string;
+}) => Promise<unknown | null>;
+
+export function createSupabaseFinancePackageCreator(config: SupabaseAdapterConfig): FinancePackageCreator {
+  const api = createDataApi(config);
+  return async ({ schoolId, academicYearId, classId, name, dueDate, items, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(academicYearId) || (classId !== null && !isUuid(classId))
+      || accessToken.length < 20 || !Array.isArray(items) || items.length < 1 || items.length > 50
+      || items.some(item => !isUuid(item.categoryId) || !item.name.trim()
+        || !Number.isFinite(item.amount) || item.amount <= 0)) return null;
+    return await api.request<unknown>("/rest/v1/rpc/create_class_fee_package", accessToken, {
+      method: "POST",
+      body: JSON.stringify({
+        p_school_id: schoolId, p_academic_year_id: academicYearId, p_academic_term_id: null,
+        p_class_id: classId, p_name: name, p_due_date: dueDate,
+        p_items: items.map(item => ({
+          categoryId: item.categoryId, name: item.name, amount: item.amount,
+          isMandatory: item.isMandatory !== false,
+        })),
+      }),
+    });
+  };
+}
+
 export type FinanceAdjustment = {
   id: string; invoice_id: string; adjustment_type: string; amount: number;
   reason: string; status: string; created_at: string; review_note: string;
