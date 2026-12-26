@@ -592,7 +592,7 @@ test("reconciliation workspace requires finance:read and passes only the active 
   const app = buildApp(config, false, dependencies(["finance:read"], {
     readFinanceReconciliationWorkspace: async input => {
       calls.push(input);
-      return { accounts: [], periods: [], reconciliations: [], lines: [], ledgerEntries: [], ledgerLines: [], events: [] };
+      return { accounts: [], periods: [], reconciliations: [], lines: [], ledgerEntries: [], ledgerLines: [], matchedLedgerLineIds: [], events: [] };
     },
   }));
   try {
@@ -697,6 +697,6 @@ test("reconciliation matching requires a ledger line and ignore or unmatch requi
       payload: { reason: "Not a bank transaction" },
     });
     assert.equal(ignored.statusCode, 200);
-    assert.deepEqual(calls.map((item: any) => item.action), ["match", "ignore"]);
+    assert.deepEqual(calls.map(item => (item as { action: string }).action), ["match", "ignore"]);
   } finally { await app.close(); }
 });
