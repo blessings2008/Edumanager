@@ -585,3 +585,118 @@ test("expense creation rejects a missing cost centre before persistence", async 
     assert.equal(called, false);
   } finally { await app.close(); }
 });
+
+
+test("reconciliation workspace requires finance:read and passes only the active school scope", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, dependencies(["finance:read"], {
+    readFinanceReconciliationWorkspace: async input => {
+      calls.push(input);
+      return { accounts: [], periods: [], reconciliations: [], lines: [], ledgerEntries: [], ledgerLines: [], events: [] };
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${schoolId}/finance/reconciliations`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().data.reconciliations, []);
+    assert.deepEqual(calls, [{ schoolId, accessToken: "valid.finance.accounting.access.token" }]);
+  } finally { await app.close(); }
+});
+
+test("reconciliation creation validates balances and passes account, period and statement dates", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    financeReconciliationActions: {
+      create: async input => { calls.push(input); return { id: periodId, status: "in_progress" }; },
+      addLine: async () => null, match: async () => null, unmatch: async () => null,
+      ignore: async () => null, complete: async () => null,
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/reconciliations`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { accountId: debitAccountId, periodId, statementStart: "2026-12-01", statementEnd: "2026-12-26",
+        openingBalance: 100000, closingBalance: 125000, currencyCode: "MWK", sourceType: "manual", sourceName: "Bank statement" },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.deepEqual(calls, [{
+      schoolId, accountId: debitAccountId, periodId, statementStart: "2026-12-01", statementEnd: "2026-12-26",
+      openingBalance: 100000, closingBalance: 125000, currencyCode: "MWK", sourceType: "manual",
+      sourceName: "Bank statement", accessToken: "valid.finance.accounting.access.token",
+    }]);
+    const invalid = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/reconciliations`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { accountId: debitAccountId, periodId, statementStart: "2026-12-27", statementEnd: "2026-12-26",
+        openingBalance: 100000, closingBalance: 125000, currencyCode: "MWK" },
+    });
+    assert.equal(invalid.statusCode, 400);
+    assert.equal(calls.length, 1);
+  } finally { await app.close(); }
+});
+
+test("reconciliation statement lines require a valid signed two-decimal amount", async () => {
+  let called = 0;
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    financeReconciliationActions: {
+      create: async () => null,
+      addLine: async input => { called++; return { id: periodId, lineNumber: 1, amount: input.signedAmount }; },
+      match: async () => null, unmatch: async () => null, ignore: async () => null, complete: async () => null,
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/reconciliations/${periodId}/lines`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { transactionDate: "2026-12-20", description: "Airtel Money settlement", signedAmount: -1500, externalReference: "AM-001" },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().data.amount, -1500);
+    const invalid = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/reconciliations/${periodId}/lines`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { transactionDate: "2026-12-20", description: "Bad amount", signedAmount: 1500.001 },
+    });
+    assert.equal(invalid.statusCode, 400);
+    assert.equal(called, 1);
+  } finally { await app.close(); }
+});
+
+test("reconciliation matching requires a ledger line and ignore or unmatch requires an audit reason", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    financeReconciliationActions: {
+      create: async () => null, addLine: async () => null,
+      match: async input => { calls.push({ action: "match", ...input }); return { matched: true }; },
+      unmatch: async input => { calls.push({ action: "unmatch", ...input }); return true; },
+      ignore: async input => { calls.push({ action: "ignore", ...input }); return true; },
+      complete: async () => ({ status: "completed" }),
+    },
+  }));
+  try {
+    const base = `/api/v1/schools/${schoolId}/finance/reconciliations/${periodId}/lines/${debitAccountId}`;
+    const matched = await app.inject({
+      method: "POST", url: `${base}/match`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { journalLineId: creditAccountId },
+    });
+    assert.equal(matched.statusCode, 200);
+    const invalid = await app.inject({
+      method: "POST", url: `${base}/ignore`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { reason: "x" },
+    });
+    assert.equal(invalid.statusCode, 400);
+    const ignored = await app.inject({
+      method: "POST", url: `${base}/ignore`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { reason: "Not a bank transaction" },
+    });
+    assert.equal(ignored.statusCode, 200);
+    assert.deepEqual(calls.map((item: any) => item.action), ["match", "ignore"]);
+  } finally { await app.close(); }
+});
