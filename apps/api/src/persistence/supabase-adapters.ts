@@ -644,7 +644,7 @@ export function createSupabaseFinancePeriodCloser(config: SupabaseAdapterConfig)
 export type FinanceJournalPoster = (input: {
   schoolId: string; periodId: string; entryDate: string; description: string; sourceType: string;
   sourceId: string | null; idempotencyKey: string;
-  lines: { accountId: string; description: string; debit: number; credit: number }[];
+  lines: { accountId: string; description: string; debit: number; credit: number; costCentreId?: string }[];
   accessToken: string;
 }) => Promise<unknown | null>;
 
