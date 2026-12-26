@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceExpenseWorkspaceReader, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -108,6 +108,11 @@ export interface ApiDependencies {
   createFinancePeriod?: FinancePeriodCreator;
   closeFinancePeriod?: FinancePeriodCloser;
   postFinanceJournal?: FinanceJournalPoster;
+  readFinanceExpenseWorkspace?: FinanceExpenseWorkspaceReader;
+  createFinanceSupplier?: FinanceSupplierCreator;
+  createFinanceExpense?: FinanceExpenseCreator;
+  reviewFinanceExpense?: FinanceExpenseReviewer;
+  payFinanceExpense?: FinanceExpensePayer;
   readSchoolPlatformSubscription?: SchoolPlatformSubscriptionReader;
   readPlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsReader;
   updatePlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsUpdater;
@@ -1648,6 +1653,147 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Finance journal posting failed");
       return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The journal entry could not be posted." });
+    }
+  });
+
+  app.get("/api/v1/schools/:schoolId/finance/expenses", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:read")) return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to view expenses." });
+    const reader = protectedDependencies.readFinanceExpenseWorkspace;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Expense management is not configured." });
+    try {
+      const data = await reader({ schoolId: context.schoolId, accessToken });
+      if (!data || ![data.suppliers,data.expenses,data.expenseAccounts,data.paymentAccounts].every(Array.isArray)) throw new Error("Invalid expense workspace response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance expense workspace reader failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Expense records are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/suppliers", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to manage suppliers." });
+    const body = request.body;
+    if (!isRecord(body) || typeof body.supplierName !== "string" || body.supplierName.trim().length < 2 || body.supplierName.trim().length > 160) {
+      return reply.code(400).send({ error: "Bad Request", message: "Enter a supplier name between 2 and 160 characters." });
+    }
+    const creator = protectedDependencies.createFinanceSupplier;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Supplier management is not configured." });
+    try {
+      const data = await creator({
+        schoolId: context.schoolId, supplierName: body.supplierName.trim(),
+        contactName: typeof body.contactName === "string" ? body.contactName.trim().slice(0,160) : "",
+        email: typeof body.email === "string" ? body.email.trim().slice(0,254) : "",
+        phone: typeof body.phone === "string" ? body.phone.trim().slice(0,40) : "",
+        taxReference: typeof body.taxReference === "string" ? body.taxReference.trim().slice(0,80) : "",
+        notes: typeof body.notes === "string" ? body.notes.trim().slice(0,500) : "", accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid supplier response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Finance supplier creation failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The supplier could not be created." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/expenses", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to record expenses." });
+    const body = request.body;
+    const expenseDate = isRecord(body) && typeof body.expenseDate === "string" ? body.expenseDate : "";
+    const dueDate = isRecord(body) && typeof body.dueDate === "string" ? body.dueDate : null;
+    if (!isRecord(body) || typeof body.description !== "string" || body.description.trim().length < 3 || body.description.length > 500
+      || !financeDate(expenseDate) || (dueDate !== null && (!financeDate(dueDate) || dueDate < expenseDate))
+      || typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount <= 0
+      || Math.round(body.amount * 100) !== body.amount * 100
+      || typeof body.currencyCode !== "string" || !/^[A-Z]{3}$/.test(body.currencyCode)
+      || typeof body.expenseAccountId !== "string" || !financeUuid.test(body.expenseAccountId)
+      || (body.supplierId !== undefined && body.supplierId !== null && (typeof body.supplierId !== "string" || !financeUuid.test(body.supplierId)))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid description, date, amount, currency, expense account and optional supplier/due date." });
+    }
+    const creator = protectedDependencies.createFinanceExpense;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Expense recording is not configured." });
+    try {
+      const data = await creator({
+        schoolId: context.schoolId, supplierId: typeof body.supplierId === "string" ? body.supplierId : null,
+        description: body.description.trim(), expenseDate, dueDate, amount: body.amount,
+        currencyCode: body.currencyCode, expenseAccountId: body.expenseAccountId,
+        reference: typeof body.reference === "string" ? body.reference.trim().slice(0,160) : "",
+        notes: typeof body.notes === "string" ? body.notes.trim().slice(0,1000) : "", accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid expense response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Finance expense creation failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The expense could not be recorded." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/expenses/:expenseId/review", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to review expenses." });
+    const params = request.params as { expenseId?: unknown };
+    const body = request.body;
+    if (typeof params.expenseId !== "string" || !financeUuid.test(params.expenseId)
+      || !isRecord(body) || !["approve","reject"].includes(String(body.decision))
+      || (body.decision === "reject" && (typeof body.reason !== "string" || body.reason.trim().length < 3))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid expense, decision and rejection reason where applicable." });
+    }
+    const reviewer = protectedDependencies.reviewFinanceExpense;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reviewer || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Expense approvals are not configured." });
+    try {
+      const data = await reviewer({ schoolId: context.schoolId, expenseId: params.expenseId, decision: body.decision as "approve" | "reject", reason: typeof body.reason === "string" ? body.reason.trim() : "", accessToken });
+      if (!isRecord(data)) throw new Error("Invalid expense review response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance expense review failed");
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "The expense could not be reviewed." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/expenses/:expenseId/pay", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to pay expenses." });
+    const params = request.params as { expenseId?: unknown };
+    const body = request.body;
+    const paidAt = isRecord(body) && typeof body.paidAt === "string" ? body.paidAt : "";
+    const methods = ["cash","bank_transfer","airtel_money","mpamba","cheque","other"];
+    if (typeof params.expenseId !== "string" || !financeUuid.test(params.expenseId) || !isRecord(body)
+      || typeof body.paymentAccountId !== "string" || !financeUuid.test(body.paymentAccountId)
+      || typeof body.paymentMethod !== "string" || !methods.includes(body.paymentMethod)
+      || !financeDate(paidAt)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid payment account, method and date." });
+    }
+    const payer = protectedDependencies.payFinanceExpense;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!payer || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Expense payments are not configured." });
+    try {
+      const data = await payer({
+        schoolId: context.schoolId, expenseId: params.expenseId, paymentAccountId: body.paymentAccountId,
+        paymentMethod: body.paymentMethod, paidAt,
+        paymentReference: typeof body.paymentReference === "string" ? body.paymentReference.trim().slice(0,160) : "", accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid expense payment response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance expense payment failed");
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "The expense could not be paid." });
     }
   });
 
