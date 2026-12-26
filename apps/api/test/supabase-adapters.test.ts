@@ -27,6 +27,8 @@ import {
   createSupabaseFinanceExpensePayer,
   createSupabaseFinanceIncomeWorkspaceReader,
   createSupabaseFinanceIncomeRecorder,
+  createSupabaseFinanceReconciliationWorkspaceReader,
+  createSupabaseFinanceReconciliationActions,
   createSupabaseFinanceCatalogReader,
   createSupabaseFinanceCategoryCreator,
   createSupabaseFinanceStructureCreator,
@@ -880,4 +882,55 @@ test("income adapters filter school records and post using the authenticated fin
   const rpc = calls.find(call => call.url.includes("record_school_finance_income"));
   assert.equal((rpc?.body as Record<string, unknown>).p_school_id, schoolId);
   assert.equal((rpc?.body as Record<string, unknown>).p_income_source, "grant");
+});
+
+
+test("reconciliation adapters load school-scoped statement and ledger data and call scoped RPCs", async () => {
+  const calls: Array<{ url: string; authorization: string | null; body: unknown }> = [];
+  const schoolId = "a2000000-0000-4000-8000-000000000002";
+  const accountId = "a3000000-0000-4000-8000-000000000003";
+  const periodId = "a4000000-0000-4000-8000-000000000004";
+  const reconciliationId = "a5000000-0000-4000-8000-000000000005";
+  const lineId = "a6000000-0000-4000-8000-000000000006";
+  const journalEntryId = "a7000000-0000-4000-8000-000000000007";
+  const journalLineId = "a8000000-0000-4000-8000-000000000008";
+  const token = "verified.staff.access.token.value";
+  const fetcher = async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, authorization: new Headers(init?.headers).get("Authorization"), body: init?.body ? JSON.parse(String(init.body)) : null });
+    if (url.includes("school_chart_of_accounts?")) return jsonResponse([{ id: accountId, account_code: "1010", account_name: "Bank", system_key: "bank_accounts" }]);
+    if (url.includes("school_financial_periods?")) return jsonResponse([{ id: periodId, name: "2030", period_start: "2030-01-01", period_end: "2030-12-31", status: "open" }]);
+    if (url.includes("school_finance_reconciliations?")) return jsonResponse([{ id: reconciliationId, account_id: accountId, financial_period_id: periodId, statement_start: "2030-01-01", statement_end: "2030-12-31", opening_balance: 1000, closing_balance: 1500, currency_code: "MWK", status: "in_progress" }]);
+    if (url.includes("school_finance_reconciliation_lines?")) return jsonResponse([{ id: lineId, matched_journal_line_id: journalLineId }]);
+    if (url.includes("school_finance_reconciliation_events?")) return jsonResponse([]);
+    if (url.includes("school_finance_journal_entries?")) return jsonResponse([{ id: journalEntryId, entry_number: "JRN-1", entry_date: "2030-01-10", description: "Deposit", source_type: "manual" }]);
+    if (url.includes("school_finance_journal_lines?")) return jsonResponse([{ id: journalLineId, journal_entry_id: journalEntryId, debit: 500, credit: 0 }]);
+    return jsonResponse({ id: reconciliationId, matched: true });
+  };
+  const reader = createSupabaseFinanceReconciliationWorkspaceReader({ ...config, fetcher });
+  const workspace = await reader({ schoolId, reconciliationId, accessToken: token });
+  assert.equal(workspace?.accounts.length, 1);
+  assert.equal(workspace?.lines.length, 1);
+  assert.deepEqual(workspace?.matchedLedgerLineIds, [journalLineId]);
+  assert.equal(workspace?.ledgerEntries.length, 1);
+  assert.equal(workspace?.ledgerLines.length, 1);
+  assert.ok(calls.every(call => call.authorization === `Bearer ${token}`));
+  assert.ok(calls.some(call => call.url.includes(`school_id=eq.${schoolId}`)));
+
+  const actions = createSupabaseFinanceReconciliationActions({ ...config, fetcher });
+  await actions.create({
+    schoolId, accountId, periodId, statementStart: "2030-01-01", statementEnd: "2030-12-31",
+    openingBalance: 1000, closingBalance: 1500, currencyCode: "MWK", sourceType: "manual", sourceName: "Bank",
+    accessToken: token,
+  });
+  await actions.addLine({
+    schoolId, reconciliationId, transactionDate: "2030-01-10", description: "Deposit",
+    signedAmount: 500, externalReference: "BANK-1", accessToken: token,
+  });
+  await actions.match({ schoolId, reconciliationId, lineId, journalLineId, accessToken: token });
+  await actions.ignore({ schoolId, reconciliationId, lineId, reason: "Duplicate statement row", accessToken: token });
+  const createRpc = calls.find(call => call.url.includes("create_school_finance_reconciliation"));
+  const matchRpc = calls.find(call => call.url.includes("match_school_finance_reconciliation_line"));
+  assert.equal((createRpc?.body as Record<string, unknown>).p_school_id, schoolId);
+  assert.equal((matchRpc?.body as Record<string, unknown>).p_journal_line_id, journalLineId);
 });
