@@ -263,6 +263,38 @@ describe("RPC authorization test database safety", () => {
       assert.equal(cashFlow.closingCash - cashFlow.openingCash, 50000);
       assert.equal(cashFlow.netChange, 50000);
       assert.equal(cashFlow.reconciles, true);
+
+      const reversal = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.reverse_school_finance_income(
+          '${S1}','${incomeId}'::uuid,'2027-02-02'::date,'Duplicate grant receipt'
+        )::text
+      `))) as { status: string; reversalJournalEntryId: string; alreadyReversed: boolean };
+      assert.equal(reversal.status, "reversed");
+      assert.equal(reversal.alreadyReversed, false);
+      const audit = runPsql(`SELECT (i.reversed_at IS NOT NULL AND i.reversed_by IS NOT NULL
+        AND i.reversal_reason='Duplicate grant receipt'
+        AND original.status='posted' AND reversal.status='posted'
+        AND reversal.reversal_of_id=original.id)::text
+        FROM public.school_finance_income_records i
+        JOIN public.school_finance_journal_entries original
+          ON original.school_id=i.school_id AND original.id=i.journal_entry_id
+        JOIN public.school_finance_journal_entries reversal
+          ON reversal.school_id=i.school_id AND reversal.id=i.reversal_journal_entry_id
+        WHERE i.school_id='${S1}' AND i.id='${incomeId}'`);
+      assert.equal(audit, "true");
+      const repeated = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.reverse_school_finance_income(
+          '${S1}','${incomeId}'::uuid,'2027-02-03'::date,'Retry duplicate reversal'
+        )::text
+      `))) as { reversalJournalEntryId: string; alreadyReversed: boolean };
+      assert.equal(repeated.alreadyReversed, true);
+      assert.equal(repeated.reversalJournalEntryId, reversal.reversalJournalEntryId);
+      const netCash = runPsql(`SELECT round(sum(l.debit-l.credit),2)::text
+        FROM public.school_chart_of_accounts a
+        JOIN public.school_finance_journal_lines l ON l.school_id=a.school_id AND l.account_id=a.id
+        JOIN public.school_finance_journal_entries j ON j.school_id=l.school_id AND j.id=l.journal_entry_id
+        WHERE a.school_id='${S1}' AND a.system_key='bank_accounts' AND j.status='posted'`);
+      assert.equal(netCash, "0.00");
     });
 
     it("does not allow a school administrator to create an expense in another school's ledger", () => {
