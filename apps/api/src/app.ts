@@ -2515,8 +2515,11 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         && (line.notes === undefined || (typeof line.notes === "string" && line.notes.length <= 500)));
     if (!isRecord(body) || !financeUuid.test(String(body.periodId ?? ""))
       || typeof body.budgetName !== "string" || body.budgetName.trim().length < 2 || body.budgetName.trim().length > 120
-      || !validLines) {
-      return reply.code(400).send({ error: "Bad Request", message: "Provide a budget name, financial period and 1–100 valid expense allocations." });
+      || !validLines
+      || new Set((body as Record<string, unknown>).lines instanceof Array
+        ? ((body as Record<string, unknown>).lines as Record<string, unknown>[]).map(line => String(line.accountId)) : []).size !==
+          ((body as Record<string, unknown>).lines instanceof Array ? ((body as Record<string, unknown>).lines as unknown[]).length : 0)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a budget name, financial period and 1–100 unique expense-account allocations." });
     }
     const creator = protectedDependencies.createFinanceBudget;
     const accessToken = request.authenticatedPrincipal?.accessToken;
