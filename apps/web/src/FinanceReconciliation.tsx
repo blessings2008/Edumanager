@@ -176,7 +176,10 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
       });
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(record(body) && typeof body.message === "string" ? body.message : "The reconciliation action failed.");
-      setNotice(success);
+      const alreadyImported = record(body) && record(body.data) && body.data.alreadyImported === true;
+      setNotice(alreadyImported
+        ? "This CSV was already imported. Existing statement rows were kept; no duplicates were added."
+        : success);
       await load(activeId || undefined);
       return true;
     } catch (e) { setError(e instanceof Error ? e.message : "The reconciliation action failed."); return false; }
@@ -219,7 +222,7 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
   async function importCsv() {
     if (!active || !csvPreview || csvPreview.rows.some(row=>row.error)) return;
     const rows=csvPreview.rows.map(({transactionDate,description,signedAmount,externalReference})=>({transactionDate,description,signedAmount,externalReference}));
-    const ok=await post(`reconciliations/${encodeURIComponent(active.id)}/lines/import`,{lines:rows},`Imported ${rows.length} statement rows. The ledger was not changed.`);
+    const ok=await post(`reconciliations/${encodeURIComponent(active.id)}/lines/import`,{lines:rows,fileName:csvPreview.fileName},`Imported ${rows.length} statement rows. The ledger was not changed.`);
     if(ok) setCsvPreview(null);
   }
 
