@@ -316,7 +316,9 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
       {workspace.events.length > 0 && <details className="fa-reconciliation-audit">
         <summary>Reconciliation audit history ({workspace.events.length})</summary>
         <div className="fa-accounting-table-wrap"><table><thead><tr><th>EVENT</th><th>DATE</th><th>REASON / DETAILS</th></tr></thead><tbody>
-          {workspace.events.map(event=><tr key={event.id}><td>{event.event_type.replaceAll("_"," ")}</td><td>{new Date(event.created_at).toLocaleString("en-MW")}</td><td>{event.reason || (event.line_id ? "Statement line " + event.line_id : "Session event")}</td></tr>)}
+          {workspace.events.map(event=><tr key={event.id}><td>{event.event_type.replaceAll("_"," ")}</td><td>{new Date(event.created_at).toLocaleString("en-MW")}</td><td>{event.reason || (event.event_type === "imported"
+            ? String(event.details.fileName ?? "CSV statement") + " · " + String(event.details.rowCount ?? 0) + " rows"
+            : event.line_id ? "Statement line " + event.line_id : "Session event")}</td></tr>)}
         </tbody></table></div>
       </details>}
     </>}
