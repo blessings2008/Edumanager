@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinanceJournalPoster, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -104,6 +104,9 @@ export interface ApiDependencies {
   readFinanceAdjustments?: FinanceAdjustmentReader;
   createFinanceAdjustment?: FinanceAdjustmentCreator;
   reviewFinanceAdjustment?: FinanceAdjustmentReviewer;
+  readFinanceAccounting?: FinanceAccountingReader;
+  createFinancePeriod?: FinancePeriodCreator;
+  postFinanceJournal?: FinanceJournalPoster;
   readSchoolPlatformSubscription?: SchoolPlatformSubscriptionReader;
   readPlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsReader;
   updatePlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsUpdater;
@@ -1523,6 +1526,97 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
     && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+
+  app.get("/api/v1/schools/:schoolId/finance/accounting", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:read")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to view accounting records." });
+    }
+    const reader = protectedDependencies.readFinanceAccounting;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Accounting access is not configured." });
+    try {
+      const data = await reader({ schoolId: context.schoolId, accessToken });
+      if (!data || ![data.accounts, data.periods, data.journals, data.trialBalance].every(Array.isArray)) throw new Error("Invalid accounting workspace response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Accounting workspace reader failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Accounting records are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/accounting/periods", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to manage financial periods." });
+    }
+    const body = request.body;
+    if (!isRecord(body) || typeof body.name !== "string" || body.name.trim().length < 2 || body.name.trim().length > 100
+      || !financeDate(body.periodStart) || !financeDate(body.periodEnd) || body.periodEnd < body.periodStart) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a period name and valid start and end dates." });
+    }
+    const creator = protectedDependencies.createFinancePeriod;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Financial period management is not configured." });
+    try {
+      const data = await creator({ schoolId: context.schoolId, name: body.name.trim(), periodStart: body.periodStart, periodEnd: body.periodEnd, accessToken });
+      if (!isRecord(data)) throw new Error("Invalid financial period response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Financial period creation failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The financial period could not be created." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/accounting/journals", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to post journal entries." });
+    }
+    const body = request.body;
+    const sourceTypes = ["manual","fee_payment","fee_adjustment","expense","payroll","bank_transfer","opening_balance","reversal","other"];
+    const validLines = isRecord(body) && Array.isArray(body.lines) && body.lines.length >= 2 && body.lines.length <= 100
+      && body.lines.every((line: unknown) => isRecord(line) && financeUuid.test(String(line.accountId ?? ""))
+        && typeof line.debit === "number" && Number.isFinite(line.debit) && line.debit >= 0
+        && typeof line.credit === "number" && Number.isFinite(line.credit) && line.credit >= 0
+        && Math.round(line.debit * 100) === line.debit * 100 && Math.round(line.credit * 100) === line.credit * 100
+        && ((line.debit > 0 && line.credit === 0) || (line.credit > 0 && line.debit === 0))
+        && (line.description === undefined || (typeof line.description === "string" && line.description.length <= 200)));
+    if (!isRecord(body) || !financeUuid.test(String(body.periodId ?? "")) || !financeDate(body.entryDate)
+      || typeof body.description !== "string" || body.description.trim().length < 3 || body.description.trim().length > 500
+      || typeof body.sourceType !== "string" || !sourceTypes.includes(body.sourceType)
+      || (body.sourceId !== undefined && body.sourceId !== null && !financeUuid.test(String(body.sourceId)))
+      || typeof body.idempotencyKey !== "string" || body.idempotencyKey.trim().length < 8 || body.idempotencyKey.length > 160
+      || !validLines) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid period, date, description, source, idempotency key and 2–100 valid journal lines." });
+    }
+    const poster = protectedDependencies.postFinanceJournal;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!poster || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Journal posting is not configured." });
+    try {
+      const data = await poster({
+        schoolId: context.schoolId, periodId: body.periodId as string, entryDate: body.entryDate,
+        description: body.description.trim(), sourceType: body.sourceType,
+        sourceId: typeof body.sourceId === "string" ? body.sourceId : null,
+        idempotencyKey: body.idempotencyKey.trim(),
+        lines: (body.lines as { accountId: string; description?: string; debit: number; credit: number }[]).map(line => ({
+          accountId: line.accountId, description: line.description?.trim() ?? "", debit: line.debit, credit: line.credit,
+        })), accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid journal posting response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Finance journal posting failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The journal entry could not be posted." });
+    }
+  });
 
   app.get("/api/v1/schools/:schoolId/finance/accounts", {
     preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance_manual_recording")],
