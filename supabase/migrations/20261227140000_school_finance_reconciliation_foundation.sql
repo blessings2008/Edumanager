@@ -222,9 +222,12 @@ begin
   end if;
 
   line_fingerprint := md5(jsonb_build_object(
-    'date',p_transaction_date,'description',btrim(p_description),
+    'date',p_transaction_date,
+    'description',btrim(p_description),
     'amount',round(p_signed_amount,2),
-    'reference',nullif(btrim(coalesce(p_external_reference,'')),'')
+    'reference',nullif(btrim(coalesce(p_external_reference,'')),''),
+    'lineNumber',case when nullif(btrim(coalesce(p_external_reference,'')),'') is null
+      then next_line_number else null end
   )::text);
   select coalesce(max(l.line_number),0)+1 into next_line_number
     from public.school_finance_reconciliation_lines l
@@ -233,7 +236,7 @@ begin
     school_id,reconciliation_id,line_number,transaction_date,description,
     external_reference,signed_amount,fingerprint
   ) values (
-    p_school_id,p_reconciliation_id,next_line_number,btrim(p_description),
+    p_school_id,p_reconciliation_id,next_line_number,p_transaction_date,btrim(p_description),
     nullif(btrim(coalesce(p_external_reference,'')),''),round(p_signed_amount,2),line_fingerprint
   ) returning id into line_id;
 
@@ -318,6 +321,7 @@ set search_path = public,private,auth,pg_temp
 as $function$
 declare
   actor_user_id uuid;
+  previous_journal_line_id uuid;
   reconciliation_row public.school_finance_reconciliations%rowtype;
 begin
   if auth.uid() is null then raise exception 'Authentication is required'; end if;
@@ -335,15 +339,22 @@ begin
   if not found or reconciliation_row.status<>'in_progress' then
     raise exception 'The reconciliation is not open for changes';
   end if;
+  select matched_journal_line_id into previous_journal_line_id
+    from public.school_finance_reconciliation_lines
+    where id=p_line_id and school_id=p_school_id
+      and reconciliation_id=p_reconciliation_id
+    for update;
+  if not found or previous_journal_line_id is null then
+    raise exception 'The statement line has no active match';
+  end if;
   update public.school_finance_reconciliation_lines
     set matched_journal_line_id=null,matched_at=null,matched_by=null
     where id=p_line_id and school_id=p_school_id
-      and reconciliation_id=p_reconciliation_id and matched_journal_line_id is not null;
-  if not found then raise exception 'The statement line has no active match'; end if;
-  -- The reason is retained in the database audit trail through the reconciliation event.
+      and reconciliation_id=p_reconciliation_id;
   insert into public.school_finance_reconciliation_events(
-    school_id,reconciliation_id,line_id,actor_user_id,event_type,reason
-  ) values (p_school_id,p_reconciliation_id,p_line_id,actor_user_id,'unmatched',btrim(p_reason));
+    school_id,reconciliation_id,line_id,actor_user_id,event_type,reason,details
+  ) values (p_school_id,p_reconciliation_id,p_line_id,actor_user_id,'unmatched',
+    btrim(p_reason),jsonb_build_object('previousJournalLineId',previous_journal_line_id));
   return true;
 end;
 $function$;
@@ -356,6 +367,7 @@ create table public.school_finance_reconciliation_events (
   actor_user_id uuid not null references public.users(id) on delete restrict,
   event_type text not null check (event_type in ('unmatched','ignored','unignored','completed','cancelled')),
   reason text,
+  details jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   constraint school_finance_reconciliation_event_parent_fk
     foreign key (school_id,reconciliation_id)
