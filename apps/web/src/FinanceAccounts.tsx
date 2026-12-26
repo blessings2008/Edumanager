@@ -9,6 +9,7 @@ type ClassOption = { id: string; name: string; academic_year_id?: string };
 type EnrolmentOption = { id: string; student_id: string; class_id: string; academic_year_id: string; status: string };
 type Account = { school_id: string; student_id: string; academic_year_id: string; currency_code: string; due_date: string | null; charged_total: number; paid_total: number; outstanding_balance: number };
 type Receipt = { payment_id: string; receipt_number: string; amount: number; currency_code: string; outstanding_balance: number };
+type Category = { id: string; code: string; name: string; is_active: boolean };
 
 function money(value: number, currency: string) {
   try { return new Intl.NumberFormat("en-MW", { style: "currency", currency, maximumFractionDigits: 2 }).format(value); }
@@ -35,6 +36,14 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
+  const [categories, setCategories] = useState<Category[]>([]);
+  const [packageName, setPackageName] = useState("");
+  const [packageClass, setPackageClass] = useState("");
+  const [packageCategory, setPackageCategory] = useState("");
+  const [packageAmount, setPackageAmount] = useState("");
+  const [packageDueDate, setPackageDueDate] = useState("");
+  const [packageBusy, setPackageBusy] = useState(false);
+  const [showPackageSetup, setShowPackageSetup] = useState(false);
 
   const loadAccounts = useCallback(async () => {
     if (!canRead) { setAccounts([]); setLoading(false); return; }
@@ -58,6 +67,21 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => { void loadAccounts(); }, [loadAccounts]);
+  useEffect(() => {
+    if (!canRead) return;
+    void fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/catalog`, {
+      headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+    }).then(async response => {
+      if (!response.ok) throw new Error("Fee categories could not be loaded.");
+      const body: unknown = await response.json();
+      const data = body && typeof body === "object" && "data" in body ? (body as {data?:{categories?:unknown}}).data : null;
+      if (!data || !Array.isArray(data.categories)) throw new Error("Fee category response was incomplete.");
+      setCategories(data.categories.filter((item): item is Category => !!item && typeof item === "object"
+        && typeof (item as Category).id === "string" && typeof (item as Category).name === "string"
+        && typeof (item as Category).is_active === "boolean" && (item as Category).is_active));
+    }).catch(e => setError(e instanceof Error ? e.message : "Fee categories could not be loaded."));
+  }, [schoolId, accessToken, canRead]);
+
   useEffect(() => { if (studentScopeId) setSelectedStudent(studentScopeId); }, [studentScopeId]);
 
   const visibleAccounts = useMemo(() => accounts.filter(a => (!selectedYear || a.academic_year_id === selectedYear)
@@ -94,6 +118,33 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
     finally { setBusy(false); }
   }
 
+  async function createPackage(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canWrite || packageBusy || !selectedYear || !packageCategory) return;
+    const numericAmount = Number(packageAmount);
+    if (!Number.isFinite(numericAmount) || numericAmount <= 0 || Math.round(numericAmount * 100) !== numericAmount * 100) {
+      setError("Enter a valid fee amount."); return;
+    }
+    setPackageBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/packages`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ name: packageName.trim(), academicYearId: selectedYear, classId: packageClass || null,
+          dueDate: packageDueDate || null, items: [{ categoryId: packageCategory, name: packageName.trim(), amount: numericAmount, isMandatory: true }] }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) {
+        const message = body && typeof body === "object" && "message" in body && typeof (body as {message?:unknown}).message === "string"
+          ? (body as {message:string}).message : "The class fee package could not be created.";
+        throw new Error(message);
+      }
+      setNotice("Class fee package created. Student balances have been assigned without generating invoices.");
+      setPackageName(""); setPackageAmount(""); setPackageDueDate(""); setPackageClass("");
+      setShowPackageSetup(false); await loadAccounts();
+    } catch (e) { setError(e instanceof Error ? e.message : "The class fee package could not be created."); }
+    finally { setPackageBusy(false); }
+  }
+
   const yearOptions = years;
   const accountStudentIds = new Set(accounts.filter(a => !selectedYear || a.academic_year_id === selectedYear).map(a => a.student_id));
   const availableStudents = students.filter(s => accountStudentIds.has(s.id) && (!studentScopeId || s.id === studentScopeId));
@@ -118,6 +169,20 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
     </div>
     {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"><AlertCircle className="mr-2 inline h-4 w-4"/>{error}</div>}
     {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700"><CheckCircle2 className="mr-2 inline h-4 w-4"/>{notice}</div>}
+    {canWrite && <div className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <div><h3 className="font-semibold text-slate-800">Class fee setup</h3><p className="text-sm text-slate-500">Assign a fee amount to every active student in a class.</p></div>
+        <button type="button" onClick={()=>setShowPackageSetup(v=>!v)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium">{showPackageSetup ? "Close setup" : "Create class fee package"}</button>
+      </div>
+      {showPackageSetup && <form onSubmit={createPackage} className="mt-4 grid gap-3 sm:grid-cols-2">
+        <label className="text-sm font-medium">Package / fee name<input required minLength={2} value={packageName} onChange={e=>setPackageName(e.target.value)} placeholder="e.g. Term 1 Tuition" className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2"/></label>
+        <label className="text-sm font-medium">Fee category<select required value={packageCategory} onChange={e=>setPackageCategory(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2"><option value="">Choose category</option>{categories.map(category=><option key={category.id} value={category.id}>{category.name}</option>)}</select></label>
+        <label className="text-sm font-medium">Class<select value={packageClass} onChange={e=>setPackageClass(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2"><option value="">All classes</option>{classes.filter(cl=>!cl.academic_year_id || cl.academic_year_id===selectedYear).map(cl=><option key={cl.id} value={cl.id}>{cl.name}</option>)}</select></label>
+        <label className="text-sm font-medium">Amount<input required min="0.01" step="0.01" type="number" value={packageAmount} onChange={e=>setPackageAmount(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2"/></label>
+        <label className="text-sm font-medium">Due date (optional)<input type="date" value={packageDueDate} onChange={e=>setPackageDueDate(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2"/></label>
+        <div className="flex items-end"><button disabled={packageBusy || !categories.length} className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{packageBusy ? "Assigning balances…" : "Create package and assign balances"}</button></div>
+      </form>}
+    </div>}
     {loading ? <div className="rounded-xl border border-slate-200 p-8 text-center text-sm text-slate-500">Loading student balances…</div>
       : visibleAccounts.length ? <div className="overflow-x-auto rounded-xl border border-slate-200 bg-white"><table className="min-w-full text-sm">
         <thead className="bg-slate-50 text-left text-xs uppercase tracking-wide text-slate-500"><tr><th className="px-4 py-3">Student</th><th className="px-4 py-3">Charged</th><th className="px-4 py-3">Paid</th><th className="px-4 py-3">Balance</th><th className="px-4 py-3"></th></tr></thead>
