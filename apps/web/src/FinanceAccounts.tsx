@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useMemo, useState } from "react";\nimport type { FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
 import { AlertCircle, CheckCircle2, ReceiptText, Wallet } from "lucide-react";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
