@@ -454,13 +454,13 @@ test("budget creation validates allocations and passes tenant-scoped data", asyn
       method: "POST", url: `/api/v1/schools/${schoolId}/finance/accounting/budgets`,
       headers: { authorization: "Bearer valid.finance.accounting.access.token" },
       payload: { budgetName: "2027 Operations", periodId, lines: [
-        { accountId: debitAccountId, department: "Administration", amount: 120000, notes: "Stationery and utilities" },
+        { accountId: debitAccountId, costCentreId: creditAccountId, department: "Administration", amount: 120000, notes: "Stationery and utilities" },
       ] },
     });
     assert.equal(response.statusCode, 201);
     assert.deepEqual(calls, [{
       schoolId, periodId, budgetName: "2027 Operations",
-      lines: [{ accountId: debitAccountId, department: "Administration", amount: 120000, notes: "Stationery and utilities" }],
+      lines: [{ accountId: debitAccountId, costCentreId: creditAccountId, department: "Administration", amount: 120000, notes: "Stationery and utilities" }],
       accessToken: "valid.finance.accounting.access.token",
     }]);
   } finally { await app.close(); }
@@ -476,7 +476,7 @@ test("budget creation rejects malformed allocation amounts before persistence", 
       method: "POST", url: `/api/v1/schools/${schoolId}/finance/accounting/budgets`,
       headers: { authorization: "Bearer valid.finance.accounting.access.token" },
       payload: { budgetName: "2027 Operations", periodId, lines: [
-        { accountId: debitAccountId, department: "Administration", amount: 120000.001 },
+        { accountId: debitAccountId, costCentreId: creditAccountId, department: "Administration", amount: 120000.001 },
       ] },
     });
     assert.equal(response.statusCode, 400);
