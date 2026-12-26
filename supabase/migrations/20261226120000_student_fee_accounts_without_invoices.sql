@@ -100,6 +100,7 @@ select
 from public.student_fee_charges c
 group by c.school_id,c.student_id,c.academic_year_id,c.currency_code;
 
+grant select on public.student_fee_charges,public.fee_payment_account_allocations to authenticated;
 grant select on public.student_fee_account_balances to authenticated;
 
 -- The package now creates one charge per mandatory item per enrolled student.
