@@ -1774,7 +1774,8 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         && typeof line.credit === "number" && Number.isFinite(line.credit) && line.credit >= 0
         && Math.round(line.debit * 100) === line.debit * 100 && Math.round(line.credit * 100) === line.credit * 100
         && ((line.debit > 0 && line.credit === 0) || (line.credit > 0 && line.debit === 0))
-        && (line.description === undefined || (typeof line.description === "string" && line.description.length <= 200))\n        && (line.costCentreId === undefined || line.costCentreId === null || financeUuid.test(String(line.costCentreId))));
+        && (line.description === undefined || (typeof line.description === "string" && line.description.length <= 200))
+        && (line.costCentreId === undefined || line.costCentreId === null || financeUuid.test(String(line.costCentreId))));
     const lineTotals = validLines && isRecord(body) && Array.isArray(body.lines)
       ? (body.lines as Record<string, unknown>[]).reduce<{ debit: number; credit: number }>((totals, line) => ({
           debit: totals.debit + Number(line.debit), credit: totals.credit + Number(line.credit),
