@@ -128,6 +128,31 @@ describe("RPC authorization test database safety", () => {
       assert.equal(totals, "true");
     });
 
+    it("records non-fee income and posts a balanced cash/bank-to-income journal", () => {
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Income Test Period','2027-01-01'::date,'2027-12-31'::date)
+      `));
+      const incomeId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.record_school_finance_income(
+          '${S1}','grant','Community education grant','2027-02-01'::date,50000,'MWK',
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='grants_donations'),
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'),
+          'bank_transfer','GRANT-TEST','Income integration test'
+        )->>'id')
+      `));
+      assert.match(incomeId, /^[0-9a-f-]{36}$/i);
+      const status = runPsql(`SELECT (i.journal_entry_id IS NOT NULL AND j.status='posted')::text
+        FROM public.school_finance_income_records i
+        JOIN public.school_finance_journal_entries j ON j.school_id=i.school_id AND j.id=i.journal_entry_id
+        WHERE i.school_id='${S1}' AND i.id='${incomeId}'`);
+      assert.equal(status, "true");
+      const totals = runPsql(`SELECT (j.total_debit=j.total_credit)::text
+        FROM public.school_finance_income_records i
+        JOIN public.school_finance_journal_entries j ON j.school_id=i.school_id AND j.id=i.journal_entry_id
+        WHERE i.school_id='${S1}' AND i.id='${incomeId}'`);
+      assert.equal(totals, "true");
+    });
+
     it("does not allow a school administrator to create an expense in another school's ledger", () => {
       rejected({ person: "admin" },
         `public.create_school_finance_expense(
