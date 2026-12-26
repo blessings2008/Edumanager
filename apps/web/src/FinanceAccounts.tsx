@@ -1,7 +1,11 @@
 import "./finance-accounts.css";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
-import { AlertCircle, CheckCircle2, ReceiptText, Wallet } from "lucide-react";
+import { AlertCircle, CheckCircle2, ReceiptText, Wallet, BookOpen, TrendingUp } from "lucide-react";
+import FinanceAccounting from "./FinanceAccounting";
+import FinancePaymentRegister from "./FinancePaymentRegister";
+import FinanceExpenses from "./FinanceExpenses";
+import FinanceIncome from "./FinanceIncome";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
@@ -21,11 +25,14 @@ function nameOf(student?: StudentOption) {
   return student ? [student.first_name, student.other_names, student.last_name].filter(Boolean).join(" ") : "Student";
 }
 
-export default function FinanceAccounts({ schoolId, accessToken, canRead, canWrite, studentScopeId, students, years, classes }: {
+export default function FinanceAccounts({ schoolId, accessToken, canRead, canWrite, manualOnly = false, studentScopeId, students, years, classes }: {
   schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; manualOnly?: boolean; studentScopeId?: string;
   students: StudentOption[]; years: YearOption[]; classes: ClassOption[]; enrolments: EnrolmentOption[];
 }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const [activeSection, setActiveSection] = useState<"student-accounts" | "accounting" | "expenses" | "income">("student-accounts");
+  const activeScope = useRef({ schoolId, accessToken, canRead });
+  activeScope.current = { schoolId, accessToken, canRead };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedStudent, setSelectedStudent] = useState(studentScopeId ?? "");
@@ -47,46 +54,76 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   const [showPackageSetup, setShowPackageSetup] = useState(false);
 
   const loadAccounts = useCallback(async () => {
-    if (!canRead) { setAccounts([]); setLoading(false); return; }
+    const requestSchoolId = schoolId;
+    const requestAccessToken = accessToken;
+    const requestCanRead = canRead;
+    const isCurrent = () => activeScope.current.schoolId === requestSchoolId
+      && activeScope.current.accessToken === requestAccessToken
+      && activeScope.current.canRead === requestCanRead;
+    if (!canRead) { setAccounts([]); setLoading(false); setError(""); return; }
     setLoading(true); setError("");
     try {
       const all: Account[] = [];
       let complete = false;
       for (let offset = 0; offset < 10000; offset += 100) {
-        const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounts?limit=100&offset=${offset}`, {
-          headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+        const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(requestSchoolId)}/finance/accounts?limit=100&offset=${offset}`, {
+          headers: { Authorization: `Bearer ${requestAccessToken}`, Accept: "application/json" }, cache: "no-store",
         });
         if (!response.ok) throw new Error(response.status === 403 ? "You do not have permission to view fee balances." : "Student fee balances could not be loaded.");
         const body: unknown = await response.json();
         if (!body || typeof body !== "object" || !Array.isArray((body as { data?: unknown }).data)) throw new Error("The fee balance response was incomplete.");
         const rows = (body as { data: unknown[] }).data;
         const valid = rows.filter((row): row is Account => !!row && typeof row === "object"
+          && typeof (row as Account).school_id === "string" && (row as Account).school_id === requestSchoolId
           && typeof (row as Account).student_id === "string" && typeof (row as Account).academic_year_id === "string"
           && typeof (row as Account).currency_code === "string" && typeof (row as Account).charged_total === "number"
-          && typeof (row as Account).paid_total === "number" && typeof (row as Account).outstanding_balance === "number");
-        if (valid.length !== rows.length) throw new Error("EduManager received an invalid fee balance record.");
+          && typeof (row as Account).paid_total === "number" && typeof (row as Account).outstanding_balance === "number"
+          && ((row as Account).due_date === null || typeof (row as Account).due_date === "string"));
+        if (valid.length !== rows.length) throw new Error("EduManager received an invalid or incorrectly scoped fee balance record.");
         all.push(...valid);
         if (rows.length < 100) { complete = true; break; }
       }
       if (!complete) throw new Error("This school has more than 10,000 student fee accounts. Narrow the report before continuing.");
-      setAccounts(all);    } catch (e) { setError(e instanceof Error ? e.message : "Student fee balances could not be loaded."); }
-    finally { setLoading(false); }
+      if (isCurrent()) setAccounts(all);
+    } catch (e) {
+      if (isCurrent()) setError(e instanceof Error ? e.message : "Student fee balances could not be loaded.");
+    } finally {
+      if (isCurrent()) setLoading(false);
+    }
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => { void loadAccounts(); }, [loadAccounts]);
   useEffect(() => {
-    if (!canRead) return;
-    void fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/catalog`, {
-      headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+    setAccounts([]);
+    setCategories([]);
+    setError("");
+    setNotice("");
+    setReceipt(null);
+    setLoading(canRead);
+    setSelectedStudent(studentScopeId ?? "");
+    setSelectedYear(years.find(y => y.status === "active")?.id ?? years[0]?.id ?? "");
+  }, [schoolId, accessToken, canRead, studentScopeId]);
+
+  useEffect(() => {
+    const requestSchoolId = schoolId;
+    const requestAccessToken = accessToken;
+    const requestCanRead = canRead;
+    const isCurrent = () => activeScope.current.schoolId === requestSchoolId
+      && activeScope.current.accessToken === requestAccessToken
+      && activeScope.current.canRead === requestCanRead;
+    if (!canRead) { setCategories([]); return; }
+    void fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(requestSchoolId)}/finance/catalog`, {
+      headers: { Authorization: `Bearer ${requestAccessToken}`, Accept: "application/json" }, cache: "no-store",
     }).then(async response => {
       if (!response.ok) throw new Error("Fee categories could not be loaded.");
       const body: unknown = await response.json();
       const data = body && typeof body === "object" && "data" in body ? (body as {data?:{categories?:unknown}}).data : null;
       if (!data || !Array.isArray(data.categories)) throw new Error("Fee category response was incomplete.");
-      setCategories(data.categories.filter((item): item is Category => !!item && typeof item === "object"
+      const nextCategories = data.categories.filter((item): item is Category => !!item && typeof item === "object"
         && typeof (item as Category).id === "string" && typeof (item as Category).name === "string"
-        && typeof (item as Category).is_active === "boolean" && (item as Category).is_active));
-    }).catch(e => setError(e instanceof Error ? e.message : "Fee categories could not be loaded."));
+        && typeof (item as Category).is_active === "boolean" && (item as Category).is_active);
+      if (isCurrent()) setCategories(nextCategories);
+    }).catch(e => { if (isCurrent()) setError(e instanceof Error ? e.message : "Fee categories could not be loaded."); });
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => { if (studentScopeId) setSelectedStudent(studentScopeId); }, [studentScopeId]);
@@ -155,10 +192,26 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   const accountStudentIds = new Set(accounts.filter(a => !selectedYear || a.academic_year_id === selectedYear).map(a => a.student_id));
   const availableStudents = students.filter(s => accountStudentIds.has(s.id) && (!studentScopeId || s.id === studentScopeId));
 
+  if (activeSection === "accounting" && canRead && !manualOnly) return <section className="finance-accounts space-y-6">
+    <div className="fa-section-switch"><button type="button" onClick={() => setActiveSection("student-accounts")}><Wallet size={15}/> Student accounts</button><button type="button" onClick={() => setActiveSection("expenses")}><ReceiptText size={15}/> Expenses</button><span><BookOpen size={15}/> Accounting</span></div>
+    <FinanceAccounting schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} currencyCode={accounts[0]?.currency_code ?? "MWK"}/>
+  </section>;
+  if (activeSection === "expenses" && canRead && !manualOnly) return <section className="finance-accounts space-y-6">
+    <div className="fa-section-switch"><button type="button" onClick={() => setActiveSection("student-accounts")}><Wallet size={15}/> Student accounts</button><span><ReceiptText size={15}/> Expenses</span><button type="button" onClick={() => setActiveSection("accounting")}><BookOpen size={15}/> Accounting</button></div>
+    <FinanceExpenses schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} currencyCode={accounts[0]?.currency_code ?? "MWK"}/>
+  </section>;
+  if (activeSection === "income" && canRead && !manualOnly) return <section className="finance-accounts space-y-6">
+    <div className="fa-section-switch"><button type="button" onClick={() => setActiveSection("student-accounts")}><Wallet size={15}/> Student accounts</button><button type="button" onClick={() => setActiveSection("expenses")}><ReceiptText size={15}/> Expenses</button><span><TrendingUp size={15}/> Income</span><button type="button" onClick={() => setActiveSection("accounting")}><BookOpen size={15}/> Accounting</button></div>
+    <FinanceIncome schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} currencyCode={accounts[0]?.currency_code ?? "MWK"}/>
+  </section>;
+
   return <section className="finance-accounts space-y-6">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="text-xl font-semibold">Student fee balances</h2><p className="mt-1 text-sm text-slate-500">Class fee structures create balances directly. Record payments and issue receipts.</p></div>
-      <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600"><Wallet className="mr-2 inline h-4 w-4" /> Account-based fee ledger</div>
+      <div className="flex flex-wrap items-center gap-2">
+        <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600"><Wallet className="mr-2 inline h-4 w-4" /> Account-based fee ledger</div>
+        {canRead && !manualOnly && <><button type="button" onClick={() => setActiveSection("accounting")}><BookOpen className="mr-2 inline h-4 w-4"/> Accounting</button><button type="button" onClick={() => setActiveSection("expenses")}><ReceiptText className="mr-2 inline h-4 w-4"/> Expenses</button><button type="button" onClick={() => setActiveSection("income")}><TrendingUp className="mr-2 inline h-4 w-4"/> Income</button></>}
+      </div>
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="text-sm font-medium text-slate-700">Academic year
@@ -220,5 +273,6 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
       <button disabled={busy || !amount || Number(amount)>selectedAccount.outstanding_balance} className="mt-4 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Recording…" : "Record payment and issue receipt"}</button>
     </form>}
     {receipt && <div className="rounded-xl border border-emerald-200 bg-white p-5"><div className="flex items-center gap-2 font-semibold text-emerald-700"><CheckCircle2 className="h-5 w-5"/>Payment receipt issued</div><div className="mt-3 grid gap-2 text-sm sm:grid-cols-3"><div><div className="text-slate-500">Receipt number</div><div className="font-semibold">{receipt.receipt_number}</div></div><div><div className="text-slate-500">Amount received</div><div className="font-semibold">{money(receipt.amount,receipt.currency_code)}</div></div><div><div className="text-slate-500">Remaining balance</div><div className="font-semibold">{money(receipt.outstanding_balance,receipt.currency_code)}</div></div></div></div>}
+    <FinancePaymentRegister schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} manualOnly={manualOnly} studentId={selectedStudent || studentScopeId}/>
   </section>;
 }

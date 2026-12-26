@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceManualJournalReverser, FinanceStatementReader, FinanceBudgetWorkspaceReader, FinanceBudgetCreator, FinanceExpenseWorkspaceReader, FinanceCostCentreReader, FinanceCostCentreCreator, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceIncomeReverser, FinanceReconciliationWorkspaceReader, FinanceReconciliationActions, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -104,6 +104,30 @@ export interface ApiDependencies {
   readFinanceAdjustments?: FinanceAdjustmentReader;
   createFinanceAdjustment?: FinanceAdjustmentCreator;
   reviewFinanceAdjustment?: FinanceAdjustmentReviewer;
+  financeFeeMapping?: FinanceFeeMapping;
+  readFinanceFeeWorkspace?: FinanceFeeWorkspaceReader;
+  postFinanceFeeCharge?: FinanceFeeChargePoster;
+  postFinanceFeeReceipt?: FinanceFeeReceiptPoster;
+  readFinanceAccounting?: FinanceAccountingReader;
+  createFinancePeriod?: FinancePeriodCreator;
+  closeFinancePeriod?: FinancePeriodCloser;
+  postFinanceJournal?: FinanceJournalPoster;
+  reverseManualFinanceJournal?: FinanceManualJournalReverser;
+  readFinanceStatements?: FinanceStatementReader;
+  readFinanceBudgetWorkspace?: FinanceBudgetWorkspaceReader;
+  createFinanceBudget?: FinanceBudgetCreator;
+  readFinanceExpenseWorkspace?: FinanceExpenseWorkspaceReader;
+  readFinanceCostCentres?: FinanceCostCentreReader;
+  createFinanceCostCentre?: FinanceCostCentreCreator;
+  createFinanceSupplier?: FinanceSupplierCreator;
+  createFinanceExpense?: FinanceExpenseCreator;
+  reviewFinanceExpense?: FinanceExpenseReviewer;
+  payFinanceExpense?: FinanceExpensePayer;
+  readFinanceIncomeWorkspace?: FinanceIncomeWorkspaceReader;
+  recordFinanceIncome?: FinanceIncomeRecorder;
+  reverseFinanceIncome?: FinanceIncomeReverser;
+  readFinanceReconciliationWorkspace?: FinanceReconciliationWorkspaceReader;
+  financeReconciliationActions?: FinanceReconciliationActions;
   readSchoolPlatformSubscription?: SchoolPlatformSubscriptionReader;
   readPlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsReader;
   updatePlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsUpdater;
@@ -1524,6 +1548,736 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
 
+  app.get("/api/v1/schools/:schoolId/finance/accounting/fee-mappings", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:read")) return reply.code(403).send({ error: "Forbidden" });
+    const mapping = protectedDependencies.financeFeeMapping;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!mapping || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    reply.header("Cache-Control", "no-store");
+    try { return { data: await mapping({ schoolId: context.schoolId, accessToken }) }; }
+    catch (error) { request.log.error({ err: error }, "Fee mappings unavailable"); return reply.code(503).send({ error: "Service Unavailable" }); }
+  });
+  app.post("/api/v1/schools/:schoolId/finance/accounting/fee-mappings", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const body = request.body;
+    if (!isRecord(body) || typeof body.categoryId !== "string" || !financeUuid.test(body.categoryId)
+      || typeof body.incomeAccountId !== "string" || !financeUuid.test(body.incomeAccountId)) return reply.code(400).send({ error: "Bad Request" });
+    const mapping = protectedDependencies.financeFeeMapping;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!mapping || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try { return { data: await mapping({ schoolId: context.schoolId, accessToken, categoryId: body.categoryId, incomeAccountId: body.incomeAccountId }) }; }
+    catch (error) { request.log.error({ err: error }, "Fee mapping failed"); return reply.code(409).send({ error: "Conflict", message: "Check the fee category and income account." }); }
+  });
+
+  app.get("/api/v1/schools/:schoolId/finance/accounting/fees", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:read")) return reply.code(403).send({ error: "Forbidden" });
+    const reader = protectedDependencies.readFinanceFeeWorkspace;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await reader({ schoolId: context.schoolId, accessToken });
+      if (!isRecord(data) || !Array.isArray(data.charges) || !Array.isArray(data.payments)) throw new Error("Invalid fee workspace");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Fee accounting workspace failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Fee accounting records are unavailable." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/accounting/fee-charges/:chargeId/post", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const { chargeId } = request.params as { chargeId: string };
+    const body = request.body;
+    if (!financeUuid.test(chargeId) || !isRecord(body) || typeof body.periodId !== "string" || !financeUuid.test(body.periodId) || !financeDate(body.entryDate)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid charge, period and entry date." });
+    }
+    const poster = protectedDependencies.postFinanceFeeCharge;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!poster || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await poster({ schoolId: context.schoolId, chargeId, periodId: body.periodId, entryDate: body.entryDate, accessToken });
+      if (!isRecord(data)) throw new Error("Invalid posting response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Fee charge posting failed");
+      return reply.code(409).send({ error: "Conflict", message: "The charge could not be posted. Check the period and fee account mapping." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/accounting/fee-payments/:paymentId/post", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const { paymentId } = request.params as { paymentId: string };
+    const body = request.body;
+    if (!financeUuid.test(paymentId) || !isRecord(body) || typeof body.periodId !== "string" || !financeUuid.test(body.periodId)
+      || typeof body.depositAccountId !== "string" || !financeUuid.test(body.depositAccountId) || !financeDate(body.entryDate)
+      || !Array.isArray(body.allocations) || body.allocations.length < 1 || body.allocations.length > 50
+      || !body.allocations.every((a: unknown) => isRecord(a) && typeof a.chargeId === "string" && financeUuid.test(a.chargeId)
+        && typeof a.amount === "number" && Number.isFinite(a.amount) && a.amount > 0 && Math.abs(Math.round(a.amount * 100) - a.amount * 100) < 0.000001)
+      || new Set(body.allocations.map((a: { chargeId: string }) => a.chargeId)).size !== body.allocations.length) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid payment, period, deposit account, date and unique charge allocations." });
+    }
+    const poster = protectedDependencies.postFinanceFeeReceipt;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!poster || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await poster({ schoolId: context.schoolId, paymentId, periodId: body.periodId, depositAccountId: body.depositAccountId,
+        entryDate: body.entryDate, allocations: body.allocations as { chargeId: string; amount: number }[], accessToken });
+      if (!isRecord(data)) throw new Error("Invalid posting response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Fee receipt posting failed");
+      return reply.code(409).send({ error: "Conflict", message: "The receipt could not be posted. Check allocations, posted charges, deposit account and period." });
+    }
+  });
+
+  app.get("/api/v1/schools/:schoolId/finance/accounting", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:read")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to view accounting records." });
+    }
+    const reader = protectedDependencies.readFinanceAccounting;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Accounting access is not configured." });
+    try {
+      const data = await reader({ schoolId: context.schoolId, accessToken });
+      if (!data || ![data.accounts, data.periods, data.journals, data.trialBalance].every(Array.isArray)) throw new Error("Invalid accounting workspace response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Accounting workspace reader failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Accounting records are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/accounting/periods", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to manage financial periods." });
+    }
+    const body = request.body;
+    const periodStart = isRecord(body) && typeof body.periodStart === "string" ? body.periodStart : "";
+    const periodEnd = isRecord(body) && typeof body.periodEnd === "string" ? body.periodEnd : "";
+    if (!isRecord(body) || typeof body.name !== "string" || body.name.trim().length < 2 || body.name.trim().length > 100
+      || !financeDate(periodStart) || !financeDate(periodEnd) || periodEnd < periodStart) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a period name and valid start and end dates." });
+    }
+    const creator = protectedDependencies.createFinancePeriod;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Financial period management is not configured." });
+    try {
+      const data = await creator({ schoolId: context.schoolId, name: body.name.trim(), periodStart, periodEnd, accessToken });
+      if (!isRecord(data)) throw new Error("Invalid financial period response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Financial period creation failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The financial period could not be created." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/accounting/periods/:periodId/close", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to close financial periods." });
+    }
+    const params = request.params as { periodId?: unknown };
+    if (typeof params.periodId !== "string" || !financeUuid.test(params.periodId)) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid financial period is required." });
+    }
+    const closer = protectedDependencies.closeFinancePeriod;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!closer || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Financial period closing is not configured." });
+    try {
+      const closed = await closer({ schoolId: context.schoolId, periodId: params.periodId, accessToken });
+      if (!closed) return reply.code(409).send({ error: "Conflict", message: "This financial period is already closed or unavailable." });
+      return { data: { periodId: params.periodId, status: "closed" } };
+    } catch (error) {
+      request.log.error({ err: error }, "Financial period closing failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The financial period could not be closed." });
+    }
+  });
+
+  app.get("/api/v1/schools/:schoolId/finance/accounting/statements/:periodId", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:read")) return reply.code(403).send({ error: "Forbidden" });
+    const { periodId } = request.params as { periodId: string };
+    if (!financeUuid.test(periodId)) return reply.code(400).send({ error: "Bad Request", message: "A valid financial period is required." });
+    const reader = protectedDependencies.readFinanceStatements;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Financial statements are not configured." });
+    try {
+      const data = await reader({ schoolId: context.schoolId, periodId, accessToken });
+      if (!isRecord(data)) throw new Error("Invalid financial statement response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Financial statement retrieval failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "Financial statements could not be loaded." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/accounting/journals/:journalId/reverse", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const { journalId } = request.params as { journalId: string };
+    const body = request.body;
+    if (!financeUuid.test(journalId) || !isRecord(body) || !financeUuid.test(String(body.periodId ?? ""))
+      || !financeDate(body.entryDate) || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 400) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid period, date and reversal reason." });
+    }
+    const reverse = protectedDependencies.reverseManualFinanceJournal;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reverse || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await reverse({ schoolId: context.schoolId, journalId, periodId: String(body.periodId), entryDate: body.entryDate, reason: body.reason.trim(), accessToken });
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Manual journal reversal failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "Journal reversal failed." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/accounting/journals", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to post journal entries." });
+    }
+    const body = request.body;
+    const entryDate = isRecord(body) && typeof body.entryDate === "string" ? body.entryDate : "";
+    const sourceTypes = ["manual","fee_payment","fee_adjustment","expense","payroll","bank_transfer","opening_balance","reversal","other"];
+    const validLines = isRecord(body) && Array.isArray(body.lines) && body.lines.length >= 2 && body.lines.length <= 100
+      && body.lines.every((line: unknown) => isRecord(line) && financeUuid.test(String(line.accountId ?? ""))
+        && typeof line.debit === "number" && Number.isFinite(line.debit) && line.debit >= 0
+        && typeof line.credit === "number" && Number.isFinite(line.credit) && line.credit >= 0
+        && Math.round(line.debit * 100) === line.debit * 100 && Math.round(line.credit * 100) === line.credit * 100
+        && ((line.debit > 0 && line.credit === 0) || (line.credit > 0 && line.debit === 0))
+        && (line.description === undefined || (typeof line.description === "string" && line.description.length <= 200))
+        && (line.costCentreId === undefined || line.costCentreId === null || financeUuid.test(String(line.costCentreId))));
+    const lineTotals = validLines && isRecord(body) && Array.isArray(body.lines)
+      ? (body.lines as Record<string, unknown>[]).reduce<{ debit: number; credit: number }>((totals, line) => ({
+          debit: totals.debit + Number(line.debit), credit: totals.credit + Number(line.credit),
+        }), { debit: 0, credit: 0 })
+      : null;
+    if (!isRecord(body) || !financeUuid.test(String(body.periodId ?? "")) || !financeDate(entryDate)
+      || typeof body.description !== "string" || body.description.trim().length < 3 || body.description.trim().length > 500
+      || typeof body.sourceType !== "string" || !sourceTypes.includes(body.sourceType)
+      || (body.sourceId !== undefined && body.sourceId !== null && !financeUuid.test(String(body.sourceId)))
+      || typeof body.idempotencyKey !== "string" || body.idempotencyKey.trim().length < 8 || body.idempotencyKey.length > 160
+      || !validLines || !lineTotals || lineTotals.debit <= 0 || lineTotals.debit !== lineTotals.credit) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid period, date, description, source, idempotency key and balanced 2–100 journal lines." });
+    }
+    const poster = protectedDependencies.postFinanceJournal;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!poster || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Journal posting is not configured." });
+    try {
+      const data = await poster({
+        schoolId: context.schoolId, periodId: body.periodId as string, entryDate,
+        description: body.description.trim(), sourceType: body.sourceType,
+        sourceId: typeof body.sourceId === "string" ? body.sourceId : null,
+        idempotencyKey: body.idempotencyKey.trim(),
+        lines: (body.lines as { accountId: string; description?: string; debit: number; credit: number; costCentreId?: string }[]).map(line => ({
+          accountId: line.accountId, description: line.description?.trim() ?? "", debit: line.debit, credit: line.credit, ...(line.costCentreId ? { costCentreId: line.costCentreId } : {}),
+        })), accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid journal posting response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Finance journal posting failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The journal entry could not be posted." });
+    }
+  });
+
+  app.get("/api/v1/schools/:schoolId/finance/expenses", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:read")) return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to view expenses." });
+    const reader = protectedDependencies.readFinanceExpenseWorkspace;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Expense management is not configured." });
+    try {
+      const data = await reader({ schoolId: context.schoolId, accessToken });
+      if (!data || ![data.suppliers,data.expenses,data.expenseAccounts,data.paymentAccounts,data.costCentres].every(Array.isArray)) throw new Error("Invalid expense workspace response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance expense workspace reader failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Expense records are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/suppliers", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to manage suppliers." });
+    const body = request.body;
+    if (!isRecord(body) || typeof body.supplierName !== "string" || body.supplierName.trim().length < 2 || body.supplierName.trim().length > 160) {
+      return reply.code(400).send({ error: "Bad Request", message: "Enter a supplier name between 2 and 160 characters." });
+    }
+    const creator = protectedDependencies.createFinanceSupplier;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Supplier management is not configured." });
+    try {
+      const data = await creator({
+        schoolId: context.schoolId, supplierName: body.supplierName.trim(),
+        contactName: typeof body.contactName === "string" ? body.contactName.trim().slice(0,160) : "",
+        email: typeof body.email === "string" ? body.email.trim().slice(0,254) : "",
+        phone: typeof body.phone === "string" ? body.phone.trim().slice(0,40) : "",
+        taxReference: typeof body.taxReference === "string" ? body.taxReference.trim().slice(0,80) : "",
+        notes: typeof body.notes === "string" ? body.notes.trim().slice(0,500) : "", accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid supplier response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Finance supplier creation failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The supplier could not be created." });
+    }
+  });
+
+
+  app.get("/api/v1/schools/:schoolId/finance/cost-centres", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:read")) return reply.code(403).send({ error: "Forbidden" });
+    const reader = protectedDependencies.readFinanceCostCentres;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    const data = await reader({ schoolId: context.schoolId, accessToken });
+    if (!data) return reply.code(503).send({ error: "Service Unavailable" });
+    return { data: { costCentres: data } };
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/cost-centres", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const body = request.body;
+    if (!isRecord(body) || typeof body.code !== "string" || !/^[A-Za-z0-9_-]{2,24}$/.test(body.code)
+      || typeof body.name !== "string" || body.name.trim().length < 2 || body.name.trim().length > 120
+      || (body.description !== undefined && (typeof body.description !== "string" || body.description.length > 500))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid cost centre code and name." });
+    }
+    const creator = protectedDependencies.createFinanceCostCentre;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await creator({ schoolId: context.schoolId, code: body.code.trim().toUpperCase(), name: body.name.trim(), description: typeof body.description === "string" ? body.description.trim() : "", accessToken });
+      if (!isRecord(data)) throw new Error("Invalid cost centre response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Finance cost centre creation failed");
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Cost centre could not be created." });
+    }
+  });
+
+
+  app.get("/api/v1/schools/:schoolId/finance/reconciliations", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:read")) return reply.code(403).send({ error: "Forbidden" });
+    const query = request.query as { reconciliationId?: unknown };
+    if (query.reconciliationId !== undefined && (typeof query.reconciliationId !== "string" || !financeUuid.test(query.reconciliationId))) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid reconciliation ID is required." });
+    }
+    const reader = protectedDependencies.readFinanceReconciliationWorkspace;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Reconciliation is not configured." });
+    try {
+      const data = await reader({ schoolId: context.schoolId, reconciliationId: typeof query.reconciliationId === "string" ? query.reconciliationId : undefined, accessToken });
+      if (!data) return reply.code(503).send({ error: "Service Unavailable", message: "Reconciliation records are temporarily unavailable." });
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance reconciliation workspace reader failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Reconciliation records are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/reconciliations", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const body = request.body;
+    if (!isRecord(body) || typeof body.accountId !== "string" || !financeUuid.test(body.accountId)
+      || typeof body.periodId !== "string" || !financeUuid.test(body.periodId)
+      || !financeDate(body.statementStart) || !financeDate(body.statementEnd) || body.statementEnd < body.statementStart
+      || typeof body.openingBalance !== "number" || !Number.isFinite(body.openingBalance)
+      || Math.abs(body.openingBalance) >= 100000000000000 || Math.abs(Math.round(body.openingBalance * 100) - body.openingBalance * 100) > 1e-7
+      || typeof body.closingBalance !== "number" || !Number.isFinite(body.closingBalance)
+      || Math.abs(body.closingBalance) >= 100000000000000 || Math.abs(Math.round(body.closingBalance * 100) - body.closingBalance * 100) > 1e-7
+      || typeof body.currencyCode !== "string" || !/^[A-Z]{3}$/.test(body.currencyCode)
+      || !["manual","csv_import"].includes(String(body.sourceType ?? "manual"))
+      || (body.sourceName !== undefined && (typeof body.sourceName !== "string" || body.sourceName.length > 160))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid account, period, date range, balances, currency and source." });
+    }
+    const actions = protectedDependencies.financeReconciliationActions;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!actions || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await actions.create({
+        schoolId: context.schoolId, accountId: body.accountId, periodId: body.periodId,
+        statementStart: body.statementStart, statementEnd: body.statementEnd,
+        openingBalance: body.openingBalance, closingBalance: body.closingBalance,
+        currencyCode: body.currencyCode, sourceType: body.sourceType === "csv_import" ? "csv_import" : "manual",
+        sourceName: typeof body.sourceName === "string" ? body.sourceName.trim() : "", accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid reconciliation response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Reconciliation could not be created." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/reconciliations/:reconciliationId/lines/import", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const params = request.params as { reconciliationId?: unknown };
+    const body = request.body;
+    if (typeof params.reconciliationId !== "string" || !financeUuid.test(params.reconciliationId)
+      || !isRecord(body) || !Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 500
+      || (body.fileName !== undefined && (typeof body.fileName !== "string" || body.fileName.trim().length > 160))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Import between 1 and 500 valid statement rows at a time." });
+    }
+    const seenReferences = new Set<string>();
+    const lines: Array<{ transactionDate: string; description: string; signedAmount: number; externalReference: string }> = [];
+    for (const row of body.lines) {
+      if (!isRecord(row) || !financeDate(row.transactionDate)
+        || typeof row.description !== "string" || row.description.trim().length < 1 || row.description.trim().length > 500
+        || typeof row.signedAmount !== "number" || !Number.isFinite(row.signedAmount) || row.signedAmount === 0
+        || Math.abs(row.signedAmount) >= 100000000000000 || Math.round(row.signedAmount * 100) !== row.signedAmount * 100
+        || (row.externalReference !== undefined && row.externalReference !== null
+          && (typeof row.externalReference !== "string" || row.externalReference.trim().length > 160))) {
+        return reply.code(400).send({ error: "Bad Request", message: "A CSV row has an invalid date, description, amount or reference. Correct the preview before importing." });
+      }
+      const externalReference = typeof row.externalReference === "string" ? row.externalReference.trim() : "";
+      if (externalReference) {
+        const normalizedReference = externalReference.toLocaleLowerCase("en");
+        if (seenReferences.has(normalizedReference)) {
+          return reply.code(400).send({ error: "Bad Request", message: "The CSV contains duplicate external references. Remove duplicates before importing." });
+        }
+        seenReferences.add(normalizedReference);
+      }
+      lines.push({
+        transactionDate: row.transactionDate as string,
+        description: row.description.trim(),
+        signedAmount: row.signedAmount,
+        externalReference,
+      });
+    }
+    const actions = protectedDependencies.financeReconciliationActions;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!actions || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await actions.importLines({ schoolId: context.schoolId, reconciliationId: params.reconciliationId, lines, sourceName: typeof body.fileName === "string" ? body.fileName.trim() : "", accessToken });
+      if (!isRecord(data) || (data.alreadyImported === true ? data.importedCount !== 0 : data.importedCount !== lines.length)) throw new Error("The statement import did not confirm every row.");
+      return reply.code(data.alreadyImported === true ? 200 : 201).send({ data });
+    } catch (error) {
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Statement rows could not be imported." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/reconciliations/:reconciliationId/lines", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const params = request.params as { reconciliationId?: unknown };
+    const body = request.body;
+    if (typeof params.reconciliationId !== "string" || !financeUuid.test(params.reconciliationId)
+      || !isRecord(body) || !financeDate(body.transactionDate)
+      || typeof body.description !== "string" || body.description.trim().length < 1 || body.description.length > 500
+      || typeof body.signedAmount !== "number" || !Number.isFinite(body.signedAmount) || body.signedAmount === 0
+      || Math.abs(body.signedAmount) >= 100000000000000 || Math.abs(Math.round(body.signedAmount * 100) - body.signedAmount * 100) > 1e-7
+      || (body.externalReference !== undefined && (typeof body.externalReference !== "string" || body.externalReference.length > 160))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid date, description and non-zero signed amount." });
+    }
+    const actions = protectedDependencies.financeReconciliationActions;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!actions || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await actions.addLine({
+        schoolId: context.schoolId, reconciliationId: params.reconciliationId,
+        transactionDate: body.transactionDate, description: body.description.trim(),
+        signedAmount: body.signedAmount, externalReference: typeof body.externalReference === "string" ? body.externalReference.trim() : "",
+        accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid statement line response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Statement line could not be added." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/reconciliations/:reconciliationId/lines/:lineId/:action", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const params = request.params as { reconciliationId?: unknown; lineId?: unknown; action?: unknown };
+    const body = request.body;
+    if (typeof params.reconciliationId !== "string" || !financeUuid.test(params.reconciliationId)
+      || typeof params.lineId !== "string" || !financeUuid.test(params.lineId)
+      || !["match","unmatch","ignore"].includes(String(params.action))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Invalid reconciliation action." });
+    }
+    const actions = protectedDependencies.financeReconciliationActions;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!actions || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      let data: unknown;
+      if (params.action === "match") {
+        if (!isRecord(body) || typeof body.journalLineId !== "string" || !financeUuid.test(body.journalLineId)) {
+          return reply.code(400).send({ error: "Bad Request", message: "A valid ledger line is required." });
+        }
+        data = await actions.match({ schoolId: context.schoolId, reconciliationId: params.reconciliationId, lineId: params.lineId, journalLineId: body.journalLineId, accessToken });
+      } else {
+        if (!isRecord(body) || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 400) {
+          return reply.code(400).send({ error: "Bad Request", message: "A reason between 3 and 400 characters is required." });
+        }
+        const input = { schoolId: context.schoolId, reconciliationId: params.reconciliationId, lineId: params.lineId, reason: body.reason.trim(), accessToken };
+        data = params.action === "ignore" ? await actions.ignore(input) : await actions.unmatch(input);
+      }
+      if (data === null || data === undefined) throw new Error("Reconciliation action is not configured");
+      return { data };
+    } catch (error) {
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Reconciliation action could not be completed." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/reconciliations/:reconciliationId/complete", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const params = request.params as { reconciliationId?: unknown };
+    if (typeof params.reconciliationId !== "string" || !financeUuid.test(params.reconciliationId)) return reply.code(400).send({ error: "Bad Request" });
+    const actions = protectedDependencies.financeReconciliationActions;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!actions || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await actions.complete({ schoolId: context.schoolId, reconciliationId: params.reconciliationId, accessToken });
+      if (!isRecord(data)) throw new Error("Invalid reconciliation completion response");
+      return { data };
+    } catch (error) {
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Reconciliation could not be completed." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/expenses", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to record expenses." });
+    const body = request.body;
+    const expenseDate = isRecord(body) && typeof body.expenseDate === "string" ? body.expenseDate : "";
+    const dueDate = isRecord(body) && typeof body.dueDate === "string" ? body.dueDate : null;
+    if (!isRecord(body) || typeof body.description !== "string" || body.description.trim().length < 3 || body.description.length > 500
+      || !financeDate(expenseDate) || (dueDate !== null && (!financeDate(dueDate) || dueDate < expenseDate))
+      || typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount <= 0
+      || Math.round(body.amount * 100) !== body.amount * 100
+      || typeof body.currencyCode !== "string" || !/^[A-Z]{3}$/.test(body.currencyCode)
+      || typeof body.expenseAccountId !== "string" || !financeUuid.test(body.expenseAccountId)
+      || typeof body.costCentreId !== "string" || !financeUuid.test(body.costCentreId)
+      || (body.supplierId !== undefined && body.supplierId !== null && (typeof body.supplierId !== "string" || !financeUuid.test(body.supplierId)))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid description, date, amount, currency, expense account and optional supplier/due date." });
+    }
+    const creator = protectedDependencies.createFinanceExpense;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Expense recording is not configured." });
+    try {
+      const data = await creator({
+        schoolId: context.schoolId, supplierId: typeof body.supplierId === "string" ? body.supplierId : null,
+        description: body.description.trim(), expenseDate, dueDate, amount: body.amount,
+        currencyCode: body.currencyCode, expenseAccountId: body.expenseAccountId, costCentreId: body.costCentreId,
+        reference: typeof body.reference === "string" ? body.reference.trim().slice(0,160) : "",
+        notes: typeof body.notes === "string" ? body.notes.trim().slice(0,1000) : "", accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid expense response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Finance expense creation failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The expense could not be recorded." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/expenses/:expenseId/review", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to review expenses." });
+    const params = request.params as { expenseId?: unknown };
+    const body = request.body;
+    if (typeof params.expenseId !== "string" || !financeUuid.test(params.expenseId)
+      || !isRecord(body) || !["approve","reject"].includes(String(body.decision))
+      || (body.decision === "reject" && (typeof body.reason !== "string" || body.reason.trim().length < 3))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid expense, decision and rejection reason where applicable." });
+    }
+    const reviewer = protectedDependencies.reviewFinanceExpense;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reviewer || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Expense approvals are not configured." });
+    try {
+      const data = await reviewer({ schoolId: context.schoolId, expenseId: params.expenseId, decision: body.decision as "approve" | "reject", reason: typeof body.reason === "string" ? body.reason.trim() : "", accessToken });
+      if (!isRecord(data)) throw new Error("Invalid expense review response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance expense review failed");
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "The expense could not be reviewed." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/expenses/:expenseId/pay", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to pay expenses." });
+    const params = request.params as { expenseId?: unknown };
+    const body = request.body;
+    const paidAt = isRecord(body) && typeof body.paidAt === "string" ? body.paidAt : "";
+    const methods = ["cash","bank_transfer","airtel_money","mpamba","cheque","other"];
+    if (typeof params.expenseId !== "string" || !financeUuid.test(params.expenseId) || !isRecord(body)
+      || typeof body.paymentAccountId !== "string" || !financeUuid.test(body.paymentAccountId)
+      || typeof body.paymentMethod !== "string" || !methods.includes(body.paymentMethod)
+      || !financeDate(paidAt)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid payment account, method and date." });
+    }
+    const payer = protectedDependencies.payFinanceExpense;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!payer || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Expense payments are not configured." });
+    try {
+      const data = await payer({
+        schoolId: context.schoolId, expenseId: params.expenseId, paymentAccountId: body.paymentAccountId,
+        paymentMethod: body.paymentMethod, paidAt,
+        paymentReference: typeof body.paymentReference === "string" ? body.paymentReference.trim().slice(0,160) : "", accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid expense payment response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance expense payment failed");
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "The expense could not be paid." });
+    }
+  });
+
+  app.get("/api/v1/schools/:schoolId/finance/income", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:read")) return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to view income records." });
+    const reader = protectedDependencies.readFinanceIncomeWorkspace;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Income management is not configured." });
+    try {
+      const data = await reader({ schoolId: context.schoolId, accessToken });
+      if (!data || ![data.incomeRecords,data.incomeAccounts,data.depositAccounts].every(Array.isArray)) throw new Error("Invalid income workspace response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance income workspace reader failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Income records are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/income", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to record income." });
+    const body = request.body;
+    const incomeDate = isRecord(body) && typeof body.incomeDate === "string" ? body.incomeDate : "";
+    const sources = ["grant","donation","rental","investment","other"];
+    const methods = ["cash","bank_transfer","airtel_money","mpamba","cheque","other"];
+    if (!isRecord(body) || typeof body.incomeSource !== "string" || !sources.includes(body.incomeSource)
+      || typeof body.description !== "string" || body.description.trim().length < 3 || body.description.length > 500
+      || !financeDate(incomeDate) || typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount <= 0
+      || Math.round(body.amount*100) !== body.amount*100 || typeof body.currencyCode !== "string" || !/^[A-Z]{3}$/.test(body.currencyCode)
+      || typeof body.incomeAccountId !== "string" || !financeUuid.test(body.incomeAccountId)
+      || typeof body.depositAccountId !== "string" || !financeUuid.test(body.depositAccountId)
+      || typeof body.paymentMethod !== "string" || !methods.includes(body.paymentMethod)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid income source, description, date, amount, currency, income account, deposit account and payment method." });
+    }
+    const recorder = protectedDependencies.recordFinanceIncome;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!recorder || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Income recording is not configured." });
+    try {
+      const data = await recorder({
+        schoolId: context.schoolId, incomeSource: body.incomeSource, description: body.description.trim(),
+        incomeDate, amount: body.amount, currencyCode: body.currencyCode,
+        incomeAccountId: body.incomeAccountId, depositAccountId: body.depositAccountId,
+        paymentMethod: body.paymentMethod,
+        reference: typeof body.reference === "string" ? body.reference.trim().slice(0,160) : "",
+        notes: typeof body.notes === "string" ? body.notes.trim().slice(0,1000) : "", accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid income recording response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Finance income recording failed");
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Income could not be recorded." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/income/:incomeId/reverse", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    const params = request.params as { incomeId?: string };
+    const body = request.body;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to reverse income." });
+    }
+    if (!params.incomeId || !financeUuid.test(params.incomeId) || !isRecord(body)
+      || !financeDate(body.reversalDate)
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 400) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid receipt, reversal date and reason." });
+    }
+    const reverser = protectedDependencies.reverseFinanceIncome;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reverser || !accessToken) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "Income reversals are not configured." });
+    }
+    try {
+      const data = await reverser({
+        schoolId: context.schoolId, incomeId: params.incomeId,
+        reversalDate: body.reversalDate, reason: body.reason.trim(), accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid income reversal response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance income reversal failed");
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "The income receipt could not be reversed." });
+    }
+  });
+
   app.get("/api/v1/schools/:schoolId/finance/accounts", {
     preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance_manual_recording")],
   }, async (request, reply) => {
@@ -1620,85 +2374,31 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/invoices", {
-    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance_manual_recording")],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance_manual_recording")],
   }, async (request, reply) => {
-    reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
     if (!context.permissions?.includes("finance:write")) {
-      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to create fee invoices." });
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to manage school finances." });
     }
-    const body = request.body;
-    if (!isRecord(body) || !financeUuid.test(String(body.studentId ?? ""))
-      || !financeUuid.test(String(body.academicYearId ?? ""))
-      || (body.dueDate !== undefined && body.dueDate !== null && !financeDate(body.dueDate))
-      || (body.notes !== undefined && (typeof body.notes !== "string" || body.notes.length > 1000))
-      || !Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 50) {
-      return reply.code(400).send({ error: "Bad Request", message: "Provide a student, academic year and 1–50 valid invoice lines." });
-    }
-    const lines = body.lines.map((line: unknown) => {
-      if (!isRecord(line)) return null;
-      const quantity = line.quantity === undefined ? 1 : line.quantity;
-      const amount = line.unitAmount;
-      if (typeof line.description !== "string" || line.description.trim().length < 2 || line.description.length > 200
-        || typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0 || Math.round(quantity * 1000) !== quantity * 1000
-        || typeof amount !== "number" || !Number.isFinite(amount) || amount < 0 || Math.round(amount * 100) !== amount * 100
-        || (line.categoryId !== undefined && line.categoryId !== null && !financeUuid.test(String(line.categoryId)))
-        || (line.feeStructureId !== undefined && line.feeStructureId !== null && !financeUuid.test(String(line.feeStructureId)))) return null;
-      return {
-        description: line.description.trim(), quantity, unitAmount: amount,
-        ...(typeof line.categoryId === "string" ? { categoryId: line.categoryId } : {}),
-        ...(typeof line.feeStructureId === "string" ? { feeStructureId: line.feeStructureId } : {}),
-      };
+    reply.header("Cache-Control", "no-store");
+    return reply.code(410).send({
+      error: "Gone",
+      message: "Individual student invoice creation is retired. Use class fee structures and student account balances instead.",
     });
-    if (lines.some(line => line === null)) {
-      return reply.code(400).send({ error: "Bad Request", message: "One or more invoice lines contain invalid values." });
-    }
-    const creator = protectedDependencies.createFinanceInvoiceDraft;
-    const accessToken = request.authenticatedPrincipal?.accessToken;
-    if (!creator || !accessToken) {
-      return reply.code(503).send({ error: "Service Unavailable", message: "Invoice creation is not configured." });
-    }
-    try {
-      const result = await creator({
-        schoolId: context.schoolId,
-        studentId: body.studentId as string,
-        academicYearId: body.academicYearId as string,
-        dueDate: typeof body.dueDate === "string" ? body.dueDate : null,
-        notes: typeof body.notes === "string" ? body.notes.trim() : "",
-        lines: lines as NonNullable<typeof lines[number]>[],
-        accessToken,
-      });
-      if (!isRecord(result)) throw new Error("Invalid invoice creation response");
-      return reply.code(201).send({ data: result });
-    } catch (error) {
-      request.log.error({ err: error }, "Finance draft invoice creation failed");
-      return reply.code(503).send({ error: "Service Unavailable", message: "The draft invoice could not be created. Check the student, academic year and invoice details." });
-    }
   });
 
   app.post("/api/v1/schools/:schoolId/finance/invoices/:invoiceId/issue", {
-    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance_manual_recording")],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance_manual_recording")],
   }, async (request, reply) => {
-    reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
     if (!context.permissions?.includes("finance:write")) {
-      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to issue fee invoices." });
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to manage school finances." });
     }
-    const invoiceId = (request.params as Record<string, unknown>).invoiceId;
-    if (typeof invoiceId !== "string" || !financeUuid.test(invoiceId)) {
-      return reply.code(400).send({ error: "Bad Request", message: "A valid invoice identifier is required." });
-    }
-    const issuer = protectedDependencies.issueFinanceInvoice;
-    const accessToken = request.authenticatedPrincipal?.accessToken;
-    if (!issuer || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Invoice issuing is not configured." });
-    try {
-      const issued = await issuer({ schoolId: context.schoolId, invoiceId, accessToken });
-      if (!issued) return reply.code(409).send({ error: "Conflict", message: "The invoice could not be issued. It may no longer be a draft." });
-      return { data: { invoiceId, status: "issued" } };
-    } catch (error) {
-      request.log.error({ err: error }, "Finance invoice issue failed");
-      return reply.code(503).send({ error: "Service Unavailable", message: "The invoice could not be issued." });
-    }
+    reply.header("Cache-Control", "no-store");
+    return reply.code(410).send({
+      error: "Gone",
+      message: "Invoice issuing is retired. Record payments directly against student fee accounts and issue receipts.",
+    });
   });
 
   app.post("/api/v1/schools/:schoolId/finance/payments", {
@@ -2052,6 +2752,61 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Fee structure creation failed");
       return reply.code(503).send({ error: "Service Unavailable", message: "The fee structure could not be created. Check the school year, class and category." });
+    }
+  });
+
+
+  app.get("/api/v1/schools/:schoolId/finance/accounting/budgets", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:read")) return reply.code(403).send({ error: "Forbidden" });
+    const reader = protectedDependencies.readFinanceBudgetWorkspace;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Budget reporting is not configured." });
+    try {
+      const data = await reader({ schoolId: context.schoolId, accessToken });
+      if (!isRecord(data) || !Array.isArray(data.budgets)) throw new Error("Invalid budget workspace response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance budget workspace failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "Budgets could not be loaded." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/accounting/budgets", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const body = request.body;
+    const validLines = isRecord(body) && Array.isArray(body.lines) && body.lines.length >= 1 && body.lines.length <= 100
+      && body.lines.every((line: unknown) => isRecord(line)
+        && financeUuid.test(String(line.accountId ?? "")) && financeUuid.test(String(line.costCentreId ?? ""))
+        && typeof line.department === "string" && line.department.trim().length >= 1 && line.department.trim().length <= 100
+        && typeof line.amount === "number" && Number.isFinite(line.amount) && line.amount > 0
+        && Math.round(line.amount * 100) === line.amount * 100
+        && (line.notes === undefined || (typeof line.notes === "string" && line.notes.length <= 500)));
+    if (!isRecord(body) || !financeUuid.test(String(body.periodId ?? ""))
+      || typeof body.budgetName !== "string" || body.budgetName.trim().length < 2 || body.budgetName.trim().length > 120
+      || !validLines
+      || new Set((body as Record<string, unknown>).lines instanceof Array
+        ? ((body as Record<string, unknown>).lines as Record<string, unknown>[]).map(line => String(line.accountId) + ':' + String(line.costCentreId)) : []).size !==
+          ((body as Record<string, unknown>).lines instanceof Array ? ((body as Record<string, unknown>).lines as unknown[]).length : 0)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a budget name, financial period and 1–100 unique expense-account allocations." });
+    }
+    const creator = protectedDependencies.createFinanceBudget;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Budget creation is not configured." });
+    try {
+      const data = await creator({ schoolId: context.schoolId, periodId: String(body.periodId),
+        budgetName: body.budgetName.trim(), lines: body.lines as { accountId: string; costCentreId: string; department: string; amount: number; notes?: string }[], accessToken });
+      if (!isRecord(data)) throw new Error("Invalid budget creation response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Finance budget creation failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The budget could not be created." });
     }
   });
 

@@ -20,6 +20,15 @@ import {
   createSupabaseFinanceInvoiceDraftCreator,
   createSupabaseFinanceInvoiceIssuer,
   createSupabaseFinancePaymentRecorder,
+  createSupabaseFinanceExpenseWorkspaceReader,
+  createSupabaseFinanceSupplierCreator,
+  createSupabaseFinanceExpenseCreator,
+  createSupabaseFinanceExpenseReviewer,
+  createSupabaseFinanceExpensePayer,
+  createSupabaseFinanceIncomeWorkspaceReader,
+  createSupabaseFinanceIncomeRecorder,
+  createSupabaseFinanceReconciliationWorkspaceReader,
+  createSupabaseFinanceReconciliationActions,
   createSupabaseFinanceCatalogReader,
   createSupabaseFinanceCategoryCreator,
   createSupabaseFinanceStructureCreator,
@@ -783,4 +792,154 @@ test("TumaSend dispatcher leaves uncertain provider timeouts queued rather than 
     accessToken: "a".repeat(40),
   }), /Check the TumaSend dashboard before retrying/);
   assert.equal(recordCalls, 0);
+});
+
+
+test("expense adapters keep supplier and expense records scoped to the authenticated school", async () => {
+  const calls: Array<{ url: string; method: string; authorization: string | null; body: unknown }> = [];
+  const fetcher = async (input: string | URL, init?: RequestInit) => {
+    calls.push({
+      url: String(input), method: init?.method ?? "GET",
+      authorization: new Headers(init?.headers).get("Authorization"),
+      body: init?.body ? JSON.parse(String(init.body)) : null,
+    });
+    if (String(input).includes("school_finance_suppliers?")) return jsonResponse([{ id: "a3000000-0000-4000-8000-000000000003", supplier_name: "Stationery" }]);
+    if (String(input).includes("school_finance_expenses?")) return jsonResponse([]);
+    if (String(input).includes("school_chart_of_accounts?")) return jsonResponse([
+      { id: "a4000000-0000-4000-8000-000000000004", account_type: "expense", system_key: "utilities" },
+      { id: "a5000000-0000-4000-8000-000000000005", account_type: "asset", system_key: "cash_on_hand" },
+      { id: "a6000000-0000-4000-8000-000000000006", account_type: "asset", system_key: "student_fee_receivables" },
+    ]);
+    if (String(input).includes("create_school_finance_supplier")) return jsonResponse({ id: "a3000000-0000-4000-8000-000000000003", supplierName: "Stationery" });
+    if (String(input).includes("create_school_finance_expense")) return jsonResponse({ id: "a7000000-0000-4000-8000-000000000007", status: "pending_approval" });
+    if (String(input).includes("review_school_finance_expense")) return jsonResponse({ id: "a7000000-0000-4000-8000-000000000007", status: "approved" });
+    if (String(input).includes("pay_school_finance_expense")) return jsonResponse({ id: "a7000000-0000-4000-8000-000000000007", status: "paid" });
+    return jsonResponse([]);
+  };
+  const schoolId = "a2000000-0000-4000-8000-000000000002";
+  const supplierId = "a3000000-0000-4000-8000-000000000003";
+  const expenseId = "a7000000-0000-4000-8000-000000000007";
+  const expenseAccountId = "a4000000-0000-4000-8000-000000000004";
+  const paymentAccountId = "a5000000-0000-4000-8000-000000000005";
+  const token = "verified.staff.access.token.value";
+  const reader = createSupabaseFinanceExpenseWorkspaceReader({ ...config, fetcher });
+  const supplierCreator = createSupabaseFinanceSupplierCreator({ ...config, fetcher });
+  const expenseCreator = createSupabaseFinanceExpenseCreator({ ...config, fetcher });
+  const reviewer = createSupabaseFinanceExpenseReviewer({ ...config, fetcher });
+  const payer = createSupabaseFinanceExpensePayer({ ...config, fetcher });
+
+  const workspace = await reader({ schoolId, accessToken: token });
+  assert.equal(workspace?.suppliers.length, 1);
+  assert.equal(workspace?.expenseAccounts.length, 1);
+  assert.equal(workspace?.paymentAccounts.length, 1);
+  assert.equal(await supplierCreator({
+    schoolId, supplierName: "Stationery", contactName: "", email: "", phone: "", taxReference: "", notes: "", accessToken: token,
+  }) !== null, true);
+  assert.ok(await expenseCreator({
+    schoolId, supplierId, description: "Monthly electricity", expenseDate: "2026-12-26", dueDate: null,
+    amount: 1000, currencyCode: "MWK", expenseAccountId, reference: "", notes: "", accessToken: token,
+  }));
+  assert.ok(await reviewer({ schoolId, expenseId, decision: "approve", reason: "", accessToken: token }));
+  assert.ok(await payer({
+    schoolId, expenseId, paymentAccountId, paymentMethod: "cash", paidAt: "2026-12-26",
+    paymentReference: "", accessToken: token,
+  }));
+  assert.ok(calls.every(call => call.authorization === `Bearer ${token}`));
+  const supplierQuery = new URL(calls[0].url);
+  assert.equal(supplierQuery.searchParams.get("school_id"), `eq.${schoolId}`);
+  assert.equal(calls.find(call => call.url.includes("create_school_finance_expense"))?.body && (calls.find(call => call.url.includes("create_school_finance_expense"))?.body as Record<string, unknown>).p_school_id, schoolId);
+});
+
+
+test("income adapters filter school records and post using the authenticated finance token", async () => {
+  const calls: Array<{ url: string; authorization: string | null; body: unknown }> = [];
+  const fetcher = async (input: string | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), authorization: new Headers(init?.headers).get("Authorization"), body: init?.body ? JSON.parse(String(init.body)) : null });
+    if (String(input).includes("school_finance_income_records?")) return jsonResponse([]);
+    if (String(input).includes("school_chart_of_accounts?")) return jsonResponse([
+      { id: "a4000000-0000-4000-8000-000000000004", account_type: "income", system_key: "grants_donations" },
+      { id: "a5000000-0000-4000-8000-000000000005", account_type: "asset", system_key: "bank_accounts" },
+      { id: "a6000000-0000-4000-8000-000000000006", account_type: "asset", system_key: "student_fee_receivables" },
+    ]);
+    return jsonResponse({ id: "a7000000-0000-4000-8000-000000000007", status: "posted" });
+  };
+  const schoolId = "a2000000-0000-4000-8000-000000000002";
+  const token = "verified.staff.access.token.value";
+  const reader = createSupabaseFinanceIncomeWorkspaceReader({ ...config, fetcher });
+  const recorder = createSupabaseFinanceIncomeRecorder({ ...config, fetcher });
+  const workspace = await reader({ schoolId, accessToken: token });
+  assert.equal(workspace?.incomeAccounts.length, 1);
+  assert.equal(workspace?.depositAccounts.length, 1);
+  assert.ok(await recorder({
+    schoolId, incomeSource: "grant", description: "Education grant", incomeDate: "2026-12-26",
+    amount: 25000, currencyCode: "MWK", incomeAccountId: "a4000000-0000-4000-8000-000000000004",
+    depositAccountId: "a5000000-0000-4000-8000-000000000005", paymentMethod: "bank_transfer",
+    reference: "GRANT-1", notes: "", accessToken: token,
+  }));
+  assert.ok(calls.every(call => call.authorization === `Bearer ${token}`));
+  const query = new URL(calls[0].url);
+  assert.equal(query.searchParams.get("school_id"), `eq.${schoolId}`);
+  const rpc = calls.find(call => call.url.includes("record_school_finance_income"));
+  assert.equal((rpc?.body as Record<string, unknown>).p_school_id, schoolId);
+  assert.equal((rpc?.body as Record<string, unknown>).p_income_source, "grant");
+});
+
+
+test("reconciliation adapters load school-scoped statement and ledger data and call scoped RPCs", async () => {
+  const calls: Array<{ url: string; authorization: string | null; body: unknown }> = [];
+  const schoolId = "a2000000-0000-4000-8000-000000000002";
+  const accountId = "a3000000-0000-4000-8000-000000000003";
+  const periodId = "a4000000-0000-4000-8000-000000000004";
+  const reconciliationId = "a5000000-0000-4000-8000-000000000005";
+  const lineId = "a6000000-0000-4000-8000-000000000006";
+  const journalEntryId = "a7000000-0000-4000-8000-000000000007";
+  const journalLineId = "a8000000-0000-4000-8000-000000000008";
+  const token = "verified.staff.access.token.value";
+  const fetcher = async (input: string | URL, init?: RequestInit) => {
+    const url = String(input);
+    calls.push({ url, authorization: new Headers(init?.headers).get("Authorization"), body: init?.body ? JSON.parse(String(init.body)) : null });
+    if (url.includes("school_chart_of_accounts?")) return jsonResponse([{ id: accountId, account_code: "1010", account_name: "Bank", system_key: "bank_accounts" }]);
+    if (url.includes("school_financial_periods?")) return jsonResponse([{ id: periodId, name: "2030", period_start: "2030-01-01", period_end: "2030-12-31", status: "open" }]);
+    if (url.includes("school_finance_reconciliations?")) return jsonResponse([{ id: reconciliationId, account_id: accountId, financial_period_id: periodId, statement_start: "2030-01-01", statement_end: "2030-12-31", opening_balance: 1000, closing_balance: 1500, currency_code: "MWK", status: "in_progress" }]);
+    if (url.includes("school_finance_reconciliation_lines?")) return jsonResponse([{ id: lineId, matched_journal_line_id: journalLineId }]);
+    if (url.includes("school_finance_reconciliation_events?")) return jsonResponse([]);
+    if (url.includes("school_finance_journal_entries?")) return jsonResponse([{ id: journalEntryId, entry_number: "JRN-1", entry_date: "2030-01-10", description: "Deposit", source_type: "manual" }]);
+    if (url.includes("school_finance_journal_lines?")) return jsonResponse([{ id: journalLineId, journal_entry_id: journalEntryId, debit: 500, credit: 0 }]);
+    return jsonResponse({ id: reconciliationId, matched: true });
+  };
+  const reader = createSupabaseFinanceReconciliationWorkspaceReader({ ...config, fetcher });
+  const workspace = await reader({ schoolId, reconciliationId, accessToken: token });
+  assert.equal(workspace?.accounts.length, 1);
+  assert.equal(workspace?.lines.length, 1);
+  assert.deepEqual(workspace?.matchedLedgerLineIds, [journalLineId]);
+  assert.equal(workspace?.ledgerEntries.length, 1);
+  assert.equal(workspace?.ledgerLines.length, 1);
+  assert.ok(calls.every(call => call.authorization === `Bearer ${token}`));
+  assert.ok(calls.some(call => call.url.includes(`school_id=eq.${schoolId}`)));
+
+  const actions = createSupabaseFinanceReconciliationActions({ ...config, fetcher });
+  await actions.create({
+    schoolId, accountId, periodId, statementStart: "2030-01-01", statementEnd: "2030-12-31",
+    openingBalance: 1000, closingBalance: 1500, currencyCode: "MWK", sourceType: "manual", sourceName: "Bank",
+    accessToken: token,
+  });
+  await actions.addLine({
+    schoolId, reconciliationId, transactionDate: "2030-01-10", description: "Deposit",
+    signedAmount: 500, externalReference: "BANK-1", accessToken: token,
+  });
+  await actions.importLines({
+    schoolId, reconciliationId, lines: [
+      { transactionDate: "2030-01-11", description: "Second deposit", signedAmount: 250, externalReference: "BANK-2" },
+    ], sourceName: "bank.csv", accessToken: token,
+  });
+  await actions.match({ schoolId, reconciliationId, lineId, journalLineId, accessToken: token });
+  await actions.ignore({ schoolId, reconciliationId, lineId, reason: "Duplicate statement row", accessToken: token });
+  const createRpc = calls.find(call => call.url.includes("create_school_finance_reconciliation"));
+  const matchRpc = calls.find(call => call.url.includes("match_school_finance_reconciliation_line"));
+  const importRpc = calls.find(call => call.url.includes("import_school_finance_reconciliation_lines"));
+  assert.equal((createRpc?.body as Record<string, unknown>).p_school_id, schoolId);
+  assert.equal((matchRpc?.body as Record<string, unknown>).p_journal_line_id, journalLineId);
+  assert.equal((importRpc?.body as Record<string, unknown>).p_reconciliation_id, reconciliationId);
+  assert.equal((importRpc?.body as Record<string, unknown>).p_source_name, "bank.csv");
+  assert.equal(((importRpc?.body as Record<string, unknown>).p_lines as unknown[]).length, 1);
 });

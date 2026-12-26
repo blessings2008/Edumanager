@@ -73,6 +73,242 @@ describe("RPC authorization test database safety", () => {
       /Refusing to run destructive RPC authorization setup/
     );
   });
+
+  describe("student fee accrual posting (real PostgreSQL)", () => {
+    const call = `public.post_student_fee_charge('${S1}','99999999-0000-4000-8000-000000000001','99999999-0000-4000-8000-000000000002','2026-12-26'::date)`;
+    it("requires an authenticated finance writer and an existing charge", () => {
+      rejected({ unauthenticated: true }, call, /Finance write permission required/i);
+      rejected({ anonRole: true }, call, /permission denied for function/i);
+      for (const person of ["teacher1", "student", "revokedAdmin", "outsiderS2Admin"] as Person[]) {
+        rejected({ person }, call, /Finance write permission required/i);
+      }
+      rejected({ person: "admin" }, call, /valid student fee charge is required/i);
+    });
+  });
+
+  describe("fee receipt allocation and posting authorization (real PostgreSQL)", () => {
+    const payment = "99999999-0000-4000-8000-000000000001";
+    const period = "99999999-0000-4000-8000-000000000002";
+    const account = "99999999-0000-4000-8000-000000000003";
+    const allocate = `public.allocate_fee_payment_to_charges('${S1}','${payment}','[]'::jsonb)`;
+    const post = `public.post_allocated_fee_receipt('${S1}','${payment}','${period}','${account}','2026-12-26'::date)`;
+    for (const [name, call] of [["allocate", allocate], ["post", post]] as const) {
+      it(`refuses to ${name} without an authenticated finance writer`, () => {
+        rejected({ unauthenticated: true }, call, /Finance write permission required/i);
+        rejected({ anonRole: true }, call, /permission denied for function/i);
+        for (const person of ["teacher1", "student", "revokedAdmin", "outsiderS2Admin"] as Person[]) {
+          rejected({ person }, call, /Finance write permission required/i);
+        }
+      });
+    }
+    it("does not accept an empty allocation set from a finance writer", () => {
+      rejected({ person: "admin" }, allocate, /Provide between 1 and 50 charge allocations/i);
+    });
+    it("does not post a nonexistent receipt", () => {
+      rejected({ person: "admin" }, post, /confirmed student-account payment is required/i);
+    });
+  });
+
+  describe("school expense ledger workflow (real PostgreSQL)", () => {
+    it("records an expense, enforces separate approval, and posts both accrual and payment journals", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Expense Test Period','2026-01-01'::date,'2026-12-31'::date)->>'id'
+      `));
+      const supplierId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.create_school_finance_supplier('${S1}','Fixture Supplier',NULL,NULL,'+265 999 000 000',NULL,NULL)->>'id')
+      `));
+      const costCentreId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.create_school_finance_cost_centre('${S1}','ADMIN','Administration','Integration test')->>'id')
+      `));
+      const expenseId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_finance_expense(
+          '${S1}','${supplierId}'::uuid,'December electricity bill','2026-12-26'::date,NULL,
+          12500.50,'MWK',
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
+          'ESCOM-TEST','Integration test expense','${costCentreId}'::uuid
+        )->>'id'
+      `));
+      assert.match(periodId, /^[0-9a-f-]{36}$/i);
+      assert.match(supplierId, /^[0-9a-f-]{36}$/i);
+      assert.match(expenseId, /^[0-9a-f-]{36}$/i);
+
+      // The requester cannot approve their own expense, even with finance:write.
+      rejected({ person: "admin" },
+        `public.review_school_finance_expense('${S1}','${expenseId}'::uuid,'approve',NULL)`,
+        /cannot approve their own expense/i);
+
+      const approval = runPsql(asCaller({ person: "owner" }, `
+        SELECT public.review_school_finance_expense('${S1}','${expenseId}'::uuid,'approve',NULL)->>'status'
+      `));
+      assert.equal(approval, "approved");
+
+      const payment = runPsql(asCaller({ person: "owner" }, `
+        SELECT public.pay_school_finance_expense(
+          '${S1}','${expenseId}'::uuid,
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='cash_on_hand'),
+          'cash','2026-12-26'::date,'CASH-TEST'
+        )->>'status'
+      `));
+      assert.equal(payment, "paid");
+
+      const status = runPsql(`SELECT status FROM public.school_finance_expenses WHERE school_id='${S1}' AND id='${expenseId}'`);
+      assert.equal(status, "paid");
+      const journals = runPsql(`SELECT count(*) FROM public.school_finance_journal_entries WHERE school_id='${S1}' AND (
+        id=(SELECT journal_entry_id FROM public.school_finance_expenses WHERE id='${expenseId}')
+        OR id=(SELECT payment_journal_entry_id FROM public.school_finance_expenses WHERE id='${expenseId}')
+      )`);
+      assert.equal(journals, "2");
+      const totals = runPsql(`SELECT (sum(total_debit)=sum(total_credit))::text FROM public.school_finance_journal_entries
+        WHERE school_id='${S1}' AND id IN (
+          (SELECT journal_entry_id FROM public.school_finance_expenses WHERE id='${expenseId}'),
+          (SELECT payment_journal_entry_id FROM public.school_finance_expenses WHERE id='${expenseId}')
+        )`);
+      assert.equal(totals, "true");
+      const taggedExpense = runPsql(`SELECT (count(*)=1)::text
+        FROM public.school_finance_expenses e
+        JOIN public.school_finance_journal_lines jl
+          ON jl.school_id=e.school_id AND jl.journal_entry_id=e.journal_entry_id
+        WHERE e.school_id='${S1}' AND e.id='${expenseId}'
+          AND jl.account_id=e.expense_account_id AND jl.cost_centre_id=e.cost_centre_id`);
+      assert.equal(taggedExpense, "true");
+    });
+
+    it("allows separate cost-centre budget allocations for the same expense account", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Budget Test Period','2028-01-01'::date,'2028-12-31'::date)->>'id'
+      `));
+      const adminCentre = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_finance_cost_centre('${S1}','BUD-ADMIN','Budget Administration','')->>'id'
+      `));
+      const teachingCentre = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_finance_cost_centre('${S1}','BUD-TEACH','Budget Teaching','')->>'id'
+      `));
+      const result = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_finance_budget('${S1}','${periodId}'::uuid,'2028 Operating Budget',
+          jsonb_build_array(
+            jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),'costCentreId','${adminCentre}','department','Budget Administration','amount',100000),
+            jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),'costCentreId','${teachingCentre}','department','Budget Teaching','amount',150000)
+          ))::text
+      `))) as { budgetId: string; lineCount: number; totalBudget: number };
+      assert.equal(result.lineCount, 2);
+      assert.equal(Number(result.totalBudget), 250000);
+      const lines = runPsql(`SELECT count(*) FROM public.school_finance_budget_lines WHERE school_id='${S1}' AND budget_id='${result.budgetId}'`);
+      assert.equal(lines, "2");
+    });
+
+    it("preserves cost-centre attribution when reversing a manual journal", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Reversal Test Period','2029-01-01'::date,'2029-12-31'::date)->>'id'
+      `));
+      const centreId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_finance_cost_centre('${S1}','REV-ADMIN','Reversal Administration','')->>'id'
+      `));
+      const journalId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.post_school_finance_journal(
+          '${S1}','${periodId}'::uuid,'2029-02-01'::date,'Test cost-centre journal','manual',NULL,
+          'cost-centre-reversal-test',
+          jsonb_build_array(
+            jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
+              'costCentreId','${centreId}','description','Utilities','debit',2000,'credit',0),
+            jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='cash_on_hand'),
+              'description','Cash payment','debit',0,'credit',2000)
+          ))->>'id')
+      `));
+      const reversalId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.reverse_manual_finance_journal(
+          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-02-02'::date,'Integration reversal'
+        )->>'id')
+      `));
+      const preserved = runPsql(`SELECT (count(*)=1)::text
+        FROM public.school_finance_journal_lines
+        WHERE school_id='${S1}' AND journal_entry_id='${reversalId}'
+          AND account_id=(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities')
+          AND cost_centre_id='${centreId}'::uuid AND credit=2000 AND debit=0`);
+      assert.equal(preserved, "true");
+      const originalStatus = runPsql(`SELECT status FROM public.school_finance_journal_entries WHERE school_id='${S1}' AND id='${journalId}'`);
+      assert.equal(originalStatus, "posted");
+      const linked = runPsql(`SELECT (reversal_of_id='${journalId}'::uuid)::text FROM public.school_finance_journal_entries WHERE school_id='${S1}' AND id='${reversalId}'`);
+      assert.equal(linked, "true");
+    });
+
+    it("records non-fee income and posts a balanced cash/bank-to-income journal", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Income Test Period','2027-01-01'::date,'2027-12-31'::date)->>'id'
+      `));
+      const incomeId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.record_school_finance_income(
+          '${S1}','grant','Community education grant','2027-02-01'::date,50000,'MWK',
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='grants_donations'),
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'),
+          'bank_transfer','GRANT-TEST','Income integration test'
+        )->>'id')
+      `));
+      assert.match(incomeId, /^[0-9a-f-]{36}$/i);
+      const status = runPsql(`SELECT (i.journal_entry_id IS NOT NULL AND j.status='posted')::text
+        FROM public.school_finance_income_records i
+        JOIN public.school_finance_journal_entries j ON j.school_id=i.school_id AND j.id=i.journal_entry_id
+        WHERE i.school_id='${S1}' AND i.id='${incomeId}'`);
+      assert.equal(status, "true");
+      const totals = runPsql(`SELECT (j.total_debit=j.total_credit)::text
+        FROM public.school_finance_income_records i
+        JOIN public.school_finance_journal_entries j ON j.school_id=i.school_id AND j.id=i.journal_entry_id
+        WHERE i.school_id='${S1}' AND i.id='${incomeId}'`);
+      assert.equal(totals, "true");
+      const cashFlow = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.get_school_financial_statements('${S1}','${periodId}'::uuid)->'cashFlowStatement'::text
+      `))) as { operating: { net: number }; investing: { net: number }; financing: { net: number }; openingCash: number; closingCash: number; netChange: number; reconciles: boolean };
+      assert.equal(cashFlow.operating.net, 50000);
+      assert.equal(cashFlow.investing.net, 0);
+      assert.equal(cashFlow.financing.net, 0);
+      assert.equal(cashFlow.closingCash - cashFlow.openingCash, 50000);
+      assert.equal(cashFlow.netChange, 50000);
+      assert.equal(cashFlow.reconciles, true);
+
+      const reversal = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.reverse_school_finance_income(
+          '${S1}','${incomeId}'::uuid,'2027-02-02'::date,'Duplicate grant receipt'
+        )::text
+      `))) as { status: string; reversalJournalEntryId: string; alreadyReversed: boolean };
+      assert.equal(reversal.status, "reversed");
+      assert.equal(reversal.alreadyReversed, false);
+      const audit = runPsql(`SELECT (i.reversed_at IS NOT NULL AND i.reversed_by IS NOT NULL
+        AND i.reversal_reason='Duplicate grant receipt'
+        AND original.status='posted' AND reversal.status='posted'
+        AND reversal.reversal_of_id=original.id)::text
+        FROM public.school_finance_income_records i
+        JOIN public.school_finance_journal_entries original
+          ON original.school_id=i.school_id AND original.id=i.journal_entry_id
+        JOIN public.school_finance_journal_entries reversal
+          ON reversal.school_id=i.school_id AND reversal.id=i.reversal_journal_entry_id
+        WHERE i.school_id='${S1}' AND i.id='${incomeId}'`);
+      assert.equal(audit, "true");
+      const repeated = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.reverse_school_finance_income(
+          '${S1}','${incomeId}'::uuid,'2027-02-03'::date,'Retry duplicate reversal'
+        )::text
+      `))) as { reversalJournalEntryId: string; alreadyReversed: boolean };
+      assert.equal(repeated.alreadyReversed, true);
+      assert.equal(repeated.reversalJournalEntryId, reversal.reversalJournalEntryId);
+      const netCash = runPsql(`SELECT round(sum(l.debit-l.credit),2)::text
+        FROM public.school_finance_income_records i
+        JOIN public.school_chart_of_accounts a ON a.school_id=i.school_id AND a.system_key='bank_accounts'
+        JOIN public.school_finance_journal_lines l ON l.school_id=a.school_id AND l.account_id=a.id
+        JOIN public.school_finance_journal_entries j ON j.school_id=l.school_id AND j.id=l.journal_entry_id
+        WHERE i.school_id='${S1}' AND i.id='${incomeId}'
+          AND j.id IN (i.journal_entry_id,i.reversal_journal_entry_id) AND j.status='posted'`);
+      assert.equal(netCash, "0.00");
+    });
+
+    it("does not allow a school administrator to create an expense in another school's ledger", () => {
+      rejected({ person: "admin" },
+        `public.create_school_finance_expense(
+          '${S2}',NULL,'Cross-school expense','2026-12-26'::date,NULL,100,'MWK',
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S2}' AND system_key='utilities'),NULL,NULL
+        )`,
+        /permission/i);
+    });
+  });
+
 });
 
 const migrationsDir = fileURLToPath(new URL("../../../supabase/migrations/", import.meta.url));
@@ -293,6 +529,131 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
     const definer = runPsql(`SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
       WHERE n.nspname='public' AND p.prosecdef AND p.proname IN ('get_school_staff_leave_requests','get_my_staff_leave_requests','get_school_payroll_runs','get_school_assessments','get_school_notices')`);
     assert.equal(definer, "5");
+  });
+
+
+  describe("bank and mobile-money reconciliation workflow (real PostgreSQL)", () => {
+    it("matches statement movements to posted ledger lines and completes with an auditable zero variance", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Reconciliation Integration Period','2039-01-01'::date,'2040-12-31'::date)->>'id'
+      `));
+      const bankAccountId = runPsql(`SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'`);
+      const incomeAccountId = runPsql(`SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='other_income'`);
+      const openingBalance = Number(runPsql(`
+        SELECT coalesce(sum(jl.debit-jl.credit),0)::numeric(16,2)
+        FROM public.school_finance_journal_lines jl
+        JOIN public.school_finance_journal_entries j
+          ON j.id=jl.journal_entry_id AND j.school_id=jl.school_id
+        WHERE jl.school_id='${S1}' AND jl.account_id='${bankAccountId}'::uuid
+          AND j.status='posted' AND j.entry_date<DATE '2040-01-01'
+      `));
+      const journalId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.post_school_finance_journal(
+          '${S1}','${periodId}'::uuid,'2040-01-10'::date,'Bank reconciliation test deposit','manual',NULL,
+          'bank-reconciliation-test-deposit',
+          jsonb_build_array(
+            jsonb_build_object('accountId','${bankAccountId}','description','Bank deposit','debit',500,'credit',0),
+            jsonb_build_object('accountId','${incomeAccountId}','description','Other income','debit',0,'credit',500)
+          ))->>'id')
+      `));
+      const sessionId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.create_school_finance_reconciliation(
+          '${S1}','${bankAccountId}'::uuid,'${periodId}'::uuid,
+          '2040-01-01'::date,'2040-12-31'::date,
+          ${openingBalance},${openingBalance + 500},'MWK','manual','Integration bank statement'
+        )->>'id')
+      `));
+      const lineId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.import_school_finance_reconciliation_lines(
+          '${S1}','${sessionId}'::uuid,
+          jsonb_build_array(jsonb_build_object(
+            'transactionDate','2040-01-10','description','Bank deposit',
+            'signedAmount',500,'externalReference',null
+          ))
+        )->'lines'->0->>'id')
+      `));
+      const failedBatch = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.import_school_finance_reconciliation_lines(
+          '${S1}','${sessionId}'::uuid,
+          jsonb_build_array(
+            jsonb_build_object('transactionDate','2040-01-11','description','Should roll back','signedAmount',50,'externalReference','BANK-REC-ROLLBACK'),
+            jsonb_build_object('transactionDate','2040-01-12','description','Duplicate reference','signedAmount',25,'externalReference','bank-rec-rollback')
+          )
+        )
+      `), true);
+      assert.match(failedBatch, /duplicate key|unique constraint/i);
+      const lineCountAfterFailedBatch = runPsql(`
+        SELECT count(*)::text FROM public.school_finance_reconciliation_lines
+        WHERE school_id='${S1}' AND reconciliation_id='${sessionId}'::uuid
+      `);
+      assert.equal(lineCountAfterFailedBatch, "1");
+      const batchCountAfterFailure = runPsql(`
+        SELECT count(*)::text FROM public.school_finance_reconciliation_import_batches
+        WHERE school_id='${S1}' AND reconciliation_id='${sessionId}'::uuid
+      `);
+      assert.equal(batchCountAfterFailure, "1");
+      const deniedImport = runPsql(asCaller({ person: "teacher1" }, `
+        SELECT public.import_school_finance_reconciliation_lines(
+          '${S1}','${sessionId}'::uuid,
+          jsonb_build_array(jsonb_build_object(
+            'transactionDate','2040-01-13','description','Unauthorized import',
+            'signedAmount',10,'externalReference','BANK-REC-UNAUTHORIZED'
+          ))
+        )
+      `), true);
+      assert.match(deniedImport, /You do not have permission to import statement lines/);
+      const repeatedImport = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.import_school_finance_reconciliation_lines(
+          '${S1}','${sessionId}'::uuid,
+          jsonb_build_array(jsonb_build_object(
+            'transactionDate','2040-01-10','description','Bank deposit',
+            'signedAmount',500,'externalReference',null
+          ))
+        )::text
+      `)));
+      assert.equal(repeatedImport.alreadyImported, true);
+      assert.equal(repeatedImport.importedCount, 0);
+      const importBatchCount = runPsql(`
+        SELECT count(*)::text FROM public.school_finance_reconciliation_import_batches
+        WHERE school_id='${S1}' AND reconciliation_id='${sessionId}'::uuid
+      `);
+      assert.equal(importBatchCount, "1");
+      const journalLineId = runPsql(`
+        SELECT id FROM public.school_finance_journal_lines
+        WHERE school_id='${S1}' AND journal_entry_id='${journalId}'::uuid
+          AND account_id='${bankAccountId}'::uuid AND debit=500 AND credit=0
+      `);
+      const matched = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.match_school_finance_reconciliation_line(
+          '${S1}','${sessionId}'::uuid,'${lineId}'::uuid,'${journalLineId}'::uuid
+        )->>'matched')
+      `));
+      assert.equal(matched, "true");
+
+      const completed = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.complete_school_finance_reconciliation('${S1}','${sessionId}'::uuid)::text
+      `)));
+      assert.equal(completed.status, "completed");
+      assert.equal(Number(completed.ledgerMinusStatement), 0);
+      const audit = runPsql(`
+        SELECT (count(*)=1)::text FROM public.school_finance_reconciliation_events
+        WHERE school_id='${S1}' AND reconciliation_id='${sessionId}'::uuid
+          AND event_type='completed'
+          AND (details->>'ledgerMinusStatement')::numeric=0
+      `);
+      assert.equal(audit, "true");
+      const eventHistory = runPsql(`
+        SELECT string_agg(event_type, ',' ORDER BY event_type)
+        FROM public.school_finance_reconciliation_events
+        WHERE school_id='${S1}' AND reconciliation_id='${sessionId}'::uuid
+      `);
+      assert.equal(eventHistory, "completed,created,imported,line_added,matched");
+      const originalJournalStillPosted = runPsql(`
+        SELECT (status='posted')::text FROM public.school_finance_journal_entries
+        WHERE school_id='${S1}' AND id='${journalId}'::uuid
+      `);
+      assert.equal(originalJournalStillPosted, "true");
+    });
   });
 
   // Callers that must be refused for EVERY function because they have no valid active membership in S1.

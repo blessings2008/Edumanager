@@ -1244,45 +1244,7 @@ test("GET finance invoices denies users without finance:read before persistence"
   }
 });
 
-test("POST finance invoices validates and creates a school-scoped draft", async () => {
-  const calls: unknown[] = [];
-  const app = buildApp(config, false, financeDependencies(["finance:write"], {
-    createFinanceInvoiceDraft: async (input: unknown) => {
-      calls.push(input);
-      return { invoice_id: financeInvoiceId, invoice_number: "INV-2026-00000001", status: "draft" };
-    },
-  }));
-  try {
-    const response = await app.inject({
-      method: "POST",
-      url: `/api/v1/schools/${financeSchoolId}/finance/invoices`,
-      payload: {
-        studentId: financeStudentId,
-        academicYearId: financeYearId,
-        dueDate: "2026-12-31",
-        notes: "Term 1 fees",
-        lines: [{ description: "Tuition", quantity: 1, unitAmount: 125000 }],
-      },
-    });
-    assert.equal(response.statusCode, 201);
-    assert.deepEqual(response.json().data, {
-      invoice_id: financeInvoiceId, invoice_number: "INV-2026-00000001", status: "draft",
-    });
-    assert.deepEqual(calls, [{
-      schoolId: financeSchoolId,
-      studentId: financeStudentId,
-      academicYearId: financeYearId,
-      dueDate: "2026-12-31",
-      notes: "Term 1 fees",
-      lines: [{ description: "Tuition", quantity: 1, unitAmount: 125000 }],
-      accessToken: "valid.finance.access.token",
-    }]);
-  } finally {
-    await app.close();
-  }
-});
-
-test("POST finance invoices rejects malformed lines and denies missing finance:write", async () => {
+test("POST finance invoice creation is retired in favour of class fee packages", async () => {
   let calls = 0;
   const app = buildApp(config, false, financeDependencies(["finance:write"], {
     createFinanceInvoiceDraft: async () => { calls += 1; return {}; },
@@ -1291,33 +1253,47 @@ test("POST finance invoices rejects malformed lines and denies missing finance:w
     const response = await app.inject({
       method: "POST",
       url: `/api/v1/schools/${financeSchoolId}/finance/invoices`,
-      payload: {
-        studentId: financeStudentId, academicYearId: financeYearId,
-        lines: [{ description: "Tuition", quantity: 1, unitAmount: -1 }],
-      },
+      payload: { studentId: financeStudentId, academicYearId: financeYearId, lines: [{ description: "Tuition", quantity: 1, unitAmount: 125000 }] },
     });
-    assert.equal(response.statusCode, 400);
+    assert.equal(response.statusCode, 410);
+    assert.match(response.json().message, /class fee structures and student account balances/i);
     assert.equal(calls, 0);
   } finally {
     await app.close();
   }
 });
 
-test("POST finance invoice issue requires finance:write and returns the issued state", async () => {
-  const calls: unknown[] = [];
+test("POST finance invoice creation still enforces finance:write", async () => {
+  let calls = 0;
+  const app = buildApp(config, false, financeDependencies(["finance:read"], {
+    createFinanceInvoiceDraft: async () => { calls += 1; return {}; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/finance/invoices`,
+      payload: { studentId: financeStudentId, academicYearId: financeYearId, lines: [] },
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(calls, 0);
+  } finally {
+    await app.close();
+  }
+});
+
+test("POST finance invoice issuing is retired without mutating historical records", async () => {
+  let calls = 0;
   const app = buildApp(config, false, financeDependencies(["finance:write"], {
-    issueFinanceInvoice: async (input: unknown) => { calls.push(input); return true; },
+    issueFinanceInvoice: async () => { calls += 1; return true; },
   }));
   try {
     const response = await app.inject({
       method: "POST",
       url: `/api/v1/schools/${financeSchoolId}/finance/invoices/${financeInvoiceId}/issue`,
     });
-    assert.equal(response.statusCode, 200);
-    assert.deepEqual(response.json().data, { invoiceId: financeInvoiceId, status: "issued" });
-    assert.deepEqual(calls, [{
-      schoolId: financeSchoolId, invoiceId: financeInvoiceId, accessToken: "valid.finance.access.token",
-    }]);
+    assert.equal(response.statusCode, 410);
+    assert.match(response.json().message, /invoice issuing is retired/i);
+    assert.equal(calls, 0);
   } finally {
     await app.close();
   }
