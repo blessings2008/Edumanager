@@ -94,6 +94,7 @@ const app = buildApp(config, true, supabase ? {
   readFinanceCatalog: createSupabaseFinanceCatalogReader(supabase),
   createFinanceCategory: createSupabaseFinanceCategoryCreator(supabase),
   createFinanceStructure: createSupabaseFinanceStructureCreator(supabase),
+  createFinancePackage: createSupabaseFinancePackageCreator(supabase),
   readFinanceAdjustments: createSupabaseFinanceAdjustmentReader(supabase),
   createFinanceAdjustment: createSupabaseFinanceAdjustmentCreator(supabase),
   reviewFinanceAdjustment: createSupabaseFinanceAdjustmentReviewer(supabase),
