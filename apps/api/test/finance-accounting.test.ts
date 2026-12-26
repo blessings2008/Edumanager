@@ -140,3 +140,34 @@ test("unbalanced journal lines are rejected before the persistence layer", async
     assert.equal(called, false);
   } finally { await app.close(); }
 });
+
+test("closing a financial period requires finance:write and uses the active school", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    closeFinancePeriod: async input => { calls.push(input); return true; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/accounting/periods/${periodId}/close`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().data, { periodId, status: "closed" });
+    assert.deepEqual(calls, [{ schoolId, periodId, accessToken: "valid.finance.accounting.access.token" }]);
+  } finally { await app.close(); }
+});
+
+test("closing a period denies users without finance:write", async () => {
+  let called = false;
+  const app = buildApp(config, false, dependencies(["finance:read"], {
+    closeFinancePeriod: async () => { called = true; return true; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/accounting/periods/${periodId}/close`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(called, false);
+  } finally { await app.close(); }
+});
