@@ -13,7 +13,7 @@
 .school-reports-filters label {
   display: grid;
   gap: 7px;
-  color: var(--text-secondary, #748094);
+  color: var(--text-secondary, #2f6b55);
   font-size: 12px;
   font-weight: 600;
 }
@@ -22,10 +22,10 @@
   width: 100%;
   min-width: 0;
   box-sizing: border-box;
-  border: 1px solid var(--border-subtle, #dfe5ed);
+  border: 1px solid var(--border-subtle, #dce0da);
   border-radius: 10px;
   background: var(--surface-input, #fff);
-  color: var(--text-primary, #172033);
+  color: var(--text-primary, #18231c);
   padding: 10px 11px;
   font: inherit;
   font-size: 13px;
@@ -40,18 +40,18 @@
   display: grid;
   gap: 6px;
   padding: 13px;
-  border: 1px solid var(--border-subtle, #e7ebf1);
+  border: 1px solid var(--border-subtle, #ebeee9);
   border-radius: 12px;
 }
 .school-reports-summary small {
-  color: var(--text-secondary, #748094);
-  font-size: 10px;
+  color: var(--text-secondary, #2f6b55);
+  font-size:12px;
   font-weight: 700;
   letter-spacing: .05em;
 }
-.school-reports-summary strong { color: var(--text-primary, #172033); font-size: 19px; }
+.school-reports-summary strong { color: var(--text-primary, #18231c); font-size: 19px; }
 .school-reports-table { min-width: 600px; }
-.school-reports-table td strong { color: var(--text-primary, #172033); }
+.school-reports-table td strong { color: var(--text-primary, #18231c); }
 .school-reports-attendance-results { margin-top: 18px; }
 .school-reports-attendance-breakdown {
   display: flex;
@@ -64,15 +64,15 @@
   align-items: center;
   gap: 7px;
   padding: 7px 10px;
-  border: 1px solid var(--border-subtle, #e7ebf1);
+  border: 1px solid var(--border-subtle, #ebeee9);
   border-radius: 999px;
-  color: var(--text-secondary, #748094);
-  font-size: 11px;
+  color: var(--text-secondary, #2f6b55);
+  font-size:12px;
 }
-.school-reports-attendance-breakdown strong { color: var(--text-primary, #172033); }
+.school-reports-attendance-breakdown strong { color: var(--text-primary, #18231c); }
 .school-reports-note {
   margin: 0;
-  color: var(--text-secondary, #748094);
+  color: var(--text-secondary, #2f6b55);
   font-size: 12px;
   line-height: 1.6;
 }
