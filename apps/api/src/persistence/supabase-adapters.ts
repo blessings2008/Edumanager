@@ -655,7 +655,7 @@ export function createSupabaseFinanceAccountingReader(config: SupabaseAdapterCon
     const scoped = new URLSearchParams({ school_id: `eq.${schoolId}` });
     const [accounts, periods, journals, trialBalance] = await Promise.all([
       api.request<unknown>(`/rest/v1/school_chart_of_accounts?select=id,school_id,parent_account_id,account_code,account_name,account_type,normal_balance,system_key,allow_posting,is_active&${scoped.toString()}&order=account_code.asc`, accessToken),
-      api.request<unknown>(`/rest/v1/school_financial_periods?select=id,school_id,name,period_start,period_end,status,created_at,closed_at&${scoped.toString()}&order=period_start.desc`, accessToken),
+      api.request<unknown>(`/rest/v1/school_financial_periods?select=id,school_id,name,period_start,period_end,status,created_at,closed_by,closed_at&${scoped.toString()}&order=period_start.desc`, accessToken),
       api.request<unknown>(`/rest/v1/school_finance_journal_entries?select=id,school_id,financial_period_id,entry_number,entry_date,description,source_type,status,total_debit,total_credit,posted_at&${scoped.toString()}&order=entry_date.desc,entry_number.desc&limit=100`, accessToken),
       api.request<unknown>(`/rest/v1/school_finance_trial_balance?select=school_id,account_id,account_code,account_name,account_type,normal_balance,debit_total,credit_total,net_debit_balance,net_credit_balance&${scoped.toString()}&order=account_code.asc`, accessToken),
     ]);
