@@ -140,3 +140,20 @@ test("CSV import fingerprints canonicalize statement row order before idempotenc
   assert.match(reconciliationMigration, /jsonb_agg\(value order by[\s\S]*transactionDate[\s\S]*description[\s\S]*signedAmount[\s\S]*externalReference/);
   assert.match(reconciliationMigration, /batch_fingerprint := md5\(canonical_lines::text\)/);
 });
+
+
+test("reconciliation sessions and statement lines are guarded by the financial-period state", async () => {
+  const safeguards = await readFile(new URL("../../../supabase/migrations/20261227150000_reconciliation_period_safeguards.sql", import.meta.url), "utf8");
+  assert.match(safeguards, /new\.status = 'in_progress'[\s\S]*period_status is distinct from 'open'/);
+  assert.match(safeguards, /school_finance_reconciliation_period_guard/);
+  assert.match(safeguards, /school_finance_reconciliation_line_period_guard/);
+  assert.match(safeguards, /reconciliation_row\.status <> 'in_progress'/);
+  assert.match(safeguards, /period_status is distinct from 'open'/);
+});
+
+test("financial periods cannot close while bank or mobile-money reconciliations remain open", async () => {
+  const safeguards = await readFile(new URL("../../../supabase/migrations/20261227150000_reconciliation_period_safeguards.sql", import.meta.url), "utf8");
+  assert.match(safeguards, /r\.financial_period_id=p_financial_period_id/);
+  assert.match(safeguards, /r\.status='in_progress'/);
+  assert.match(safeguards, /Complete or cancel all open bank and mobile-money reconciliations before closing this financial period/);
+});
