@@ -20,6 +20,11 @@ import {
   createSupabaseFinanceInvoiceDraftCreator,
   createSupabaseFinanceInvoiceIssuer,
   createSupabaseFinancePaymentRecorder,
+  createSupabaseFinanceExpenseWorkspaceReader,
+  createSupabaseFinanceSupplierCreator,
+  createSupabaseFinanceExpenseCreator,
+  createSupabaseFinanceExpenseReviewer,
+  createSupabaseFinanceExpensePayer,
   createSupabaseFinanceCatalogReader,
   createSupabaseFinanceCategoryCreator,
   createSupabaseFinanceStructureCreator,
@@ -783,4 +788,60 @@ test("TumaSend dispatcher leaves uncertain provider timeouts queued rather than 
     accessToken: "a".repeat(40),
   }), /Check the TumaSend dashboard before retrying/);
   assert.equal(recordCalls, 0);
+});
+
+
+test("expense adapters keep supplier and expense records scoped to the authenticated school", async () => {
+  const calls: Array<{ url: string; method: string; authorization: string | null; body: unknown }> = [];
+  const fetcher = async (input: string | URL, init?: RequestInit) => {
+    calls.push({
+      url: String(input), method: init?.method ?? "GET",
+      authorization: new Headers(init?.headers).get("Authorization"),
+      body: init?.body ? JSON.parse(String(init.body)) : null,
+    });
+    if (String(input).includes("school_finance_suppliers?")) return jsonResponse([{ id: "a3000000-0000-4000-8000-000000000003", supplier_name: "Stationery" }]);
+    if (String(input).includes("school_finance_expenses?")) return jsonResponse([]);
+    if (String(input).includes("school_chart_of_accounts?")) return jsonResponse([
+      { id: "a4000000-0000-4000-8000-000000000004", account_type: "expense", system_key: "utilities" },
+      { id: "a5000000-0000-4000-8000-000000000005", account_type: "asset", system_key: "cash_on_hand" },
+      { id: "a6000000-0000-4000-8000-000000000006", account_type: "asset", system_key: "student_fee_receivables" },
+    ]);
+    if (String(input).includes("create_school_finance_supplier")) return jsonResponse({ id: "a3000000-0000-4000-8000-000000000003", supplierName: "Stationery" });
+    if (String(input).includes("create_school_finance_expense")) return jsonResponse({ id: "a7000000-0000-4000-8000-000000000007", status: "pending_approval" });
+    if (String(input).includes("review_school_finance_expense")) return jsonResponse({ id: "a7000000-0000-4000-8000-000000000007", status: "approved" });
+    if (String(input).includes("pay_school_finance_expense")) return jsonResponse({ id: "a7000000-0000-4000-8000-000000000007", status: "paid" });
+    return jsonResponse([]);
+  };
+  const schoolId = "a2000000-0000-4000-8000-000000000002";
+  const supplierId = "a3000000-0000-4000-8000-000000000003";
+  const expenseId = "a7000000-0000-4000-8000-000000000007";
+  const expenseAccountId = "a4000000-0000-4000-8000-000000000004";
+  const paymentAccountId = "a5000000-0000-4000-8000-000000000005";
+  const token = "verified.staff.access.token.value";
+  const reader = createSupabaseFinanceExpenseWorkspaceReader({ ...config, fetcher });
+  const supplierCreator = createSupabaseFinanceSupplierCreator({ ...config, fetcher });
+  const expenseCreator = createSupabaseFinanceExpenseCreator({ ...config, fetcher });
+  const reviewer = createSupabaseFinanceExpenseReviewer({ ...config, fetcher });
+  const payer = createSupabaseFinanceExpensePayer({ ...config, fetcher });
+
+  const workspace = await reader({ schoolId, accessToken: token });
+  assert.equal(workspace?.suppliers.length, 1);
+  assert.equal(workspace?.expenseAccounts.length, 1);
+  assert.equal(workspace?.paymentAccounts.length, 1);
+  assert.equal(await supplierCreator({
+    schoolId, supplierName: "Stationery", contactName: "", email: "", phone: "", taxReference: "", notes: "", accessToken: token,
+  }) !== null, true);
+  assert.ok(await expenseCreator({
+    schoolId, supplierId, description: "Monthly electricity", expenseDate: "2026-12-26", dueDate: null,
+    amount: 1000, currencyCode: "MWK", expenseAccountId, reference: "", notes: "", accessToken: token,
+  }));
+  assert.ok(await reviewer({ schoolId, expenseId, decision: "approve", reason: "", accessToken: token }));
+  assert.ok(await payer({
+    schoolId, expenseId, paymentAccountId, paymentMethod: "cash", paidAt: "2026-12-26",
+    paymentReference: "", accessToken: token,
+  }));
+  assert.ok(calls.every(call => call.authorization === `Bearer ${token}`));
+  const supplierQuery = new URL(calls[0].url);
+  assert.equal(supplierQuery.searchParams.get("school_id"), `eq.${schoolId}`);
+  assert.equal(calls.find(call => call.url.includes("create_school_finance_expense"))?.body && (calls.find(call => call.url.includes("create_school_finance_expense"))?.body as Record<string, unknown>).p_school_id, schoolId);
 });
