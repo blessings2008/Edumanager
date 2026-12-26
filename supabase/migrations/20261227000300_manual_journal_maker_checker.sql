@@ -223,6 +223,7 @@ create or replace function public.review_school_manual_journal(
 set search_path=pg_catalog,public,private,auth,pg_temp
 as $function$
 declare actor uuid; req private.school_manual_journal_requests%rowtype; posted jsonb;
+  member_role text; member_id uuid; approval_limit numeric(16,2); approval_currency text; school_currency text;
 begin
   select id into actor from public.users where auth_user_id=auth.uid() and status='active';
   if actor is null or not private.has_school_permission(p_school_id,'finance:approve') then
@@ -239,8 +240,20 @@ begin
       rejection_reason=btrim(p_reason) where id=req.id and school_id=p_school_id;
     return jsonb_build_object('id',req.id,'status','rejected');
   end if;
+  select m.id,m.role into member_id,member_role from public.school_memberships m
+    where m.school_id=p_school_id and m.user_id=actor and m.status='active';
+  if member_role is distinct from 'school_owner' then
+    select l.max_approval_amount,l.currency_code into approval_limit,approval_currency
+      from private.school_finance_approval_limits l where l.school_id=p_school_id and l.membership_id=member_id;
+    if not found then raise exception 'The school owner must assign an approval limit before this member can approve journals'; end if;
+    select s.currency_code::text into school_currency from public.schools s where s.id=p_school_id;
+    if approval_currency is distinct from school_currency then raise exception 'Approval limit currency does not match school currency'; end if;
+  end if;
   posted:=private.post_approved_manual_journal(p_school_id,req.period_id,req.entry_date,req.description,
     'manual',req.id,'manual-request:'||req.id::text,req.lines);
+  if member_role is distinct from 'school_owner' and (posted->>'totalDebit')::numeric > approval_limit then
+    raise exception 'This journal exceeds your approval limit';
+  end if;
   update private.school_manual_journal_requests set status='approved',reviewed_by=actor,reviewed_at=now(),
     journal_id=(posted->>'id')::uuid where id=req.id and school_id=p_school_id;
   return jsonb_build_object('id',req.id,'status','approved','journalId',posted->>'id');
