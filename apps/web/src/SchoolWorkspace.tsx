@@ -15,7 +15,7 @@ import StudentBulkImport from "./StudentBulkImport";
 import SchoolSchedules from "./SchoolSchedules";
 import SchoolInvitations from "./SchoolInvitations";
 import Attendance from "./Attendance";
-import Finance from "./Finance";
+import Finance from "./FinanceAccounts";
 import Notices from "./Notices";
 import SchoolSettings from "./SchoolSettings";
 import AcademicSubjects from "./AcademicSubjects";
