@@ -153,7 +153,7 @@ begin
   if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:write') then
     raise exception 'You do not have permission to review expenses';
   end if;
-  if p_decision not in ('approve','reject') then raise exception 'Choose approve or reject'; end if;
+  if p_decision is null or p_decision not in ('approve','reject') then raise exception 'Choose approve or reject'; end if;
   select * into expense_row from public.school_finance_expenses e
     where e.id=p_expense_id and e.school_id=p_school_id for update;
   if not found or expense_row.status<>'pending_approval' then
@@ -219,6 +219,7 @@ begin
   end if;
   select * into payment_account from public.school_chart_of_accounts a
     where a.id=p_payment_account_id and a.school_id=p_school_id and a.account_type='asset'
+      and a.system_key in ('cash_on_hand','bank_accounts','mobile_money_clearing')
       and a.is_active and a.allow_posting;
   if not found then raise exception 'Choose an active cash, bank or mobile-money account'; end if;
   select * into period_row from public.school_financial_periods p
