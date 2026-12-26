@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { AlertCircle, CheckCircle2, Plus, RefreshCw, Wallet } from "lucide-react";
+import type { FormEvent } from "react";
+import { AlertCircle, CheckCircle2, Plus, RefreshCw } from "lucide-react";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 type Supplier = { id: string; supplier_name: string; contact_name?: string | null; phone?: string | null; status: string };
@@ -96,7 +97,7 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
     finally { setBusy(false); }
   }
 
-  async function addSupplier(event: React.FormEvent<HTMLFormElement>) {
+  async function addSupplier(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const ok = await submit("suppliers", { supplierName, contactName: supplierContact, phone: supplierPhone, email: supplierEmail }, "Supplier added.");
     if (ok) { setSupplierName(""); setSupplierContact(""); setSupplierPhone(""); setSupplierEmail(""); setShowSupplier(false); }
