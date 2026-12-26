@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceManualJournalReverser, FinanceStatementReader, FinanceBudgetWorkspaceReader, FinanceBudgetCreator, FinanceExpenseWorkspaceReader, FinanceCostCentreReader, FinanceCostCentreCreator, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceIncomeReverser, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceManualJournalReverser, FinanceStatementReader, FinanceBudgetWorkspaceReader, FinanceBudgetCreator, FinanceExpenseWorkspaceReader, FinanceCostCentreReader, FinanceCostCentreCreator, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceIncomeReverser, FinanceReconciliationWorkspaceReader, FinanceReconciliationActions, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -126,6 +126,8 @@ export interface ApiDependencies {
   readFinanceIncomeWorkspace?: FinanceIncomeWorkspaceReader;
   recordFinanceIncome?: FinanceIncomeRecorder;
   reverseFinanceIncome?: FinanceIncomeReverser;
+  readFinanceReconciliationWorkspace?: FinanceReconciliationWorkspaceReader;
+  financeReconciliationActions?: FinanceReconciliationActions;
   readSchoolPlatformSubscription?: SchoolPlatformSubscriptionReader;
   readPlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsReader;
   updatePlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsUpdater;
@@ -1894,6 +1896,150 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Finance cost centre creation failed");
       return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Cost centre could not be created." });
+    }
+  });
+
+
+  app.get("/api/v1/schools/:schoolId/finance/reconciliations", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:read")) return reply.code(403).send({ error: "Forbidden" });
+    const query = request.query as { reconciliationId?: unknown };
+    if (query.reconciliationId !== undefined && (typeof query.reconciliationId !== "string" || !financeUuid.test(query.reconciliationId))) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid reconciliation ID is required." });
+    }
+    const reader = protectedDependencies.readFinanceReconciliationWorkspace;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Reconciliation is not configured." });
+    try {
+      const data = await reader({ schoolId: context.schoolId, reconciliationId: typeof query.reconciliationId === "string" ? query.reconciliationId : undefined, accessToken });
+      if (!data) return reply.code(503).send({ error: "Service Unavailable", message: "Reconciliation records are temporarily unavailable." });
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance reconciliation workspace reader failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Reconciliation records are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/reconciliations", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const body = request.body;
+    if (!isRecord(body) || typeof body.accountId !== "string" || !financeUuid.test(body.accountId)
+      || typeof body.periodId !== "string" || !financeUuid.test(body.periodId)
+      || !financeDate(body.statementStart) || !financeDate(body.statementEnd) || body.statementEnd < body.statementStart
+      || typeof body.openingBalance !== "number" || !Number.isFinite(body.openingBalance)
+      || typeof body.closingBalance !== "number" || !Number.isFinite(body.closingBalance)
+      || typeof body.currencyCode !== "string" || !/^[A-Z]{3}$/.test(body.currencyCode)
+      || !["manual","csv_import"].includes(String(body.sourceType ?? "manual"))
+      || (body.sourceName !== undefined && (typeof body.sourceName !== "string" || body.sourceName.length > 160))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid account, period, date range, balances, currency and source." });
+    }
+    const actions = protectedDependencies.financeReconciliationActions;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!actions || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await actions.create({
+        schoolId: context.schoolId, accountId: body.accountId, periodId: body.periodId,
+        statementStart: body.statementStart, statementEnd: body.statementEnd,
+        openingBalance: body.openingBalance, closingBalance: body.closingBalance,
+        currencyCode: body.currencyCode, sourceType: body.sourceType === "csv_import" ? "csv_import" : "manual",
+        sourceName: typeof body.sourceName === "string" ? body.sourceName.trim() : "", accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid reconciliation response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Reconciliation could not be created." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/reconciliations/:reconciliationId/lines", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const params = request.params as { reconciliationId?: unknown };
+    const body = request.body;
+    if (typeof params.reconciliationId !== "string" || !financeUuid.test(params.reconciliationId)
+      || !isRecord(body) || !financeDate(body.transactionDate)
+      || typeof body.description !== "string" || body.description.trim().length < 1 || body.description.length > 500
+      || typeof body.signedAmount !== "number" || !Number.isFinite(body.signedAmount) || body.signedAmount === 0
+      || Math.round(body.signedAmount * 100) !== body.signedAmount * 100
+      || (body.externalReference !== undefined && (typeof body.externalReference !== "string" || body.externalReference.length > 160))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid date, description and non-zero signed amount." });
+    }
+    const actions = protectedDependencies.financeReconciliationActions;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!actions || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await actions.addLine({
+        schoolId: context.schoolId, reconciliationId: params.reconciliationId,
+        transactionDate: body.transactionDate, description: body.description.trim(),
+        signedAmount: body.signedAmount, externalReference: typeof body.externalReference === "string" ? body.externalReference.trim() : "",
+        accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid statement line response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Statement line could not be added." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/reconciliations/:reconciliationId/lines/:lineId/:action", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const params = request.params as { reconciliationId?: unknown; lineId?: unknown; action?: unknown };
+    const body = request.body;
+    if (typeof params.reconciliationId !== "string" || !financeUuid.test(params.reconciliationId)
+      || typeof params.lineId !== "string" || !financeUuid.test(params.lineId)
+      || !["match","unmatch","ignore"].includes(String(params.action))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Invalid reconciliation action." });
+    }
+    const actions = protectedDependencies.financeReconciliationActions;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!actions || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      let data: unknown;
+      if (params.action === "match") {
+        if (!isRecord(body) || typeof body.journalLineId !== "string" || !financeUuid.test(body.journalLineId)) {
+          return reply.code(400).send({ error: "Bad Request", message: "A valid ledger line is required." });
+        }
+        data = await actions.match({ schoolId: context.schoolId, reconciliationId: params.reconciliationId, lineId: params.lineId, journalLineId: body.journalLineId, accessToken });
+      } else {
+        if (!isRecord(body) || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 400) {
+          return reply.code(400).send({ error: "Bad Request", message: "A reason between 3 and 400 characters is required." });
+        }
+        const input = { schoolId: context.schoolId, reconciliationId: params.reconciliationId, lineId: params.lineId, reason: body.reason.trim(), accessToken };
+        data = params.action === "ignore" ? await actions.ignore(input) : await actions.unmatch(input);
+      }
+      if (data === null || data === undefined) throw new Error("Reconciliation action is not configured");
+      return { data };
+    } catch (error) {
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Reconciliation action could not be completed." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/reconciliations/:reconciliationId/complete", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const params = request.params as { reconciliationId?: unknown };
+    if (typeof params.reconciliationId !== "string" || !financeUuid.test(params.reconciliationId)) return reply.code(400).send({ error: "Bad Request" });
+    const actions = protectedDependencies.financeReconciliationActions;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!actions || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await actions.complete({ schoolId: context.schoolId, reconciliationId: params.reconciliationId, accessToken });
+      if (!isRecord(data)) throw new Error("Invalid reconciliation completion response");
+      return { data };
+    } catch (error) {
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Reconciliation could not be completed." });
     }
   });
 
