@@ -139,3 +139,31 @@
 .fa-period-confirm { display:inline-flex; align-items:center; gap:6px; }
 .fa-period-confirm button:first-child { background:var(--fa-green); color:#fff; border-color:var(--fa-green); }
 .fa-period-confirm button:last-child { color:var(--fa-muted); }
+
+.fa-payment-register { display:flex; flex-direction:column; gap:14px; background:#fff; border:1px solid var(--fa-line); border-radius:14px; padding:18px; min-width:0; }
+.fa-payment-heading { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.fa-payment-heading h3 { margin:2px 0 0; font-size:17px; }
+.fa-payment-heading p { margin:4px 0 0; color:var(--fa-muted); font-size:13px; }
+.fa-payment-actions { display:flex; flex-wrap:wrap; gap:6px; }
+.fa-payment-actions button { display:inline-flex; align-items:center; gap:5px; padding:7px 9px; font-size:12px; }
+.fa-payment-note { display:block; margin-top:4px; color:var(--fa-muted); font-size:11px; white-space:normal; max-width:180px; }
+.fa-receipt-detail { border:1px solid #c9dfd0; border-radius:12px; padding:16px; background:#f8fbf8; }
+.fa-receipt-kicker { font-size:10px; letter-spacing:.08em; font-weight:800; color:#47725a; }
+.fa-receipt-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:14px; margin-top:14px; }
+.fa-receipt-grid span { display:block; color:var(--fa-muted); font-size:11px; }
+.fa-receipt-grid strong { display:block; margin-top:4px; color:#25362a; font-size:13px; overflow-wrap:anywhere; }
+.fa-receipt-allocations { margin-top:16px; border-top:1px solid #dce8df; padding-top:12px; font-size:13px; }
+.fa-receipt-allocations > div { display:flex; justify-content:space-between; gap:12px; padding:7px 0; border-bottom:1px solid #e7eee8; }
+.fa-receipt-notes { margin:12px 0 0; color:var(--fa-muted); font-size:12px; }
+.fa-reversal-panel { border:1px solid #efd0c9; background:#fff9f7; border-radius:12px; padding:16px; }
+.fa-reversal-panel p { margin:4px 0 12px; color:#75534d; font-size:12px; }
+.fa-reversal-panel form { display:grid; gap:10px; }
+.fa-reversal-panel label { display:grid; gap:6px; font-size:13px; font-weight:600; }
+.fa-reversal-panel textarea { width:100%; min-height:72px; }
+.fa-reversal-panel form > div { display:flex; justify-content:flex-end; gap:8px; }
+.fa-reversal-panel form > div button:last-child { background:#9d352b; color:#fff; border-color:#9d352b; }
+@media(max-width:700px) {
+ .fa-payment-register { padding:14px; }
+ .fa-receipt-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+ .fa-payment-heading { flex-direction:column; }
+}
