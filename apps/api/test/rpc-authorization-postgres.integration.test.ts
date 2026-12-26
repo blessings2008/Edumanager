@@ -189,6 +189,17 @@ describe("RPC authorization test database safety", () => {
         "SELECT public.create_school_finance_cost_centre('" + S1 + "','DELEGATED','Delegated Approval','')->>'id'"));
       const expenseId = runPsql(asCaller({ person: "admin" },
         "SELECT public.create_school_finance_expense('" + S1 + "','" + supplierId + "'::uuid,'Delegated approval test','2026-12-26'::date,NULL,2500,'MWK',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='" + S1 + "' AND system_key='utilities'),'DELEGATED-TEST','Approval-only reviewer test','" + centreId + "'::uuid)->>'id'"));
+      rejected({ person: "financeApprover" },
+        "public.review_school_finance_expense('" + S1 + "','" + expenseId + "'::uuid,'approve',NULL)",
+        /must assign an approval limit/i);
+      const lowLimit = runPsql(asCaller({ person: "owner" },
+        "SELECT public.manage_school_finance_approval_limit('" + S1 + "','" + membership(13) + "'::uuid,2000,'MWK')->>'currency_code'"));
+      assert.equal(lowLimit, "MWK");
+      rejected({ person: "financeApprover" },
+        "public.review_school_finance_expense('" + S1 + "','" + expenseId + "'::uuid,'approve',NULL)",
+        /exceeds your approval limit/i);
+      runPsql(asCaller({ person: "owner" },
+        "SELECT public.manage_school_finance_approval_limit('" + S1 + "','" + membership(13) + "'::uuid,3000,'MWK')"));
       const approval = runPsql(asCaller({ person: "financeApprover" },
         "SELECT public.review_school_finance_expense('" + S1 + "','" + expenseId + "'::uuid,'approve',NULL)->>'status'"));
       assert.equal(approval, "approved");
