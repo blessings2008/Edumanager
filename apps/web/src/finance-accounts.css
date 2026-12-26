@@ -1,0 +1,93 @@
+/* Finance account workspace: locally scoped, no utility compiler required. */
+.finance-accounts { --fa-ink:#18231c; --fa-muted:#556158; --fa-line:#dce4dd; --fa-green:#1d4a3a; color:var(--fa-ink); display:flex; flex-direction:column; gap:24px; min-width:0; }
+.finance-accounts * { box-sizing:border-box; }
+.finance-accounts h2,.finance-accounts h3,.finance-accounts p { margin:0; }
+.finance-accounts h2 { font-size:22px; line-height:1.3; font-weight:700; }
+.finance-accounts h3 { font-size:17px; line-height:1.4; }
+.finance-accounts p { line-height:1.55; }
+.finance-accounts .flex { display:flex; }
+.finance-accounts .grid { display:grid; }
+.finance-accounts .flex-wrap { flex-wrap:wrap; }
+.finance-accounts .items-start { align-items:flex-start; }
+.finance-accounts .items-center { align-items:center; }
+.finance-accounts .items-end { align-items:flex-end; }
+.finance-accounts .justify-between { justify-content:space-between; }
+.finance-accounts .gap-2 { gap:8px; }
+.finance-accounts .gap-3 { gap:12px; }
+.finance-accounts .gap-4 { gap:16px; }
+.finance-accounts .space-y-6 > * + * { margin-top:0; }
+.finance-accounts .mt-1 { margin-top:4px; }
+.finance-accounts .mt-3 { margin-top:12px; }
+.finance-accounts .mt-4 { margin-top:16px; }
+.finance-accounts .mb-4 { margin-bottom:16px; }
+.finance-accounts .mr-2 { margin-right:8px; }
+.finance-accounts .inline { display:inline; }
+.finance-accounts .block { display:block; }
+.finance-accounts .w-full { width:100%; }
+.finance-accounts .h-4,.finance-accounts .w-4 { width:16px; height:16px; }
+.finance-accounts .h-5,.finance-accounts .w-5 { width:20px; height:20px; }
+.finance-accounts .text-sm { font-size:14px; }
+.finance-accounts .text-xs { font-size:12px; }
+.finance-accounts .text-xl { font-size:22px; }
+.finance-accounts .font-medium { font-weight:500; }
+.finance-accounts .font-semibold { font-weight:600; }
+.finance-accounts .text-slate-500,.finance-accounts .text-slate-600,.finance-accounts .text-slate-700 { color:var(--fa-muted); }
+.finance-accounts .text-slate-800 { color:var(--fa-ink); }
+.finance-accounts .text-white { color:white; }
+.finance-accounts .bg-white { background:white; }
+.finance-accounts .bg-slate-50 { background:#f3f6f2; }
+.finance-accounts .bg-slate-900 { background:var(--fa-green); }
+.finance-accounts .border { border:1px solid var(--fa-line); }
+.finance-accounts .border-t { border-top:1px solid var(--fa-line); }
+.finance-accounts .border-dashed { border-style:dashed; }
+.finance-accounts .border-slate-100,.finance-accounts .border-slate-200,.finance-accounts .border-slate-300 { border-color:var(--fa-line); }
+.finance-accounts .rounded-lg { border-radius:10px; }
+.finance-accounts .rounded-xl { border-radius:16px; }
+.finance-accounts .p-3 { padding:12px; }
+.finance-accounts .p-4 { padding:20px; }
+.finance-accounts .p-5 { padding:24px; }
+.finance-accounts .p-8 { padding:32px; }
+.finance-accounts .px-3 { padding-left:12px; padding-right:12px; }
+.finance-accounts .px-4 { padding-left:16px; padding-right:16px; }
+.finance-accounts .py-2 { padding-top:10px; padding-bottom:10px; }
+.finance-accounts .py-3 { padding-top:12px; padding-bottom:12px; }
+.finance-accounts .py-1\\.5 { padding-top:6px; padding-bottom:6px; }
+.finance-accounts .py-2\\.5 { padding-top:10px; padding-bottom:10px; }
+.finance-accounts .text-center { text-align:center; }
+.finance-accounts .text-right { text-align:right; }
+.finance-accounts .uppercase { text-transform:uppercase; }
+.finance-accounts .tracking-wide { letter-spacing:.05em; }
+.finance-accounts .tabular-nums { font-variant-numeric:tabular-nums; }
+.finance-accounts .overflow-x-auto { overflow-x:auto; }
+.finance-accounts .min-w-full { width:100%; }
+.finance-accounts table { border-collapse:collapse; }
+.finance-accounts th { text-align:left; }
+.finance-accounts label { display:block; }
+.finance-accounts input,.finance-accounts select,.finance-accounts textarea { font:inherit; font-size:14px; color:var(--fa-ink); background:white; border:1px solid #cbd7ce; border-radius:10px; padding:11px 12px; min-height:42px; max-width:100%; }
+.finance-accounts input:focus-visible,.finance-accounts select:focus-visible,.finance-accounts textarea:focus-visible,.finance-accounts button:focus-visible { outline:3px solid #9ec8b2; outline-offset:2px; }
+.finance-accounts button { font:inherit; font-size:14px; font-weight:600; border:1px solid var(--fa-line); background:white; color:var(--fa-green); border-radius:10px; padding:10px 14px; cursor:pointer; }
+.finance-accounts button.bg-slate-900 { background:var(--fa-green); border-color:var(--fa-green); color:white; }
+.finance-accounts button:hover:not(:disabled) { filter:brightness(.95); }
+.finance-accounts button:disabled { opacity:.55; cursor:not-allowed; }
+.finance-accounts .disabled\\:opacity-50:disabled { opacity:.5; }
+.finance-accounts .bg-red-50 { background:#fff1f0; }
+.finance-accounts .border-red-200 { border-color:#f3c4bf; }
+.finance-accounts .text-red-700 { color:#a12a22; }
+.finance-accounts .bg-emerald-50 { background:#eaf7f0; }
+.finance-accounts .border-emerald-200 { border-color:#b7dec9; }
+.finance-accounts .text-emerald-700 { color:#236b49; }
+.finance-accounts > .grid,.finance-accounts form.grid,.finance-accounts form > .grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.finance-accounts > .grid { background:white; padding:20px; border:1px solid var(--fa-line); border-radius:16px; }
+.finance-accounts > .flex:first-child { padding-bottom:4px; }
+.finance-accounts > .flex:first-child > div:last-child { background:#e8f0e9; border-color:#d5e3d8; color:var(--fa-green); }
+.finance-accounts > .border-dashed { background:#f8faf7; padding:40px 20px; border:1px dashed #b8cbbd; border-radius:16px; }
+.finance-accounts > .border > .flex { gap:12px; }
+.finance-accounts form.grid { margin-top:20px; padding-top:20px; border-top:1px solid var(--fa-line); }
+@media(max-width:700px) {
+ .finance-accounts { gap:16px; }
+ .finance-accounts > .grid,.finance-accounts form.grid,.finance-accounts form > .grid { grid-template-columns:minmax(0,1fr); }
+ .finance-accounts > .flex:first-child { flex-direction:column; }
+ .finance-accounts .p-4,.finance-accounts .p-5 { padding:16px; }
+ .finance-accounts .overflow-x-auto { max-width:100%; }
+ .finance-accounts button { min-height:40px; }
+}
