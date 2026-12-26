@@ -7,6 +7,7 @@ const financeAccounts = await readFile(new URL("../src/FinanceAccounts.tsx", imp
 const accounting = await readFile(new URL("../src/FinanceAccounting.tsx", import.meta.url), "utf8");
 const paymentRegister = await readFile(new URL("../src/FinancePaymentRegister.tsx", import.meta.url), "utf8");
 const expenses = await readFile(new URL("../src/FinanceExpenses.tsx", import.meta.url), "utf8");
+const income = await readFile(new URL("../src/FinanceIncome.tsx", import.meta.url), "utf8");
 
 test("the legacy Finance import path delegates to invoice-free student accounts", () => {
   assert.match(legacyEntry, /export \{ default \} from ["']\.\/FinanceAccounts["']/);
@@ -63,4 +64,13 @@ test("accounting command centre labels journal-only figures until fee and payrol
 test("accounting overview nets debit and credit balances rather than hiding contra balances", () => {
   assert.match(accounting, /net_debit_balance\) - Number\(row\.net_credit_balance\)/);
   assert.match(accounting, /net_credit_balance\) - Number\(row\.net_debit_balance\)/);
+});
+
+test("non-fee income uses school-scoped recording and immediate balanced ledger posting", () => {
+  assert.match(financeAccounts, /<FinanceIncome/);
+  assert.match(income, /finance\/income/);
+  assert.match(income, /Record income received/);
+  assert.match(income, /selected deposit account is debited/);
+  assert.match(income, /selected income account is credited/);
+  assert.match(income, /scope\.current = \{ schoolId, accessToken, canRead \}/);
 });
