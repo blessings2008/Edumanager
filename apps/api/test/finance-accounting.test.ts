@@ -392,6 +392,43 @@ test("income recording rejects invalid source and amount before persistence", as
 });
 
 
+
+test("income reversal requires finance:write and posts a reasoned school-scoped reversal", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    reverseFinanceIncome: async input => { calls.push(input); return { id: periodId, status: "reversed", reversalJournalEntryId: debitAccountId }; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/income/${periodId}/reverse`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { reversalDate: "2026-12-26", reason: "Duplicate income receipt" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(calls, [{
+      schoolId, incomeId: periodId, reversalDate: "2026-12-26",
+      reason: "Duplicate income receipt", accessToken: "valid.finance.accounting.access.token",
+    }]);
+  } finally { await app.close(); }
+});
+
+test("income reversal rejects invalid reason before persistence", async () => {
+  let called = false;
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    reverseFinanceIncome: async () => { called = true; return {}; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/income/${periodId}/reverse`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { reversalDate: "2026-12-26", reason: "x" },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(called, false);
+  } finally { await app.close(); }
+});
+
+
 test("financial statements require finance:read and use the authenticated school and selected period", async () => {
   const calls: unknown[] = [];
   const statement = {
