@@ -78,10 +78,14 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
   useEffect(() => { setPayments([]); setReceipt(null); setReversing(null); void load(); }, [load]);
 
   async function viewReceipt(payment: Payment) {
+    const requestSchoolId = schoolId;
+    const requestAccessToken = accessToken;
+    const isCurrent = () => activeScope.current.schoolId === requestSchoolId
+      && activeScope.current.accessToken === requestAccessToken;
     setReceiptLoading(payment.id); setError("");
     try {
-      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/payments/${encodeURIComponent(payment.id)}/receipt`, {
-        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(requestSchoolId)}/finance/payments/${encodeURIComponent(payment.id)}/receipt`, {
+        headers: { Authorization: `Bearer ${requestAccessToken}`, Accept: "application/json" }, cache: "no-store",
       });
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The receipt could not be opened.");
@@ -89,7 +93,7 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
       if (!data || typeof data.receiptNumber !== "string" || typeof data.amount !== "number" || !Array.isArray(data.allocations)) {
         throw new Error("The receipt details were incomplete.");
       }
-      setReceipt({
+      if (isCurrent()) setReceipt({
         id: String(data.id ?? payment.id), receiptNumber: data.receiptNumber, amount: data.amount,
         currencyCode: typeof data.currencyCode === "string" ? data.currencyCode : payment.currency_code,
         paymentMethod: typeof data.paymentMethod === "string" ? data.paymentMethod : payment.payment_method,
@@ -105,8 +109,8 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
         allocations: data.allocations.filter((item): item is Allocation => isRecord(item)
           && typeof item.studentId === "string" && typeof item.studentName === "string" && typeof item.amount === "number"),
       });
-    } catch (e) { setError(e instanceof Error ? e.message : "The receipt could not be opened."); }
-    finally { setReceiptLoading(""); }
+    } catch (e) { if (isCurrent()) setError(e instanceof Error ? e.message : "The receipt could not be opened."); }
+    finally { if (isCurrent()) setReceiptLoading(""); }
   }
 
   async function reversePayment(event: FormEvent<HTMLFormElement>) {
