@@ -587,6 +587,11 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         WHERE school_id='${S1}' AND reconciliation_id='${sessionId}'::uuid
       `);
       assert.equal(lineCountAfterFailedBatch, "1");
+      const batchCountAfterFailure = runPsql(`
+        SELECT count(*)::text FROM public.school_finance_reconciliation_import_batches
+        WHERE school_id='${S1}' AND reconciliation_id='${sessionId}'::uuid
+      `);
+      assert.equal(batchCountAfterFailure, "1");
       const deniedImport = runPsql(asCaller({ person: "teacher1" }, `
         SELECT public.import_school_finance_reconciliation_lines(
           '${S1}','${sessionId}'::uuid,
@@ -608,6 +613,11 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       `)));
       assert.equal(repeatedImport.alreadyImported, true);
       assert.equal(repeatedImport.importedCount, 0);
+      const importBatchCount = runPsql(`
+        SELECT count(*)::text FROM public.school_finance_reconciliation_import_batches
+        WHERE school_id='${S1}' AND reconciliation_id='${sessionId}'::uuid
+      `);
+      assert.equal(importBatchCount, "1");
       const journalLineId = runPsql(`
         SELECT id FROM public.school_finance_journal_lines
         WHERE school_id='${S1}' AND journal_entry_id='${journalId}'::uuid
