@@ -49,20 +49,26 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
     if (!canRead) { setAccounts([]); setLoading(false); return; }
     setLoading(true); setError("");
     try {
-      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounts?limit=100&offset=0`, {
-        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
-      });
-      if (!response.ok) throw new Error(response.status === 403 ? "You do not have permission to view fee balances." : "Student fee balances could not be loaded.");
-      const body: unknown = await response.json();
-      if (!body || typeof body !== "object" || !Array.isArray((body as { data?: unknown }).data)) throw new Error("The fee balance response was incomplete.");
-      const rows = (body as { data: unknown[] }).data;
-      const valid = rows.filter((row): row is Account => !!row && typeof row === "object"
-        && typeof (row as Account).student_id === "string" && typeof (row as Account).academic_year_id === "string"
-        && typeof (row as Account).currency_code === "string" && typeof (row as Account).charged_total === "number"
-        && typeof (row as Account).paid_total === "number" && typeof (row as Account).outstanding_balance === "number");
-      if (valid.length !== rows.length) throw new Error("EduManager received an invalid fee balance record.");
-      setAccounts(valid);
-    } catch (e) { setError(e instanceof Error ? e.message : "Student fee balances could not be loaded."); }
+      const all: Account[] = [];
+      let complete = false;
+      for (let offset = 0; offset < 10000; offset += 100) {
+        const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounts?limit=100&offset=${offset}`, {
+          headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+        });
+        if (!response.ok) throw new Error(response.status === 403 ? "You do not have permission to view fee balances." : "Student fee balances could not be loaded.");
+        const body: unknown = await response.json();
+        if (!body || typeof body !== "object" || !Array.isArray((body as { data?: unknown }).data)) throw new Error("The fee balance response was incomplete.");
+        const rows = (body as { data: unknown[] }).data;
+        const valid = rows.filter((row): row is Account => !!row && typeof row === "object"
+          && typeof (row as Account).student_id === "string" && typeof (row as Account).academic_year_id === "string"
+          && typeof (row as Account).currency_code === "string" && typeof (row as Account).charged_total === "number"
+          && typeof (row as Account).paid_total === "number" && typeof (row as Account).outstanding_balance === "number");
+        if (valid.length !== rows.length) throw new Error("EduManager received an invalid fee balance record.");
+        all.push(...valid);
+        if (rows.length < 100) { complete = true; break; }
+      }
+      if (!complete) throw new Error("This school has more than 10,000 student fee accounts. Narrow the report before continuing.");
+      setAccounts(all);    } catch (e) { setError(e instanceof Error ? e.message : "Student fee balances could not be loaded."); }
     finally { setLoading(false); }
   }, [schoolId, accessToken, canRead]);
 
