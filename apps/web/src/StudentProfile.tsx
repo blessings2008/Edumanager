@@ -8,7 +8,7 @@ import Finance from "./Finance";
 import { localDate } from "./attendance-date";
 import { Select } from "./SearchableSelect";
 type ProfileClass = { id:string; name:string; stream:string|null; academic_year_id?:string; status?:string };
-type ProfileYear = { id:string; name:string; status?:string };
+type ProfileYear = { id:string; name:string; status:string };
 type Props = { finance?: { accessToken:string; canRead:boolean; canWrite:boolean; manualOnly:boolean; students:React.ComponentProps<typeof Finance>["students"]; enrolments:React.ComponentProps<typeof Finance>["enrolments"] }; studentId:string; schoolId:string; classes:ProfileClass[]; years:ProfileYear[]; canEdit?:boolean; onBack:()=>void; onUpdated?:()=>void };
 type Row = Record<string,unknown>;
 const editableFields = ["first_name","last_name","other_names","date_of_birth","admission_date","sex","nationality","district","traditional_authority","village","residential_address","student_phone","student_email","previous_school","status"] as const;
