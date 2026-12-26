@@ -1402,7 +1402,7 @@ export function createSupabaseFinanceExpenseWorkspaceReader(config: SupabaseAdap
     return {
       suppliers: suppliers as unknown[], expenses: expenses as unknown[],
       expenseAccounts: chart.filter(a => a.account_type === "expense"),
-      paymentAccounts: chart.filter(a => a.account_type === "asset"),
+      paymentAccounts: chart.filter(a => a.account_type === "asset" && ["cash_on_hand","bank_accounts","mobile_money_clearing"].includes(String(a.system_key))),
     };
   };
 }
