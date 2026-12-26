@@ -9,6 +9,7 @@ const paymentRegister = await readFile(new URL("../src/FinancePaymentRegister.ts
 const expenses = await readFile(new URL("../src/FinanceExpenses.tsx", import.meta.url), "utf8");
 const income = await readFile(new URL("../src/FinanceIncome.tsx", import.meta.url), "utf8");
 const reconciliation = await readFile(new URL("../src/FinanceReconciliation.tsx", import.meta.url), "utf8");
+const reconciliationMigration = await readFile(new URL("../../../supabase/migrations/20261227140000_school_finance_reconciliation_foundation.sql", import.meta.url), "utf8");
 
 test("the legacy Finance import path delegates to invoice-free student accounts", () => {
   assert.match(legacyEntry, /export \{ default \} from ["']\.\/FinanceAccounts["']/);
@@ -132,4 +133,10 @@ test("reconciliation workspace ignores stale requests and resets every collectio
   assert.match(reconciliation, /if \(requestId !== requestVersion\.current\) return/);
   assert.match(reconciliation, /if \(requestId === requestVersion\.current\) setLoading\(false\)/);
   assert.match(reconciliation, /matchedLedgerLineIds: \[\]/);
+});
+
+
+test("CSV import fingerprints canonicalize statement row order before idempotency checks", () => {
+  assert.match(reconciliationMigration, /jsonb_agg\(value order by[\s\S]*transactionDate[\s\S]*description[\s\S]*signedAmount[\s\S]*externalReference/);
+  assert.match(reconciliationMigration, /batch_fingerprint := md5\(canonical_lines::text\)/);
 });
