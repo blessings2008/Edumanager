@@ -593,6 +593,12 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
           AND (details->>'ledgerMinusStatement')::numeric=0
       `);
       assert.equal(audit, "true");
+      const eventHistory = runPsql(`
+        SELECT string_agg(event_type, ',' ORDER BY event_type)
+        FROM public.school_finance_reconciliation_events
+        WHERE school_id='${S1}' AND reconciliation_id='${sessionId}'::uuid
+      `);
+      assert.equal(eventHistory, "created,completed,matched");
       const originalJournalStillPosted = runPsql(`
         SELECT (status='posted')::text FROM public.school_finance_journal_entries
         WHERE school_id='${S1}' AND id='${journalId}'::uuid
