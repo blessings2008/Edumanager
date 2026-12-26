@@ -576,6 +576,7 @@ declare
   imported_count integer := 0;
   batch_id uuid;
   batch_fingerprint text;
+  canonical_lines jsonb;
 begin
   if auth.uid() is null then raise exception 'Authentication is required'; end if;
   select u.id into actor_user_id from public.users u
@@ -597,7 +598,16 @@ begin
     raise exception 'The reconciliation is not open for statement imports';
   end if;
 
-  batch_fingerprint := md5(p_lines::text);
+  -- Treat row order as irrelevant when identifying a re-imported statement batch.
+  select coalesce(jsonb_agg(value order by
+    coalesce(value->>'transactionDate',''),
+    lower(btrim(coalesce(value->>'description',''))),
+    coalesce(value->>'signedAmount',''),
+    lower(btrim(coalesce(value->>'externalReference','')))
+  ),'[]'::jsonb)
+  into canonical_lines
+  from jsonb_array_elements(p_lines);
+  batch_fingerprint := md5(canonical_lines::text);
   insert into public.school_finance_reconciliation_import_batches(
     school_id,reconciliation_id,actor_user_id,fingerprint,source_name,row_count
   ) values (
