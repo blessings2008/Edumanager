@@ -21,6 +21,8 @@ alter table public.school_finance_budget_lines add constraint school_finance_bud
   foreign key(school_id,cost_centre_id) references public.school_finance_cost_centres(school_id,id) on delete restrict;
 create index school_finance_journal_lines_cost_centre_idx on public.school_finance_journal_lines(school_id,cost_centre_id,account_id);
 create index school_finance_expenses_cost_centre_idx on public.school_finance_expenses(school_id,cost_centre_id,expense_date desc);
+drop index if exists public.school_finance_budget_one_line_per_account_idx;
+create unique index school_finance_budget_line_account_cost_centre_unique on public.school_finance_budget_lines(school_id,budget_id,account_id,cost_centre_id);
 create index school_finance_budget_lines_cost_centre_idx on public.school_finance_budget_lines(school_id,cost_centre_id,account_id);
 
 alter table public.school_finance_cost_centres enable row level security;
