@@ -49,18 +49,18 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
       const data = record(body) && record(body.data) ? body.data : null;
       if (!data || !["accounts","periods","reconciliations","lines","ledgerEntries","ledgerLines","matchedLedgerLineIds","events"].every(key => Array.isArray(data[key]))) throw new Error("The reconciliation workspace response was incomplete.");
       setWorkspace(data as unknown as Workspace);
-      if (!id && !activeId) {
+      if (!id) {
         const first = (data.reconciliations as Reconciliation[]).find(row => row.status === "in_progress");
         if (first) setActiveId(first.id);
       }
     } catch (e) { setError(e instanceof Error ? e.message : "Reconciliation workspace could not be loaded."); }
     finally { setLoading(false); }
-  }, [schoolId, accessToken, canRead, activeId]);
+  }, [schoolId, accessToken, canRead]);
 
   useEffect(() => {
     setWorkspace({ accounts: [], periods: [], reconciliations: [], lines: [], ledgerEntries: [], ledgerLines: [], events: [] });
     setActiveId(""); setSelectedLines({}); setReasons({}); void load();
-  }, [schoolId, accessToken, canRead]);
+  }, [schoolId, accessToken, canRead, load]);
 
   useEffect(() => { if (activeId) void load(activeId); }, [activeId]);
 
@@ -123,8 +123,7 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
 
   async function complete() {
     if (!active) return;
-    const result = await post(`reconciliations/${encodeURIComponent(active.id)}/complete`, {}, "Reconciliation completed. Check the ledger-to-statement variance before relying on the closing balance.");
-    if (result) await load(active.id);
+    await post(`reconciliations/${encodeURIComponent(active.id)}/complete`, {}, "Reconciliation completed. Check the ledger-to-statement variance before relying on the closing balance.");
   }
 
   if (!canRead) return null;
