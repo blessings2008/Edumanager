@@ -629,6 +629,18 @@ export type FinanceAccountingReader = (input: { schoolId: string; accessToken: s
 export type FinancePeriodCreator = (input: {
   schoolId: string; name: string; periodStart: string; periodEnd: string; accessToken: string;
 }) => Promise<unknown | null>;
+export type FinancePeriodCloser = (input: { schoolId: string; periodId: string; accessToken: string }) => Promise<boolean>;
+
+export function createSupabaseFinancePeriodCloser(config: SupabaseAdapterConfig): FinancePeriodCloser {
+  const api = createDataApi(config);
+  return async ({ schoolId, periodId, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(periodId) || accessToken.length < 20) return false;
+    return await api.request<boolean>("/rest/v1/rpc/close_school_financial_period", accessToken, {
+      method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_financial_period_id: periodId }),
+    });
+  };
+}
+
 export type FinanceJournalPoster = (input: {
   schoolId: string; periodId: string; entryDate: string; description: string; sourceType: string;
   sourceId: string | null; idempotencyKey: string;
