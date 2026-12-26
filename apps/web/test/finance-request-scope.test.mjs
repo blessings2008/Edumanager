@@ -116,3 +116,11 @@ test("reconciliation analytics expose the individual outstanding posted ledger m
   assert.match(reconciliation, /money\(movement,active\.currency_code\)/);
   assert.match(reconciliation, /const unmatchedLedgerLines = workspace\.ledgerLines\.filter/);
 });
+
+
+test("reconciliation exceptions distinguish matching closing balances from fully resolved transactions", () => {
+  assert.match(reconciliation, /Closing balances agree, but outstanding items still need review/);
+  assert.match(reconciliation, /Closing balances agree and no outstanding movements remain/);
+  assert.match(reconciliation, /No exact-amount ledger candidates/);
+  assert.match(reconciliation, /money\(Number\(ledger\.debit\)-Number\(ledger\.credit\),active\.currency_code\)/);
+});
