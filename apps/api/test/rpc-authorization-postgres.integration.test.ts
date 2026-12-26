@@ -74,6 +74,18 @@ describe("RPC authorization test database safety", () => {
     );
   });
 
+  describe("student fee accrual posting (real PostgreSQL)", () => {
+    const call = `public.post_student_fee_charge('${S1}','99999999-0000-4000-8000-000000000001','99999999-0000-4000-8000-000000000002','2026-12-26'::date)`;
+    it("requires an authenticated finance writer and an existing charge", () => {
+      rejected({ unauthenticated: true }, call, /Finance write permission required/i);
+      rejected({ anonRole: true }, call, /permission denied for function/i);
+      for (const person of ["teacher1", "student", "revokedAdmin", "outsiderS2Admin"] as Person[]) {
+        rejected({ person }, call, /Finance write permission required/i);
+      }
+      rejected({ person: "admin" }, call, /valid student fee charge is required/i);
+    });
+  });
+
   describe("fee receipt allocation and posting authorization (real PostgreSQL)", () => {
     const payment = "99999999-0000-4000-8000-000000000001";
     const period = "99999999-0000-4000-8000-000000000002";
