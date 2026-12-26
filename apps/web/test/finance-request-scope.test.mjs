@@ -2,22 +2,31 @@ import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 
-const finance = await readFile(new URL("../src/Finance.tsx", import.meta.url), "utf8");
+const legacyEntry = await readFile(new URL("../src/Finance.tsx", import.meta.url), "utf8");
+const financeAccounts = await readFile(new URL("../src/FinanceAccounts.tsx", import.meta.url), "utf8");
+const accounting = await readFile(new URL("../src/FinanceAccounting.tsx", import.meta.url), "utf8");
 
-test("finance data is cleared immediately when school, account or permissions change", () => {
-  assert.match(finance, /setInvoices\(\[\]\); setPayments\(\[\]\); setAdjustments\(\[\]\); setCategories\(\[\]\); setStructures\(\[\]\);/);
-  assert.match(finance, /\}, \[schoolId, accessToken, canRead\]\)/);
-  assert.match(finance, /activeFinanceScope\.current = \{ schoolId, accessToken, canRead, studentScopeId \}/);
+test("the legacy Finance import path delegates to invoice-free student accounts", () => {
+  assert.match(legacyEntry, /export \{ default \} from ["']\.\/FinanceAccounts["']/);
+  assert.doesNotMatch(legacyEntry, /finance\/invoices|Create invoice|Issue invoice/);
 });
 
-test("finance loaders ignore responses and errors belonging to a previous scope", () => {
-  assert.equal((finance.match(/activeFinanceScope\.current\.canRead === requestCanRead/g) ?? []).length, 13);
-  assert.match(finance, /if \(!\(activeFinanceScope\.current\.schoolId === requestSchoolId/);
-  assert.match(finance, /finally \{ if \(activeFinanceScope\.current\.schoolId === requestSchoolId/);
+test("student fee account requests are scoped to the active school and ignore stale responses", () => {
+  assert.match(financeAccounts, /activeScope\.current = \{ schoolId, accessToken, canRead \}/);
+  assert.match(financeAccounts, /requestSchoolId/);
+  assert.match(financeAccounts, /isCurrent\(\)\) setAccounts\(all\)/);
+  assert.match(financeAccounts, /school_id === requestSchoolId/);
+  assert.match(financeAccounts, /setAccounts\(\[\]\)/);
 });
 
-test("finance loading indicators are released when read permission is absent", () => {
-  assert.match(finance, /if \(!canRead\) \{ setPayments\(\[\]\); setPaymentsLoading\(false\); return; \}/);
-  assert.match(finance, /if \(manualOnly \|\| !canRead\) \{ setAdjustments\(\[\]\); setAdjustmentsLoading\(false\); return; \}/);
-  assert.match(finance, /if \(!canRead\) \{ setCategories\(\[\]\); setStructures\(\[\]\); setCatalogLoading\(false\); return; \}/);
+test("accounting requests also reject responses from a previous school context", () => {
+  assert.match(accounting, /activeScope\.current = \{ schoolId, accessToken, canRead \}/);
+  assert.match(accounting, /if \(isCurrent\(\)\) \{/);
+  assert.match(accounting, /if \(isCurrent\(\)\) setError/);
+});
+
+test("the student account screen does not create or issue student invoices", () => {
+  assert.doesNotMatch(financeAccounts, /finance\/invoices|Create invoice|Issue invoice/);
+  assert.match(financeAccounts, /finance\/account-payments/);
+  assert.match(financeAccounts, /finance\/packages/);
 });
