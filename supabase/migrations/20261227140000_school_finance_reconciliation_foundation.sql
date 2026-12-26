@@ -147,9 +147,17 @@ begin
     where a.id=p_account_id and a.school_id=p_school_id
       and a.account_type='asset' and a.is_active and a.allow_posting
       and a.system_key in ('cash_on_hand','bank_accounts','mobile_money_clearing')
-    for share;
+    for update;
   if not found then
     raise exception 'Choose an active cash, bank or mobile-money ledger account';
+  end if;
+  if exists (
+    select 1 from public.school_finance_reconciliations r
+    where r.school_id=p_school_id and r.account_id=p_account_id
+      and r.status='in_progress'
+      and r.statement_start<=p_statement_end and r.statement_end>=p_statement_start
+  ) then
+    raise exception 'An open reconciliation already overlaps this account and statement date range';
   end if;
 
   select * into period_row from public.school_financial_periods p
