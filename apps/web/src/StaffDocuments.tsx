@@ -3,6 +3,7 @@ import { WorkspaceContentSkeleton } from "./Skeleton";
 import { AlertTriangle, Download, FileText, LoaderCircle, Trash2, Upload, X } from "lucide-react";
 import { supabase } from "./supabase";
 import "./staff-documents.css";
+import { Select } from "./SearchableSelect";
 
 type StaffDocument = {
   document_id: string;
@@ -176,9 +177,9 @@ export default function StaffDocuments({ schoolId, membershipId, staffName, onCl
 
       <div className="staff-document-upload">
         <label>Document category
-          <select value={documentType} onChange={(event) => setDocumentType(event.target.value)} disabled={saving}>
+          <Select value={documentType} onChange={(event) => setDocumentType(event.target.value)} disabled={saving}>
             {documentTypes.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-          </select>
+          </Select>
         </label>
         <label className="staff-document-file">
           <input type="file" accept=".pdf,.jpg,.jpeg,.png,.doc,.docx" disabled={saving} onChange={(event) => {

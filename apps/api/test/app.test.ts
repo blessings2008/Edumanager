@@ -1538,7 +1538,7 @@ test("finance routes deny an otherwise authorised user when the subscription lac
     assert.equal(response.statusCode, 403);
     assert.equal(response.json().code, "SUBSCRIPTION_ENTITLEMENT_REQUIRED");
     assert.deepEqual(checks, [{
-      accessToken: "valid.finance.access.token", schoolId: financeSchoolId, entitlementKey: "finance",
+      accessToken: "valid.finance.access.token", schoolId: financeSchoolId, entitlementKey: "finance_manual_recording",
     }]);
     assert.equal(reads, 0);
   } finally { await app.close(); }

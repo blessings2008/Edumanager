@@ -7,6 +7,7 @@ import {
 } from "lucide-react";
 import { supabase } from "./supabase";
 import "./notices.css";
+import { Select } from "./SearchableSelect";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
@@ -297,13 +298,13 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
         </div>
         <div className="notice-filter-row">
           <label className="notice-search"><Search size={16}/><input aria-label="Search notices" placeholder="Search notices" value={query} onChange={(event) => setQuery(event.target.value)}/>{query && <button aria-label="Clear search" onClick={() => setQuery("")}><X size={14}/></button>}</label>
-          <select aria-label="Filter by category" value={category} onChange={(event) => setCategory(event.target.value as NoticeCategory | "all")}>
+          <Select aria-label="Filter by category" value={category} onChange={(event) => setCategory(event.target.value as NoticeCategory | "all")}>
             {categories.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-          </select>
-          <select aria-label="Filter by audience" value={audience} onChange={(event) => setAudience(event.target.value as NoticeAudience | "all")}>
+          </Select>
+          <Select aria-label="Filter by audience" value={audience} onChange={(event) => setAudience(event.target.value as NoticeAudience | "all")}>
             <option value="all">All audiences</option>
             {audiences.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-          </select>
+          </Select>
           {hasFilters && <button type="button" className="notice-button notice-button-light" onClick={clearFilters}><X size={14}/> Clear filters</button>}
         </div>
       </div>
@@ -372,8 +373,8 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
           <label>Notice title<input required minLength={3} maxLength={120} value={draft.title} onChange={(event) => setDraft({ ...draft, title: event.target.value })} placeholder="e.g. Sports day arrangements"/></label>
           <label>Message<textarea required minLength={10} maxLength={5000} rows={7} value={draft.body} onChange={(event) => setDraft({ ...draft, body: event.target.value })} placeholder="Write a clear message for your school community…"/></label>
           <div className="notice-form-grid">
-            <label>Category<select value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value as NoticeCategory })}>{categories.slice(1).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
-            <label>Intended audience<select value={draft.audience} onChange={(event) => setDraft({ ...draft, audience: event.target.value as NoticeAudience })}>{audiences.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+            <label>Category<Select value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value as NoticeCategory })}>{categories.slice(1).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</Select></label>
+            <label>Intended audience<Select value={draft.audience} onChange={(event) => setDraft({ ...draft, audience: event.target.value as NoticeAudience })}>{audiences.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</Select></label>
           </div>
           {error && <div className="notice-error"><span>{error}</span></div>}
           <p className="notice-form-hint"><BellRing size={14}/> Publishing makes eligible notices visible in the parent portal and may queue SMS for guardians who have opted in, using the school's configured provider. Check delivery status for pending or failed messages.</p>

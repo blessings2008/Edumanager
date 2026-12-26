@@ -9,6 +9,7 @@ import {
 import "./attendance.css";
 import { downloadExcelReport } from "./excel-export";
 import { localDate, monthStart, displayDate } from "./attendance-date";
+import { Select } from "./SearchableSelect";
 
 type SchoolClass = { id: string; name: string; stream: string | null; status: string; academic_year_id?: string };
 type AcademicYear = { id: string; name: string; status: string };
@@ -515,9 +516,9 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
     <div className="attendance-toolbar">
       <div className="attendance-filters">
         {tab !== "staff" && tab !== "alerts" && <label>Academic year<span>{activeYear?.name ?? "No active academic year"}</span></label>}
-        {tab !== "staff" && tab !== "alerts" && <label>Class<select value={classId} onChange={event => setClassId(event.target.value)} disabled={!activeClasses.length}>
+        {tab !== "staff" && tab !== "alerts" && <label>Class<Select value={classId} onChange={event => setClassId(event.target.value)} disabled={!activeClasses.length}>
           {activeClasses.map(item => <option key={item.id} value={item.id}>{item.name}{item.stream ? ` · ${item.stream}` : ""}</option>)}
-        </select></label>}
+        </Select></label>}
         {tab === "register" || tab === "staff" ? <label>Date<span className="attendance-date-input"><CalendarDays size={15} /><input type="date" value={attendanceDate} onChange={event => setAttendanceDate(event.target.value)} /></span></label> : <>
           <label>From<span className="attendance-date-input"><CalendarDays size={15} /><input type="date" value={fromDate} max={toDate} onChange={event => setFromDate(event.target.value)} /></span></label>
           <label>To<span className="attendance-date-input"><CalendarDays size={15} /><input type="date" value={toDate} min={fromDate} onChange={event => setToDate(event.target.value)} /></span></label>

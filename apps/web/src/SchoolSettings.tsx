@@ -4,6 +4,7 @@ import type { FormEvent } from "react";
 import { Building2, LoaderCircle, RefreshCw, Save, ShieldCheck } from "lucide-react";
 import { supabase } from "./supabase";
 import "./school-settings.css";
+import { Select } from "./SearchableSelect";
 
 type SchoolSettingsRecord = {
   school_id: string;
@@ -155,7 +156,7 @@ export default function SchoolSettings({ schoolId, onNotify }: {
         <div className="school-settings-section"><strong>Identity and classification</strong><span>Changes here are recorded in the school audit history.</span></div>
         <label>Official school name<input required minLength={2} maxLength={160} value={draft.school_name} onChange={(event)=>setDraft({...draft,school_name:event.target.value})}/></label>
         <div className="workspace-form-row">
-          <label>School type<select value={draft.school_type} onChange={(event)=>setDraft({...draft,school_type:event.target.value})}>{schoolTypes.map((item)=><option key={item.value} value={item.value}>{item.label}</option>)}</select></label>
+          <label>School type<Select value={draft.school_type} onChange={(event)=>setDraft({...draft,school_type:event.target.value})}>{schoolTypes.map((item)=><option key={item.value} value={item.value}>{item.label}</option>)}</Select></label>
           <label>Registration number<input maxLength={80} value={draft.registration_number} onChange={(event)=>setDraft({...draft,registration_number:event.target.value})} placeholder="Optional"/></label>
         </div>
         <fieldset className="school-settings-levels"><legend>Education levels offered</legend><div>{educationOptions.map((item)=><label key={item.value}><input type="checkbox" checked={draft.education_levels.includes(item.value)} onChange={(event)=>toggleLevel(item.value,event.target.checked)}/>{item.label}</label>)}</div></fieldset>

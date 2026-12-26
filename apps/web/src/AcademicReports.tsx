@@ -4,6 +4,7 @@ import { AlertCircle, Download, FileSpreadsheet, Search } from "lucide-react";
 import { supabase } from "./supabase";
 import { downloadExcelReport } from "./excel-export";
 import "./academic-reports.css";
+import { Select } from "./SearchableSelect";
 
 type StudentOption = {
   id: string; student_id_number: string; admission_number: string;
@@ -177,9 +178,9 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
         <button className="workspace-secondary" onClick={exportTranscript} disabled={!rows.length || loading}><Download size={14}/> Export Excel</button>
       </div>
       <div className="academic-reports-filters">
-        <label>Student<select value={studentId} onChange={event => setStudentId(event.target.value)}><option value="">Select a student</option>{students.map(student => <option key={student.id} value={student.id}>{displayStudent(student)} · {student.student_id_number}</option>)}</select></label>
-        <label>Academic year<select value={yearId} onChange={event => { setYearId(event.target.value); setTermId(""); }}><option value="">All academic years</option>{years.map(year => <option key={year.id} value={year.id}>{year.name}</option>)}</select></label>
-        <label>Term<select value={termId} onChange={event => setTermId(event.target.value)}><option value="">All terms</option>{availableTerms.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}</select></label>
+        <label>Student<Select value={studentId} onChange={event => setStudentId(event.target.value)}><option value="">Select a student</option>{students.map(student => <option key={student.id} value={student.id}>{displayStudent(student)} · {student.student_id_number}</option>)}</Select></label>
+        <label>Academic year<Select value={yearId} onChange={event => { setYearId(event.target.value); setTermId(""); }}><option value="">All academic years</option>{years.map(year => <option key={year.id} value={year.id}>{year.name}</option>)}</Select></label>
+        <label>Term<Select value={termId} onChange={event => setTermId(event.target.value)}><option value="">All terms</option>{availableTerms.map(term => <option key={term.id} value={term.id}>{term.name}</option>)}</Select></label>
       </div>
       <p className="academic-reports-note">Select a term to print or save a report card as PDF.</p>
       {selectedStudent && <div className="academic-reports-student"><div><small>STUDENT</small><strong>{displayStudent(selectedStudent)}</strong></div><div><small>STUDENT ID</small><strong>{selectedStudent.student_id_number}</strong></div><div><small>ADMISSION NUMBER</small><strong>{selectedStudent.admission_number}</strong></div><div><small>STATUS</small><strong>{selectedStudent.status}</strong></div></div>}
