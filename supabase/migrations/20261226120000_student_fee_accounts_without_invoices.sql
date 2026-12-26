@@ -1,6 +1,18 @@
 -- Replace per-student invoice generation with direct student fee balances.
 -- Historical invoices and their payment allocations remain untouched and readable.
 
+alter table public.fee_payments
+  add column account_student_id uuid,
+  add column account_academic_year_id uuid;
+alter table public.fee_payments
+  add constraint fee_payments_account_student_fk
+    foreign key (school_id,account_student_id) references public.students(school_id,id) on delete restrict,
+  add constraint fee_payments_account_year_fk
+    foreign key (school_id,account_academic_year_id) references public.academic_years(school_id,id) on delete restrict;
+create index fee_payments_school_account_student_idx
+  on public.fee_payments(school_id,account_student_id,account_academic_year_id,paid_at desc)
+  where account_student_id is not null;
+
 create table public.student_fee_charges (
   id uuid primary key default gen_random_uuid(),
   school_id uuid not null,
@@ -287,11 +299,12 @@ begin
 
   insert into public.fee_payments(
     school_id,receipt_number,amount,currency_code,payment_method,payer_name,
-    reference,notes,paid_at,recorded_by
+    reference,notes,paid_at,recorded_by,account_student_id,account_academic_year_id
   ) values (
     p_school_id,receipt,p_amount,account_row.currency_code,p_payment_method,
     coalesce(nullif(btrim(p_payer_name),''),''),coalesce(nullif(btrim(p_reference),''),''),
-    coalesce(nullif(btrim(p_notes),''),''),coalesce(p_paid_at,now()),actor_user_id
+    coalesce(nullif(btrim(p_notes),''),''),coalesce(p_paid_at,now()),actor_user_id,
+    p_student_id,p_academic_year_id
   ) returning id into payment_id;
 
   insert into public.fee_payment_account_allocations(
