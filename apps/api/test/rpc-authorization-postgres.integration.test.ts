@@ -176,11 +176,11 @@ describe("RPC authorization test database safety", () => {
 
     it("supports delegated expense approval without granting manual journal write access", () => {
       const delegated = runPsql(asCaller({ person: "owner" },
-        "SELECT public.manage_school_member_permissions('" + S1 + "','" + membership(13) + "'::uuid,ARRAY['finance:read','finance:approve']::text[])->>'membership_id'"));
+        "SELECT public.manage_school_member_permissions('" + S1 + "','" + membership(13) + "'::uuid,ARRAY['finance:approve']::text[])->>'membership_id'"));
       assert.equal(delegated, membership(13));
       const permissions = runPsql(asCaller({ person: "financeApprover" },
         "SELECT private.has_school_permission('" + S1 + "','finance:approve')::text || ':' || private.has_school_permission('" + S1 + "','finance:write')::text"));
-      assert.equal(permissions, "true:false");
+      assert.equal(permissions, "true:true:false");
       const periodId = runPsql(asCaller({ person: "admin" },
         "SELECT public.create_school_financial_period('" + S1 + "','Delegated Approval Period','2026-01-01'::date,'2026-12-31'::date)->>'id'"));
       const supplierId = runPsql(asCaller({ person: "admin" },
