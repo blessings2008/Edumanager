@@ -1798,8 +1798,8 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         description: body.description.trim(), sourceType: body.sourceType,
         sourceId: typeof body.sourceId === "string" ? body.sourceId : null,
         idempotencyKey: body.idempotencyKey.trim(),
-        lines: (body.lines as { accountId: string; description?: string; debit: number; credit: number }[]).map(line => ({
-          accountId: line.accountId, description: line.description?.trim() ?? "", debit: line.debit, credit: line.credit,
+        lines: (body.lines as { accountId: string; description?: string; debit: number; credit: number; costCentreId?: string }[]).map(line => ({
+          accountId: line.accountId, description: line.description?.trim() ?? "", debit: line.debit, credit: line.credit, ...(line.costCentreId ? { costCentreId: line.costCentreId } : {}),
         })), accessToken,
       });
       if (!isRecord(data)) throw new Error("Invalid journal posting response");
