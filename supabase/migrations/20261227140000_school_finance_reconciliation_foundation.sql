@@ -88,6 +88,9 @@ create unique index school_finance_reconciliation_one_statement_match
   on public.school_finance_reconciliation_lines(matched_journal_line_id)
   where matched_journal_line_id is not null;
 
+create unique index school_finance_reconciliation_external_reference_unique
+  on public.school_finance_reconciliation_lines(reconciliation_id,external_reference)
+  where external_reference is not null;
 create index school_finance_reconciliation_lines_session_idx
   on public.school_finance_reconciliation_lines(school_id,reconciliation_id,transaction_date,line_number);
 
@@ -177,6 +180,11 @@ begin
     p_opening_balance,p_closing_balance,p_currency_code,p_source_type,
     nullif(btrim(coalesce(p_source_name,'')),''),actor_user_id
   ) returning id into reconciliation_id;
+
+  insert into public.school_finance_reconciliation_events(
+    school_id,reconciliation_id,actor_user_id,event_type,details
+  ) values (p_school_id,reconciliation_id,actor_user_id,'created',
+    jsonb_build_object('accountId',p_account_id,'statementStart',p_statement_start,'statementEnd',p_statement_end));
 
   return jsonb_build_object('id',reconciliation_id,'status','in_progress');
 end;
@@ -312,6 +320,11 @@ begin
     set matched_journal_line_id=p_journal_line_id,matched_at=now(),matched_by=actor_user_id
     where id=p_line_id and school_id=p_school_id;
 
+  insert into public.school_finance_reconciliation_events(
+    school_id,reconciliation_id,line_id,actor_user_id,event_type,details
+  ) values (p_school_id,p_reconciliation_id,p_line_id,actor_user_id,'matched',
+    jsonb_build_object('journalLineId',p_journal_line_id));
+
   return jsonb_build_object('lineId',p_line_id,'journalLineId',p_journal_line_id,'matched',true);
 end;
 $function$;
@@ -322,7 +335,7 @@ create table public.school_finance_reconciliation_events (
   reconciliation_id uuid not null,
   line_id uuid,
   actor_user_id uuid not null references public.users(id) on delete restrict,
-  event_type text not null check (event_type in ('unmatched','ignored','unignored','completed','cancelled')),
+  event_type text not null check (event_type in ('created','matched','unmatched','ignored','unignored','completed','cancelled')),
   reason text,
   details jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
@@ -475,6 +488,9 @@ begin
   from public.school_finance_reconciliation_lines l
   where l.school_id=p_school_id and l.reconciliation_id=p_reconciliation_id;
 
+  if line_count=0 then
+    raise exception 'A reconciliation must contain at least one statement line';
+  end if;
   if unresolved_count>0 then
     raise exception 'Resolve every statement line by matching it or recording a reason to ignore it';
   end if;
