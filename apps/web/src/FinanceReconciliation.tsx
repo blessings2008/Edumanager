@@ -58,7 +58,7 @@ function parseCsvMoney(value: string): number | null {
   const normalized=negative ? "-"+raw.slice(1,-1) : raw;
   if (!/^-?\d+(?:\.\d{1,2})?$/.test(normalized)) return null;
   const amount=Number(normalized);
-  return Number.isFinite(amount) && amount!==0 && Math.abs(amount)<100000000000000 ? amount : null;
+  return Number.isFinite(amount) && Math.abs(amount)<100000000000000 ? amount : null;
 }
 function parseStatementCsv(source: string, start: string, end: string): CsvPreviewRow[] {
   const grid=parseCsvGrid(source);
@@ -81,7 +81,7 @@ function parseStatementCsv(source: string, start: string, end: string): CsvPrevi
     const transactionDate=parseCsvDate(get(dateIndex));
     const description=get(descriptionIndex);
     let amount:number|null=null;
-    if(amountIndex>=0) amount=parseCsvMoney(get(amountIndex));
+    if(amountIndex>=0) { amount=parseCsvMoney(get(amountIndex)); if(amount===0) amount=null; }
     else {
       const debit=get(debitIndex), credit=get(creditIndex);
       const debitAmount=debit?parseCsvMoney(debit):0;
@@ -119,6 +119,7 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
   const [opening, setOpening] = useState("");
   const [closing, setClosing] = useState("");
   const [sourceName, setSourceName] = useState("");
+  const [sessionSourceType, setSessionSourceType] = useState<"manual" | "csv_import">("manual");
   const [transactionDate, setTransactionDate] = useState(today());
   const [description, setDescription] = useState("");
   const [signedAmount, setSignedAmount] = useState("");
@@ -188,9 +189,9 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
     const ok = await post("reconciliations", {
       accountId, periodId, statementStart: startDate, statementEnd: endDate,
       openingBalance: Number(opening), closingBalance: Number(closing), currencyCode,
-      sourceType: "manual", sourceName: sourceName.trim(),
+      sourceType: sessionSourceType, sourceName: sourceName.trim(),
     }, "Reconciliation session created.");
-    if (ok) { setOpening(""); setClosing(""); setSourceName(""); }
+    if (ok) { setOpening(""); setClosing(""); setSourceName(""); setSessionSourceType("manual"); }
   }
 
   async function addStatementLine(event: React.FormEvent<HTMLFormElement>) {
@@ -250,6 +251,7 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
       <label>Statement end<input type="date" required min={startDate || undefined} value={endDate} onChange={e=>setEndDate(e.target.value)}/></label>
       <label>Opening balance ({currencyCode})<input type="number" step="0.01" required value={opening} onChange={e=>setOpening(e.target.value)}/></label>
       <label>Closing balance ({currencyCode})<input type="number" step="0.01" required value={closing} onChange={e=>setClosing(e.target.value)}/></label>
+      <label>Statement source type<select value={sessionSourceType} onChange={e=>setSessionSourceType(e.target.value as "manual" | "csv_import")}><option value="manual">Manual statement</option><option value="csv_import">CSV bank / mobile-money export</option></select></label>
       <label>Statement source<input maxLength={160} value={sourceName} onChange={e=>setSourceName(e.target.value)} placeholder="e.g. National Bank statement"/></label>
       <button disabled={busy || !selectedAccount}>{busy ? "Creating…" : "Start reconciliation"}</button>
     </form>}
@@ -270,9 +272,8 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
         {csvPreview && <>
           <p className="fa-payment-note"><strong>{csvPreview.fileName}</strong> · {csvPreview.rows.length} rows · {csvPreview.rows.filter(row=>!row.error).length} valid · {csvPreview.rows.filter(row=>row.error).length} with errors</p>
           <div className="fa-accounting-table-wrap"><table><thead><tr><th>CSV ROW</th><th>DATE</th><th>DESCRIPTION</th><th>AMOUNT</th><th>REFERENCE</th><th>VALIDATION</th></tr></thead><tbody>
-            {csvPreview.rows.slice(0,20).map(row=><tr key={row.rowNumber}><td>{row.rowNumber}</td><td>{row.transactionDate}</td><td>{row.description}</td><td>{row.signedAmount ? money(row.signedAmount,active.currency_code) : "—"}</td><td>{row.externalReference || "—"}</td><td>{row.error || "Ready"}</td></tr>)}
+            {csvPreview.rows.map(row=><tr key={row.rowNumber}><td>{row.rowNumber}</td><td>{row.transactionDate}</td><td>{row.description}</td><td>{row.signedAmount ? money(row.signedAmount,active.currency_code) : "—"}</td><td>{row.externalReference || "—"}</td><td>{row.error || "Ready"}</td></tr>)}
           </tbody></table></div>
-          {csvPreview.rows.length>20 && <p className="fa-payment-note">Showing first 20 rows; all {csvPreview.rows.length} rows are validated before import.</p>}
           <div className="fa-expense-form-actions"><button type="button" disabled={busy || csvPreview.rows.some(row=>row.error)} onClick={()=>void importCsv()}>{busy ? "Importing…" : `Import ${csvPreview.rows.length} rows`}</button><button type="button" disabled={busy} onClick={()=>setCsvPreview(null)}>Discard preview</button></div>
           {csvPreview.rows.some(row=>row.error) && <p className="fa-payment-note">Correct the CSV and select it again. Nothing has been imported.</p>}
         </>}
