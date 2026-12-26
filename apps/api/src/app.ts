@@ -1966,7 +1966,8 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     const params = request.params as { reconciliationId?: unknown };
     const body = request.body;
     if (typeof params.reconciliationId !== "string" || !financeUuid.test(params.reconciliationId)
-      || !isRecord(body) || !Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 500) {
+      || !isRecord(body) || !Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 500
+      || (body.fileName !== undefined && (typeof body.fileName !== "string" || body.fileName.trim().length > 160))) {
       return reply.code(400).send({ error: "Bad Request", message: "Import between 1 and 500 valid statement rows at a time." });
     }
     const seenReferences = new Set<string>();
@@ -1999,9 +2000,9 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!actions || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
     try {
-      const data = await actions.importLines({ schoolId: context.schoolId, reconciliationId: params.reconciliationId, lines, accessToken });
+      const data = await actions.importLines({ schoolId: context.schoolId, reconciliationId: params.reconciliationId, lines, sourceName: typeof body.fileName === "string" ? body.fileName.trim() : "", accessToken });
       if (!isRecord(data) || data.importedCount !== lines.length) throw new Error("The statement import did not confirm every row.");
-      return reply.code(201).send({ data });
+      return reply.code(data.alreadyImported === true ? 200 : 201).send({ data });
     } catch (error) {
       return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Statement rows could not be imported." });
     }
