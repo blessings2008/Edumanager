@@ -222,6 +222,11 @@ begin
       and a.system_key in ('cash_on_hand','bank_accounts','mobile_money_clearing')
       and a.is_active and a.allow_posting;
   if not found then raise exception 'Choose an active cash, bank or mobile-money account'; end if;
+  if (p_payment_method='cash' and payment_account.system_key<>'cash_on_hand')
+    or (p_payment_method in ('bank_transfer','cheque') and payment_account.system_key<>'bank_accounts')
+    or (p_payment_method in ('airtel_money','mpamba') and payment_account.system_key<>'mobile_money_clearing') then
+    raise exception 'The selected payment method does not match the cash, bank or mobile-money account';
+  end if;
   select * into period_row from public.school_financial_periods p
     where p.school_id=p_school_id and p.status='open'
       and p_paid_at between p.period_start and p.period_end
