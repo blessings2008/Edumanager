@@ -205,7 +205,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
       <div><h2 className="text-xl font-semibold">Student fee balances</h2><p className="mt-1 text-sm text-slate-500">Class fee structures create balances directly. Record payments and issue receipts.</p></div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600"><Wallet className="mr-2 inline h-4 w-4" /> Account-based fee ledger</div>
-        {canRead && !manualOnly && <button type="button" onClick={() => setActiveSection("accounting")}><BookOpen className="mr-2 inline h-4 w-4"/> Accounting</button><button type="button" onClick={() => setActiveSection("expenses")}><ReceiptText className="mr-2 inline h-4 w-4"/> Expenses</button>}
+        {canRead && !manualOnly && <><button type="button" onClick={() => setActiveSection("accounting")}><BookOpen className="mr-2 inline h-4 w-4"/> Accounting</button><button type="button" onClick={() => setActiveSection("expenses")}><ReceiptText className="mr-2 inline h-4 w-4"/> Expenses</button></>}
       </div>
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
