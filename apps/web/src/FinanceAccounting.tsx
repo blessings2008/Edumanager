@@ -160,13 +160,13 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
         <article><span>Journal entries</span><strong>{workspace.journals.length}</strong></article>
         <article><span>Trial balance status</span><strong>{Math.abs(totalDebits-totalCredits)<0.01 ? "Balanced" : "Review"}</strong></article>
       </div>
-      <div className="fa-finance-overview">
-        <article><span>Cash & equivalents</span><strong>{money(cashAndEquivalents,currencyCode)}</strong></article>
-        <article><span>Student receivables</span><strong>{money(accountsReceivable,currencyCode)}</strong></article>
-        <article><span>Accounts payable</span><strong>{money(accountsPayable,currencyCode)}</strong></article>
-        <article><span>Income recognised</span><strong>{money(totalIncome,currencyCode)}</strong></article>
-        <article><span>Expenses recognised</span><strong>{money(totalExpenses,currencyCode)}</strong></article>
-        <article><span>Operating surplus</span><strong>{money(operatingSurplus,currencyCode)}</strong></article>
+      <div className="fa-finance-overview"><p className="fa-finance-overview-note">Ledger figures include posted journal entries only. Student fee collections and existing payroll are not yet automatically posted into this ledger.</p>
+        <article><span>Cash & equivalents · ledger</span><strong>{money(cashAndEquivalents,currencyCode)}</strong></article>
+        <article><span>Student receivables · ledger</span><strong>{money(accountsReceivable,currencyCode)}</strong></article>
+        <article><span>Accounts payable · ledger</span><strong>{money(accountsPayable,currencyCode)}</strong></article>
+        <article><span>Posted income</span><strong>{money(totalIncome,currencyCode)}</strong></article>
+        <article><span>Posted expenses</span><strong>{money(totalExpenses,currencyCode)}</strong></article>
+        <article><span>Posted operating surplus</span><strong>{money(operatingSurplus,currencyCode)}</strong></article>
       </div>
       <section className="fa-accounting-panel">
         <div className="fa-accounting-panel-heading"><div><h3><CalendarDays size={17}/> Financial periods</h3><p>Entries can only be posted inside an open period.</p></div>{canWrite && <button type="button" onClick={()=>setShowPeriodForm(v=>!v)}><Plus size={15}/>{showPeriodForm ? "Close" : "New period"}</button>}</div>
