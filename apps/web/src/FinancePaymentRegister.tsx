@@ -24,8 +24,8 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
   schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; manualOnly?: boolean; studentId?: string;
 }) {
   const [payments, setPayments] = useState<Payment[]>([]);
-  const activeScope = useRef({ schoolId, accessToken, canRead });
-  activeScope.current = { schoolId, accessToken, canRead };
+  const activeScope = useRef({ schoolId, accessToken, canRead, studentId });
+  activeScope.current = { schoolId, accessToken, canRead, studentId };
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -39,9 +39,11 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
     const requestSchoolId = schoolId;
     const requestAccessToken = accessToken;
     const requestCanRead = canRead;
+    const requestStudentId = studentId;
     const isCurrent = () => activeScope.current.schoolId === requestSchoolId
       && activeScope.current.accessToken === requestAccessToken
-      && activeScope.current.canRead === requestCanRead;
+      && activeScope.current.canRead === requestCanRead
+      && activeScope.current.studentId === requestStudentId;
     if (!canRead) { setPayments([]); setLoading(false); setError(""); return; }
     setLoading(true); setError("");
     try {
@@ -49,7 +51,7 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
       let complete = false;
       for (let offset = 0; offset < 10000; offset += 100) {
         const query = new URLSearchParams({ limit: "100", offset: String(offset) });
-        if (studentId) query.set("studentId", studentId);
+        if (requestStudentId) query.set("studentId", requestStudentId);
         const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(requestSchoolId)}/finance/payments?${query.toString()}`, {
           headers: { Authorization: `Bearer ${requestAccessToken}`, Accept: "application/json" }, cache: "no-store",
         });
@@ -81,7 +83,8 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
     const requestSchoolId = schoolId;
     const requestAccessToken = accessToken;
     const isCurrent = () => activeScope.current.schoolId === requestSchoolId
-      && activeScope.current.accessToken === requestAccessToken;
+      && activeScope.current.accessToken === requestAccessToken
+      && activeScope.current.studentId === studentId;
     setReceiptLoading(payment.id); setError("");
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(requestSchoolId)}/finance/payments/${encodeURIComponent(payment.id)}/receipt`, {
