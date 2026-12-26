@@ -1932,9 +1932,9 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || typeof body.periodId !== "string" || !financeUuid.test(body.periodId)
       || !financeDate(body.statementStart) || !financeDate(body.statementEnd) || body.statementEnd < body.statementStart
       || typeof body.openingBalance !== "number" || !Number.isFinite(body.openingBalance)
-      || Math.abs(body.openingBalance) >= 100000000000000 || Math.round(body.openingBalance * 100) !== body.openingBalance * 100
+      || Math.abs(body.openingBalance) >= 100000000000000 || Math.abs(Math.round(body.openingBalance * 100) - body.openingBalance * 100) > 1e-7
       || typeof body.closingBalance !== "number" || !Number.isFinite(body.closingBalance)
-      || Math.abs(body.closingBalance) >= 100000000000000 || Math.round(body.closingBalance * 100) !== body.closingBalance * 100
+      || Math.abs(body.closingBalance) >= 100000000000000 || Math.abs(Math.round(body.closingBalance * 100) - body.closingBalance * 100) > 1e-7
       || typeof body.currencyCode !== "string" || !/^[A-Z]{3}$/.test(body.currencyCode)
       || !["manual","csv_import"].includes(String(body.sourceType ?? "manual"))
       || (body.sourceName !== undefined && (typeof body.sourceName !== "string" || body.sourceName.length > 160))) {
@@ -2018,7 +2018,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || !isRecord(body) || !financeDate(body.transactionDate)
       || typeof body.description !== "string" || body.description.trim().length < 1 || body.description.length > 500
       || typeof body.signedAmount !== "number" || !Number.isFinite(body.signedAmount) || body.signedAmount === 0
-      || Math.abs(body.signedAmount) >= 100000000000000 || Math.round(body.signedAmount * 100) !== body.signedAmount * 100
+      || Math.abs(body.signedAmount) >= 100000000000000 || Math.abs(Math.round(body.signedAmount * 100) - body.signedAmount * 100) > 1e-7
       || (body.externalReference !== undefined && (typeof body.externalReference !== "string" || body.externalReference.length > 160))) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid date, description and non-zero signed amount." });
     }
