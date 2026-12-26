@@ -117,7 +117,8 @@ export interface ApiDependencies {
   readFinanceBudgetWorkspace?: FinanceBudgetWorkspaceReader;
   createFinanceBudget?: FinanceBudgetCreator;
   readFinanceExpenseWorkspace?: FinanceExpenseWorkspaceReader;
-  readFinanceCostCentres?: FinanceCostCentreReader;\n  createFinanceCostCentre?: FinanceCostCentreCreator;
+  readFinanceCostCentres?: FinanceCostCentreReader;
+  createFinanceCostCentre?: FinanceCostCentreCreator;
   createFinanceSupplier?: FinanceSupplierCreator;
   createFinanceExpense?: FinanceExpenseCreator;
   reviewFinanceExpense?: FinanceExpenseReviewer;
