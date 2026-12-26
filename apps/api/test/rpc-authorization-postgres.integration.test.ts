@@ -211,6 +211,33 @@ describe("RPC authorization test database safety", () => {
         /permission denied for function/i);
     });
 
+    it("requires independent review before posting manual journals", () => {
+      const periodId = runPsql(asCaller({ person: "admin" },
+        "SELECT public.create_school_financial_period('" + S1 + "','Manual Review Period','2041-01-01','2041-12-31')->>'id'"));
+      const lines = `jsonb_build_array(
+        jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='cash_on_hand'),'debit',100,'credit',0),
+        jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND account_type='income' AND allow_posting AND is_active LIMIT 1),'debit',0,'credit',100)
+      )`;
+      const requestId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.submit_school_manual_journal('${S1}','${periodId}','2041-01-10','Independent review test','manual-review-test',${lines})->>'id'
+      `));
+      rejected({ person: "admin" }, `public.review_school_manual_journal('${S1}','${requestId}','approve',NULL)`, /cannot review your own/i);
+      rejected({ person: "admin" }, `public.post_school_finance_journal('${S1}','${periodId}','2041-01-10','Bypass attempt','manual',NULL,'bypass-test',${lines})`, /permission denied for function/i);
+      rejected({ person: "outsiderS2Admin" }, `public.review_school_manual_journal('${S1}','${requestId}','approve',NULL)`, /cannot review/i);
+      const before = runPsql(`SELECT count(*) FROM public.school_finance_journal_entries WHERE school_id='${S1}' AND source_id='${requestId}'`);
+      assert.equal(before, "0");
+      const journalId = runPsql(asCaller({ person: "owner" },
+        `SELECT public.review_school_manual_journal('${S1}','${requestId}','approve',NULL)->>'journalId'`));
+      assert.ok(journalId);
+      rejected({ person: "owner" }, `public.review_school_manual_journal('${S1}','${requestId}','approve',NULL)`, /not pending/i);
+      const secondId = runPsql(asCaller({ person: "admin" },
+        `SELECT public.submit_school_manual_journal('${S1}','${periodId}','2041-01-11','Rejection test','manual-reject-test',${lines})->>'id'`));
+      rejected({ person: "owner" }, `public.review_school_manual_journal('${S1}','${secondId}','reject',NULL)`, /rejection reason/i);
+      const status = runPsql(asCaller({ person: "owner" },
+        `SELECT public.review_school_manual_journal('${S1}','${secondId}','reject','Incorrect account')->>'status'`));
+      assert.equal(status, "rejected");
+    });
+
     it("allows separate cost-centre budget allocations for the same expense account", () => {
       const periodId = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Budget Test Period','2028-01-01'::date,'2028-12-31'::date)->>'id'
