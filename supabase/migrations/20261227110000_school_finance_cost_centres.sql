@@ -31,6 +31,23 @@ create policy school_finance_cost_centres_read on public.school_finance_cost_cen
 revoke all on public.school_finance_cost_centres from public,anon,authenticated;
 grant select on public.school_finance_cost_centres to authenticated;
 
+-- Keep pre-existing expenses visible without inventing a department assignment.
+insert into public.school_finance_cost_centres(school_id,cost_centre_code,cost_centre_name,created_by)
+select distinct on (e.school_id) e.school_id,'LEGACY-GEN','Unassigned (legacy)',
+  coalesce(e.requested_by,e.reviewed_by,e.paid_by)
+from public.school_finance_expenses e
+where e.cost_centre_id is null and coalesce(e.requested_by,e.reviewed_by,e.paid_by) is not null
+order by e.school_id,e.created_at
+on conflict do nothing;
+update public.school_finance_expenses e set cost_centre_id=cc.id
+from public.school_finance_cost_centres cc
+where cc.school_id=e.school_id and cc.cost_centre_code='LEGACY-GEN' and e.cost_centre_id is null;
+update public.school_finance_journal_lines jl set cost_centre_id=e.cost_centre_id
+from public.school_finance_expenses e
+where jl.school_id=e.school_id and jl.journal_entry_id=e.journal_entry_id
+  and jl.account_id=e.expense_account_id and jl.debit=e.amount and jl.credit=0
+  and e.cost_centre_id is not null and jl.cost_centre_id is null;
+
 -- Preserve existing budget department labels as named cost centres.
 insert into public.school_finance_cost_centres(school_id,cost_centre_code,cost_centre_name,created_by)
 select distinct bl.school_id,'LEGACY-'||upper(substr(md5(bl.department),1,8)),bl.department,
