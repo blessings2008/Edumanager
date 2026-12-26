@@ -1632,10 +1632,13 @@ export function createSupabaseFinanceReconciliationWorkspaceReader(config: Supab
       api.request<unknown>(`/rest/v1/school_financial_periods?select=id,name,period_start,period_end,status&${school.toString()}&order=period_start.desc`, accessToken),
       api.request<unknown>(`/rest/v1/school_finance_reconciliations?select=id,account_id,financial_period_id,statement_start,statement_end,opening_balance,closing_balance,currency_code,source_type,source_name,status,created_at,completed_at&${school.toString()}&order=statement_end.desc&limit=100`, accessToken),
     ]);
-    if (![accounts,periods,reconciliations].every(Array.isArray)) return null;
-    if (!reconciliationId) return { accounts, periods, reconciliations, lines: [], ledgerEntries: [], ledgerLines: [], matchedLedgerLineIds: [], events: [] };
+    if (!Array.isArray(accounts) || !Array.isArray(periods) || !Array.isArray(reconciliations)) return null;
+    const accountRows = accounts as unknown[];
+    const periodRows = periods as unknown[];
+    const reconciliationRows = reconciliations as unknown[];
+    if (!reconciliationId) return { accounts: accountRows, periods: periodRows, reconciliations: reconciliationRows, lines: [], ledgerEntries: [], ledgerLines: [], matchedLedgerLineIds: [], events: [] };
     const scope = new URLSearchParams({ school_id: `eq.${schoolId}`, reconciliation_id: `eq.${reconciliationId}` });
-    const sessions = reconciliations as Record<string, unknown>[];
+    const sessions = reconciliationRows as Record<string, unknown>[];
     const session = sessions.find(row => row.id === reconciliationId);
     if (!session) return null;
     const [lines, events, matchedRows] = await Promise.all([
@@ -1665,7 +1668,7 @@ export function createSupabaseFinanceReconciliationWorkspaceReader(config: Supab
       ledgerLines = rows;
     }
     const matchedLedgerLineIds = (matchedRows as Record<string, unknown>[]).map(row => row.matched_journal_line_id).filter((id): id is string => typeof id === "string");
-    return { accounts, periods, reconciliations, lines, ledgerEntries: entries, ledgerLines, matchedLedgerLineIds, events };
+    return { accounts: accountRows, periods: periodRows, reconciliations: reconciliationRows, lines: lines as unknown[], ledgerEntries: entries as unknown[], ledgerLines, matchedLedgerLineIds, events: events as unknown[] };
   };
 }
 
