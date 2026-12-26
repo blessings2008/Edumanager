@@ -32,7 +32,7 @@ export default function FinanceIncome({ schoolId, accessToken, canRead, canWrite
   const [amount, setAmount] = useState("");
   const [incomeAccount, setIncomeAccount] = useState("");
   const [depositAccount, setDepositAccount] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState("bank_transfer");
+  const [paymentMethod, setPaymentMethod] = useState("cash");
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
   const scope = useRef({ schoolId, accessToken, canRead });
