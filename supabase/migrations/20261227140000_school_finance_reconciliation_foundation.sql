@@ -115,7 +115,7 @@ create table public.school_finance_reconciliation_events (
   reconciliation_id uuid not null,
   line_id uuid,
   actor_user_id uuid not null references public.users(id) on delete restrict,
-  event_type text not null check (event_type in ('created','line_added','matched','unmatched','ignored','unignored','completed','cancelled')),
+  event_type text not null check (event_type in ('created','line_added','imported','matched','unmatched','ignored','unignored','completed','cancelled')),
   reason text,
   details jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
@@ -126,6 +126,28 @@ create table public.school_finance_reconciliation_events (
     foreign key (school_id,line_id)
     references public.school_finance_reconciliation_lines(school_id,id) on delete restrict
 );
+
+create table public.school_finance_reconciliation_import_batches (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null,
+  reconciliation_id uuid not null,
+  actor_user_id uuid not null references public.users(id) on delete restrict,
+  fingerprint text not null check (length(fingerprint)=32),
+  source_name text not null default '',
+  row_count integer not null check (row_count between 1 and 500),
+  created_at timestamptz not null default now(),
+  constraint school_finance_reconciliation_import_batch_fingerprint_unique unique (reconciliation_id,fingerprint),
+  constraint school_finance_reconciliation_import_batch_parent_fk
+    foreign key (school_id,reconciliation_id)
+    references public.school_finance_reconciliations(school_id,id) on delete restrict
+);
+
+alter table public.school_finance_reconciliation_import_batches enable row level security;
+create policy school_finance_reconciliation_import_batches_read
+  on public.school_finance_reconciliation_import_batches for select to authenticated
+  using (private.has_school_permission(school_id,'finance:read'));
+revoke all on public.school_finance_reconciliation_import_batches from public,anon,authenticated,service_role;
+grant select on public.school_finance_reconciliation_import_batches to authenticated;
 
 alter table public.school_finance_reconciliation_events enable row level security;
 create policy school_finance_reconciliation_events_read
@@ -537,7 +559,8 @@ $function$;
 create or replace function public.import_school_finance_reconciliation_lines(
   p_school_id uuid,
   p_reconciliation_id uuid,
-  p_lines jsonb
+  p_lines jsonb,
+  p_source_name text default ''
 )
 returns jsonb
 language plpgsql
@@ -545,18 +568,52 @@ security definer
 set search_path = public,private,auth,pg_temp
 as $function$
 declare
+  actor_user_id uuid;
+  reconciliation_row public.school_finance_reconciliations%rowtype;
   item jsonb;
   imported jsonb := '[]'::jsonb;
   imported_line jsonb;
   imported_count integer := 0;
+  batch_id uuid;
+  batch_fingerprint text;
 begin
   if auth.uid() is null then raise exception 'Authentication is required'; end if;
-  if not private.has_school_permission(p_school_id,'finance:write') then
+  select u.id into actor_user_id from public.users u
+    where u.auth_user_id=auth.uid() and u.status='active';
+  if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:write') then
     raise exception 'You do not have permission to import statement lines';
   end if;
   if p_lines is null or jsonb_typeof(p_lines)<>'array'
     or jsonb_array_length(p_lines)<1 or jsonb_array_length(p_lines)>500 then
     raise exception 'Import between 1 and 500 statement lines at a time';
+  end if;
+  if length(btrim(coalesce(p_source_name,'')))>160 then
+    raise exception 'The CSV file name is too long';
+  end if;
+
+  select * into reconciliation_row from public.school_finance_reconciliations r
+    where r.id=p_reconciliation_id and r.school_id=p_school_id for update;
+  if not found or reconciliation_row.status<>'in_progress' then
+    raise exception 'The reconciliation is not open for statement imports';
+  end if;
+
+  batch_fingerprint := md5(p_lines::text);
+  insert into public.school_finance_reconciliation_import_batches(
+    school_id,reconciliation_id,actor_user_id,fingerprint,source_name,row_count
+  ) values (
+    p_school_id,p_reconciliation_id,actor_user_id,batch_fingerprint,
+    left(btrim(coalesce(p_source_name,'')),160),jsonb_array_length(p_lines)
+  )
+  on conflict (reconciliation_id,fingerprint) do nothing
+  returning id into batch_id;
+
+  if batch_id is null then
+    select b.id into batch_id
+    from public.school_finance_reconciliation_import_batches b
+    where b.school_id=p_school_id and b.reconciliation_id=p_reconciliation_id
+      and b.fingerprint=batch_fingerprint;
+    return jsonb_build_object('importedCount',0,'alreadyImported',true,'batchId',batch_id,
+      'rowCount',jsonb_array_length(p_lines));
   end if;
 
   for item in select value from jsonb_array_elements(p_lines)
@@ -578,21 +635,28 @@ begin
     imported_count := imported_count + 1;
   end loop;
 
-  return jsonb_build_object('importedCount',imported_count,'lines',imported);
+  insert into public.school_finance_reconciliation_events(
+    school_id,reconciliation_id,actor_user_id,event_type,details
+  ) values (p_school_id,p_reconciliation_id,actor_user_id,'imported',
+    jsonb_build_object('batchId',batch_id,'fileName',left(btrim(coalesce(p_source_name,'')),160),
+      'rowCount',imported_count,'fingerprint',batch_fingerprint));
+
+  return jsonb_build_object('importedCount',imported_count,'alreadyImported',false,
+    'batchId',batch_id,'lines',imported);
 end;
 $function$;
 
 
 revoke all on function public.create_school_finance_reconciliation(uuid,uuid,uuid,date,date,numeric,numeric,text,text,text) from public,anon;
 revoke all on function public.add_school_finance_reconciliation_line(uuid,uuid,date,text,numeric,text) from public,anon;
-revoke all on function public.import_school_finance_reconciliation_lines(uuid,uuid,jsonb) from public,anon;
+revoke all on function public.import_school_finance_reconciliation_lines(uuid,uuid,jsonb,text) from public,anon;
 revoke all on function public.match_school_finance_reconciliation_line(uuid,uuid,uuid,uuid) from public,anon;
 revoke all on function public.unmatch_school_finance_reconciliation_line(uuid,uuid,uuid,text) from public,anon;
 revoke all on function public.ignore_school_finance_reconciliation_line(uuid,uuid,uuid,text) from public,anon;
 revoke all on function public.complete_school_finance_reconciliation(uuid,uuid) from public,anon;
 grant execute on function public.create_school_finance_reconciliation(uuid,uuid,uuid,date,date,numeric,numeric,text,text,text) to authenticated;
 grant execute on function public.add_school_finance_reconciliation_line(uuid,uuid,date,text,numeric,text) to authenticated;
-grant execute on function public.import_school_finance_reconciliation_lines(uuid,uuid,jsonb) to authenticated;
+grant execute on function public.import_school_finance_reconciliation_lines(uuid,uuid,jsonb,text) to authenticated;
 grant execute on function public.match_school_finance_reconciliation_line(uuid,uuid,uuid,uuid) to authenticated;
 grant execute on function public.unmatch_school_finance_reconciliation_line(uuid,uuid,uuid,text) to authenticated;
 grant execute on function public.ignore_school_finance_reconciliation_line(uuid,uuid,uuid,text) to authenticated;
