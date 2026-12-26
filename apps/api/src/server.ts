@@ -23,6 +23,7 @@ import {
   createSupabaseFinanceCatalogReader,
   createSupabaseFinanceCategoryCreator,
   createSupabaseFinanceStructureCreator,
+  createSupabaseFinancePackageCreator,
   createSupabaseFinanceAdjustmentReader,
   createSupabaseFinanceAdjustmentCreator,
   createSupabaseFinanceAdjustmentReviewer,
