@@ -1,5 +1,5 @@
 -- Audited reversals for non-fee income receipts.
--- Reversal posts an opposite journal in an explicitly selected open period;
+-- Reversal posts an opposite journal in the open period covering the reversal date;
 -- the original receipt and journal remain intact for audit and reporting.
 alter table public.school_finance_income_records
   add column reversed_at timestamptz,
