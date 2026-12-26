@@ -8,6 +8,7 @@ import SchoolWorkspace from "./SchoolWorkspace";
 import FounderControlCentre from "./FounderControlCentre";
 import { getAuthCallbackMode } from "./authCallback";
 import { WorkspaceSkeleton } from "./Skeleton";
+import "./workspace-loading.css";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
@@ -32,6 +33,7 @@ export default function AuthApp() {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
   const [messageType, setMessageType] = useState<"error" | "success">("error");
+  const [loadAttempt, setLoadAttempt] = useState(0);
   const [identity, setIdentity] = useState<IdentityState>({ status: "checking" });
 
   useEffect(() => {
@@ -74,7 +76,11 @@ export default function AuthApp() {
     let active = true;
     setIdentity({ status: "checking" });
 
-    void (async () => {
+    let timeout: ReturnType<typeof setTimeout>;
+    const deadline = new Promise<never>((_, reject) => {
+      timeout = setTimeout(() => reject(new Error("Workspace loading took too long. Please try again.")), 30000);
+    });
+    const loadIdentity = (async () => {
       if (!supabase) throw new Error("Secure account setup is unavailable.");
       const { error: profileError } = await supabase.rpc("ensure_current_user_profile");
       if (profileError) {
@@ -105,12 +111,13 @@ export default function AuthApp() {
       const schoolsBody = await schoolsResponse.json() as { data?: SchoolMembership[] };
       if (!Array.isArray(schoolsBody.data)) throw new Error("The school membership response was incomplete.");
       if (active) setIdentity({ status: "ready", userId: body.userId, schools: schoolsBody.data });
-    })().catch((error: unknown) => {
+    })();
+    void Promise.race([loadIdentity, deadline]).catch((error: unknown) => {
       if (active) setIdentity({ status: "error", message: error instanceof Error ? error.message : "Unable to reach EduManager." });
-    });
+    }).finally(() => { clearTimeout(timeout); active = false; });
 
-    return () => { active = false; };
-  }, [session?.access_token, credentialMode]);
+    return () => { active = false; clearTimeout(timeout); };
+  }, [session?.access_token, credentialMode, loadAttempt]);
   function showError(value: string) {
     setMessage(value);
     setMessageType("error");
@@ -204,7 +211,9 @@ export default function AuthApp() {
     }
   }
 
-  if (!sessionReady) return <WorkspaceSkeleton />;
+  if (!sessionReady) return <WorkspaceLoading />;
+
+  if (session && !credentialMode && identity.status === "checking") return <WorkspaceLoading />;
 
   if (credentialMode === "confirmation") {
     const confirmedByCallback = new URLSearchParams(window.location.hash.replace(/^#/, "")).get("type") === "signup"
@@ -320,7 +329,7 @@ export default function AuthApp() {
           <span className="auth-eyebrow">SECURE CONNECTION</span>
           <h1>We couldn't verify your workspace.</h1>
           <p className="auth-description">{identity.message}</p>
-          <button className="auth-button" onClick={() => window.location.reload()}>Try again <ArrowRight size={17} /></button>
+          <button className="auth-button" onClick={() => { setIdentity({ status: "checking" }); setLoadAttempt(n => n + 1); }}>Try again <ArrowRight size={17} /></button>
           <button className="auth-text-button" onClick={handleSignOut}>Sign out</button>
         </section>
       </main>
@@ -366,4 +375,12 @@ export default function AuthApp() {
 
 function Brand() {
   return <div className="auth-brand"><span className="auth-brand-mark"><GraduationCap size={22} /></span><span>edu<strong>manager</strong></span></div>;
+}
+
+function WorkspaceLoading() {
+  return <main className="workspace-loading" role="status" aria-live="polite" aria-busy="true">
+    <div className="workspace-loading-mark" aria-hidden="true"><GraduationCap size={38} strokeWidth={1.8} /></div>
+    <strong>edu<span>manager</span></strong>
+    <p>Loading your workspace…</p>
+  </main>;
 }
