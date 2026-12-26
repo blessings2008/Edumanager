@@ -199,7 +199,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Financial statements could not be loaded.");
       const data = isRecord(body) && isRecord(body.data) ? body.data : null;
-      if (!data || !isRecord(data.incomeStatement) || !isRecord(data.balanceSheet)) throw new Error("The financial statement response was incomplete.");
+      if (!data || !isRecord(data.incomeStatement) || !isRecord(data.balanceSheet) || !isRecord(data.cashFlowStatement)) throw new Error("The financial statement response was incomplete.");
       setStatements(data);
     } catch (e) { setError(e instanceof Error ? e.message : "Financial statements could not be loaded."); }
     finally { setStatementsLoading(false); }
@@ -297,6 +297,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
         {statements && (() => {
           const income = statements.incomeStatement as Record<string, unknown>;
           const balance = statements.balanceSheet as Record<string, unknown>;
+          const cashFlow = statements.cashFlowStatement as Record<string, unknown>;
           const incomeLines = Array.isArray(income.income) ? income.income as Record<string, unknown>[] : [];
           const expenseLines = Array.isArray(income.expenses) ? income.expenses as Record<string, unknown>[] : [];
           const balanceLines = Array.isArray(balance.accounts) ? balance.accounts as Record<string, unknown>[] : [];
@@ -320,6 +321,26 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
               <tr><th colSpan={2}>Balance check</th><th>{balance.balanced === true ? "Balanced" : "Needs review"}</th></tr>
             </tbody></table>
             <p className="fa-accounting-empty">The balance sheet carries cumulative income less expenses as retained results; no year-end closing entry is assumed.</p>
+            <h4>Cash flow statement · {isRecord(statements.period) ? String(statements.period.name) : ""}</h4>
+            {(["operating","investing","financing"] as const).map(section=>{
+              const group = isRecord(cashFlow[section]) ? cashFlow[section] as Record<string, unknown> : {};
+              const rows = Array.isArray(group.accounts) ? group.accounts as Record<string, unknown>[] : [];
+              const label = section[0].toUpperCase()+section.slice(1);
+              return <div key={section}>
+                <h4>{label} activities</h4>
+                <table><thead><tr><th>ACCOUNT</th><th>INFLOWS</th><th>OUTFLOWS</th><th>NET</th></tr></thead><tbody>
+                  {rows.map(line=><tr key={String(line.accountId)}><td>{String(line.code)} · {String(line.name)}</td><td>{money(Number(line.inflows),currencyCode)}</td><td>{money(Number(line.outflows),currencyCode)}</td><td>{money(Number(line.net),currencyCode)}</td></tr>)}
+                  <tr><th>Total {section}</th><th>{money(Number(group.inflows),currencyCode)}</th><th>{money(Number(group.outflows),currencyCode)}</th><th>{money(Number(group.net),currencyCode)}</th></tr>
+                </tbody></table>
+              </div>;
+            })}
+            <table><tbody>
+              <tr><th>Opening cash and cash equivalents</th><td>{money(Number(cashFlow.openingCash),currencyCode)}</td></tr>
+              <tr><th>Net change in cash</th><td>{money(Number(cashFlow.netChange),currencyCode)}</td></tr>
+              <tr><th>Closing cash and cash equivalents</th><td>{money(Number(cashFlow.closingCash),currencyCode)}</td></tr>
+              <tr><th>Cash flow reconciliation</th><td>{cashFlow.reconciles === true ? "Reconciled" : "Needs review"}</td></tr>
+            </tbody></table>
+            <p className="fa-accounting-empty">Cash movements are classified from posted ledger activity. Transfers between the school's cash, bank and mobile-money accounts are excluded from operating, investing and financing flows.</p>
           </div>;
         })()}
       </section>
