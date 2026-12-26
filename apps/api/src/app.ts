@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -98,6 +98,7 @@ export interface ApiDependencies {
   readFinanceCatalog?: FinanceCatalogReader;
   createFinanceCategory?: FinanceCategoryCreator;
   createFinanceStructure?: FinanceStructureCreator;
+  createFinancePackage?: FinancePackageCreator;
   readFinanceAdjustments?: FinanceAdjustmentReader;
   createFinanceAdjustment?: FinanceAdjustmentCreator;
   reviewFinanceAdjustment?: FinanceAdjustmentReviewer;
@@ -1869,6 +1870,48 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Finance catalog reader failed");
       return reply.code(503).send({ error: "Service Unavailable", message: "Fee setup could not be loaded." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/packages", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance_manual_recording")],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to create fee packages." });
+    }
+    const body = request.body;
+    const validItems = isRecord(body) && Array.isArray(body.items) && body.items.length >= 1 && body.items.length <= 50
+      && body.items.every((item: unknown) => isRecord(item)
+        && financeUuid.test(String(item.categoryId ?? ""))
+        && typeof item.name === "string" && item.name.trim().length >= 2 && item.name.trim().length <= 120
+        && typeof item.amount === "number" && Number.isFinite(item.amount) && item.amount > 0
+        && Math.round(item.amount * 100) === item.amount * 100
+        && (item.isMandatory === undefined || typeof item.isMandatory === "boolean"));
+    if (!isRecord(body) || !financeUuid.test(String(body.academicYearId ?? ""))
+      || (body.classId !== undefined && body.classId !== null && !financeUuid.test(String(body.classId)))
+      || (body.dueDate !== undefined && body.dueDate !== null && !financeDate(body.dueDate))
+      || typeof body.name !== "string" || body.name.trim().length < 2 || body.name.trim().length > 120
+      || !validItems) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a package name, academic year, optional class and due date, and 1–50 valid fee items." });
+    }
+    const creator = protectedDependencies.createFinancePackage;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Class fee package creation is not configured." });
+    try {
+      const data = await creator({
+        schoolId: context.schoolId, academicYearId: body.academicYearId as string,
+        classId: typeof body.classId === "string" ? body.classId : null,
+        name: body.name.trim(), dueDate: typeof body.dueDate === "string" ? body.dueDate : null,
+        items: body.items as { categoryId: string; name: string; amount: number; isMandatory?: boolean }[],
+        accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid class fee package response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Class fee package creation failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The fee package could not be created." });
     }
   });
 

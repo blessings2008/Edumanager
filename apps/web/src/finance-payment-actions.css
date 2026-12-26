@@ -88,3 +88,23 @@
   .finance-receipt-print h3,
   .finance-receipt-print small { color: #111 !important; }
 }
+
+.finance-package-builder {
+  margin-top: 24px;
+  padding: 18px;
+  border: 1px solid var(--border-subtle, #dce5df);
+  border-radius: 14px;
+  background: var(--surface-muted, #f8faf8);
+}
+.finance-package-builder > h3 { margin: 0 0 6px; }
+.finance-package-builder > p { margin: 0 0 14px; color: var(--text-secondary, #456052); font-size: 13px; line-height: 1.55; }
+.finance-package-items { display: grid; gap: 12px; }
+.finance-package-item {
+  display: grid;
+  gap: 10px;
+  padding: 14px;
+  border: 1px solid var(--border-subtle, #dce5df);
+  border-radius: 10px;
+  background: var(--surface, #fff);
+}
+.finance-package-item .finance-checkbox-label { display: flex; align-items: center; gap: 8px; }
