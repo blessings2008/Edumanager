@@ -13,6 +13,96 @@ function record(value: unknown): value is Record<string, unknown> { return typeo
 function money(value: number, currency: string) { try { return new Intl.NumberFormat("en-MW", { style: "currency", currency, maximumFractionDigits: 2 }).format(value); } catch { return currency + " " + value.toLocaleString("en-MW"); } }
 function today() { return new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Blantyre" }); }
 
+
+type CsvPreviewRow = { rowNumber: number; transactionDate: string; description: string; signedAmount: number; externalReference: string; error: string };
+function parseCsvGrid(source: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [], cell = "", quoted = false;
+  const input = source.replace(/^\uFEFF/, "");
+  for (let i=0;i<input.length;i++) {
+    const ch=input[i];
+    if (quoted) {
+      if (ch === '"' && input[i+1] === '"') { cell+='"'; i++; }
+      else if (ch === '"') quoted=false;
+      else cell+=ch;
+    } else if (ch === '"' && cell.length===0) quoted=true;
+    else if (ch === ",") { row.push(cell); cell=""; }
+    else if (ch === "\n" || ch === "\r") {
+      if (ch === "\r" && input[i+1] === "\n") i++;
+      row.push(cell); cell="";
+      if (row.some(value=>value.trim()!=="")) rows.push(row);
+      row=[];
+    } else cell+=ch;
+  }
+  if (quoted) throw new Error("The CSV contains an unclosed quoted field.");
+  if (cell.length || row.length) { row.push(cell); if (row.some(value=>value.trim()!=="")) rows.push(row); }
+  return rows;
+}
+function parseCsvDate(value: string): string | null {
+  const raw=value.trim();
+  if (/^\d{4}-\d{2}-\d{2}$/.test(raw)) {
+    const date=new Date(raw+"T00:00:00Z");
+    return !Number.isNaN(date.getTime()) && date.toISOString().slice(0,10)===raw ? raw : null;
+  }
+  const local=raw.match(/^(\d{1,2})[\/-](\d{1,2})[\/-](\d{4})$/);
+  if (!local) return null;
+  const day=Number(local[1]), month=Number(local[2]), year=Number(local[3]);
+  const date=new Date(Date.UTC(year,month-1,day));
+  return date.getUTCFullYear()===year && date.getUTCMonth()===month-1 && date.getUTCDate()===day
+    ? date.toISOString().slice(0,10) : null;
+}
+function parseCsvMoney(value: string): number | null {
+  const raw=value.trim().replace(/^(MWK|K|USD|ZAR)\s*/i,"").replace(/,/g,"").replace(/\s/g,"");
+  if (!raw) return null;
+  const negative=raw.startsWith("(") && raw.endsWith(")");
+  const normalized=negative ? "-"+raw.slice(1,-1) : raw;
+  if (!/^-?\d+(?:\.\d{1,2})?$/.test(normalized)) return null;
+  const amount=Number(normalized);
+  return Number.isFinite(amount) && amount!==0 && Math.abs(amount)<100000000000000 ? amount : null;
+}
+function parseStatementCsv(source: string, start: string, end: string): CsvPreviewRow[] {
+  const grid=parseCsvGrid(source);
+  if (grid.length<2) throw new Error("The CSV needs a header row and at least one transaction.");
+  if (grid.length>501) throw new Error("Import is limited to 500 statement rows per batch.");
+  const headers=grid[0].map(value=>value.trim().toLowerCase().replace(/[_-]+/g," ").replace(/\s+/g," "));
+  const find=(aliases: string[])=>headers.findIndex(header=>aliases.includes(header));
+  const dateIndex=find(["date","transaction date","value date","posting date"]);
+  const descriptionIndex=find(["description","details","narration","transaction details","particulars","memo"]);
+  const amountIndex=find(["amount","transaction amount","signed amount"]);
+  const debitIndex=find(["debit","withdrawal","money out"]);
+  const creditIndex=find(["credit","deposit","money in"]);
+  const referenceIndex=find(["reference","ref","transaction id","transaction reference","external reference"]);
+  if (dateIndex<0 || descriptionIndex<0 || (amountIndex<0 && debitIndex<0 && creditIndex<0)) {
+    throw new Error("Required columns not found. Include Date, Description and Amount, or separate Debit and Credit columns.");
+  }
+  const references=new Set<string>();
+  return grid.slice(1).map((cells,index)=>{
+    const get=(column:number)=>column<0?"":(cells[column]??"").trim();
+    const transactionDate=parseCsvDate(get(dateIndex));
+    const description=get(descriptionIndex);
+    let amount:number|null=null;
+    if(amountIndex>=0) amount=parseCsvMoney(get(amountIndex));
+    else {
+      const debit=get(debitIndex), credit=get(creditIndex);
+      const debitAmount=debit?parseCsvMoney(debit):0;
+      const creditAmount=credit?parseCsvMoney(credit):0;
+      if(debitAmount===null || creditAmount===null || (debitAmount!==0 && creditAmount!==0)) amount=null;
+      else if(debitAmount!==0) amount=-Math.abs(debitAmount);
+      else if(creditAmount!==0) amount=Math.abs(creditAmount);
+    }
+    const externalReference=get(referenceIndex);
+    const problems:string[]=[];
+    if(!transactionDate) problems.push("Invalid date (use YYYY-MM-DD or DD/MM/YYYY).");
+    else if(transactionDate<start || transactionDate>end) problems.push("Date is outside this reconciliation period.");
+    if(!description || description.length>500) problems.push("Description is missing or too long.");
+    if(amount===null) problems.push("Amount is missing, invalid or has both debit and credit values.");
+    if(externalReference.length>160) problems.push("Reference is longer than 160 characters.");
+    if(externalReference && references.has(externalReference.toLocaleLowerCase("en"))) problems.push("Duplicate reference in this CSV.");
+    if(externalReference) references.add(externalReference.toLocaleLowerCase("en"));
+    return {rowNumber:index+2,transactionDate:transactionDate??get(dateIndex),description,signedAmount:amount??0,externalReference,error:problems.join(" ")};
+  });
+}
+
 export default function FinanceReconciliation({ schoolId, accessToken, canRead, canWrite, currencyCode = "MWK" }: {
   schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; currencyCode?: string;
 }) {
@@ -35,6 +125,7 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
   const [externalReference, setExternalReference] = useState("");
   const [selectedLines, setSelectedLines] = useState<Record<string, string>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
+  const [csvPreview, setCsvPreview] = useState<{ fileName: string; rows: CsvPreviewRow[] } | null>(null);
 
   const active = workspace.reconciliations.find(item => item.id === activeId) ?? null;
   const load = useCallback(async (id?: string) => {
@@ -60,7 +151,7 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
 
   useEffect(() => {
     setWorkspace({ accounts: [], periods: [], reconciliations: [], lines: [], ledgerEntries: [], ledgerLines: [], events: [] });
-    setActiveId(""); setSelectedLines({}); setReasons({}); void load();
+    setActiveId(""); setSelectedLines({}); setReasons({}); setCsvPreview(null); void load();
   }, [schoolId, accessToken, canRead, load]);
 
   useEffect(() => { if (activeId) void load(activeId); }, [activeId, load]);
@@ -113,6 +204,24 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
     if (ok) { setDescription(""); setSignedAmount(""); setExternalReference(""); }
   }
 
+  async function previewCsv(file: File | undefined) {
+    setCsvPreview(null); setError(""); setNotice("");
+    if (!file || !active) return;
+    if (!file.name.toLowerCase().endsWith(".csv")) { setError("Choose a .csv statement file."); return; }
+    if (file.size > 5 * 1024 * 1024) { setError("CSV files must be 5 MB or smaller."); return; }
+    try {
+      const rows=parseStatementCsv(await file.text(),active.statement_start,active.statement_end);
+      setCsvPreview({fileName:file.name,rows});
+    } catch (e) { setError(e instanceof Error ? e.message : "The CSV could not be read."); }
+  }
+
+  async function importCsv() {
+    if (!active || !csvPreview || csvPreview.rows.some(row=>row.error)) return;
+    const rows=csvPreview.rows.map(({transactionDate,description,signedAmount,externalReference})=>({transactionDate,description,signedAmount,externalReference}));
+    const ok=await post(`reconciliations/${encodeURIComponent(active.id)}/lines/import`,{lines:rows},`Imported ${rows.length} statement rows. The ledger was not changed.`);
+    if(ok) setCsvPreview(null);
+  }
+
   async function resolveLine(line: StatementLine, action: "match" | "ignore" | "unmatch") {
     if (!active) return;
     const reason = (reasons[line.id] ?? "").trim();
@@ -145,7 +254,7 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
       <button disabled={busy || !selectedAccount}>{busy ? "Creating…" : "Start reconciliation"}</button>
     </form>}
     <div className="fa-reconciliation-session-list">
-      <label>Reconciliation session<select value={activeId} onChange={e=>{setActiveId(e.target.value);setSelectedLines({});setReasons({});}}><option value="">Select a session</option>{workspace.reconciliations.map(item=><option key={item.id} value={item.id}>{item.statement_start} – {item.statement_end} · {workspace.accounts.find(a=>a.id===item.account_id)?.account_name ?? "Account"} · {item.status}</option>)}</select></label>
+      <label>Reconciliation session<select value={activeId} onChange={e=>{setActiveId(e.target.value);setSelectedLines({});setReasons({});setCsvPreview(null);}}><option value="">Select a session</option>{workspace.reconciliations.map(item=><option key={item.id} value={item.id}>{item.statement_start} – {item.statement_end} · {workspace.accounts.find(a=>a.id===item.account_id)?.account_name ?? "Account"} · {item.status}</option>)}</select></label>
     </div>
     {active && <>
       <div className="fa-accounting-stats">
@@ -155,6 +264,19 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
         <article><span>Unresolved</span><strong>{unresolvedCount}</strong></article>
       </div>
       <p className="fa-payment-note">Statement opening: {money(Number(active.opening_balance), active.currency_code)} · Closing: {money(Number(active.closing_balance), active.currency_code)}. Positive statement amounts are money received; negative amounts are money paid out.</p>
+      {active.status === "in_progress" && canWrite && <div className="fa-period-form fa-reconciliation-csv">
+        <label>Import bank / mobile-money CSV<input type="file" accept=".csv,text/csv" onChange={event=>void previewCsv(event.target.files?.[0])} disabled={busy}/></label>
+        <p className="fa-payment-note">Supports Date, Description and Amount columns, or Date, Description, Debit and Credit. Dates: YYYY-MM-DD or DD/MM/YYYY. Positive amounts are money in; negative amounts are money out. Maximum 500 rows and 5 MB.</p>
+        {csvPreview && <>
+          <p className="fa-payment-note"><strong>{csvPreview.fileName}</strong> · {csvPreview.rows.length} rows · {csvPreview.rows.filter(row=>!row.error).length} valid · {csvPreview.rows.filter(row=>row.error).length} with errors</p>
+          <div className="fa-accounting-table-wrap"><table><thead><tr><th>CSV ROW</th><th>DATE</th><th>DESCRIPTION</th><th>AMOUNT</th><th>REFERENCE</th><th>VALIDATION</th></tr></thead><tbody>
+            {csvPreview.rows.slice(0,20).map(row=><tr key={row.rowNumber}><td>{row.rowNumber}</td><td>{row.transactionDate}</td><td>{row.description}</td><td>{row.signedAmount ? money(row.signedAmount,active.currency_code) : "—"}</td><td>{row.externalReference || "—"}</td><td>{row.error || "Ready"}</td></tr>)}
+          </tbody></table></div>
+          {csvPreview.rows.length>20 && <p className="fa-payment-note">Showing first 20 rows; all {csvPreview.rows.length} rows are validated before import.</p>}
+          <div className="fa-expense-form-actions"><button type="button" disabled={busy || csvPreview.rows.some(row=>row.error)} onClick={()=>void importCsv()}>{busy ? "Importing…" : `Import ${csvPreview.rows.length} rows`}</button><button type="button" disabled={busy} onClick={()=>setCsvPreview(null)}>Discard preview</button></div>
+          {csvPreview.rows.some(row=>row.error) && <p className="fa-payment-note">Correct the CSV and select it again. Nothing has been imported.</p>}
+        </>}
+      </div>}
       {active.status === "in_progress" && canWrite && <form className="fa-period-form" onSubmit={addStatementLine}>
         <label>Transaction date<input type="date" required min={active.statement_start} max={active.statement_end} value={transactionDate} onChange={e=>setTransactionDate(e.target.value)}/></label>
         <label>Description<input required minLength={1} maxLength={500} value={description} onChange={e=>setDescription(e.target.value)}/></label>
