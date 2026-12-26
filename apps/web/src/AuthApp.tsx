@@ -356,10 +356,10 @@ export default function AuthApp() {
           </form>
           <p className="auth-footnote"><ShieldCheck size={14} /> {authMode === "signin" ? "School access is only granted by active school membership." : "A verified email is required. Creating an account does not grant school access."}</p>
           <button type="button" className="auth-switch" onClick={() => { setAuthMode(authMode === "signin" ? "signup" : "signin"); setMessage(""); setPassword(""); }}>{authMode === "signin" ? "New to EduManager? Create an account" : "Already have an account? Sign in"}</button>
-          {authMode === "signin" && <a className="auth-parent-prompt" href="/parent"><span>Parent or guardian?</span><strong>Open the parent portal →</strong></a>}
+          {authMode === "signin" && <a className="auth-parent-prompt" href="/?portal=parent"><span>Parent or guardian?</span><strong>Open the parent portal →</strong></a>}
         </div>
       </section>
-      <footer className="auth-footer">© 2026 EduManager <span>·</span> A Tambala Technologies product <span>·</span> <a className="auth-parent-link" href="/parent">Parent Portal</a></footer>
+      <footer className="auth-footer">© 2026 EduManager <span>·</span> A Tambala Technologies product <span>·</span> <a className="auth-parent-link" href="/?portal=parent">Parent Portal</a></footer>
     </main>
   );
 }
