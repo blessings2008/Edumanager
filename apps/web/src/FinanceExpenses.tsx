@@ -19,8 +19,8 @@ function money(amount: number, currency: string) {
 }
 function today() { return new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Blantyre" }); }
 
-export default function FinanceExpenses({ schoolId, accessToken, canRead, canWrite }: {
-  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean;
+export default function FinanceExpenses({ schoolId, accessToken, canRead, canWrite, currencyCode = "MWK" }: {
+  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; currencyCode?: string;
 }) {
   const [workspace, setWorkspace] = useState<Workspace>({ suppliers: [], expenses: [], expenseAccounts: [], paymentAccounts: [] });
   const [loading, setLoading] = useState(false);
@@ -110,7 +110,7 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
     if (!Number.isFinite(value) || value <= 0 || Math.round(value * 100) !== value * 100) { setError("Enter a valid amount with no more than two decimal places."); return; }
     const ok = await submit("expenses", {
       supplierId: expenseSupplier || null, description, expenseDate, dueDate: dueDate || null,
-      amount: value, currencyCode: "MWK", expenseAccountId: expenseAccount, reference, notes,
+      amount: value, currencyCode, expenseAccountId: expenseAccount, reference, notes,
     }, "Expense submitted for approval.");
     if (ok) { setDescription(""); setAmount(""); setReference(""); setNotes(""); setDueDate(""); setExpenseSupplier(""); setShowExpense(false); }
   }
@@ -140,8 +140,8 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
     {notice && <div role="status" className="fa-accounting-alert success"><CheckCircle2 size={15}/>{notice}</div>}
     <div className="fa-expense-metrics">
       <div><span>Awaiting approval</span><strong>{pending}</strong></div>
-      <div><span>Approved · unpaid</span><strong>{money(payable,"MWK")}</strong></div>
-      <div><span>Paid expenses</span><strong>{money(paid,"MWK")}</strong></div>
+      <div><span>Approved · unpaid</span><strong>{money(payable,currencyCode)}</strong></div>
+      <div><span>Paid expenses</span><strong>{money(paid,currencyCode)}</strong></div>
     </div>
     {canWrite && <div className="fa-expense-actions">
       <button type="button" onClick={()=>setShowExpense(v=>!v)}><Plus size={14}/> Record expense</button>
