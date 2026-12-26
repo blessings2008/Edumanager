@@ -1,11 +1,11 @@
-import { useEffect, useState } from "react";
+import { lazy, Suspense, useEffect, useState } from "react";
 import type { FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { ArrowRight, BookOpen, Eye, EyeOff, GraduationCap, LockKeyhole, Mail, ShieldCheck, Sparkles } from "lucide-react";
 import { supabase } from "./supabase";
 import "./auth.css";
-import SchoolWorkspace from "./SchoolWorkspace";
-import FounderControlCentre from "./FounderControlCentre";
+const SchoolWorkspace = lazy(() => import("./SchoolWorkspace"));
+const FounderControlCentre = lazy(() => import("./FounderControlCentre"));
 import { getAuthCallbackMode } from "./authCallback";
 import "./workspace-loading.css";
 
@@ -297,9 +297,9 @@ export default function AuthApp() {
   if (session && identity.status === "ready") {
     // Founder identity stays outside ordinary school UI by default; workspace access is explicitly entered.
     if (session.user.id === "0f010e28-cfeb-4bef-845c-fc548dc07167" && new URLSearchParams(window.location.search).get("workspace") !== "school") {
-      return <FounderControlCentre session={session} schools={identity.schools} onSignOut={handleSignOut} signingOut={busy} />;
+      return <Suspense fallback={<WorkspaceLoading />}><FounderControlCentre session={session} schools={identity.schools} onSignOut={handleSignOut} signingOut={busy} /></Suspense>;
     }
-    return <SchoolWorkspace session={session} schools={identity.schools} onSignOut={handleSignOut} signingOut={busy} />;
+    return <Suspense fallback={<WorkspaceLoading />}><SchoolWorkspace session={session} schools={identity.schools} onSignOut={handleSignOut} signingOut={busy} /></Suspense>;
   }
 
   if (session && identity.status === "unprovisioned") {
