@@ -10,14 +10,58 @@ as $$
   select case p_role
     when 'school_owner' then array['school:read','school:manage','users:manage','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','finance:read','finance:write','finance:approve','reports:read']::text[]
     when 'school_admin' then array['school:read','users:manage','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','finance:read','finance:write','finance:approve','reports:read']::text[]
-    when 'school_staff' then array['school:read','students:read','students:write','attendance:read','attendance:write','academics:read','finance:read','reports:read']::text[]
-    when 'staff' then array['school:read','students:read','students:write','attendance:read','attendance:write','academics:read','finance:read','reports:read']::text[]
+    when 'school_staff' then array['school:read','students:read','students:write','attendance:read','attendance:write','academics:read','finance:read','finance:approve','reports:read']::text[]
+    when 'staff' then array['school:read','students:read','students:write','attendance:read','attendance:write','academics:read','finance:read','finance:approve','reports:read']::text[]
     when 'teacher' then array['school:read','students:read','attendance:read','attendance:write','academics:read','academics:write']::text[]
     when 'student' then array['portal:self:read']::text[]
     when 'guardian' then array['portal:self:read']::text[]
     else array[]::text[]
   end;
 $$;
+
+
+-- Make expense approval delegable to school staff without granting it by default.
+-- Approval is included in the role ceiling so the owner can explicitly select it,
+-- but staff-role defaults omit it unless it appears in permissions_override.
+create or replace function private.school_member_effective_permissions(p_school_id uuid, p_user_id uuid)
+returns text[]
+language plpgsql
+stable
+security definer
+set search_path to 'pg_catalog'
+as $function$
+declare
+  member_role text;
+  member_override text[];
+  role_permissions text[];
+begin
+  if p_school_id is null or p_user_id is null then return array[]::text[]; end if;
+  select m.role, m.permissions_override
+    into member_role, member_override
+  from public.school_memberships m
+  join public.schools s on s.id = m.school_id and s.status = 'active'
+  join public.users u on u.id = m.user_id and u.status = 'active'
+  where m.school_id = p_school_id and m.user_id = p_user_id and m.status = 'active';
+  if member_role is null then return array[]::text[]; end if;
+  role_permissions := private.school_role_permissions(member_role);
+  if member_role = 'school_owner' then return role_permissions; end if;
+  if member_override is null then
+    if member_role in ('school_staff','staff') then
+      return coalesce(array(
+        select permission from unnest(role_permissions) permission
+        where permission <> 'finance:approve' order by permission
+      ), array[]::text[]);
+    end if;
+    return role_permissions;
+  end if;
+  return coalesce(array(
+    select permission
+    from unnest(role_permissions) permission
+    where permission = any(member_override)
+    order by permission
+  ), array[]::text[]);
+end;
+$function$;
 
 create or replace function public.review_school_finance_expense(
   p_school_id uuid,p_expense_id uuid,p_decision text,p_reason text default null
