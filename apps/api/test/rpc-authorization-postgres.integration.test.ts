@@ -535,7 +535,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
   describe("bank and mobile-money reconciliation workflow (real PostgreSQL)", () => {
     it("matches statement movements to posted ledger lines and completes with an auditable zero variance", () => {
       const periodId = runPsql(asCaller({ person: "admin" }, `
-        SELECT public.create_school_financial_period('${S1}','Reconciliation Integration Period','2029-01-01'::date,'2030-12-31'::date)->>'id'
+        SELECT public.create_school_financial_period('${S1}','Reconciliation Integration Period','2039-01-01'::date,'2040-12-31'::date)->>'id'
       `));
       const bankAccountId = runPsql(`SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'`);
       const incomeAccountId = runPsql(`SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='other_income'`);
@@ -545,11 +545,11 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         JOIN public.school_finance_journal_entries j
           ON j.id=jl.journal_entry_id AND j.school_id=jl.school_id
         WHERE jl.school_id='${S1}' AND jl.account_id='${bankAccountId}'::uuid
-          AND j.status='posted' AND j.entry_date<DATE '2030-01-01'
+          AND j.status='posted' AND j.entry_date<DATE '2040-01-01'
       `));
       const journalId = runPsql(asCaller({ person: "admin" }, `
         SELECT (public.post_school_finance_journal(
-          '${S1}','${periodId}'::uuid,'2030-01-10'::date,'Bank reconciliation test deposit','manual',NULL,
+          '${S1}','${periodId}'::uuid,'2040-01-10'::date,'Bank reconciliation test deposit','manual',NULL,
           'bank-reconciliation-test-deposit',
           jsonb_build_array(
             jsonb_build_object('accountId','${bankAccountId}','description','Bank deposit','debit',500,'credit',0),
@@ -559,13 +559,13 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       const sessionId = runPsql(asCaller({ person: "admin" }, `
         SELECT (public.create_school_finance_reconciliation(
           '${S1}','${bankAccountId}'::uuid,'${periodId}'::uuid,
-          '2030-01-01'::date,'2030-12-31'::date,
+          '2040-01-01'::date,'2040-12-31'::date,
           ${openingBalance},${openingBalance + 500},'MWK','manual','Integration bank statement'
         )->>'id')
       `));
       const lineId = runPsql(asCaller({ person: "admin" }, `
         SELECT (public.add_school_finance_reconciliation_line(
-          '${S1}','${sessionId}'::uuid,'2030-01-10'::date,
+          '${S1}','${sessionId}'::uuid,'2040-01-10'::date,
           'Bank deposit','500','BANK-REC-001'
         )->>'id')
       `));
