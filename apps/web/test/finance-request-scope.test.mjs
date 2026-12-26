@@ -59,3 +59,8 @@ test("accounting command centre labels journal-only figures until fee and payrol
   assert.match(accounting, /Posted expenses/);
   assert.match(accounting, /Student fee collections and existing payroll are not yet automatically posted/);
 });
+
+test("accounting overview nets debit and credit balances rather than hiding contra balances", () => {
+  assert.match(accounting, /net_debit_balance\) - Number\(row\.net_credit_balance\)/);
+  assert.match(accounting, /net_credit_balance\) - Number\(row\.net_debit_balance\)/);
+});
