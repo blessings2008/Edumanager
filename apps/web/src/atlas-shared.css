@@ -72,3 +72,18 @@
   .table-stack td[data-primary] { display: block; text-align: left; padding-bottom: 6px; }
   .table-stack td[data-primary] button { text-align: left; font: 600 16px var(--atlas-font-display); white-space: normal; overflow-wrap: anywhere; }
 }
+
+/* Scrollable tables show a soft edge so people know there is more to the side */
+.workspace-table-wrap {
+  background:
+    linear-gradient(to right, #fff 30%, rgba(255,255,255,0)) left center / 28px 100% no-repeat local,
+    linear-gradient(to left, #fff 30%, rgba(255,255,255,0)) right center / 28px 100% no-repeat local,
+    linear-gradient(to right, rgba(24,35,28,.14), rgba(24,35,28,0)) left center / 10px 100% no-repeat scroll,
+    linear-gradient(to left, rgba(24,35,28,.14), rgba(24,35,28,0)) right center / 10px 100% no-repeat scroll;
+}
+@media (max-width: 560px) {
+  .workspace-shell .school-reports-summary, .workspace-shell .attendance-report-stats, .workspace-shell .attendance-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .workspace-shell .school-reports-table { min-width: 0; }
+  .workspace-shell .school-reports-table td { white-space: nowrap; }
+  .workspace-shell .school-reports-table { width: 100%; }
+}
