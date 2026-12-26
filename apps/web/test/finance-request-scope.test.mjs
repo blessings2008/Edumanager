@@ -124,3 +124,12 @@ test("reconciliation exceptions distinguish matching closing balances from fully
   assert.match(reconciliation, /No exact-amount ledger candidates/);
   assert.match(reconciliation, /money\(Number\(ledger\.debit\)-Number\(ledger\.credit\),active\.currency_code\)/);
 });
+
+
+test("reconciliation workspace ignores stale requests and resets every collection on school changes", () => {
+  assert.match(reconciliation, /const requestVersion = useRef\(0\)/);
+  assert.match(reconciliation, /const requestId = \+\+requestVersion\.current/);
+  assert.match(reconciliation, /if \(requestId !== requestVersion\.current\) return/);
+  assert.match(reconciliation, /if \(requestId === requestVersion\.current\) setLoading\(false\)/);
+  assert.match(reconciliation, /matchedLedgerLineIds: \[\]/);
+});
