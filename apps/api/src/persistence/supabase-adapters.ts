@@ -1460,3 +1460,48 @@ export function createSupabaseFinanceExpensePayer(config: SupabaseAdapterConfig)
     });
   };
 }
+
+
+export type FinanceIncomeWorkspaceReader = (input: { schoolId: string; accessToken: string }) => Promise<{
+  incomeRecords: unknown[]; incomeAccounts: unknown[]; depositAccounts: unknown[];
+} | null>;
+export type FinanceIncomeRecorder = (input: {
+  schoolId: string; incomeSource: string; description: string; incomeDate: string; amount: number;
+  currencyCode: string; incomeAccountId: string; depositAccountId: string; paymentMethod: string;
+  reference: string; notes: string; accessToken: string;
+}) => Promise<unknown | null>;
+
+export function createSupabaseFinanceIncomeWorkspaceReader(config: SupabaseAdapterConfig): FinanceIncomeWorkspaceReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, accessToken }) => {
+    if (!isUuid(schoolId) || accessToken.length < 20) return null;
+    const scope = new URLSearchParams({ school_id: `eq.${schoolId}` });
+    const [incomeRecords, accounts] = await Promise.all([
+      api.request<unknown>(`/rest/v1/school_finance_income_records?select=id,income_number,income_source,description,income_date,amount,currency_code,income_account_id,deposit_account_id,payment_method,reference,notes,journal_entry_id,recorded_by,created_at&${scope.toString()}&order=income_date.desc,created_at.desc&limit=500`, accessToken),
+      api.request<unknown>(`/rest/v1/school_chart_of_accounts?select=id,account_code,account_name,account_type,system_key,is_active,allow_posting&${scope.toString()}&is_active=eq.true&allow_posting=eq.true&order=account_code.asc`, accessToken),
+    ]);
+    if (!Array.isArray(incomeRecords) || !Array.isArray(accounts)) return null;
+    const chart = accounts as Record<string, unknown>[];
+    return {
+      incomeRecords: incomeRecords as unknown[],
+      incomeAccounts: chart.filter(a => a.account_type === "income"),
+      depositAccounts: chart.filter(a => a.account_type === "asset" && ["cash_on_hand","bank_accounts","mobile_money_clearing"].includes(String(a.system_key))),
+    };
+  };
+}
+
+export function createSupabaseFinanceIncomeRecorder(config: SupabaseAdapterConfig): FinanceIncomeRecorder {
+  const api = createDataApi(config);
+  return async ({ schoolId, incomeSource, description, incomeDate, amount, currencyCode, incomeAccountId, depositAccountId, paymentMethod, reference, notes, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(incomeAccountId) || !isUuid(depositAccountId)
+      || accessToken.length < 20 || !Number.isFinite(amount) || amount <= 0) return null;
+    return await api.request<unknown>("/rest/v1/rpc/record_school_finance_income", accessToken, {
+      method: "POST", body: JSON.stringify({
+        p_school_id: schoolId, p_income_source: incomeSource, p_description: description,
+        p_income_date: incomeDate, p_amount: amount, p_currency_code: currencyCode,
+        p_income_account_id: incomeAccountId, p_deposit_account_id: depositAccountId,
+        p_payment_method: paymentMethod, p_reference: reference || null, p_notes: notes || null,
+      }),
+    });
+  };
+}
