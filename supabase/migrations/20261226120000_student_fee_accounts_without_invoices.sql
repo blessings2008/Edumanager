@@ -323,7 +323,7 @@ begin
     and a.academic_year_id=p_academic_year_id and p.status='confirmed';
   outstanding:=coalesce(outstanding,account_row.charged_total);
   if outstanding<=0 or p_amount>outstanding then
-    raise exception 'Payment exceeds the student's outstanding fee balance';
+    raise exception 'Payment exceeds the student''s outstanding fee balance';
   end if;
 
   loop
