@@ -1958,6 +1958,55 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
   });
 
+  app.post("/api/v1/schools/:schoolId/finance/reconciliations/:reconciliationId/lines/import", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const params = request.params as { reconciliationId?: unknown };
+    const body = request.body;
+    if (typeof params.reconciliationId !== "string" || !financeUuid.test(params.reconciliationId)
+      || !isRecord(body) || !Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 500) {
+      return reply.code(400).send({ error: "Bad Request", message: "Import between 1 and 500 valid statement rows at a time." });
+    }
+    const seenReferences = new Set<string>();
+    const lines: Array<{ transactionDate: string; description: string; signedAmount: number; externalReference: string }> = [];
+    for (const row of body.lines) {
+      if (!isRecord(row) || !financeDate(row.transactionDate)
+        || typeof row.description !== "string" || row.description.trim().length < 1 || row.description.trim().length > 500
+        || typeof row.signedAmount !== "number" || !Number.isFinite(row.signedAmount) || row.signedAmount === 0
+        || Math.abs(row.signedAmount) >= 100000000000000 || Math.round(row.signedAmount * 100) !== row.signedAmount * 100
+        || (row.externalReference !== undefined && row.externalReference !== null
+          && (typeof row.externalReference !== "string" || row.externalReference.trim().length > 160))) {
+        return reply.code(400).send({ error: "Bad Request", message: "A CSV row has an invalid date, description, amount or reference. Correct the preview before importing." });
+      }
+      const externalReference = typeof row.externalReference === "string" ? row.externalReference.trim() : "";
+      if (externalReference) {
+        const normalizedReference = externalReference.toLocaleLowerCase("en");
+        if (seenReferences.has(normalizedReference)) {
+          return reply.code(400).send({ error: "Bad Request", message: "The CSV contains duplicate external references. Remove duplicates before importing." });
+        }
+        seenReferences.add(normalizedReference);
+      }
+      lines.push({
+        transactionDate: row.transactionDate as string,
+        description: row.description.trim(),
+        signedAmount: row.signedAmount,
+        externalReference,
+      });
+    }
+    const actions = protectedDependencies.financeReconciliationActions;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!actions || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await actions.importLines({ schoolId: context.schoolId, reconciliationId: params.reconciliationId, lines, accessToken });
+      if (!isRecord(data) || data.importedCount !== lines.length) throw new Error("The statement import did not confirm every row.");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Statement rows could not be imported." });
+    }
+  });
+
   app.post("/api/v1/schools/:schoolId/finance/reconciliations/:reconciliationId/lines", {
     preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
