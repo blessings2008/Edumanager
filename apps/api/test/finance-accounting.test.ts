@@ -707,3 +707,45 @@ test("reconciliation matching requires a ledger line and ignore or unmatch requi
     assert.deepEqual(calls.map(item => (item as { action: string }).action), ["match", "ignore"]);
   } finally { await app.close(); }
 });
+
+
+test("CSV reconciliation import validates the entire batch and rejects duplicate references before persistence", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    financeReconciliationActions: {
+      create: async () => null, addLine: async () => null,
+      importLines: async input => { calls.push(input); return { importedCount: input.lines.length, lines: [] }; },
+      match: async () => null, unmatch: async () => null, ignore: async () => null, complete: async () => null,
+    },
+  }));
+  try {
+    const url = `/api/v1/schools/${schoolId}/finance/reconciliations/${periodId}/lines/import`;
+    const headers = { authorization: "Bearer valid.finance.accounting.access.token" };
+    const response = await app.inject({
+      method: "POST", url, headers,
+      payload: { lines: [
+        { transactionDate: "2026-12-10", description: "Cash deposit", signedAmount: 1000, externalReference: "BANK-1" },
+        { transactionDate: "2026-12-11", description: "Mobile money settlement", signedAmount: -250, externalReference: "MM-2" },
+      ] },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.equal(response.json().data.importedCount, 2);
+    const invalid = await app.inject({
+      method: "POST", url, headers,
+      payload: { lines: [
+        { transactionDate: "2026-12-10", description: "Cash deposit", signedAmount: 1000, externalReference: "DUP-1" },
+        { transactionDate: "2026-12-11", description: "Duplicate", signedAmount: 250, externalReference: "dup-1" },
+      ] },
+    });
+    assert.equal(invalid.statusCode, 400);
+    const invalidBatch = await app.inject({ method: "POST", url, headers, payload: { lines: Array.from({ length: 501 }, (_, i) => ({
+      transactionDate: "2026-12-10", description: "Deposit " + i, signedAmount: 1, externalReference: "REF-" + i,
+    })) } });
+    assert.equal(invalidBatch.statusCode, 400);
+    assert.equal(calls.length, 1);
+    assert.deepEqual((calls[0] as { lines: unknown[] }).lines, [
+      { transactionDate: "2026-12-10", description: "Cash deposit", signedAmount: 1000, externalReference: "BANK-1" },
+      { transactionDate: "2026-12-11", description: "Mobile money settlement", signedAmount: -250, externalReference: "MM-2" },
+    ]);
+  } finally { await app.close(); }
+});
