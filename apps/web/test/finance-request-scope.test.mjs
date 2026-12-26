@@ -155,5 +155,5 @@ test("financial periods cannot close while bank or mobile-money reconciliations 
   const safeguards = await readFile(new URL("../../../supabase/migrations/20261227150000_reconciliation_period_safeguards.sql", import.meta.url), "utf8");
   assert.match(safeguards, /r\.financial_period_id=p_financial_period_id/);
   assert.match(safeguards, /r\.status='in_progress'/);
-  assert.match(safeguards, /Complete or cancel all open bank and mobile-money reconciliations before closing this financial period/);
+  assert.match(safeguards, /Complete all open bank and mobile-money reconciliations before closing this financial period/);
 });
