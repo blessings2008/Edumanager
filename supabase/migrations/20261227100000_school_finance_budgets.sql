@@ -28,7 +28,9 @@ create table public.school_finance_budget_lines (
   constraint school_finance_budget_lines_account_fk foreign key (school_id,account_id)
     references public.school_chart_of_accounts(school_id,id) on delete restrict
 );
-create unique index school_finance_budget_one_line_per_account_idx\n  on public.school_finance_budget_lines(school_id,budget_id,account_id);\ncreate index school_finance_budget_lines_budget_idx
+create unique index school_finance_budget_one_line_per_account_idx
+  on public.school_finance_budget_lines(school_id,budget_id,account_id);
+create index school_finance_budget_lines_budget_idx
   on public.school_finance_budget_lines(school_id,budget_id,department);
 alter table public.school_finance_budgets enable row level security;
 alter table public.school_finance_budget_lines enable row level security;
