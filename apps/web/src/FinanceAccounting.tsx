@@ -465,7 +465,11 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
       <section className="fa-accounting-panel">
         <div className="fa-accounting-panel-heading"><div><h3>Manual journal requests</h3><p>Requests do not affect the ledger until independently approved.</p></div></div>
         {manualRequests.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>DATE</th><th>DESCRIPTION</th><th>DEBIT TOTAL</th><th>STATUS</th><th>REVIEW</th></tr></thead><tbody>
-          {manualRequests.map(req => <tr key={req.id}><td>{req.entry_date}</td><td>{req.description}{req.rejection_reason && <p>{req.rejection_reason}</p>}</td>
+          {manualRequests.map(req => <tr key={req.id}><td>{req.entry_date}</td><td>{req.description}
+            <details><summary>Journal lines</summary>{req.lines.map((line, i) => {
+              const account = workspace.accounts.find(a => a.id === line.accountId);
+              return <p key={i}>{account ? account.account_code + " · " + account.account_name : line.accountId} · Dr {money(Number(line.debit), currencyCode)} / Cr {money(Number(line.credit), currencyCode)}</p>;
+            })}</details>{req.rejection_reason && <p>{req.rejection_reason}</p>}</td>
             <td>{money(req.lines.reduce((sum, line) => sum + Number(line.debit), 0), currencyCode)}</td><td>{req.status}</td>
             <td>{canApprove && req.status === "pending" && <><button type="button" disabled={busy} onClick={() => void reviewManualRequest(req.id, "approve")}>Approve &amp; post</button>
               <button type="button" disabled={busy} onClick={() => { setReviewId(req.id); setReviewReason(""); }}>Reject</button>
