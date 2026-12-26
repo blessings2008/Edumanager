@@ -195,6 +195,9 @@ describe("RPC authorization test database safety", () => {
       rejected({ person: "financeApprover" },
         "public.post_school_finance_journal('" + S1 + "',NULL,'2026-12-26'::date,'Manual journal attempt','manual',NULL,'approval-only-manual-journal','[]'::jsonb)",
         /permission to post school journal entries/i);
+      rejected({ person: "financeApprover" },
+        "private.post_school_finance_expense_journal('" + S1 + "',NULL,'2026-12-26'::date,'Fake expense posting','expense','" + expenseId + "'::uuid,'blocked-helper-call','[]'::jsonb)",
+        /permission denied for function/i);
     });
 
     it("allows separate cost-centre budget allocations for the same expense account", () => {
