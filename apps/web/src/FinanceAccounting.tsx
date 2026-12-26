@@ -11,6 +11,8 @@ type Period = { id: string; name: string; period_start: string; period_end: stri
 type Journal = { id: string; entry_number: string; entry_date: string; description: string; source_type: string; status: string; total_debit: number; total_credit: number };
 type TrialBalance = { account_id: string; account_code: string; account_name: string; account_type: string; debit_total: number; credit_total: number; net_debit_balance: number; net_credit_balance: number };
 type Workspace = { accounts: Account[]; periods: Period[]; journals: Journal[]; trialBalance: TrialBalance[] };
+type BudgetLine = { id: string; accountId: string; accountCode: string; accountName: string; department: string; budgeted: number; actual: number; variance: number; utilizationPercent: number; notes: string };
+type Budget = { id: string; name: string; periodId: string; periodName: string; periodStart: string; periodEnd: string; status: string; lines: BudgetLine[] };
 
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
 function money(value: number, currencyCode: string) { try { return new Intl.NumberFormat("en-MW", { style: "currency", currency: currencyCode, maximumFractionDigits: 2 }).format(value); } catch { return currencyCode + " " + value.toLocaleString("en-MW"); } }
@@ -43,6 +45,14 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const [statementPeriod, setStatementPeriod] = useState("");
   const [statements, setStatements] = useState<Record<string, unknown> | null>(null);
   const [statementsLoading, setStatementsLoading] = useState(false);
+  const [budgets, setBudgets] = useState<Budget[]>([]);
+  const [budgetsLoading, setBudgetsLoading] = useState(false);
+  const [budgetName, setBudgetName] = useState("");
+  const [budgetPeriod, setBudgetPeriod] = useState("");
+  const [budgetAccount, setBudgetAccount] = useState("");
+  const [budgetDepartment, setBudgetDepartment] = useState("General");
+  const [budgetAmount, setBudgetAmount] = useState("");
+  const [budgetNotes, setBudgetNotes] = useState("");
 
   const load = useCallback(async () => {
     const requestSchoolId = schoolId;
@@ -127,6 +137,45 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
       setNotice(`Financial period “${period.name}” closed. New entries can no longer be posted to it.`);
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : "The financial period could not be closed."); }
+    finally { setBusy(false); }
+  }
+
+  const loadBudgets = useCallback(async () => {
+    if (!canRead) { setBudgets([]); return; }
+    setBudgetsLoading(true);
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/budgets`, {
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Budgets could not be loaded.");
+      const data = isRecord(body) && isRecord(body.data) ? body.data : null;
+      if (!data || !Array.isArray(data.budgets)) throw new Error("Budget workspace response was incomplete.");
+      setBudgets(data.budgets as Budget[]);
+    } catch (e) { setError(e instanceof Error ? e.message : "Budgets could not be loaded."); }
+    finally { setBudgetsLoading(false); }
+  }, [schoolId, accessToken, canRead]);
+
+  useEffect(() => { setBudgets([]); void loadBudgets(); }, [loadBudgets]);
+
+  async function createBudget(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const amount = Number(budgetAmount);
+    if (!canWrite || busy || !budgetPeriod || !budgetAccount || !budgetName.trim()
+      || !budgetDepartment.trim() || !Number.isFinite(amount) || amount <= 0
+      || Math.round(amount * 100) !== amount * 100) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/budgets`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ budgetName: budgetName.trim(), periodId: budgetPeriod,
+          lines: [{ accountId: budgetAccount, department: budgetDepartment.trim(), amount, notes: budgetNotes.trim() }] }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Budget could not be created.");
+      setBudgetName(""); setBudgetAccount(""); setBudgetDepartment("General"); setBudgetAmount(""); setBudgetNotes("");
+      setNotice("Budget allocation saved as a draft."); await loadBudgets();
+    } catch (e) { setError(e instanceof Error ? e.message : "Budget could not be created."); }
     finally { setBusy(false); }
   }
 
@@ -262,6 +311,24 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
             <p className="fa-accounting-empty">The balance sheet carries cumulative income less expenses as retained results; no year-end closing entry is assumed.</p>
           </div>;
         })()}
+      </section>
+      <section className="fa-accounting-panel">
+        <div className="fa-accounting-panel-heading"><div><h3>Budgets and spending control</h3><p>Allocate spending by expense account and department, then compare posted ledger actuals against the budget for the financial period.</p></div><button type="button" disabled={budgetsLoading} onClick={()=>void loadBudgets()}><RefreshCw size={15}/> Refresh</button></div>
+        {canWrite && <form className="fa-journal-form" onSubmit={createBudget}>
+          <label>Budget name<input required minLength={2} maxLength={120} value={budgetName} onChange={e=>setBudgetName(e.target.value)} placeholder="e.g. 2027 operating budget"/></label>
+          <label>Financial period<select required value={budgetPeriod} onChange={e=>setBudgetPeriod(e.target.value)}><option value="">Choose an open period</option>{openPeriods.map(period=><option key={period.id} value={period.id}>{period.name}</option>)}</select></label>
+          <label>Expense account<select required value={budgetAccount} onChange={e=>setBudgetAccount(e.target.value)}><option value="">Choose expense account</option>{postingAccounts.filter(account=>account.account_type==="expense").map(account=><option key={account.id} value={account.id}>{account.account_code} · {account.account_name}</option>)}</select></label>
+          <label>Department<input required maxLength={100} value={budgetDepartment} onChange={e=>setBudgetDepartment(e.target.value)} placeholder="e.g. Administration"/></label>
+          <label>Allocated amount ({currencyCode})<input required type="number" min="0.01" step="0.01" value={budgetAmount} onChange={e=>setBudgetAmount(e.target.value)}/></label>
+          <label>Notes<input maxLength={500} value={budgetNotes} onChange={e=>setBudgetNotes(e.target.value)} placeholder="Optional allocation notes"/></label>
+          <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length || !postingAccounts.some(a=>a.account_type==="expense")}>{busy ? "Saving…" : "Save budget allocation"}</button></div>
+        </form>}
+        {budgetsLoading ? <p className="fa-accounting-empty">Loading budgets…</p> : budgets.length ? budgets.map(budget=><div key={budget.id} className="fa-accounting-table-wrap">
+          <h4>{budget.name} · {budget.periodName} <span>{budget.status}</span></h4>
+          <table><thead><tr><th>DEPARTMENT</th><th>EXPENSE ACCOUNT</th><th>BUDGET</th><th>ACTUAL</th><th>REMAINING</th><th>USED</th></tr></thead><tbody>
+            {budget.lines.map(line=><tr key={line.id}><td>{line.department}</td><td>{line.accountCode} · {line.accountName}</td><td>{money(Number(line.budgeted),currencyCode)}</td><td>{money(Number(line.actual),currencyCode)}</td><td>{money(Number(line.variance),currencyCode)}</td><td>{Number(line.utilizationPercent).toFixed(1)}%</td></tr>)}
+          </tbody><tfoot><tr><th colSpan={2}>TOTAL</th><th>{money(budget.lines.reduce((n,l)=>n+Number(l.budgeted),0),currencyCode)}</th><th>{money(budget.lines.reduce((n,l)=>n+Number(l.actual),0),currencyCode)}</th><th>{money(budget.lines.reduce((n,l)=>n+Number(l.variance),0),currencyCode)}</th><th>—</th></tr></tfoot></table>
+        </div>) : <p className="fa-accounting-empty">No budgets have been created for this school yet.</p>}
       </section>
       <FinanceFeeMappings schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} accounts={workspace.accounts} />
       <FinanceFeePosting schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} periods={workspace.periods} accounts={workspace.accounts} onPosted={() => void load()} />
