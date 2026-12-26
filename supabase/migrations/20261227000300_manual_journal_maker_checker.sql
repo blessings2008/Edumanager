@@ -45,7 +45,7 @@ begin
   if p_entry_date is null or length(btrim(coalesce(p_description,''))) not between 3 and 500 then
     raise exception 'A valid entry date and description are required';
   end if;
-  if p_source_type is distinct from 'manual' or p_source_id is null then
+  if p_source_type is null or p_source_type not in ('manual','reversal') or p_source_id is null then
     raise exception 'Invalid journal source type';
   end if;
   if p_idempotency_key is null or length(btrim(p_idempotency_key)) not between 8 and 160 then
@@ -149,6 +149,7 @@ create table private.school_manual_journal_requests (
   id uuid primary key default gen_random_uuid(),
   school_id uuid not null references public.schools(id) on delete restrict,
   period_id uuid not null,
+  reversal_of_id uuid references public.school_finance_journal_entries(id) on delete restrict,
   entry_date date not null,
   description text not null check (length(btrim(description)) between 3 and 500),
   lines jsonb not null check (jsonb_typeof(lines)='array' and jsonb_array_length(lines) between 2 and 100),
@@ -165,6 +166,9 @@ create table private.school_manual_journal_requests (
   check (reviewed_by is null or reviewed_by<>created_by)
 );
 revoke all on table private.school_manual_journal_requests from public,anon,authenticated,service_role;
+create unique index school_manual_journal_reversal_request_unique
+  on private.school_manual_journal_requests(school_id,reversal_of_id)
+  where reversal_of_id is not null and status in ('pending','approved');
 create index school_manual_journal_requests_pending_idx on private.school_manual_journal_requests(school_id,status,created_at);
 
 create or replace function public.submit_school_manual_journal(
@@ -198,6 +202,38 @@ begin
     raise exception 'This request key has already been used';
   end if;
   return jsonb_build_object('id',req.id,'status',req.status);
+end;
+$function$;
+
+-- A reversal is also a request; the original entry is never edited or deleted.
+create or replace function public.submit_school_manual_reversal(
+  p_school_id uuid,p_journal_id uuid,p_period_id uuid,p_entry_date date,p_reason text,p_key text
+) returns jsonb language plpgsql security definer
+set search_path=pg_catalog,public,private,auth,pg_temp
+as $function$
+declare original public.school_finance_journal_entries%rowtype; lines jsonb; result jsonb; req_id uuid;
+begin
+  if auth.uid() is null or not private.has_school_permission(p_school_id,'finance:write') then
+    raise exception 'You cannot submit journal reversals';
+  end if;
+  if length(btrim(coalesce(p_reason,''))) not between 3 and 400 then raise exception 'A reversal reason is required'; end if;
+  select * into original from public.school_finance_journal_entries
+    where school_id=p_school_id and id=p_journal_id for update;
+  if not found or original.source_type<>'manual' or original.status<>'posted' or original.reversal_of_id is not null then
+    raise exception 'Only posted manual journals can be reversed here';
+  end if;
+  if exists(select 1 from public.school_finance_journal_entries where school_id=p_school_id and reversal_of_id=p_journal_id) then
+    raise exception 'This journal has already been reversed';
+  end if;
+  select jsonb_agg(jsonb_build_object('accountId',l.account_id,'costCentreId',l.cost_centre_id,
+    'debit',l.credit,'credit',l.debit,'description','Reversal') order by l.line_number)
+    into lines from public.school_finance_journal_lines l
+    where l.school_id=p_school_id and l.journal_entry_id=p_journal_id;
+  result:=public.submit_school_manual_journal(p_school_id,p_period_id,p_entry_date,'Reversal: '||btrim(p_reason),p_key,lines);
+  req_id:=(result->>'id')::uuid;
+  update private.school_manual_journal_requests set reversal_of_id=p_journal_id
+    where school_id=p_school_id and id=req_id and (reversal_of_id is null or reversal_of_id=p_journal_id);
+  return result;
 end;
 $function$;
 
@@ -249,8 +285,22 @@ begin
     select s.currency_code::text into school_currency from public.schools s where s.id=p_school_id;
     if approval_currency is distinct from school_currency then raise exception 'Approval limit currency does not match school currency'; end if;
   end if;
+  if req.reversal_of_id is not null then
+    perform 1 from public.school_finance_journal_entries j where j.school_id=p_school_id
+      and j.id=req.reversal_of_id and j.source_type='manual' and j.status='posted'
+      and j.reversal_of_id is null for update;
+    if not found or exists(select 1 from public.school_finance_journal_entries j
+      where j.school_id=p_school_id and j.reversal_of_id=req.reversal_of_id) then
+      raise exception 'Original journal is unavailable or already reversed';
+    end if;
+  end if;
   posted:=private.post_approved_manual_journal(p_school_id,req.period_id,req.entry_date,req.description,
-    'manual',req.id,'manual-request:'||req.id::text,req.lines);
+    case when req.reversal_of_id is null then 'manual' else 'reversal' end,
+    coalesce(req.reversal_of_id,req.id),'manual-request:'||req.id::text,req.lines);
+  if req.reversal_of_id is not null then
+    update public.school_finance_journal_entries set reversal_of_id=req.reversal_of_id
+      where school_id=p_school_id and id=(posted->>'id')::uuid;
+  end if;
   if member_role is distinct from 'school_owner' and (posted->>'totalDebit')::numeric > approval_limit then
     raise exception 'This journal exceeds your approval limit';
   end if;
@@ -266,3 +316,9 @@ revoke all on function public.review_school_manual_journal(uuid,uuid,text,text) 
 grant execute on function public.submit_school_manual_journal(uuid,uuid,date,text,text,jsonb) to authenticated;
 grant execute on function public.list_school_manual_journal_requests(uuid) to authenticated;
 grant execute on function public.review_school_manual_journal(uuid,uuid,text,text) to authenticated;
+
+-- Direct manual reversals must not bypass independent review.
+revoke all on function public.reverse_manual_finance_journal(uuid,uuid,uuid,date,text)
+  from public,anon,authenticated,service_role;
+revoke all on function public.submit_school_manual_reversal(uuid,uuid,uuid,date,text,text) from public,anon;
+grant execute on function public.submit_school_manual_reversal(uuid,uuid,uuid,date,text,text) to authenticated;
