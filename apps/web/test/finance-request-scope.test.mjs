@@ -108,3 +108,11 @@ test("bank reconciliation reports ageing, unmatched deposits/payments, period hi
   assert.match(reconciliation, /ageDays\(line\.transaction_date\)/);
   assert.match(reconciliation, /No adjustment or journal is created automatically/);
 });
+
+
+test("reconciliation analytics expose the individual outstanding posted ledger movements for investigation", () => {
+  assert.match(reconciliation, /OUTSTANDING LEDGER MOVEMENT/);
+  assert.match(reconciliation, /entry\?\.entry_number/);
+  assert.match(reconciliation, /money\(movement,active\.currency_code\)/);
+  assert.match(reconciliation, /const unmatchedLedgerLines = workspace\.ledgerLines\.filter/);
+});
