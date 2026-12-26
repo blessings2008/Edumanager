@@ -635,6 +635,13 @@ test("reconciliation creation validates balances and passes account, period and 
         openingBalance: 100000, closingBalance: 125000, currencyCode: "MWK" },
     });
     assert.equal(invalid.statusCode, 400);
+    const invalidPrecision = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/reconciliations`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { accountId: debitAccountId, periodId, statementStart: "2026-12-01", statementEnd: "2026-12-26",
+        openingBalance: 100000.001, closingBalance: 125000, currencyCode: "MWK" },
+    });
+    assert.equal(invalidPrecision.statusCode, 400);
     assert.equal(calls.length, 1);
   } finally { await app.close(); }
 });
