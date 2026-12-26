@@ -389,3 +389,40 @@ test("income recording rejects invalid source and amount before persistence", as
     assert.equal(called, false);
   } finally { await app.close(); }
 });
+
+
+test("financial statements require finance:read and use the authenticated school and selected period", async () => {
+  const calls: unknown[] = [];
+  const statement = {
+    period: { id: periodId, name: "2027 Financial Year", start: "2027-01-01", end: "2027-12-31" },
+    incomeStatement: { income: [], expenses: [], totalIncome: 0, totalExpenses: 0, netResult: 0 },
+    balanceSheet: { accounts: [], assets: 0, liabilities: 0, equity: 0, retainedEarnings: 0, totalEquityIncludingResults: 0, balanced: true },
+  };
+  const app = buildApp(config, false, dependencies(["finance:read"], {
+    readFinanceStatements: async input => { calls.push(input); return statement; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${schoolId}/finance/accounting/statements/${periodId}`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().data, statement);
+    assert.deepEqual(calls, [{ schoolId, periodId, accessToken: "valid.finance.accounting.access.token" }]);
+  } finally { await app.close(); }
+});
+
+test("financial statements reject invalid period identifiers before persistence", async () => {
+  let called = false;
+  const app = buildApp(config, false, dependencies(["finance:read"], {
+    readFinanceStatements: async () => { called = true; return {}; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${schoolId}/finance/accounting/statements/not-a-uuid`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(called, false);
+  } finally { await app.close(); }
+});
