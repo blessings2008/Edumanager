@@ -84,6 +84,7 @@ test("bank reconciliation CSV preview validates headers, date formats, signed am
   assert.match(reconciliation, /function parseCsvMoney/);
   assert.match(reconciliation, /Debit and Credit/);
   assert.match(reconciliation, /Duplicate reference in this CSV/);
+  assert.match(reconciliation, /Math\.abs\(Math\.round\(amount \* 100\) - amount \* 100\) > 1e-7/);
   assert.match(reconciliation, /Date is outside this reconciliation period/);
 });
 
