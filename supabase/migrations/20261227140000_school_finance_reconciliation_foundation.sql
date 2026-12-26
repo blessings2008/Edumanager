@@ -88,9 +88,6 @@ create unique index school_finance_reconciliation_one_statement_match
   on public.school_finance_reconciliation_lines(matched_journal_line_id)
   where matched_journal_line_id is not null;
 
-create unique index school_finance_reconciliation_external_reference_unique
-  on public.school_finance_reconciliation_lines(reconciliation_id,external_reference)
-  where external_reference is not null;
 create index school_finance_reconciliation_lines_session_idx
   on public.school_finance_reconciliation_lines(school_id,reconciliation_id,transaction_date,line_number);
 
@@ -108,31 +105,6 @@ revoke all on public.school_finance_reconciliations,public.school_finance_reconc
   from public,anon,authenticated,service_role;
 grant select on public.school_finance_reconciliations,public.school_finance_reconciliation_lines
   to authenticated;
-
-create table public.school_finance_reconciliation_events (
-  id uuid primary key default gen_random_uuid(),
-  school_id uuid not null,
-  reconciliation_id uuid not null,
-  line_id uuid,
-  actor_user_id uuid not null references public.users(id) on delete restrict,
-  event_type text not null check (event_type in ('created','line_added','matched','unmatched','ignored','unignored','completed','cancelled')),
-  reason text,
-  details jsonb not null default '{}'::jsonb,
-  created_at timestamptz not null default now(),
-  constraint school_finance_reconciliation_event_parent_fk
-    foreign key (school_id,reconciliation_id)
-    references public.school_finance_reconciliations(school_id,id) on delete restrict,
-  constraint school_finance_reconciliation_event_line_fk
-    foreign key (school_id,line_id)
-    references public.school_finance_reconciliation_lines(school_id,id) on delete restrict
-);
-
-alter table public.school_finance_reconciliation_events enable row level security;
-create policy school_finance_reconciliation_events_read
-  on public.school_finance_reconciliation_events for select to authenticated
-  using (private.has_school_permission(school_id,'finance:read'));
-revoke all on public.school_finance_reconciliation_events from public,anon,authenticated,service_role;
-grant select on public.school_finance_reconciliation_events to authenticated;
 
 create or replace function public.create_school_finance_reconciliation(
   p_school_id uuid,
@@ -166,7 +138,6 @@ begin
   if p_statement_start is null or p_statement_end is null
     or p_statement_end<p_statement_start
     or p_opening_balance is null or p_closing_balance is null
-    or round(p_opening_balance,2)<>p_opening_balance or round(p_closing_balance,2)<>p_closing_balance
     or coalesce(p_currency_code,'') !~ '^[A-Z]{3}$'
     or coalesce(p_source_type,'') not in ('manual','csv_import')
     or length(btrim(coalesce(p_source_name,'')))>160 then
@@ -207,11 +178,6 @@ begin
     nullif(btrim(coalesce(p_source_name,'')),''),actor_user_id
   ) returning id into reconciliation_id;
 
-  insert into public.school_finance_reconciliation_events(
-    school_id,reconciliation_id,actor_user_id,event_type,details
-  ) values (p_school_id,reconciliation_id,actor_user_id,'created',
-    jsonb_build_object('accountId',p_account_id,'statementStart',p_statement_start,'statementEnd',p_statement_end));
-
   return jsonb_build_object('id',reconciliation_id,'status','in_progress');
 end;
 $function$;
@@ -245,7 +211,7 @@ begin
   if p_transaction_date is null
     or length(btrim(coalesce(p_description,''))) not between 1 and 500
     or p_signed_amount is null or p_signed_amount=0
-    or abs(p_signed_amount)>=100000000000000 or round(p_signed_amount,2)<>p_signed_amount then
+    or abs(p_signed_amount)>=100000000000000 then
     raise exception 'Enter a valid transaction date, description and non-zero amount';
   end if;
   if length(btrim(coalesce(p_external_reference,'')))>160 then
@@ -281,12 +247,6 @@ begin
     p_school_id,p_reconciliation_id,next_line_number,p_transaction_date,btrim(p_description),
     nullif(btrim(coalesce(p_external_reference,'')),''),round(p_signed_amount,2),line_fingerprint
   ) returning id into line_id;
-
-  insert into public.school_finance_reconciliation_events(
-    school_id,reconciliation_id,line_id,actor_user_id,event_type,details
-  ) values (p_school_id,p_reconciliation_id,line_id,actor_user_id,'line_added',
-    jsonb_build_object('transactionDate',p_transaction_date,'signedAmount',round(p_signed_amount,2),
-      'externalReference',nullif(btrim(coalesce(p_external_reference,'')),'')));
 
   return jsonb_build_object('id',line_id,'lineNumber',next_line_number);
 end;
@@ -352,14 +312,34 @@ begin
     set matched_journal_line_id=p_journal_line_id,matched_at=now(),matched_by=actor_user_id
     where id=p_line_id and school_id=p_school_id;
 
-  insert into public.school_finance_reconciliation_events(
-    school_id,reconciliation_id,line_id,actor_user_id,event_type,details
-  ) values (p_school_id,p_reconciliation_id,p_line_id,actor_user_id,'matched',
-    jsonb_build_object('journalLineId',p_journal_line_id));
-
   return jsonb_build_object('lineId',p_line_id,'journalLineId',p_journal_line_id,'matched',true);
 end;
 $function$;
+
+create table public.school_finance_reconciliation_events (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null,
+  reconciliation_id uuid not null,
+  line_id uuid,
+  actor_user_id uuid not null references public.users(id) on delete restrict,
+  event_type text not null check (event_type in ('unmatched','ignored','unignored','completed','cancelled')),
+  reason text,
+  details jsonb not null default '{}'::jsonb,
+  created_at timestamptz not null default now(),
+  constraint school_finance_reconciliation_event_parent_fk
+    foreign key (school_id,reconciliation_id)
+    references public.school_finance_reconciliations(school_id,id) on delete restrict,
+  constraint school_finance_reconciliation_event_line_fk
+    foreign key (school_id,line_id)
+    references public.school_finance_reconciliation_lines(school_id,id) on delete restrict
+);
+
+alter table public.school_finance_reconciliation_events enable row level security;
+create policy school_finance_reconciliation_events_read
+  on public.school_finance_reconciliation_events for select to authenticated
+  using (private.has_school_permission(school_id,'finance:read'));
+revoke all on public.school_finance_reconciliation_events from public,anon,authenticated,service_role;
+grant select on public.school_finance_reconciliation_events to authenticated;
 
 create or replace function public.unmatch_school_finance_reconciliation_line(
   p_school_id uuid,
@@ -495,9 +475,6 @@ begin
   from public.school_finance_reconciliation_lines l
   where l.school_id=p_school_id and l.reconciliation_id=p_reconciliation_id;
 
-  if line_count=0 then
-    raise exception 'A reconciliation must contain at least one statement line';
-  end if;
   if unresolved_count>0 then
     raise exception 'Resolve every statement line by matching it or recording a reason to ignore it';
   end if;
@@ -591,8 +568,7 @@ grant execute on function public.unmatch_school_finance_reconciliation_line(uuid
 grant execute on function public.ignore_school_finance_reconciliation_line(uuid,uuid,uuid,text) to authenticated;
 grant execute on function public.complete_school_finance_reconciliation(uuid,uuid) to authenticated;
 
-      or coalesce(item->>'externalReference','')='' and item ? 'externalReference'
-        and jsonb_typeof(item->'externalReference')<>'null'
+      or (item ? 'externalReference' and jsonb_typeof(item->'externalReference') not in ('string','null'))
       or length(coalesce(item->>'externalReference',''))>160 then
       raise exception 'A CSV row contains an invalid date, description, amount or reference';
     end if;
@@ -608,6 +584,7 @@ grant execute on function public.complete_school_finance_reconciliation(uuid,uui
   return jsonb_build_object('importedCount',imported_count,'lines',imported);
 end;
 $function$;
+
 
 revoke all on function public.create_school_finance_reconciliation(uuid,uuid,uuid,date,date,numeric,numeric,text,text,text) from public,anon;
 revoke all on function public.add_school_finance_reconciliation_line(uuid,uuid,date,text,numeric,text) from public,anon;
