@@ -6,6 +6,7 @@ import { supabase } from "./supabase";
 import { Select } from "./SearchableSelect";
 
 type IncomingInvitation = { id: string; school_id: string; school_name: string; school_id_number: string; email: string; role: string; status: string; expires_at: string; created_at: string };
+type ApprovalLimit = { membership_id: string; max_approval_amount: number | string; currency_code: string; updated_at: string };
 type Person = {
   record_type: "member" | "invitation";
   id: string;
@@ -67,6 +68,9 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
   const canManageMembers = myPermissions.includes("users:manage");
   const isOwner = myPermissions.includes("school:manage");
   const [permissionDrafts, setPermissionDrafts] = useState<Record<string, string[]>>({});
+  const [approvalLimits, setApprovalLimits] = useState<Record<string, ApprovalLimit>>({});
+  const [approvalLimitDrafts, setApprovalLimitDrafts] = useState<Record<string, string>>({});
+  const [schoolCurrency, setSchoolCurrency] = useState("MWK");
   const permissionChoices = Object.entries(PERMISSION_LABELS).filter(([key]) => key !== "school:manage");
   const invitationRoleOptions = isOwner
     ? [...ROLE_OPTIONS, { value: "school_owner", label: "School owner (transfer ownership)" }]
@@ -80,7 +84,35 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
     const people = Array.isArray(data) ? data as Person[] : [];
     setItems(people);
     const { data: permissionData, error: permissionError } = await supabase.rpc("get_my_school_permissions", { p_school_id: schoolId });
-    setMyPermissions(!permissionError && Array.isArray(permissionData) ? permissionData.filter((item): item is string => typeof item === "string") : []);
+    const currentPermissions = !permissionError && Array.isArray(permissionData)
+      ? permissionData.filter((item): item is string => typeof item === "string") : [];
+    setMyPermissions(currentPermissions);
+    if (currentPermissions.includes("school:manage")) {
+      const [limitsResult, settingsResult] = await Promise.all([
+        supabase.rpc("get_school_finance_approval_limits", { p_school_id: schoolId }),
+        supabase.rpc("get_school_settings", { p_school_id: schoolId }),
+      ]);
+      if (limitsResult.error) {
+        setError("Expense approval limits could not be loaded. Refresh and try again.");
+      } else {
+        const limits = Array.isArray(limitsResult.data) ? limitsResult.data as ApprovalLimit[] : [];
+        const byMembership = Object.fromEntries(limits.map(limit => [limit.membership_id, limit]));
+        setApprovalLimits(byMembership);
+        setApprovalLimitDrafts(current => {
+          const next = { ...current };
+          for (const limit of limits) if (!(limit.membership_id in next)) next[limit.membership_id] = String(limit.max_approval_amount);
+          return next;
+        });
+      }
+      const settingsRows = Array.isArray(settingsResult.data) ? settingsResult.data : [];
+      const settings = settingsRows[0] as { currency_code?: unknown } | undefined;
+      if (typeof settings?.currency_code === "string" && /^[A-Z]{3}$/.test(settings.currency_code)) {
+        setSchoolCurrency(settings.currency_code);
+      }
+    } else {
+      setApprovalLimits({});
+      setApprovalLimitDrafts({});
+    }
 
   }, [schoolId, canManage, session.user.id]);
 
