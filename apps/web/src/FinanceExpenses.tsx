@@ -59,7 +59,7 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
   const load = useCallback(async () => {
     const sid = schoolId, token = accessToken, allowed = canRead;
     const current = () => scope.current.schoolId === sid && scope.current.accessToken === token && scope.current.canRead === allowed;
-    if (!allowed) { setWorkspace({ suppliers: [], expenses: [], expenseAccounts: [], paymentAccounts: [] }); return; }
+    if (!allowed) { setWorkspace({ suppliers: [], expenses: [], expenseAccounts: [], paymentAccounts: [], costCentres: [] }); return; }
     setLoading(true); setError("");
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(sid)}/finance/expenses`, {
@@ -86,7 +86,7 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => {
-    setWorkspace({ suppliers: [], expenses: [], expenseAccounts: [], paymentAccounts: [] });
+    setWorkspace({ suppliers: [], expenses: [], expenseAccounts: [], paymentAccounts: [], costCentres: [] });
     setReviewExpense(null); setPayExpense(null); setError(""); setNotice("");
     void load();
   }, [load]);
