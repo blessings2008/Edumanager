@@ -52,3 +52,10 @@ test("expense management uses school-scoped APIs and has approval then payment s
   assert.match(expenses, /accounts payable/i);
   assert.match(expenses, /scope\.current = \{ schoolId, accessToken, canRead \}/);
 });
+
+test("accounting command centre labels journal-only figures until fee and payroll posting is integrated", () => {
+  assert.match(accounting, /Cash & equivalents · ledger/);
+  assert.match(accounting, /Posted income/);
+  assert.match(accounting, /Posted expenses/);
+  assert.match(accounting, /Student fee collections and existing payroll are not yet automatically posted/);
+});
