@@ -258,7 +258,7 @@ language plpgsql security definer
 set search_path=public,private,auth,pg_temp
 as $function$
 declare
-  actor uuid:=auth.uid();
+  actor uuid;
   period_row public.school_financial_periods%rowtype;
   budget_id uuid;
   line jsonb;
@@ -266,6 +266,7 @@ declare
   line_count integer:=0;
   total_budget numeric(16,2):=0;
 begin
+  select u.id into actor from public.users u where u.auth_user_id=auth.uid() and u.status='active';
   if actor is null or not private.has_school_permission(p_school_id,'finance:write') then
     raise exception 'Finance write permission required';
   end if;
