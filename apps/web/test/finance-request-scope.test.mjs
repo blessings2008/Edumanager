@@ -6,6 +6,7 @@ const legacyEntry = await readFile(new URL("../src/Finance.tsx", import.meta.url
 const financeAccounts = await readFile(new URL("../src/FinanceAccounts.tsx", import.meta.url), "utf8");
 const accounting = await readFile(new URL("../src/FinanceAccounting.tsx", import.meta.url), "utf8");
 const paymentRegister = await readFile(new URL("../src/FinancePaymentRegister.tsx", import.meta.url), "utf8");
+const expenses = await readFile(new URL("../src/FinanceExpenses.tsx", import.meta.url), "utf8");
 
 test("the legacy Finance import path delegates to invoice-free student accounts", () => {
   assert.match(legacyEntry, /export \{ default \} from ["']\.\/FinanceAccounts["']/);
@@ -38,4 +39,16 @@ test("invoice-free finance keeps receipt history, recorded-by details and audite
   assert.match(paymentRegister, /recordedBy/);
   assert.match(paymentRegister, /finance\/payments\/.*\/reverse/);
   assert.match(paymentRegister, /does not refund or move the money/);
+});
+
+test("expense management uses school-scoped APIs and has approval then payment stages", () => {
+  assert.match(financeAccounts, /<FinanceExpenses/);
+  assert.match(expenses, /finance\/expenses/);
+  assert.match(expenses, /finance\/suppliers/);
+  assert.match(expenses, /pending_approval/);
+  assert.match(expenses, /Submit for approval/);
+  assert.match(expenses, /expenses\/.*\/review/);
+  assert.match(expenses, /expenses\/.*\/pay/);
+  assert.match(expenses, /accounts payable/);
+  assert.match(expenses, /activeScope\.current = \{ schoolId, accessToken, canRead \}/);
 });
