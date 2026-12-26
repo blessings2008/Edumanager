@@ -166,6 +166,7 @@ begin
   if p_statement_start is null or p_statement_end is null
     or p_statement_end<p_statement_start
     or p_opening_balance is null or p_closing_balance is null
+    or round(p_opening_balance,2)<>p_opening_balance or round(p_closing_balance,2)<>p_closing_balance
     or coalesce(p_currency_code,'') !~ '^[A-Z]{3}$'
     or coalesce(p_source_type,'') not in ('manual','csv_import')
     or length(btrim(coalesce(p_source_name,'')))>160 then
@@ -244,7 +245,7 @@ begin
   if p_transaction_date is null
     or length(btrim(coalesce(p_description,''))) not between 1 and 500
     or p_signed_amount is null or p_signed_amount=0
-    or abs(p_signed_amount)>=100000000000000 then
+    or abs(p_signed_amount)>=100000000000000 or round(p_signed_amount,2)<>p_signed_amount then
     raise exception 'Enter a valid transaction date, description and non-zero amount';
   end if;
   if length(btrim(coalesce(p_external_reference,'')))>160 then
