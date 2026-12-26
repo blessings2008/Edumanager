@@ -557,6 +557,48 @@ export function createSupabaseFinanceBalanceReader(config: SupabaseAdapterConfig
 }
 
 
+export type FinanceAccountBalanceReader = (input: {
+  schoolId: string; limit: number; offset: number; accessToken: string; studentId?: string;
+}) => Promise<unknown[] | null>;
+export type FinanceAccountPaymentRecorder = (input: {
+  schoolId: string; studentId: string; academicYearId: string; amount: number;
+  paymentMethod: string; reference: string; payerName: string; paidAt: string | null;
+  notes: string; accessToken: string;
+}) => Promise<unknown | null>;
+
+export function createSupabaseFinanceAccountBalanceReader(config: SupabaseAdapterConfig): FinanceAccountBalanceReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, limit, offset, accessToken, studentId }) => {
+    if (!isUuid(schoolId) || (studentId !== undefined && !isUuid(studentId)) || accessToken.length < 20) return null;
+    const params = new URLSearchParams({
+      select: "school_id,student_id,academic_year_id,currency_code,due_date,charged_total,paid_total,outstanding_balance",
+      school_id: `eq.${schoolId}`,
+      order: "academic_year_id.asc,student_id.asc",
+      limit: String(limit),
+      offset: String(offset),
+    });
+    if (studentId) params.set("student_id", `eq.${studentId}`);
+    const rows = await api.request<unknown>(`/rest/v1/student_fee_account_balances?${params.toString()}`, accessToken);
+    return Array.isArray(rows) ? rows : null;
+  };
+}
+
+export function createSupabaseFinanceAccountPaymentRecorder(config: SupabaseAdapterConfig): FinanceAccountPaymentRecorder {
+  const api = createDataApi(config);
+  return async ({ schoolId, studentId, academicYearId, amount, paymentMethod, reference, payerName, paidAt, notes, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(studentId) || !isUuid(academicYearId)
+      || accessToken.length < 20 || !Number.isFinite(amount) || amount <= 0) return null;
+    return await api.request<unknown>("/rest/v1/rpc/record_fee_account_payment", accessToken, {
+      method: "POST",
+      body: JSON.stringify({
+        p_school_id: schoolId, p_student_id: studentId, p_academic_year_id: academicYearId,
+        p_amount: amount, p_payment_method: paymentMethod, p_reference: reference,
+        p_payer_name: payerName, p_paid_at: paidAt, p_notes: notes,
+      }),
+    });
+  };
+}
+
 export type FinanceCatalogReader = (input: { schoolId: string; accessToken: string }) => Promise<{
   categories: unknown[];
   structures: unknown[];
