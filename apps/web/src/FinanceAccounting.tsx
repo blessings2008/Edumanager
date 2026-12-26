@@ -1,3 +1,4 @@
+import FinanceFeeMappings from "./FinanceFeeMappings";
 import FinanceFeePosting from "./FinanceFeePosting";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
@@ -187,6 +188,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
         <div className="fa-accounting-panel-heading"><div><h3>Trial balance</h3><p>Posted journal activity only. Reversed entries are excluded.</p></div></div>
         {workspace.trialBalance.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>ACCOUNT</th><th>DEBITS</th><th>CREDITS</th><th>DEBIT BALANCE</th><th>CREDIT BALANCE</th></tr></thead><tbody>{workspace.trialBalance.map(row=><tr key={row.account_id}><td><strong>{row.account_code}</strong> · {row.account_name}</td><td>{money(Number(row.debit_total),currencyCode)}</td><td>{money(Number(row.credit_total),currencyCode)}</td><td>{money(Number(row.net_debit_balance),currencyCode)}</td><td>{money(Number(row.net_credit_balance),currencyCode)}</td></tr>)}</tbody><tfoot><tr><th>TOTAL</th><th>{money(totalDebits,currencyCode)}</th><th>{money(totalCredits,currencyCode)}</th><th colSpan={2}>{Math.abs(totalDebits-totalCredits)<0.01 ? "Debits equal credits" : "Debits and credits do not balance"}</th></tr></tfoot></table></div> : <p className="fa-accounting-empty">No posted journal activity is available yet.</p>}
       </section>
+      <FinanceFeeMappings schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} accounts={workspace.accounts} />
       <FinanceFeePosting schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} periods={workspace.periods} accounts={workspace.accounts} onPosted={() => void load()} />
       {canWrite && <section className="fa-accounting-panel">
         <div className="fa-accounting-panel-heading"><div><h3>Post a manual journal</h3><p>Every journal must balance before it can be posted.</p></div></div>
