@@ -49,10 +49,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const [budgetsLoading, setBudgetsLoading] = useState(false);
   const [budgetName, setBudgetName] = useState("");
   const [budgetPeriod, setBudgetPeriod] = useState("");
-  const [budgetAccount, setBudgetAccount] = useState("");
-  const [budgetDepartment, setBudgetDepartment] = useState("General");
-  const [budgetAmount, setBudgetAmount] = useState("");
-  const [budgetNotes, setBudgetNotes] = useState("");
+  const [budgetLines, setBudgetLines] = useState([{ accountId: "", department: "General", amount: "", notes: "" }]);
 
   const load = useCallback(async () => {
     const requestSchoolId = schoolId;
@@ -160,20 +157,20 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
 
   async function createBudget(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const amount = Number(budgetAmount);
-    if (!canWrite || busy || !budgetPeriod || !budgetAccount || !budgetName.trim()
-      || !budgetDepartment.trim() || !Number.isFinite(amount) || amount <= 0
-      || Math.round(amount * 100) !== amount * 100) return;
+    const lines = budgetLines.map(line => ({ ...line, amount: Number(line.amount) }));
+    if (!canWrite || busy || !budgetPeriod || !budgetName.trim() || !lines.length
+      || lines.some(line => !line.accountId || !line.department.trim() || !Number.isFinite(line.amount)
+        || line.amount <= 0 || Math.round(line.amount * 100) !== line.amount * 100)) return;
     setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/budgets`, {
         method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ budgetName: budgetName.trim(), periodId: budgetPeriod,
-          lines: [{ accountId: budgetAccount, department: budgetDepartment.trim(), amount, notes: budgetNotes.trim() }] }),
+          lines: lines.map(line => ({ accountId: line.accountId, department: line.department.trim(), amount: line.amount, notes: line.notes.trim() })) }),
       });
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Budget could not be created.");
-      setBudgetName(""); setBudgetAccount(""); setBudgetDepartment("General"); setBudgetAmount(""); setBudgetNotes("");
+      setBudgetName(""); setBudgetLines([{ accountId: "", department: "General", amount: "", notes: "" }]);
       setNotice("Budget allocation saved as a draft."); await loadBudgets();
     } catch (e) { setError(e instanceof Error ? e.message : "Budget could not be created."); }
     finally { setBusy(false); }
@@ -317,11 +314,14 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
         {canWrite && <form className="fa-journal-form" onSubmit={createBudget}>
           <label>Budget name<input required minLength={2} maxLength={120} value={budgetName} onChange={e=>setBudgetName(e.target.value)} placeholder="e.g. 2027 operating budget"/></label>
           <label>Financial period<select required value={budgetPeriod} onChange={e=>setBudgetPeriod(e.target.value)}><option value="">Choose an open period</option>{openPeriods.map(period=><option key={period.id} value={period.id}>{period.name}</option>)}</select></label>
-          <label>Expense account<select required value={budgetAccount} onChange={e=>setBudgetAccount(e.target.value)}><option value="">Choose expense account</option>{postingAccounts.filter(account=>account.account_type==="expense").map(account=><option key={account.id} value={account.id}>{account.account_code} · {account.account_name}</option>)}</select></label>
-          <label>Department<input required maxLength={100} value={budgetDepartment} onChange={e=>setBudgetDepartment(e.target.value)} placeholder="e.g. Administration"/></label>
-          <label>Allocated amount ({currencyCode})<input required type="number" min="0.01" step="0.01" value={budgetAmount} onChange={e=>setBudgetAmount(e.target.value)}/></label>
-          <label>Notes<input maxLength={500} value={budgetNotes} onChange={e=>setBudgetNotes(e.target.value)} placeholder="Optional allocation notes"/></label>
-          <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length || !postingAccounts.some(a=>a.account_type==="expense")}>{busy ? "Saving…" : "Save budget allocation"}</button></div>
+          {budgetLines.map((line,index)=><div className="fa-budget-line" key={index}>
+            <label>Expense account<select required value={line.accountId} onChange={e=>setBudgetLines(current=>current.map((item,i)=>i===index?{...item,accountId:e.target.value}:item))}><option value="">Choose expense account</option>{postingAccounts.filter(account=>account.account_type==="expense").map(account=><option key={account.id} value={account.id}>{account.account_code} · {account.account_name}</option>)}</select></label>
+            <label>Department<input required maxLength={100} value={line.department} onChange={e=>setBudgetLines(current=>current.map((item,i)=>i===index?{...item,department:e.target.value}:item))} placeholder="e.g. Administration"/></label>
+            <label>Allocated amount ({currencyCode})<input required type="number" min="0.01" step="0.01" value={line.amount} onChange={e=>setBudgetLines(current=>current.map((item,i)=>i===index?{...item,amount:e.target.value}:item))}/></label>
+            <label>Notes<input maxLength={500} value={line.notes} onChange={e=>setBudgetLines(current=>current.map((item,i)=>i===index?{...item,notes:e.target.value}:item))} placeholder="Optional allocation notes"/></label>
+            {budgetLines.length>1 && <button type="button" disabled={busy} onClick={()=>setBudgetLines(current=>current.filter((_,i)=>i!==index))}>Remove line</button>}
+          </div>)}
+          <div className="fa-journal-submit"><button type="button" disabled={busy || budgetLines.length>=100} onClick={()=>setBudgetLines(current=>[...current,{accountId:"",department:"General",amount:"",notes:""}])}>Add another allocation</button> <button disabled={busy || !openPeriods.length || !postingAccounts.some(a=>a.account_type==="expense")}>{busy ? "Saving…" : "Save budget"}</button></div>
         </form>}
         {budgetsLoading ? <p className="fa-accounting-empty">Loading budgets…</p> : budgets.length ? budgets.map(budget=><div key={budget.id} className="fa-accounting-table-wrap">
           <h4>{budget.name} · {budget.periodName} <span>{budget.status}</span></h4>
