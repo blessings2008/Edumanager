@@ -1512,7 +1512,7 @@ export function createSupabaseFinanceIncomeReverser(config: SupabaseAdapterConfi
   const api = createDataApi(config);
   return async ({ schoolId, incomeId, reversalDate, reason, accessToken }) => {
     if (!isUuid(schoolId) || !isUuid(incomeId) || accessToken.length < 20
-      || !/^\\d{4}-\\d{2}-\\d{2}$/.test(reversalDate) || reason.trim().length < 3) return null;
+      || !/^\d{4}-\d{2}-\d{2}$/.test(reversalDate) || reason.trim().length < 3) return null;
     return api.request<unknown>("/rest/v1/rpc/reverse_school_finance_income", accessToken, {
       method: "POST", body: JSON.stringify({
         p_school_id: schoolId, p_income_id: incomeId, p_reversal_date: reversalDate, p_reason: reason.trim(),
