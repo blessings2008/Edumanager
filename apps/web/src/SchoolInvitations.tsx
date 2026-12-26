@@ -173,7 +173,7 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
     if (!supabase || !schoolId || person.record_type !== "member" || person.role === "school_owner" || !isOwner) return;
     const rawAmount = (approvalLimitDrafts[person.id] ?? "").trim();
     const amount = remove ? null : Number(rawAmount);
-    if (!remove && (!rawAmount || !Number.isFinite(amount) || amount <= 0)) {
+    if (!remove && (!rawAmount || !Number.isFinite(Number(rawAmount)) || Number(rawAmount) <= 0)) {
       setError("Enter an approval limit greater than zero.");
       return;
     }
