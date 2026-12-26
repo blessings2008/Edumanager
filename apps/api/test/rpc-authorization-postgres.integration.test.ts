@@ -568,7 +568,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
           '${S1}','${sessionId}'::uuid,
           jsonb_build_array(jsonb_build_object(
             'transactionDate','2040-01-10','description','Bank deposit',
-            'signedAmount',500,'externalReference','BANK-REC-001'
+            'signedAmount',500,'externalReference',null
           ))
         )->'lines'->0->>'id')
       `));
@@ -577,7 +577,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
           '${S1}','${sessionId}'::uuid,
           jsonb_build_array(
             jsonb_build_object('transactionDate','2040-01-11','description','Should roll back','signedAmount',50,'externalReference','BANK-REC-ROLLBACK'),
-            jsonb_build_object('transactionDate','2040-01-12','description','Duplicate reference','signedAmount',25,'externalReference','bank-rec-001')
+            jsonb_build_object('transactionDate','2040-01-12','description','Duplicate reference','signedAmount',25,'externalReference','bank-rec-rollback')
           )
         )
       `), true);
@@ -597,6 +597,17 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         )
       `), true);
       assert.match(deniedImport, /You do not have permission to import statement lines/);
+      const repeatedImport = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.import_school_finance_reconciliation_lines(
+          '${S1}','${sessionId}'::uuid,
+          jsonb_build_array(jsonb_build_object(
+            'transactionDate','2040-01-10','description','Bank deposit',
+            'signedAmount',500,'externalReference',null
+          ))
+        )::text
+      `)));
+      assert.equal(repeatedImport.alreadyImported, true);
+      assert.equal(repeatedImport.importedCount, 0);
       const journalLineId = runPsql(`
         SELECT id FROM public.school_finance_journal_lines
         WHERE school_id='${S1}' AND journal_entry_id='${journalId}'::uuid
@@ -626,7 +637,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         FROM public.school_finance_reconciliation_events
         WHERE school_id='${S1}' AND reconciliation_id='${sessionId}'::uuid
       `);
-      assert.equal(eventHistory, "completed,created,line_added,matched");
+      assert.equal(eventHistory, "completed,created,imported,line_added,matched");
       const originalJournalStillPosted = runPsql(`
         SELECT (status='posted')::text FROM public.school_finance_journal_entries
         WHERE school_id='${S1}' AND id='${journalId}'::uuid
