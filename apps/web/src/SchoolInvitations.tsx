@@ -169,6 +169,28 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
     await load();
   }
 
+  async function saveApprovalLimit(person: Person, remove = false) {
+    if (!supabase || !schoolId || person.record_type !== "member" || person.role === "school_owner" || !isOwner) return;
+    const rawAmount = (approvalLimitDrafts[person.id] ?? "").trim();
+    const amount = remove ? null : Number(rawAmount);
+    if (!remove && (!rawAmount || !Number.isFinite(amount) || amount <= 0)) {
+      setError("Enter an approval limit greater than zero.");
+      return;
+    }
+    setBusy(true); setError(""); setMessage("");
+    const { error: saveError } = await supabase.rpc("manage_school_finance_approval_limit", {
+      p_school_id: schoolId,
+      p_membership_id: person.id,
+      p_max_approval_amount: amount,
+      p_currency_code: schoolCurrency,
+    });
+    setBusy(false);
+    if (saveError) { setError(saveError.message); return; }
+    setMessage(remove ? "Expense approval limit removed." : "Expense approval limit updated.");
+    if (remove) setApprovalLimitDrafts(current => ({ ...current, [person.id]: "" }));
+    await load();
+  }
+
   async function invite(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!supabase || !schoolId || !canManage) return;
