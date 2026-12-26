@@ -197,7 +197,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   </section>;
   if (activeSection === "expenses" && canRead && !manualOnly) return <section className="finance-accounts space-y-6">
     <div className="fa-section-switch"><button type="button" onClick={() => setActiveSection("student-accounts")}><Wallet size={15}/> Student accounts</button><span><ReceiptText size={15}/> Expenses</span><button type="button" onClick={() => setActiveSection("accounting")}><BookOpen size={15}/> Accounting</button></div>
-    <FinanceExpenses schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite}/>
+    <FinanceExpenses schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} currencyCode={accounts[0]?.currency_code ?? "MWK"}/>
   </section>;
 
   return <section className="finance-accounts space-y-6">
