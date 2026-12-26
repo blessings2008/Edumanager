@@ -8,6 +8,7 @@ const accounting = await readFile(new URL("../src/FinanceAccounting.tsx", import
 const paymentRegister = await readFile(new URL("../src/FinancePaymentRegister.tsx", import.meta.url), "utf8");
 const expenses = await readFile(new URL("../src/FinanceExpenses.tsx", import.meta.url), "utf8");
 const income = await readFile(new URL("../src/FinanceIncome.tsx", import.meta.url), "utf8");
+const reconciliation = await readFile(new URL("../src/FinanceReconciliation.tsx", import.meta.url), "utf8");
 
 test("the legacy Finance import path delegates to invoice-free student accounts", () => {
   assert.match(legacyEntry, /export \{ default \} from ["']\.\/FinanceAccounts["']/);
@@ -73,4 +74,23 @@ test("non-fee income uses school-scoped recording and immediate balanced ledger 
   assert.match(income, /selected deposit account is debited/);
   assert.match(income, /selected income account is credited/);
   assert.match(income, /scope\.current = \{ schoolId, accessToken, canRead \}/);
+});
+
+
+test("bank reconciliation CSV preview validates headers, date formats, signed amounts and duplicate references before import", () => {
+  assert.match(reconciliation, /function parseCsvGrid/);
+  assert.match(reconciliation, /function parseCsvDate/);
+  assert.match(reconciliation, /YYYY-MM-DD or DD\/MM\/YYYY/);
+  assert.match(reconciliation, /function parseCsvMoney/);
+  assert.match(reconciliation, /Debit and Credit/);
+  assert.match(reconciliation, /Duplicate reference in this CSV/);
+  assert.match(reconciliation, /Date is outside this reconciliation period/);
+});
+
+test("CSV statement import requires a clean preview and uses the atomic school-scoped batch endpoint", () => {
+  assert.match(reconciliation, /csvPreview\.rows\.some\(row=>row\.error\)/);
+  assert.match(reconciliation, /lines\/import/);
+  assert.match(reconciliation, /Maximum 500 rows and 5 MB/);
+  assert.match(reconciliation, /The ledger was not changed/);
+  assert.match(reconciliation, /setCsvPreview\(null\)/);
 });
