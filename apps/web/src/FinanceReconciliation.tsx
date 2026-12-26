@@ -7,7 +7,7 @@ type Reconciliation = { id: string; account_id: string; financial_period_id: str
 type StatementLine = { id: string; line_number: number; transaction_date: string; description: string; external_reference: string | null; signed_amount: number; matched_journal_line_id: string | null; ignored_at: string | null; ignored_reason: string | null };
 type LedgerEntry = { id: string; entry_number: string; entry_date: string; description: string; source_type: string };
 type LedgerLine = { id: string; journal_entry_id: string; line_number: number; description: string; debit: number; credit: number };
-type ReconciliationEvent = { id: string; line_id: string | null; event_type: string; reason: string | null; details: Record<string, unknown>; created_at: string };
+type ReconciliationEvent = { id: string; line_id: string | null; actor_user_id: string; event_type: string; reason: string | null; details: Record<string, unknown>; created_at: string };
 type Workspace = { accounts: Account[]; periods: Period[]; reconciliations: Reconciliation[]; lines: StatementLine[]; ledgerEntries: LedgerEntry[]; ledgerLines: LedgerLine[]; matchedLedgerLineIds: string[]; events: ReconciliationEvent[] };
 function record(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
 function money(value: number, currency: string) { try { return new Intl.NumberFormat("en-MW", { style: "currency", currency, maximumFractionDigits: 2 }).format(value); } catch { return currency + " " + value.toLocaleString("en-MW"); } }
@@ -355,10 +355,15 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
       </>}
       {workspace.events.length > 0 && <details className="fa-reconciliation-audit">
         <summary>Reconciliation audit history ({workspace.events.length})</summary>
-        <div className="fa-accounting-table-wrap"><table><thead><tr><th>EVENT</th><th>DATE</th><th>REASON / DETAILS</th></tr></thead><tbody>
-          {workspace.events.map(event=><tr key={event.id}><td>{event.event_type.replaceAll("_"," ")}</td><td>{new Date(event.created_at).toLocaleString("en-MW")}</td><td>{event.reason || (event.event_type === "imported"
-            ? String(event.details.fileName ?? "CSV statement") + " · " + String(event.details.rowCount ?? 0) + " rows"
-            : event.line_id ? "Statement line " + event.line_id : "Session event")}</td></tr>)}
+        <div className="fa-accounting-table-wrap"><table><thead><tr><th>EVENT</th><th>DATE</th><th>ACTOR REFERENCE</th><th>REASON / DETAILS</th></tr></thead><tbody>
+          {workspace.events.map(event=>{
+            const detailSummary=Object.entries(event.details ?? {}).map(([key,value])=>{
+              const label=key.replace(/([A-Z])/g," $1").replace(/^./,letter=>letter.toUpperCase());
+              const display=typeof value==="object" && value!==null ? JSON.stringify(value) : String(value);
+              return label + ": " + display;
+            }).join(" · ");
+            return <tr key={event.id}><td>{event.event_type.replaceAll("_"," ")}</td><td>{new Date(event.created_at).toLocaleString("en-MW")}</td><td title={event.actor_user_id}>{event.actor_user_id ? event.actor_user_id.slice(0,8) : "—"}</td><td>{event.reason || detailSummary || (event.line_id ? "Statement line " + event.line_id : "Session event")}</td></tr>;
+          })}
         </tbody></table></div>
       </details>}
     </>}
