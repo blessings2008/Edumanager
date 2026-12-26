@@ -8,6 +8,7 @@ type IncomeRecord = {
   id: string; income_number: string; income_source: string; description: string; income_date: string;
   amount: number; currency_code: string; income_account_id: string; deposit_account_id: string;
   payment_method: string; reference: string | null; notes: string | null; journal_entry_id: string;
+  reversed_at: string | null; reversal_journal_entry_id: string | null; reversal_reason: string | null;
 };
 type Workspace = { incomeRecords: IncomeRecord[]; incomeAccounts: Account[]; depositAccounts: Account[] };
 function record(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
@@ -35,6 +36,9 @@ export default function FinanceIncome({ schoolId, accessToken, canRead, canWrite
   const [paymentMethod, setPaymentMethod] = useState("cash");
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
+  const [reversingIncomeId, setReversingIncomeId] = useState("");
+  const [reversalDate, setReversalDate] = useState(today());
+  const [reversalReason, setReversalReason] = useState("");
   const scope = useRef({ schoolId, accessToken, canRead });
   scope.current = { schoolId, accessToken, canRead };
 
@@ -90,6 +94,24 @@ export default function FinanceIncome({ schoolId, accessToken, canRead, canWrite
     finally { setBusy(false); }
   }
 
+  async function reverseIncome(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canWrite || busy || !reversingIncomeId || !reversalDate || reversalReason.trim().length < 3) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/income/${encodeURIComponent(reversingIncomeId)}/reverse`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ reversalDate, reason: reversalReason.trim() }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(record(body) && typeof body.message === "string" ? body.message : "The income receipt could not be reversed.");
+      setReversingIncomeId(""); setReversalReason("");
+      setNotice("Opposite journal posted. The original receipt remains in the audit trail; any actual refund must be handled separately.");
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "The income receipt could not be reversed."); }
+    finally { setBusy(false); }
+  }
+
   if (!canRead) return null;
   const total = workspace.incomeRecords.reduce((sum,item)=>sum+item.amount,0);
   const incomeName = (id:string) => workspace.incomeAccounts.find(a=>a.id===id)?.account_name ?? "Income account";
@@ -116,9 +138,18 @@ export default function FinanceIncome({ schoolId, accessToken, canRead, canWrite
       <label className="fa-income-notes">Notes<input value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Optional details"/></label>
       <div className="fa-expense-form-actions"><button type="button" onClick={()=>setShowForm(false)} disabled={busy}>Cancel</button><button disabled={busy||!incomeAccount||!depositAccount}>{busy?"Posting…":"Record and post income"}</button></div>
     </form>}
-    {loading ? <p className="fa-accounting-empty">Loading income records…</p> : <div className="fa-accounting-table-wrap"><table><thead><tr><th>RECEIPT</th><th>DATE</th><th>SOURCE</th><th>DESCRIPTION</th><th>INCOME ACCOUNT</th><th>DEPOSIT ACCOUNT</th><th>AMOUNT</th><th>JOURNAL</th></tr></thead><tbody>
-      {workspace.incomeRecords.map(item=><tr key={item.id}><td><strong>{item.income_number}</strong></td><td>{item.income_date}</td><td>{item.income_source}</td><td>{item.description}{item.reference&&<small className="fa-payment-note">{item.reference}</small>}</td><td>{incomeName(item.income_account_id)}</td><td>{depositName(item.deposit_account_id)}</td><td>{money(item.amount,item.currency_code)}</td><td>{item.journal_entry_id ? "Posted" : "Missing"}</td></tr>)}
-      {!workspace.incomeRecords.length && <tr><td colSpan={8} className="fa-accounting-empty">No non-fee income has been recorded yet.</td></tr>}
+    {loading ? <p className="fa-accounting-empty">Loading income records…</p> : <div className="fa-accounting-table-wrap"><table><thead><tr><th>RECEIPT</th><th>DATE</th><th>SOURCE</th><th>DESCRIPTION</th><th>INCOME ACCOUNT</th><th>DEPOSIT ACCOUNT</th><th>AMOUNT</th><th>JOURNAL</th><th>STATUS</th>{canWrite&&<th>ACTION</th>}</tr></thead><tbody>
+      {workspace.incomeRecords.map(item=><tr key={item.id}><td><strong>{item.income_number}</strong></td><td>{item.income_date}</td><td>{item.income_source}</td><td>{item.description}{item.reference&&<small className="fa-payment-note">{item.reference}</small>}</td><td>{incomeName(item.income_account_id)}</td><td>{depositName(item.deposit_account_id)}</td><td>{money(item.amount,item.currency_code)}</td><td>{item.journal_entry_id ? "Posted" : "Missing"}</td><td>{item.reversed_at ? "Reversed" : "Active"}</td>{canWrite&&<td>{item.reversed_at ? <span>Reversed</span> : <button type="button" onClick={()=>{setReversingIncomeId(item.id);setReversalDate(today());setReversalReason("");}}>Reverse</button>}</td>}</tr>)}
+      {!workspace.incomeRecords.length && <tr><td colSpan={canWrite ? 10 : 9} className="fa-accounting-empty">No non-fee income has been recorded yet.</td></tr>}
     </tbody></table></div>}
+    {reversingIncomeId && canWrite && <form className="fa-expense-form" onSubmit={reverseIncome}>
+      <h3>Reverse income receipt</h3>
+      <p>This posts an opposite journal in an open financial period and preserves the original receipt. It does not process a bank, cash or mobile-money refund; handle any actual refund separately.</p>
+      <div className="fa-expense-form-grid">
+        <label>Reversal date<input required type="date" value={reversalDate} onChange={e=>setReversalDate(e.target.value)}/></label>
+        <label>Reason<input required minLength={3} maxLength={400} value={reversalReason} onChange={e=>setReversalReason(e.target.value)} placeholder="Explain why this receipt is being reversed"/></label>
+      </div>
+      <div className="fa-expense-form-actions"><button type="button" disabled={busy} onClick={()=>setReversingIncomeId("")}>Cancel</button><button disabled={busy||reversalReason.trim().length<3}>{busy?"Reversing…":"Post reversal"}</button></div>
+    </form>}
   </section>;
 }
