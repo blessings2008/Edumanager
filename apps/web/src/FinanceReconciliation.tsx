@@ -267,7 +267,7 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
       </div>
       <p className="fa-payment-note">Statement opening: {money(Number(active.opening_balance), active.currency_code)} · Closing: {money(Number(active.closing_balance), active.currency_code)}. Positive statement amounts are money received; negative amounts are money paid out.</p>
       {active.status === "in_progress" && canWrite && <div className="fa-period-form fa-reconciliation-csv">
-        <label>Import bank / mobile-money CSV<input type="file" accept=".csv,text/csv" onChange={event=>void previewCsv(event.target.files?.[0])} disabled={busy}/></label>
+        <label>Import bank / mobile-money CSV<input type="file" accept=".csv,text/csv" onChange={event=>{const file=event.target.files?.[0];event.target.value="";void previewCsv(file);}} disabled={busy}/></label>
         <p className="fa-payment-note">Supports Date, Description and Amount columns, or Date, Description, Debit and Credit. Dates: YYYY-MM-DD or DD/MM/YYYY. Positive amounts are money in; negative amounts are money out. Maximum 500 rows and 5 MB.</p>
         {csvPreview && <>
           <p className="fa-payment-note"><strong>{csvPreview.fileName}</strong> · {csvPreview.rows.length} rows · {csvPreview.rows.filter(row=>!row.error).length} valid · {csvPreview.rows.filter(row=>row.error).length} with errors</p>
