@@ -157,3 +157,12 @@ test("financial periods cannot close while bank or mobile-money reconciliations 
   assert.match(safeguards, /r\.status='in_progress'/);
   assert.match(safeguards, /Complete all open bank and mobile-money reconciliations before closing this financial period/);
 });
+
+
+test("reconciliation audit history identifies the actor and renders recorded event details", () => {
+  assert.match(reconciliation, /actor_user_id: string/);
+  assert.match(reconciliation, /ACTOR REFERENCE/);
+  assert.match(reconciliation, /event\.actor_user_id\.slice\(0,8\)/);
+  assert.match(reconciliation, /Object\.entries\(event\.details/);
+  assert.match(reconciliation, /detailSummary/);
+});
