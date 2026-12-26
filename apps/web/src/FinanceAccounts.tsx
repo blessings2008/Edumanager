@@ -190,7 +190,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   const accountStudentIds = new Set(accounts.filter(a => !selectedYear || a.academic_year_id === selectedYear).map(a => a.student_id));
   const availableStudents = students.filter(s => accountStudentIds.has(s.id) && (!studentScopeId || s.id === studentScopeId));
 
-  if (activeSection === "accounting") return <section className="finance-accounts space-y-6">
+  if (activeSection === "accounting" && canRead && !manualOnly) return <section className="finance-accounts space-y-6">
     <div className="fa-section-switch"><button type="button" onClick={() => setActiveSection("student-accounts")}><Wallet size={15}/> Student accounts</button><span><BookOpen size={15}/> Accounting</span></div>
     <FinanceAccounting schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite}/>
   </section>;
@@ -200,7 +200,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
       <div><h2 className="text-xl font-semibold">Student fee balances</h2><p className="mt-1 text-sm text-slate-500">Class fee structures create balances directly. Record payments and issue receipts.</p></div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600"><Wallet className="mr-2 inline h-4 w-4" /> Account-based fee ledger</div>
-        <button type="button" onClick={() => setActiveSection("accounting")}><BookOpen className="mr-2 inline h-4 w-4"/> Accounting</button>
+        {canRead && !manualOnly && <button type="button" onClick={() => setActiveSection("accounting")}><BookOpen className="mr-2 inline h-4 w-4"/> Accounting</button>}
       </div>
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
