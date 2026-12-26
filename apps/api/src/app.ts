@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceManualJournalReverser, FinanceStatementReader, FinanceExpenseWorkspaceReader, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceManualJournalReverser, FinanceStatementReader, FinanceBudgetWorkspaceReader, FinanceBudgetCreator, FinanceExpenseWorkspaceReader, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -113,7 +113,7 @@ export interface ApiDependencies {
   closeFinancePeriod?: FinancePeriodCloser;
   postFinanceJournal?: FinanceJournalPoster;
   reverseManualFinanceJournal?: FinanceManualJournalReverser;
-  readFinanceStatements?: FinanceStatementReader;
+  readFinanceStatements?: FinanceStatementReader;\n  readFinanceBudgetWorkspace?: FinanceBudgetWorkspaceReader;\n  createFinanceBudget?: FinanceBudgetCreator;
   readFinanceExpenseWorkspace?: FinanceExpenseWorkspaceReader;
   createFinanceSupplier?: FinanceSupplierCreator;
   createFinanceExpense?: FinanceExpenseCreator;
@@ -2477,6 +2477,58 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Fee structure creation failed");
       return reply.code(503).send({ error: "Service Unavailable", message: "The fee structure could not be created. Check the school year, class and category." });
+    }
+  });
+
+
+  app.get("/api/v1/schools/:schoolId/finance/accounting/budgets", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:read")) return reply.code(403).send({ error: "Forbidden" });
+    const reader = protectedDependencies.readFinanceBudgetWorkspace;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Budget reporting is not configured." });
+    try {
+      const data = await reader({ schoolId: context.schoolId, accessToken });
+      if (!isRecord(data) || !Array.isArray(data.budgets)) throw new Error("Invalid budget workspace response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance budget workspace failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "Budgets could not be loaded." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/accounting/budgets", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const body = request.body;
+    const validLines = isRecord(body) && Array.isArray(body.lines) && body.lines.length >= 1 && body.lines.length <= 100
+      && body.lines.every((line: unknown) => isRecord(line)
+        && financeUuid.test(String(line.accountId ?? ""))
+        && typeof line.department === "string" && line.department.trim().length >= 1 && line.department.trim().length <= 100
+        && typeof line.amount === "number" && Number.isFinite(line.amount) && line.amount > 0
+        && Math.round(line.amount * 100) === line.amount * 100
+        && (line.notes === undefined || (typeof line.notes === "string" && line.notes.length <= 500)));
+    if (!isRecord(body) || !financeUuid.test(String(body.periodId ?? ""))
+      || typeof body.budgetName !== "string" || body.budgetName.trim().length < 2 || body.budgetName.trim().length > 120
+      || !validLines) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a budget name, financial period and 1–100 valid expense allocations." });
+    }
+    const creator = protectedDependencies.createFinanceBudget;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Budget creation is not configured." });
+    try {
+      const data = await creator({ schoolId: context.schoolId, periodId: String(body.periodId),
+        budgetName: body.budgetName.trim(), lines: body.lines as { accountId: string; department: string; amount: number; notes?: string }[], accessToken });
+      if (!isRecord(data)) throw new Error("Invalid budget creation response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Finance budget creation failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The budget could not be created." });
     }
   });
 
