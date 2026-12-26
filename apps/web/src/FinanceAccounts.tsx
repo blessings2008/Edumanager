@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";\nimport type { FormEvent } from "react";
 import { AlertCircle, CheckCircle2, ReceiptText, Wallet } from "lucide-react";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
@@ -19,7 +19,7 @@ function nameOf(student?: StudentOption) {
   return student ? [student.first_name, student.other_names, student.last_name].filter(Boolean).join(" ") : "Student";
 }
 
-export default function FinanceAccounts({ schoolId, accessToken, canRead, canWrite, studentScopeId, students, years, classes, enrolments }: {
+export default function FinanceAccounts({ schoolId, accessToken, canRead, canWrite, studentScopeId, students, years, classes }: {
   schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; manualOnly?: boolean; studentScopeId?: string;
   students: StudentOption[]; years: YearOption[]; classes: ClassOption[]; enrolments: EnrolmentOption[];
 }) {
@@ -90,7 +90,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   const selectedAccount = visibleAccounts.find(a => a.student_id === selectedStudent)
     ?? accounts.find(a => a.student_id === selectedStudent && a.academic_year_id === selectedYear);
 
-  async function recordPayment(event: React.FormEvent<HTMLFormElement>) {
+  async function recordPayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedAccount || !canWrite || busy) return;
     const numericAmount = Number(amount);
