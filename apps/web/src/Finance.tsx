@@ -213,13 +213,12 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
   const loadPayments = useCallback(async () => {
     const requestSchoolId = schoolId, requestAccessToken = accessToken, requestCanRead = canRead;
     if (!canRead) { setPayments([]); setPaymentsLoading(false); return; }
-    if (studentScopeId) { setPayments([]); setPaymentsLoading(false); return; }
     setPaymentsLoading(true); setPaymentsError("");
     try {
       const allPayments: FeePayment[] = [];
       let complete = false;
       for (let offset = 0; offset < 10000; offset += 100) {
-        const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/payments?limit=100&offset=${offset}`, {
+        const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/payments?limit=100&offset=${offset}${studentScopeId ? `&studentId=${encodeURIComponent(studentScopeId)}` : ""}`, {
           headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
         });
         if (!response.ok) throw new Error(response.status === 403 ? "Your account does not have permission to view payment records." : "Payment records could not be loaded.");
@@ -243,7 +242,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
       if (!(activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead)) return;
       setPaymentsError(error instanceof Error ? error.message : "Payment records could not be loaded.");
     } finally { if (activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead) setPaymentsLoading(false); }
-  }, [schoolId, accessToken, canRead]);
+  }, [schoolId, accessToken, canRead, studentScopeId]);
 
   useEffect(() => { void loadPayments(); }, [loadPayments]);
 
@@ -579,8 +578,8 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
         : <div className="workspace-empty"><span><ReceiptText size={21} /></span><strong>No issued invoices yet</strong><p>Once your school creates and issues fee invoices, balances and payments will appear here. EduManager does not display sample finance figures.</p>{canWrite && <button onClick={() => { setShowCreate(true); setSelectedYear(activeYear?.id ?? ""); }}><FilePlus2 size={15} /> Create first invoice</button>}</div>}
     </section>
 
-    {!studentScopeId && <section className="workspace-card finance-invoice-card">
-      <div className="workspace-card-heading"><div><h2>Payment register</h2><p>Recorded school-fee receipts, including reversed entries. Original records remain visible for audit purposes.</p></div><button className="workspace-secondary" onClick={() => void loadPayments()} disabled={paymentsLoading}><RefreshCw size={14}/> Refresh</button></div>
+    {<section className="workspace-card finance-invoice-card">
+      <div className="workspace-card-heading"><div><h2>{studentScopeId ? "Student receipt history" : "Payment register"}</h2><p>Recorded school-fee receipts, including reversed entries. Original records remain visible for audit purposes.</p></div><button className="workspace-secondary" onClick={() => void loadPayments()} disabled={paymentsLoading}><RefreshCw size={14}/> Refresh</button></div>
       {paymentsError && <div className="finance-message finance-error"><AlertCircle size={16}/>{paymentsError}</div>}
       {paymentsLoading ? <WorkspaceContentSkeleton />
         : payments.length ? <div className="workspace-table-wrap"><table className="table-stack"><thead><tr><th>RECEIPT</th><th>DATE</th><th>PAYER</th><th>METHOD</th><th>REFERENCE</th><th>AMOUNT</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>{payments.map(payment => <tr key={payment.id}><td data-primary="true"><strong>{payment.receipt_number}</strong>{payment.notes && <small className="finance-student-id">{payment.notes}</small>}</td><td data-label="Date">{new Date(payment.paid_at).toLocaleDateString("en-MW",{timeZone:"Africa/Blantyre"})}</td><td data-label="Payer">{payment.payer_name || "—"}</td><td data-label="Method">{payment.payment_method.replaceAll("_"," ")}</td><td data-label="Reference">{payment.reference || "—"}</td><td data-label="Amount">{formatMoney(payment.amount,payment.currency_code)}</td><td data-label="Status"><strong>{payment.status}</strong>{payment.reversal_reason && <small className="finance-student-id">{payment.reversal_reason}</small>}</td><td><div className="finance-payment-actions"><button className="finance-table-action" onClick={() => void viewPaymentReceipt(payment)} disabled={receiptLoading}>View receipt</button>{!manualOnly && canWrite && payment.status === "confirmed" && <button className="finance-table-action finance-reverse-action" onClick={() => { setReversalPayment(payment); setReversalReason(""); setActionError(""); }}>Reverse</button>}</div></td></tr>)}</tbody></table></div>
