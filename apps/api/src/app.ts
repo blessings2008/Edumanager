@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceExpenseWorkspaceReader, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceExpenseWorkspaceReader, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceFeeChargePoster, FinanceFeeReceiptPoster, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -104,6 +104,8 @@ export interface ApiDependencies {
   readFinanceAdjustments?: FinanceAdjustmentReader;
   createFinanceAdjustment?: FinanceAdjustmentCreator;
   reviewFinanceAdjustment?: FinanceAdjustmentReviewer;
+  postFinanceFeeCharge?: FinanceFeeChargePoster;
+  postFinanceFeeReceipt?: FinanceFeeReceiptPoster;
   readFinanceAccounting?: FinanceAccountingReader;
   createFinancePeriod?: FinancePeriodCreator;
   closeFinancePeriod?: FinancePeriodCloser;
@@ -1534,6 +1536,58 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
     && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+
+  app.post("/api/v1/schools/:schoolId/finance/accounting/fee-charges/:chargeId/post", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const { chargeId } = request.params as { chargeId: string };
+    const body = request.body;
+    if (!financeUuid.test(chargeId) || !isRecord(body) || typeof body.periodId !== "string" || !financeUuid.test(body.periodId) || !financeDate(body.entryDate)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid charge, period and entry date." });
+    }
+    const poster = protectedDependencies.postFinanceFeeCharge;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!poster || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await poster({ schoolId: context.schoolId, chargeId, periodId: body.periodId, entryDate: body.entryDate, accessToken });
+      if (!isRecord(data)) throw new Error("Invalid posting response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Fee charge posting failed");
+      return reply.code(409).send({ error: "Conflict", message: "The charge could not be posted. Check the period and fee account mapping." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/accounting/fee-payments/:paymentId/post", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const { paymentId } = request.params as { paymentId: string };
+    const body = request.body;
+    if (!financeUuid.test(paymentId) || !isRecord(body) || typeof body.periodId !== "string" || !financeUuid.test(body.periodId)
+      || typeof body.depositAccountId !== "string" || !financeUuid.test(body.depositAccountId) || !financeDate(body.entryDate)
+      || !Array.isArray(body.allocations) || body.allocations.length < 1 || body.allocations.length > 50
+      || !body.allocations.every((a: unknown) => isRecord(a) && typeof a.chargeId === "string" && financeUuid.test(a.chargeId)
+        && typeof a.amount === "number" && Number.isFinite(a.amount) && a.amount > 0 && Math.round(a.amount * 100) === a.amount * 100)
+      || new Set(body.allocations.map((a: { chargeId: string }) => a.chargeId)).size !== body.allocations.length) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid payment, period, deposit account, date and unique charge allocations." });
+    }
+    const poster = protectedDependencies.postFinanceFeeReceipt;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!poster || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await poster({ schoolId: context.schoolId, paymentId, periodId: body.periodId, depositAccountId: body.depositAccountId,
+        entryDate: body.entryDate, allocations: body.allocations as { chargeId: string; amount: number }[], accessToken });
+      if (!isRecord(data)) throw new Error("Invalid posting response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Fee receipt posting failed");
+      return reply.code(409).send({ error: "Conflict", message: "The receipt could not be posted. Check allocations, posted charges, deposit account and period." });
+    }
+  });
 
   app.get("/api/v1/schools/:schoolId/finance/accounting", {
     preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
