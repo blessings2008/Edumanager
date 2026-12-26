@@ -688,7 +688,7 @@ export function createSupabaseFinanceJournalPoster(config: SupabaseAdapterConfig
         p_idempotency_key: idempotencyKey,
         p_lines: lines.map(line => ({
           accountId: line.accountId, description: line.description,
-          debit: line.debit.toFixed(2), credit: line.credit.toFixed(2),
+          debit: line.debit.toFixed(2), credit: line.credit.toFixed(2), ...(line.costCentreId ? { costCentreId: line.costCentreId } : {}),
         })),
       }),
     });
