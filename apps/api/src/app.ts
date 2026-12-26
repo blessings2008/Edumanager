@@ -1683,11 +1683,15 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
     const page = parseSchoolRecordPage(request.query);
     if (!page) return reply.code(400).send({ error: "Bad Request", message: "Pagination must use limit 1–100 and offset 0–1000000." });
+    const studentId = (request.query as Record<string, unknown>).studentId;
+    if (studentId !== undefined && (typeof studentId !== "string" || !financeUuid.test(studentId))) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid student identifier is required." });
+    }
     const reader = protectedDependencies.readFinancePayments;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Fee payment access is not configured." });
     try {
-      const rows = await reader({ schoolId: context.schoolId, ...page, accessToken });
+      const rows = await reader({ schoolId: context.schoolId, ...page, accessToken, studentId: typeof studentId === "string" ? studentId : undefined });
       if (!Array.isArray(rows)) throw new Error("Invalid payment response");
       return { data: rows, pagination: page };
     } catch (error) {
