@@ -74,6 +74,29 @@ describe("RPC authorization test database safety", () => {
     );
   });
 
+  describe("fee receipt allocation and posting authorization (real PostgreSQL)", () => {
+    const payment = "99999999-0000-4000-8000-000000000001";
+    const period = "99999999-0000-4000-8000-000000000002";
+    const account = "99999999-0000-4000-8000-000000000003";
+    const allocate = `public.allocate_fee_payment_to_charges('${S1}','${payment}','[]'::jsonb)`;
+    const post = `public.post_allocated_fee_receipt('${S1}','${payment}','${period}','${account}','2026-12-26'::date)`;
+    for (const [name, call] of [["allocate", allocate], ["post", post]] as const) {
+      it(`refuses to ${name} without an authenticated finance writer`, () => {
+        rejected({ unauthenticated: true }, call, /Finance write permission required/i);
+        rejected({ anonRole: true }, call, /permission denied for function/i);
+        for (const person of ["teacher1", "student", "revokedAdmin", "outsiderS2Admin"] as Person[]) {
+          rejected({ person }, call, /Finance write permission required/i);
+        }
+      });
+    }
+    it("does not accept an empty allocation set from a finance writer", () => {
+      rejected({ person: "admin" }, allocate, /Provide between 1 and 50 charge allocations/i);
+    });
+    it("does not post a nonexistent receipt", () => {
+      rejected({ person: "admin" }, post, /confirmed student-account payment is required/i);
+    });
+  });
+
   describe("school expense ledger workflow (real PostgreSQL)", () => {
     it("records an expense, enforces separate approval, and posts both accrual and payment journals", () => {
       const periodId = runPsql(asCaller({ person: "admin" }, `
