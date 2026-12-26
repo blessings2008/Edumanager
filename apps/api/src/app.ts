@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceManualJournalReverser, FinanceStatementReader, FinanceBudgetWorkspaceReader, FinanceBudgetCreator, FinanceExpenseWorkspaceReader, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceManualJournalReverser, FinanceStatementReader, FinanceBudgetWorkspaceReader, FinanceBudgetCreator, FinanceExpenseWorkspaceReader, FinanceCostCentreCreator, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -115,6 +115,7 @@ export interface ApiDependencies {
   reverseManualFinanceJournal?: FinanceManualJournalReverser;
   readFinanceStatements?: FinanceStatementReader;\n  readFinanceBudgetWorkspace?: FinanceBudgetWorkspaceReader;\n  createFinanceBudget?: FinanceBudgetCreator;
   readFinanceExpenseWorkspace?: FinanceExpenseWorkspaceReader;
+  createFinanceCostCentre?: FinanceCostCentreCreator;
   createFinanceSupplier?: FinanceSupplierCreator;
   createFinanceExpense?: FinanceExpenseCreator;
   reviewFinanceExpense?: FinanceExpenseReviewer;
@@ -1853,6 +1854,31 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
   });
 
+
+  app.post("/api/v1/schools/:schoolId/finance/cost-centres", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const body = request.body;
+    if (!isRecord(body) || typeof body.code !== "string" || !/^[A-Za-z0-9_-]{2,24}$/.test(body.code)
+      || typeof body.name !== "string" || body.name.trim().length < 2 || body.name.trim().length > 120
+      || (body.description !== undefined && (typeof body.description !== "string" || body.description.length > 500))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid cost centre code and name." });
+    }
+    const creator = protectedDependencies.createFinanceCostCentre;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await creator({ schoolId: context.schoolId, code: body.code.trim().toUpperCase(), name: body.name.trim(), description: typeof body.description === "string" ? body.description.trim() : "", accessToken });
+      if (!isRecord(data)) throw new Error("Invalid cost centre response");
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Finance cost centre creation failed");
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Cost centre could not be created." });
+    }
+  });
+
   app.post("/api/v1/schools/:schoolId/finance/expenses", {
     preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
@@ -1867,6 +1893,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || Math.round(body.amount * 100) !== body.amount * 100
       || typeof body.currencyCode !== "string" || !/^[A-Z]{3}$/.test(body.currencyCode)
       || typeof body.expenseAccountId !== "string" || !financeUuid.test(body.expenseAccountId)
+      || typeof body.costCentreId !== "string" || !financeUuid.test(body.costCentreId)
       || (body.supplierId !== undefined && body.supplierId !== null && (typeof body.supplierId !== "string" || !financeUuid.test(body.supplierId)))) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid description, date, amount, currency, expense account and optional supplier/due date." });
     }
@@ -1877,7 +1904,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       const data = await creator({
         schoolId: context.schoolId, supplierId: typeof body.supplierId === "string" ? body.supplierId : null,
         description: body.description.trim(), expenseDate, dueDate, amount: body.amount,
-        currencyCode: body.currencyCode, expenseAccountId: body.expenseAccountId,
+        currencyCode: body.currencyCode, expenseAccountId: body.expenseAccountId, costCentreId: body.costCentreId,
         reference: typeof body.reference === "string" ? body.reference.trim().slice(0,160) : "",
         notes: typeof body.notes === "string" ? body.notes.trim().slice(0,1000) : "", accessToken,
       });
