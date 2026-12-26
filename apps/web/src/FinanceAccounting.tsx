@@ -75,7 +75,10 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const totalCredits = workspace.trialBalance.reduce((sum, row) => sum + Number(row.credit_total || 0), 0);
   const balanceFor = (code: string, side: "debit" | "credit") => {
     const row = workspace.trialBalance.find(item => item.account_code === code);
-    return row ? Number(side === "debit" ? row.net_debit_balance : row.net_credit_balance) : 0;
+    if (!row) return 0;
+    return side === "debit"
+      ? Number(row.net_debit_balance) - Number(row.net_credit_balance)
+      : Number(row.net_credit_balance) - Number(row.net_debit_balance);
   };
   const cashAndEquivalents = balanceFor("1000","debit") + balanceFor("1010","debit") + balanceFor("1020","debit");
   const accountsReceivable = balanceFor("1100","debit");
