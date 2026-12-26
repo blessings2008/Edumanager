@@ -5,6 +5,7 @@ import test from "node:test";
 const legacyEntry = await readFile(new URL("../src/Finance.tsx", import.meta.url), "utf8");
 const financeAccounts = await readFile(new URL("../src/FinanceAccounts.tsx", import.meta.url), "utf8");
 const accounting = await readFile(new URL("../src/FinanceAccounting.tsx", import.meta.url), "utf8");
+const paymentRegister = await readFile(new URL("../src/FinancePaymentRegister.tsx", import.meta.url), "utf8");
 
 test("the legacy Finance import path delegates to invoice-free student accounts", () => {
   assert.match(legacyEntry, /export \{ default \} from ["']\.\/FinanceAccounts["']/);
@@ -29,4 +30,12 @@ test("the student account screen does not create or issue student invoices", () 
   assert.doesNotMatch(financeAccounts, /finance\/invoices|Create invoice|Issue invoice/);
   assert.match(financeAccounts, /finance\/account-payments/);
   assert.match(financeAccounts, /finance\/packages/);
+});
+
+test("invoice-free finance keeps receipt history, recorded-by details and audited reversals", () => {
+  assert.match(financeAccounts, /<FinancePaymentRegister/);
+  assert.match(paymentRegister, /finance\/payments/);
+  assert.match(paymentRegister, /recordedBy/);
+  assert.match(paymentRegister, /finance\/payments\/.*\/reverse/);
+  assert.match(paymentRegister, /does not refund or move the money/);
 });
