@@ -73,6 +73,71 @@ describe("RPC authorization test database safety", () => {
       /Refusing to run destructive RPC authorization setup/
     );
   });
+
+  describe("school expense ledger workflow (real PostgreSQL)", () => {
+    it("records an expense, enforces separate approval, and posts both accrual and payment journals", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Expense Test Period','2026-01-01'::date,'2026-12-31'::date)->>'id'
+      `));
+      const supplierId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.create_school_finance_supplier('${S1}','Fixture Supplier',NULL,NULL,'+265 999 000 000',NULL,NULL)->>'id')
+      `));
+      const expenseId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_finance_expense(
+          '${S1}','${supplierId}'::uuid,'December electricity bill','2026-12-26'::date,NULL,
+          12500.50,'MWK',
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
+          'ESCOM-TEST','Integration test expense'
+        )->>'id'
+      `));
+      assert.match(periodId, /^[0-9a-f-]{36}$/i);
+      assert.match(supplierId, /^[0-9a-f-]{36}$/i);
+      assert.match(expenseId, /^[0-9a-f-]{36}$/i);
+
+      // The requester cannot approve their own expense, even with finance:write.
+      rejected({ person: "admin" },
+        `public.review_school_finance_expense('${S1}','${expenseId}'::uuid,'approve',NULL)`,
+        /cannot approve their own expense/i);
+
+      const approval = runPsql(asCaller({ person: "owner" }, `
+        SELECT public.review_school_finance_expense('${S1}','${expenseId}'::uuid,'approve',NULL)->>'status'
+      `));
+      assert.equal(approval, "approved");
+
+      const payment = runPsql(asCaller({ person: "owner" }, `
+        SELECT public.pay_school_finance_expense(
+          '${S1}','${expenseId}'::uuid,
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='cash_on_hand'),
+          'cash','2026-12-26'::date,'CASH-TEST'
+        )->>'status'
+      `));
+      assert.equal(payment, "paid");
+
+      const status = runPsql(`SELECT status FROM public.school_finance_expenses WHERE school_id='${S1}' AND id='${expenseId}'`);
+      assert.equal(status, "paid");
+      const journals = runPsql(`SELECT count(*) FROM public.school_finance_journal_entries WHERE school_id='${S1}' AND (
+        id=(SELECT journal_entry_id FROM public.school_finance_expenses WHERE id='${expenseId}')
+        OR id=(SELECT payment_journal_entry_id FROM public.school_finance_expenses WHERE id='${expenseId}')
+      )`);
+      assert.equal(journals, "2");
+      const totals = runPsql(`SELECT (sum(total_debit)=sum(total_credit))::text FROM public.school_finance_journal_entries
+        WHERE school_id='${S1}' AND id IN (
+          (SELECT journal_entry_id FROM public.school_finance_expenses WHERE id='${expenseId}'),
+          (SELECT payment_journal_entry_id FROM public.school_finance_expenses WHERE id='${expenseId}')
+        )`);
+      assert.equal(totals, "true");
+    });
+
+    it("does not allow a school administrator to create an expense in another school's ledger", () => {
+      rejected({ person: "admin" },
+        `public.create_school_finance_expense(
+          '${S2}',NULL,'Cross-school expense','2026-12-26'::date,NULL,100,'MWK',
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S2}' AND system_key='utilities'),NULL,NULL
+        )`,
+        /permission/i);
+    });
+  });
+
 });
 
 const migrationsDir = fileURLToPath(new URL("../../../supabase/migrations/", import.meta.url));
