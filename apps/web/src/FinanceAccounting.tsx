@@ -11,7 +11,7 @@ type Period = { id: string; name: string; period_start: string; period_end: stri
 type Journal = { id: string; entry_number: string; entry_date: string; description: string; source_type: string; status: string; total_debit: number; total_credit: number };
 type TrialBalance = { account_id: string; account_code: string; account_name: string; account_type: string; debit_total: number; credit_total: number; net_debit_balance: number; net_credit_balance: number };
 type Workspace = { accounts: Account[]; periods: Period[]; journals: Journal[]; trialBalance: TrialBalance[] };
-type BudgetLine = { id: string; accountId: string; accountCode: string; accountName: string; department: string; budgeted: number; actual: number; variance: number; utilizationPercent: number; notes: string };
+type BudgetLine = { id: string; accountId: string; accountCode: string; accountName: string; costCentreId: string; costCentreCode: string; costCentreName: string; department: string; budgeted: number; actual: number; variance: number; utilizationPercent: number; notes: string };
 type Budget = { id: string; name: string; periodId: string; periodName: string; periodStart: string; periodEnd: string; status: string; lines: BudgetLine[] };
 
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
@@ -49,7 +49,8 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const [budgetsLoading, setBudgetsLoading] = useState(false);
   const [budgetName, setBudgetName] = useState("");
   const [budgetPeriod, setBudgetPeriod] = useState("");
-  const [budgetLines, setBudgetLines] = useState([{ accountId: "", department: "General", amount: "", notes: "" }]);
+  const [budgetLines, setBudgetLines] = useState([{ accountId: "", costCentreId: "", department: "", amount: "", notes: "" }]);
+  const [costCentres, setCostCentres] = useState<{id:string;cost_centre_code:string;cost_centre_name:string}[]>([]);
 
   const load = useCallback(async () => {
     const requestSchoolId = schoolId;
@@ -137,6 +138,17 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     finally { setBusy(false); }
   }
 
+  const loadCostCentres = useCallback(async () => {
+    if (!canRead) { setCostCentres([]); return; }
+    const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/cost-centres`, {
+      headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+    });
+    const body: unknown = await response.json().catch(() => null);
+    const data = isRecord(body) && isRecord(body.data) ? body.data : null;
+    if (!response.ok || !data || !Array.isArray(data.costCentres)) throw new Error("Cost centres could not be loaded.");
+    setCostCentres(data.costCentres as {id:string;cost_centre_code:string;cost_centre_name:string}[]);
+  }, [schoolId, accessToken, canRead]);
+
   const loadBudgets = useCallback(async () => {
     if (!canRead) { setBudgets([]); return; }
     setBudgetsLoading(true);
@@ -153,24 +165,24 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     finally { setBudgetsLoading(false); }
   }, [schoolId, accessToken, canRead]);
 
-  useEffect(() => { setBudgets([]); void loadBudgets(); }, [loadBudgets]);
+  useEffect(() => { setBudgets([]); setCostCentres([]); void loadBudgets(); void loadCostCentres().catch(e=>setError(e instanceof Error?e.message:"Cost centres could not be loaded.")); }, [loadBudgets,loadCostCentres]);
 
   async function createBudget(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const lines = budgetLines.map(line => ({ ...line, amount: Number(line.amount) }));
     if (!canWrite || busy || !budgetPeriod || !budgetName.trim() || !lines.length
-      || lines.some(line => !line.accountId || !line.department.trim() || !Number.isFinite(line.amount)
+      || lines.some(line => !line.accountId || !line.costCentreId || !line.department.trim() || !Number.isFinite(line.amount)
         || line.amount <= 0 || Math.round(line.amount * 100) !== line.amount * 100)) return;
     setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/budgets`, {
         method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
         body: JSON.stringify({ budgetName: budgetName.trim(), periodId: budgetPeriod,
-          lines: lines.map(line => ({ accountId: line.accountId, department: line.department.trim(), amount: line.amount, notes: line.notes.trim() })) }),
+          lines: lines.map(line => ({ accountId: line.accountId, costCentreId: line.costCentreId, department: line.department.trim(), amount: line.amount, notes: line.notes.trim() })) }),
       });
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Budget could not be created.");
-      setBudgetName(""); setBudgetLines([{ accountId: "", department: "General", amount: "", notes: "" }]);
+      setBudgetName(""); setBudgetLines([{ accountId: "", costCentreId: "", department: "", amount: "", notes: "" }]);
       setNotice("Budget allocation saved as a draft."); await loadBudgets();
     } catch (e) { setError(e instanceof Error ? e.message : "Budget could not be created."); }
     finally { setBusy(false); }
@@ -316,17 +328,17 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
           <label>Financial period<select required value={budgetPeriod} onChange={e=>setBudgetPeriod(e.target.value)}><option value="">Choose an open period</option>{openPeriods.map(period=><option key={period.id} value={period.id}>{period.name}</option>)}</select></label>
           {budgetLines.map((line,index)=><div className="fa-budget-line" key={index}>
             <label>Expense account<select required value={line.accountId} onChange={e=>setBudgetLines(current=>current.map((item,i)=>i===index?{...item,accountId:e.target.value}:item))}><option value="">Choose expense account</option>{postingAccounts.filter(account=>account.account_type==="expense").map(account=><option key={account.id} value={account.id}>{account.account_code} · {account.account_name}</option>)}</select></label>
-            <label>Department<input required maxLength={100} value={line.department} onChange={e=>setBudgetLines(current=>current.map((item,i)=>i===index?{...item,department:e.target.value}:item))} placeholder="e.g. Administration"/></label>
+            <label>Cost centre<select required value={line.costCentreId} onChange={e=>{const centre=costCentres.find(x=>x.id===e.target.value);setBudgetLines(current=>current.map((item,i)=>i===index?{...item,costCentreId:e.target.value,department:centre?.cost_centre_name??""}:item));}}><option value="">Choose cost centre</option>{costCentres.map(centre=><option key={centre.id} value={centre.id}>{centre.cost_centre_code} · {centre.cost_centre_name}</option>)}</select></label>
             <label>Allocated amount ({currencyCode})<input required type="number" min="0.01" step="0.01" value={line.amount} onChange={e=>setBudgetLines(current=>current.map((item,i)=>i===index?{...item,amount:e.target.value}:item))}/></label>
             <label>Notes<input maxLength={500} value={line.notes} onChange={e=>setBudgetLines(current=>current.map((item,i)=>i===index?{...item,notes:e.target.value}:item))} placeholder="Optional allocation notes"/></label>
             {budgetLines.length>1 && <button type="button" disabled={busy} onClick={()=>setBudgetLines(current=>current.filter((_,i)=>i!==index))}>Remove line</button>}
           </div>)}
-          <div className="fa-journal-submit"><button type="button" disabled={busy || budgetLines.length>=100} onClick={()=>setBudgetLines(current=>[...current,{accountId:"",department:"General",amount:"",notes:""}])}>Add another allocation</button> <button disabled={busy || !openPeriods.length || !postingAccounts.some(a=>a.account_type==="expense")}>{busy ? "Saving…" : "Save budget"}</button></div>
+          <div className="fa-journal-submit"><button type="button" disabled={busy || budgetLines.length>=100} onClick={()=>setBudgetLines(current=>[...current,{accountId:"",costCentreId:"",department:"",amount:"",notes:""}])}>Add another allocation</button> <button disabled={busy || !openPeriods.length || !postingAccounts.some(a=>a.account_type==="expense") || !costCentres.length}>{busy ? "Saving…" : "Save budget"}</button></div>
         </form>}
         {budgetsLoading ? <p className="fa-accounting-empty">Loading budgets…</p> : budgets.length ? budgets.map(budget=><div key={budget.id} className="fa-accounting-table-wrap">
           <h4>{budget.name} · {budget.periodName} <span>{budget.status}</span></h4>
-          <table><thead><tr><th>DEPARTMENT</th><th>EXPENSE ACCOUNT</th><th>BUDGET</th><th>ACTUAL</th><th>REMAINING</th><th>USED</th></tr></thead><tbody>
-            {budget.lines.map(line=><tr key={line.id}><td>{line.department}</td><td>{line.accountCode} · {line.accountName}</td><td>{money(Number(line.budgeted),currencyCode)}</td><td>{money(Number(line.actual),currencyCode)}</td><td>{money(Number(line.variance),currencyCode)}</td><td>{Number(line.utilizationPercent).toFixed(1)}%</td></tr>)}
+          <table><thead><tr><th>COST CENTRE</th><th>EXPENSE ACCOUNT</th><th>BUDGET</th><th>ACTUAL</th><th>REMAINING</th><th>USED</th></tr></thead><tbody>
+            {budget.lines.map(line=><tr key={line.id}><td>{line.costCentreCode} · {line.costCentreName}</td><td>{line.accountCode} · {line.accountName}</td><td>{money(Number(line.budgeted),currencyCode)}</td><td>{money(Number(line.actual),currencyCode)}</td><td>{money(Number(line.variance),currencyCode)}</td><td>{Number(line.utilizationPercent).toFixed(1)}%</td></tr>)}
           </tbody><tfoot><tr><th colSpan={2}>TOTAL</th><th>{money(budget.lines.reduce((n,l)=>n+Number(l.budgeted),0),currencyCode)}</th><th>{money(budget.lines.reduce((n,l)=>n+Number(l.actual),0),currencyCode)}</th><th>{money(budget.lines.reduce((n,l)=>n+Number(l.variance),0),currencyCode)}</th><th>—</th></tr></tfoot></table>
         </div>) : <p className="fa-accounting-empty">No budgets have been created for this school yet.</p>}
       </section>
