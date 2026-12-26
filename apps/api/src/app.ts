@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinanceJournalPoster, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -106,6 +106,7 @@ export interface ApiDependencies {
   reviewFinanceAdjustment?: FinanceAdjustmentReviewer;
   readFinanceAccounting?: FinanceAccountingReader;
   createFinancePeriod?: FinancePeriodCreator;
+  closeFinancePeriod?: FinancePeriodCloser;
   postFinanceJournal?: FinanceJournalPoster;
   readSchoolPlatformSubscription?: SchoolPlatformSubscriptionReader;
   readPlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsReader;
@@ -1570,6 +1571,30 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Financial period creation failed");
       return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The financial period could not be created." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/accounting/periods/:periodId/close", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to close financial periods." });
+    }
+    const params = request.params as { periodId?: unknown };
+    if (typeof params.periodId !== "string" || !financeUuid.test(params.periodId)) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid financial period is required." });
+    }
+    const closer = protectedDependencies.closeFinancePeriod;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!closer || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Financial period closing is not configured." });
+    try {
+      const closed = await closer({ schoolId: context.schoolId, periodId: params.periodId, accessToken });
+      if (!closed) return reply.code(409).send({ error: "Conflict", message: "This financial period is already closed or unavailable." });
+      return { data: { periodId: params.periodId, status: "closed" } };
+    } catch (error) {
+      request.log.error({ err: error }, "Financial period closing failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The financial period could not be closed." });
     }
   });
 
