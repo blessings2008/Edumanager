@@ -50,5 +50,5 @@ test("expense management uses school-scoped APIs and has approval then payment s
   assert.match(expenses, /expenses\/.*\/review/);
   assert.match(expenses, /expenses\/.*\/pay/);
   assert.match(expenses, /accounts payable/i);
-  assert.match(expenses, /activeScope\.current = \{ schoolId, accessToken, canRead \}/);
+  assert.match(expenses, /scope\.current = \{ schoolId, accessToken, canRead \}/);
 });
