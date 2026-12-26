@@ -204,3 +204,112 @@ test("legacy invoice issuing is retired without changing historical invoice reco
     assert.equal(called, false);
   } finally { await app.close(); }
 });
+
+
+test("expense workspace is school scoped and requires finance:read", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, dependencies(["finance:read"], {
+    readFinanceExpenseWorkspace: async input => {
+      calls.push(input);
+      return { suppliers: [], expenses: [], expenseAccounts: [], paymentAccounts: [] };
+    },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${schoolId}/finance/expenses`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(calls, [{ schoolId, accessToken: "valid.finance.accounting.access.token" }]);
+  } finally { await app.close(); }
+});
+
+test("supplier creation validates and uses the authenticated school", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    createFinanceSupplier: async input => { calls.push(input); return { id: periodId, supplierName: input.supplierName, status: "active" }; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/suppliers`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { supplierName: "Ntcheu Stationery", phone: "+265 999 000 000" },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.deepEqual(calls, [{
+      schoolId, supplierName: "Ntcheu Stationery", contactName: "", email: "", phone: "+265 999 000 000",
+      taxReference: "", notes: "", accessToken: "valid.finance.accounting.access.token",
+    }]);
+  } finally { await app.close(); }
+});
+
+test("expense creation validates amounts and passes school scoped account data", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    createFinanceExpense: async input => { calls.push(input); return { id: periodId, expenseNumber: "EXP-20261226-ABCD1234", status: "pending_approval" }; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/expenses`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: {
+        supplierId: null, description: "December electricity bill", expenseDate: "2026-12-26",
+        dueDate: "2026-12-31", amount: 12500.5, currencyCode: "MWK",
+        expenseAccountId: debitAccountId, reference: "ESCOM-001", notes: "School premises",
+      },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.deepEqual(calls, [{
+      schoolId, supplierId: null, description: "December electricity bill", expenseDate: "2026-12-26",
+      dueDate: "2026-12-31", amount: 12500.5, currencyCode: "MWK",
+      expenseAccountId: debitAccountId, reference: "ESCOM-001", notes: "School premises",
+      accessToken: "valid.finance.accounting.access.token",
+    }]);
+  } finally { await app.close(); }
+});
+
+test("expense creation rejects invalid currency or amount before persistence", async () => {
+  let called = false;
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    createFinanceExpense: async () => { called = true; return {}; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/expenses`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { description: "Fuel", expenseDate: "2026-12-26", amount: 10.001, currencyCode: "MWK", expenseAccountId: debitAccountId },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(called, false);
+  } finally { await app.close(); }
+});
+
+test("expense review and payment routes enforce school scoped approval and payment actions", async () => {
+  const reviewCalls: unknown[] = [];
+  const payCalls: unknown[] = [];
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    reviewFinanceExpense: async input => { reviewCalls.push(input); return { id: periodId, status: "approved" }; },
+    payFinanceExpense: async input => { payCalls.push(input); return { id: periodId, status: "paid" }; },
+  }));
+  try {
+    const review = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/expenses/${periodId}/review`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" }, payload: { decision: "approve" },
+    });
+    assert.equal(review.statusCode, 200);
+    assert.deepEqual(reviewCalls, [{
+      schoolId, expenseId: periodId, decision: "approve", reason: "", accessToken: "valid.finance.accounting.access.token",
+    }]);
+    const pay = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/expenses/${periodId}/pay`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { paymentAccountId: debitAccountId, paymentMethod: "bank_transfer", paidAt: "2026-12-26", paymentReference: "BANK-002" },
+    });
+    assert.equal(pay.statusCode, 200);
+    assert.deepEqual(payCalls, [{
+      schoolId, expenseId: periodId, paymentAccountId: debitAccountId, paymentMethod: "bank_transfer",
+      paidAt: "2026-12-26", paymentReference: "BANK-002", accessToken: "valid.finance.accounting.access.token",
+    }]);
+  } finally { await app.close(); }
+});
