@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { AlertCircle, CheckCircle2, Eye, RefreshCw, RotateCcw, X } from "lucide-react";
 
@@ -24,6 +24,8 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
   schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; manualOnly?: boolean; studentId?: string;
 }) {
   const [payments, setPayments] = useState<Payment[]>([]);
+  const activeScope = useRef({ schoolId, accessToken, canRead });
+  activeScope.current = { schoolId, accessToken, canRead };
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -34,7 +36,13 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
-    if (!canRead) { setPayments([]); setLoading(false); return; }
+    const requestSchoolId = schoolId;
+    const requestAccessToken = accessToken;
+    const requestCanRead = canRead;
+    const isCurrent = () => activeScope.current.schoolId === requestSchoolId
+      && activeScope.current.accessToken === requestAccessToken
+      && activeScope.current.canRead === requestCanRead;
+    if (!canRead) { setPayments([]); setLoading(false); setError(""); return; }
     setLoading(true); setError("");
     try {
       const all: Payment[] = [];
@@ -42,8 +50,8 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
       for (let offset = 0; offset < 10000; offset += 100) {
         const query = new URLSearchParams({ limit: "100", offset: String(offset) });
         if (studentId) query.set("studentId", studentId);
-        const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/payments?${query.toString()}`, {
-          headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+        const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(requestSchoolId)}/finance/payments?${query.toString()}`, {
+          headers: { Authorization: `Bearer ${requestAccessToken}`, Accept: "application/json" }, cache: "no-store",
         });
         const body: unknown = await response.json().catch(() => null);
         if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Payment history could not be loaded.");
@@ -62,9 +70,9 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
         if (body.data.length < 100) { complete = true; break; }
       }
       if (!complete) throw new Error("This school has more than 10,000 payment records. Narrow the register before continuing.");
-      setPayments(all);
-    } catch (e) { setError(e instanceof Error ? e.message : "Payment history could not be loaded."); }
-    finally { setLoading(false); }
+      if (isCurrent()) setPayments(all);
+    } catch (e) { if (isCurrent()) setError(e instanceof Error ? e.message : "Payment history could not be loaded."); }
+    finally { if (isCurrent()) setLoading(false); }
   }, [schoolId, accessToken, canRead, studentId]);
 
   useEffect(() => { setPayments([]); setReceipt(null); setReversing(null); void load(); }, [load]);
