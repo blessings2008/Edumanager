@@ -44,7 +44,7 @@ test("invoice-free finance keeps receipt history, recorded-by details and audite
 test("expense management uses school-scoped APIs and has approval then payment stages", () => {
   assert.match(financeAccounts, /<FinanceExpenses/);
   assert.match(expenses, /finance\/expenses/);
-  assert.match(expenses, /finance\/suppliers/);
+  assert.match(expenses, /submit\("suppliers"/);
   assert.match(expenses, /pending_approval/);
   assert.match(expenses, /Submit for approval/);
   assert.match(expenses, /expenses\/.*\/review/);
