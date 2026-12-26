@@ -198,7 +198,7 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
     event.preventDefault();
     if (!active) return;
     const amount = Number(signedAmount);
-    if (!Number.isFinite(amount) || amount === 0 || Math.round(amount * 100) !== amount * 100) return;
+    if (!Number.isFinite(amount) || amount === 0 || Math.abs(Math.round(amount * 100) - amount * 100) > 1e-7) return;
     const ok = await post(`reconciliations/${encodeURIComponent(active.id)}/lines`, {
       transactionDate, description: description.trim(), signedAmount: amount, externalReference: externalReference.trim(),
     }, "Statement line added.");
