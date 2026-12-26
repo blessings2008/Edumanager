@@ -264,7 +264,10 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
             <span className="school-person-avatar">{(person.full_name?.[0] ?? person.email[0] ?? "U").toUpperCase()}</span>
             <div className="school-person-identity"><strong>{person.full_name || person.email}</strong><small>{person.email}</small><div className="school-person-meta"><span>{roleName(person.role)}</span><span className={"record-status status-" + statusTone(person.status)}>{person.status}</span>{person.record_type === "invitation" && person.expires_at && <span>Expires {new Date(person.expires_at).toLocaleDateString()}</span>}</div></div>
           </div>
-          <button className="school-person-expand" type="button" onClick={() => { const opening = expanded !== person.id; setExpanded(opening ? person.id : null); if (opening && person.record_type === "member") setPermissionDrafts(current => ({ ...current, [person.id]: [...(person.permissions ?? [])] })); }} aria-expanded={expanded === person.id}><span>Member profile & privileges</span><ChevronDown size={16}/></button>
+          <button className="school-person-expand" type="button" onClick={() => { const opening = expanded !== person.id; setExpanded(opening ? person.id : null); if (opening && person.record_type === "member") {
+            setPermissionDrafts(current => ({ ...current, [person.id]: [...(person.permissions ?? [])] }));
+            setApprovalLimitDrafts(current => ({ ...current, [person.id]: current[person.id] ?? (approvalLimits[person.id] ? String(approvalLimits[person.id].max_approval_amount) : "") }));
+          } }} aria-expanded={expanded === person.id}><span>Member profile & privileges</span><ChevronDown size={16}/></button>
           {expanded === person.id && <div className="school-person-details">
             <div><strong>Assigned role</strong><span>{roleName(person.role)}</span></div>
             <div><strong>Access status</strong><span>{person.status}</span></div>
@@ -275,6 +278,14 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
               <div className="member-permissions-actions">
                 <button className="workspace-primary" type="button" disabled={busy} onClick={() => void saveMemberPermissions(person)}><Save size={15}/> Save privileges</button>
                 <button className="people-refresh" type="button" disabled={busy} onClick={() => void saveMemberPermissions(person, true)}>Restore role defaults</button>
+              </div>
+            </div>}
+            {person.record_type === "member" && person.role !== "school_owner" && isOwner && (person.permissions ?? []).includes("finance:approve") && <div className="member-permissions-editor">
+              <div><strong>Expense approval ceiling</strong><small>Maximum value this member may approve per expense. An explicit limit is required for every approver except the school owner.</small></div>
+              <label>Maximum approval amount ({schoolCurrency})<input type="number" min="0.01" step="0.01" value={approvalLimitDrafts[person.id] ?? (approvalLimits[person.id] ? String(approvalLimits[person.id].max_approval_amount) : "")} disabled={busy} onChange={event => setApprovalLimitDrafts(current => ({ ...current, [person.id]: event.target.value }))} placeholder="e.g. 50000.00"/></label>
+              <div className="member-permissions-actions">
+                <button className="workspace-primary" type="button" disabled={busy} onClick={() => void saveApprovalLimit(person)}><Save size={15}/> Save approval limit</button>
+                {approvalLimits[person.id] && <button className="people-refresh" type="button" disabled={busy} onClick={() => void saveApprovalLimit(person, true)}>Remove limit</button>}
               </div>
             </div>}
             {person.record_type === "member" && person.role !== "school_owner" && canManageMembers && <div className="school-person-actions">
