@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 type Account = { id: string; account_code: string; account_name: string; system_key: string };
@@ -127,10 +127,12 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
   const [selectedLines, setSelectedLines] = useState<Record<string, string>>({});
   const [reasons, setReasons] = useState<Record<string, string>>({});
   const [csvPreview, setCsvPreview] = useState<{ fileName: string; rows: CsvPreviewRow[] } | null>(null);
+  const requestVersion = useRef(0);
 
   const active = workspace.reconciliations.find(item => item.id === activeId) ?? null;
   const load = useCallback(async (id?: string) => {
-    if (!canRead) { setWorkspace({ accounts: [], periods: [], reconciliations: [], lines: [], ledgerEntries: [], ledgerLines: [], events: [] }); return; }
+    const requestId = ++requestVersion.current;
+    if (!canRead) { setWorkspace({ accounts: [], periods: [], reconciliations: [], lines: [], ledgerEntries: [], ledgerLines: [], matchedLedgerLineIds: [], events: [] }); return; }
     setLoading(true); setError("");
     try {
       const suffix = id ? `?reconciliationId=${encodeURIComponent(id)}` : "";
@@ -141,17 +143,18 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
       if (!response.ok) throw new Error(record(body) && typeof body.message === "string" ? body.message : "Reconciliation workspace could not be loaded.");
       const data = record(body) && record(body.data) ? body.data : null;
       if (!data || !["accounts","periods","reconciliations","lines","ledgerEntries","ledgerLines","matchedLedgerLineIds","events"].every(key => Array.isArray(data[key]))) throw new Error("The reconciliation workspace response was incomplete.");
+      if (requestId !== requestVersion.current) return;
       setWorkspace(data as unknown as Workspace);
       if (!id) {
         const first = (data.reconciliations as Reconciliation[]).find(row => row.status === "in_progress");
         if (first) setActiveId(first.id);
       }
-    } catch (e) { setError(e instanceof Error ? e.message : "Reconciliation workspace could not be loaded."); }
-    finally { setLoading(false); }
+    } catch (e) { if (requestId === requestVersion.current) setError(e instanceof Error ? e.message : "Reconciliation workspace could not be loaded."); }
+    finally { if (requestId === requestVersion.current) setLoading(false); }
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => {
-    setWorkspace({ accounts: [], periods: [], reconciliations: [], lines: [], ledgerEntries: [], ledgerLines: [], events: [] });
+    setWorkspace({ accounts: [], periods: [], reconciliations: [], lines: [], ledgerEntries: [], ledgerLines: [], matchedLedgerLineIds: [], events: [] });
     setActiveId(""); setSelectedLines({}); setReasons({}); setCsvPreview(null); void load();
   }, [schoolId, accessToken, canRead, load]);
 
