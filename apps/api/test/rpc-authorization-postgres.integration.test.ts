@@ -564,11 +564,29 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         )->>'id')
       `));
       const lineId = runPsql(asCaller({ person: "admin" }, `
-        SELECT (public.add_school_finance_reconciliation_line(
-          '${S1}','${sessionId}'::uuid,'2040-01-10'::date,
-          'Bank deposit','500','BANK-REC-001'
-        )->>'id')
+        SELECT (public.import_school_finance_reconciliation_lines(
+          '${S1}','${sessionId}'::uuid,
+          jsonb_build_array(jsonb_build_object(
+            'transactionDate','2040-01-10','description','Bank deposit',
+            'signedAmount',500,'externalReference','BANK-REC-001'
+          ))
+        )->'lines'->0->>'id')
       `));
+      const failedBatch = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.import_school_finance_reconciliation_lines(
+          '${S1}','${sessionId}'::uuid,
+          jsonb_build_array(
+            jsonb_build_object('transactionDate','2040-01-11','description','Should roll back','signedAmount',50,'externalReference','BANK-REC-ROLLBACK'),
+            jsonb_build_object('transactionDate','2040-01-12','description','Duplicate reference','signedAmount',25,'externalReference','BANK-REC-001')
+          )
+        )
+      `), true);
+      assert.match(failedBatch, /duplicate key|unique constraint/i);
+      const lineCountAfterFailedBatch = runPsql(`
+        SELECT count(*)::text FROM public.school_finance_reconciliation_lines
+        WHERE school_id='${S1}' AND reconciliation_id='${sessionId}'::uuid
+      `);
+      assert.equal(lineCountAfterFailedBatch, "1");
       const journalLineId = runPsql(`
         SELECT id FROM public.school_finance_journal_lines
         WHERE school_id='${S1}' AND journal_entry_id='${journalId}'::uuid
