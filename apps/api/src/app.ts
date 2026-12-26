@@ -1744,85 +1744,31 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/invoices", {
-    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance_manual_recording")],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance_manual_recording")],
   }, async (request, reply) => {
-    reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
     if (!context.permissions?.includes("finance:write")) {
-      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to create fee invoices." });
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to manage school finances." });
     }
-    const body = request.body;
-    if (!isRecord(body) || !financeUuid.test(String(body.studentId ?? ""))
-      || !financeUuid.test(String(body.academicYearId ?? ""))
-      || (body.dueDate !== undefined && body.dueDate !== null && !financeDate(body.dueDate))
-      || (body.notes !== undefined && (typeof body.notes !== "string" || body.notes.length > 1000))
-      || !Array.isArray(body.lines) || body.lines.length < 1 || body.lines.length > 50) {
-      return reply.code(400).send({ error: "Bad Request", message: "Provide a student, academic year and 1–50 valid invoice lines." });
-    }
-    const lines = body.lines.map((line: unknown) => {
-      if (!isRecord(line)) return null;
-      const quantity = line.quantity === undefined ? 1 : line.quantity;
-      const amount = line.unitAmount;
-      if (typeof line.description !== "string" || line.description.trim().length < 2 || line.description.length > 200
-        || typeof quantity !== "number" || !Number.isFinite(quantity) || quantity <= 0 || Math.round(quantity * 1000) !== quantity * 1000
-        || typeof amount !== "number" || !Number.isFinite(amount) || amount < 0 || Math.round(amount * 100) !== amount * 100
-        || (line.categoryId !== undefined && line.categoryId !== null && !financeUuid.test(String(line.categoryId)))
-        || (line.feeStructureId !== undefined && line.feeStructureId !== null && !financeUuid.test(String(line.feeStructureId)))) return null;
-      return {
-        description: line.description.trim(), quantity, unitAmount: amount,
-        ...(typeof line.categoryId === "string" ? { categoryId: line.categoryId } : {}),
-        ...(typeof line.feeStructureId === "string" ? { feeStructureId: line.feeStructureId } : {}),
-      };
+    reply.header("Cache-Control", "no-store");
+    return reply.code(410).send({
+      error: "Gone",
+      message: "Individual student invoice creation is retired. Use class fee structures and student account balances instead.",
     });
-    if (lines.some(line => line === null)) {
-      return reply.code(400).send({ error: "Bad Request", message: "One or more invoice lines contain invalid values." });
-    }
-    const creator = protectedDependencies.createFinanceInvoiceDraft;
-    const accessToken = request.authenticatedPrincipal?.accessToken;
-    if (!creator || !accessToken) {
-      return reply.code(503).send({ error: "Service Unavailable", message: "Invoice creation is not configured." });
-    }
-    try {
-      const result = await creator({
-        schoolId: context.schoolId,
-        studentId: body.studentId as string,
-        academicYearId: body.academicYearId as string,
-        dueDate: typeof body.dueDate === "string" ? body.dueDate : null,
-        notes: typeof body.notes === "string" ? body.notes.trim() : "",
-        lines: lines as NonNullable<typeof lines[number]>[],
-        accessToken,
-      });
-      if (!isRecord(result)) throw new Error("Invalid invoice creation response");
-      return reply.code(201).send({ data: result });
-    } catch (error) {
-      request.log.error({ err: error }, "Finance draft invoice creation failed");
-      return reply.code(503).send({ error: "Service Unavailable", message: "The draft invoice could not be created. Check the student, academic year and invoice details." });
-    }
   });
 
   app.post("/api/v1/schools/:schoolId/finance/invoices/:invoiceId/issue", {
-    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance_manual_recording")],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance_manual_recording")],
   }, async (request, reply) => {
-    reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
     if (!context.permissions?.includes("finance:write")) {
-      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to issue fee invoices." });
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to manage school finances." });
     }
-    const invoiceId = (request.params as Record<string, unknown>).invoiceId;
-    if (typeof invoiceId !== "string" || !financeUuid.test(invoiceId)) {
-      return reply.code(400).send({ error: "Bad Request", message: "A valid invoice identifier is required." });
-    }
-    const issuer = protectedDependencies.issueFinanceInvoice;
-    const accessToken = request.authenticatedPrincipal?.accessToken;
-    if (!issuer || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Invoice issuing is not configured." });
-    try {
-      const issued = await issuer({ schoolId: context.schoolId, invoiceId, accessToken });
-      if (!issued) return reply.code(409).send({ error: "Conflict", message: "The invoice could not be issued. It may no longer be a draft." });
-      return { data: { invoiceId, status: "issued" } };
-    } catch (error) {
-      request.log.error({ err: error }, "Finance invoice issue failed");
-      return reply.code(503).send({ error: "Service Unavailable", message: "The invoice could not be issued." });
-    }
+    reply.header("Cache-Control", "no-store");
+    return reply.code(410).send({
+      error: "Gone",
+      message: "Invoice issuing is retired. Record payments directly against student fee accounts and issue receipts.",
+    });
   });
 
   app.post("/api/v1/schools/:schoolId/finance/payments", {
