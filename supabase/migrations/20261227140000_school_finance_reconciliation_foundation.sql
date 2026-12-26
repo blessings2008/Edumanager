@@ -256,6 +256,12 @@ begin
     nullif(btrim(coalesce(p_external_reference,'')),''),round(p_signed_amount,2),line_fingerprint
   ) returning id into line_id;
 
+  insert into public.school_finance_reconciliation_events(
+    school_id,reconciliation_id,line_id,actor_user_id,event_type,details
+  ) values (p_school_id,p_reconciliation_id,line_id,actor_user_id,'line_added',
+    jsonb_build_object('transactionDate',p_transaction_date,'signedAmount',round(p_signed_amount,2),
+      'externalReference',nullif(btrim(coalesce(p_external_reference,'')),'')));
+
   return jsonb_build_object('id',line_id,'lineNumber',next_line_number);
 end;
 $function$;
@@ -335,7 +341,7 @@ create table public.school_finance_reconciliation_events (
   reconciliation_id uuid not null,
   line_id uuid,
   actor_user_id uuid not null references public.users(id) on delete restrict,
-  event_type text not null check (event_type in ('created','matched','unmatched','ignored','unignored','completed','cancelled')),
+  event_type text not null check (event_type in ('created','line_added','matched','unmatched','ignored','unignored','completed','cancelled')),
   reason text,
   details jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
