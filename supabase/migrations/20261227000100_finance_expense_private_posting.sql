@@ -13,7 +13,7 @@ create or replace function private.post_school_finance_expense_journal(
 returns jsonb
 language plpgsql
 security definer
-set search_path = public,private,auth,pg_temp
+set search_path = pg_catalog,public,private,auth,pg_temp
 as $function$
 declare
   actor_user_id uuid;
@@ -37,7 +37,7 @@ begin
   if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:approve') then
     raise exception 'You do not have permission to post approved expense journals';
   end if;
-  if p_source_type <> 'expense' or p_source_id is null then
+  if p_source_type is distinct from 'expense' or p_source_id is null then
     raise exception 'The internal expense posting path only accepts expense sources';
   end if;
   if not exists (
