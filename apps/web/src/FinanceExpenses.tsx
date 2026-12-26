@@ -45,7 +45,7 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
   const [reviewReason, setReviewReason] = useState("");
   const [payExpense, setPayExpense] = useState<Expense | null>(null);
   const [paymentAccount, setPaymentAccount] = useState("");
-  const [paymentMethod, setPaymentMethod] = useState("bank_transfer");
+  const [paymentMethod, setPaymentMethod] = useState("cash");
   const [paymentDate, setPaymentDate] = useState(today());
   const [paymentReference, setPaymentReference] = useState("");
   const scope = useRef({ schoolId, accessToken, canRead });
