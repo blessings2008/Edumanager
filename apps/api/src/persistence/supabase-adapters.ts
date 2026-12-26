@@ -1572,13 +1572,13 @@ export function createSupabaseFinanceBudgetWorkspaceReader(config: SupabaseAdapt
     });
   };
 }
-export type FinanceBudgetCreator = (input: { schoolId: string; periodId: string; budgetName: string; lines: { accountId: string; department: string; amount: number; notes?: string }[]; accessToken: string }) => Promise<unknown | null>;
+export type FinanceBudgetCreator = (input: { schoolId: string; periodId: string; budgetName: string; lines: { accountId: string; costCentreId: string; department: string; amount: number; notes?: string }[]; accessToken: string }) => Promise<unknown | null>;
 export function createSupabaseFinanceBudgetCreator(config: SupabaseAdapterConfig): FinanceBudgetCreator {
   const api = createDataApi(config);
   return async ({ schoolId, periodId, budgetName, lines, accessToken }) => {
     if (!isUuid(schoolId) || !isUuid(periodId) || accessToken.length < 20) return null;
     return api.request<unknown>("/rest/v1/rpc/create_school_finance_budget", accessToken, {
-      method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_financial_period_id: periodId, p_budget_name: budgetName, p_lines: lines.map(line => ({ accountId: line.accountId, department: line.department, amount: line.amount, notes: line.notes ?? "" })) }),
+      method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_financial_period_id: periodId, p_budget_name: budgetName, p_lines: lines.map(line => ({ accountId: line.accountId, costCentreId: line.costCentreId, department: line.department, amount: line.amount, notes: line.notes ?? "" })) }),
     });
   };
 }
@@ -1589,5 +1589,16 @@ export function createSupabaseFinanceCostCentreCreator(config: SupabaseAdapterCo
   return async ({ schoolId, code, name, description, accessToken }) => {
     if (!isUuid(schoolId) || accessToken.length < 20) return null;
     return api.request<unknown>("/rest/v1/rpc/create_school_finance_cost_centre", accessToken, { method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_cost_centre_code: code, p_cost_centre_name: name, p_description: description }) });
+  };
+}
+
+export type FinanceCostCentreReader = (input: { schoolId: string; accessToken: string }) => Promise<unknown[] | null>;
+export function createSupabaseFinanceCostCentreReader(config: SupabaseAdapterConfig): FinanceCostCentreReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, accessToken }) => {
+    if (!isUuid(schoolId) || accessToken.length < 20) return null;
+    const scope = new URLSearchParams({ school_id: `eq.${schoolId}`, is_active: "eq.true" });
+    const rows = await api.request<unknown>(`/rest/v1/school_finance_cost_centres?select=id,cost_centre_code,cost_centre_name,description,is_active&${scope.toString()}&order=cost_centre_name.asc`, accessToken);
+    return Array.isArray(rows) ? rows : null;
   };
 }
