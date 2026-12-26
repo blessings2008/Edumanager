@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceExpenseWorkspaceReader, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceExpenseWorkspaceReader, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -104,6 +104,7 @@ export interface ApiDependencies {
   readFinanceAdjustments?: FinanceAdjustmentReader;
   createFinanceAdjustment?: FinanceAdjustmentCreator;
   reviewFinanceAdjustment?: FinanceAdjustmentReviewer;
+  financeFeeMapping?: FinanceFeeMapping;
   readFinanceFeeWorkspace?: FinanceFeeWorkspaceReader;
   postFinanceFeeCharge?: FinanceFeeChargePoster;
   postFinanceFeeReceipt?: FinanceFeeReceiptPoster;
@@ -1537,6 +1538,33 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
     && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+
+  app.get("/api/v1/schools/:schoolId/finance/accounting/fee-mappings", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:read")) return reply.code(403).send({ error: "Forbidden" });
+    const mapping = protectedDependencies.financeFeeMapping;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!mapping || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    reply.header("Cache-Control", "no-store");
+    try { return { data: await mapping({ schoolId: context.schoolId, accessToken }) }; }
+    catch (error) { request.log.error({ err: error }, "Fee mappings unavailable"); return reply.code(503).send({ error: "Service Unavailable" }); }
+  });
+  app.post("/api/v1/schools/:schoolId/finance/accounting/fee-mappings", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const body = request.body;
+    if (!isRecord(body) || typeof body.categoryId !== "string" || !financeUuid.test(body.categoryId)
+      || typeof body.incomeAccountId !== "string" || !financeUuid.test(body.incomeAccountId)) return reply.code(400).send({ error: "Bad Request" });
+    const mapping = protectedDependencies.financeFeeMapping;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!mapping || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try { return { data: await mapping({ schoolId: context.schoolId, accessToken, categoryId: body.categoryId, incomeAccountId: body.incomeAccountId }) }; }
+    catch (error) { request.log.error({ err: error }, "Fee mapping failed"); return reply.code(409).send({ error: "Conflict", message: "Check the fee category and income account." }); }
+  });
 
   app.get("/api/v1/schools/:schoolId/finance/accounting/fees", {
     preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
