@@ -325,7 +325,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
             {(["operating","investing","financing"] as const).map(section=>{
               const group = isRecord(cashFlow[section]) ? cashFlow[section] as Record<string, unknown> : {};
               const rows = Array.isArray(group.accounts) ? group.accounts as Record<string, unknown>[] : [];
-              const label = section[0].toUpperCase()+section.slice(1);
+              const label = section.charAt(0).toUpperCase()+section.slice(1);
               return <div key={section}>
                 <h4>{label} activities</h4>
                 <table><thead><tr><th>ACCOUNT</th><th>INFLOWS</th><th>OUTFLOWS</th><th>NET</th></tr></thead><tbody>
