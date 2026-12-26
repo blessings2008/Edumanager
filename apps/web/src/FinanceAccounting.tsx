@@ -33,6 +33,11 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const [periodEnd, setPeriodEnd] = useState("");
   const [showPeriodForm, setShowPeriodForm] = useState(false);
   const [confirmClosePeriod, setConfirmClosePeriod] = useState("");
+  const [closeChecklistLoading, setCloseChecklistLoading] = useState(false);
+  const [closeChecklistError, setCloseChecklistError] = useState("");
+  const [openReconciliationCount, setOpenReconciliationCount] = useState<number | null>(null);
+  const [periodReportsReviewed, setPeriodReportsReviewed] = useState(false);
+  const [periodExceptionsReviewed, setPeriodExceptionsReviewed] = useState(false);
   const [entryPeriod, setEntryPeriod] = useState("");
   const [entryDate, setEntryDate] = useState(new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Blantyre" }));
   const [description, setDescription] = useState("");
@@ -122,6 +127,33 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
       setNotice("Financial period created."); await load();
     } catch (e) { setError(e instanceof Error ? e.message : "The financial period could not be created."); }
     finally { setBusy(false); }
+  }
+
+  async function preparePeriodClose(period: Period) {
+    if (!canWrite || busy || closeChecklistLoading || period.status !== "open") return;
+    setConfirmClosePeriod(period.id);
+    setCloseChecklistLoading(true);
+    setCloseChecklistError("");
+    setOpenReconciliationCount(null);
+    setPeriodReportsReviewed(false);
+    setPeriodExceptionsReviewed(false);
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/reconciliations`, {
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+      });
+      const body: unknown = await response.json().catch(() => null);
+      const data = isRecord(body) && isRecord(body.data) ? body.data : null;
+      if (!response.ok || !data || !Array.isArray(data.reconciliations)) {
+        throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Reconciliation readiness could not be checked.");
+      }
+      const activeCount = (data.reconciliations as Record<string, unknown>[])
+        .filter(row => row.financial_period_id === period.id && row.status === "in_progress").length;
+      setOpenReconciliationCount(activeCount);
+    } catch (e) {
+      setCloseChecklistError(e instanceof Error ? e.message : "Reconciliation readiness could not be checked.");
+    } finally {
+      setCloseChecklistLoading(false);
+    }
   }
 
   async function closePeriod(period: Period) {
@@ -280,7 +312,28 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
           <label>End date<input required type="date" min={periodStart || undefined} value={periodEnd} onChange={e=>setPeriodEnd(e.target.value)}/></label>
           <button disabled={busy}>{busy ? "Creating…" : "Create period"}</button>
         </form>}
-        {workspace.periods.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>PERIOD</th><th>START</th><th>END</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{workspace.periods.map(period=><tr key={period.id}><td>{period.name}</td><td>{period.period_start}</td><td>{period.period_end}</td><td><span className={"fa-status "+period.status}>{period.status}</span></td><td>{canWrite && period.status === "open" && (confirmClosePeriod === period.id ? <span className="fa-period-confirm"><button type="button" disabled={busy} onClick={()=>void closePeriod(period)}>Confirm close</button><button type="button" disabled={busy} onClick={()=>setConfirmClosePeriod("")}>Cancel</button></span> : <button type="button" onClick={()=>setConfirmClosePeriod(period.id)}>Close period</button>)}</td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No financial periods have been created yet.</p>}
+        {workspace.periods.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>PERIOD</th><th>START</th><th>END</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{workspace.periods.map(period=><tr key={period.id}><td>{period.name}</td><td>{period.period_start}</td><td>{period.period_end}</td><td><span className={"fa-status "+period.status}>{period.status}</span></td><td>{canWrite && period.status === "open" && <button type="button" disabled={busy || closeChecklistLoading} onClick={()=>void preparePeriodClose(period)}>Review closure</button>}</td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No financial periods have been created yet.</p>}
+        {confirmClosePeriod && (() => {
+          const period=workspace.periods.find(item=>item.id===confirmClosePeriod);
+          if (!period) return null;
+          const trialBalanceReady=Math.abs(totalDebits-totalCredits)<0.01;
+          const reconciliationReady=openReconciliationCount===0;
+          const checklistReady=!closeChecklistLoading && !closeChecklistError && reconciliationReady && trialBalanceReady && periodReportsReviewed && periodExceptionsReviewed;
+          return <div className="fa-accounting-alert" role="group" aria-label="Financial period closure checklist">
+            <h4>Pre-closure review · {period.name}</h4>
+            <p>Review these controls before permanently closing this period. Closing blocks new postings and reconciliation changes.</p>
+            {closeChecklistLoading ? <p>Checking outstanding reconciliations…</p> : closeChecklistError ? <p role="alert">{closeChecklistError}</p> : <>
+              <p>{reconciliationReady ? "✓ No unfinished bank or mobile-money reconciliations for this period." : `⚠ ${openReconciliationCount} reconciliation session(s) still in progress. Complete them before closing.`}</p>
+              <p>{trialBalanceReady ? "✓ Current ledger trial balance debits and credits agree." : "⚠ Current ledger trial balance does not balance. Investigate before closing."}</p>
+              <label><input type="checkbox" checked={periodReportsReviewed} onChange={e=>setPeriodReportsReviewed(e.target.checked)}/> I have reviewed this period’s financial statements and balances.</label>
+              <label><input type="checkbox" checked={periodExceptionsReviewed} onChange={e=>setPeriodExceptionsReviewed(e.target.checked)}/> I have reviewed outstanding items, adjustments and supporting records.</label>
+            </>}
+            <div className="fa-period-confirm">
+              <button type="button" disabled={!checklistReady || busy} onClick={()=>void closePeriod(period)}>{busy ? "Closing…" : "Confirm period closure"}</button>
+              <button type="button" disabled={busy} onClick={()=>{setConfirmClosePeriod("");setOpenReconciliationCount(null);setCloseChecklistError("");}}>Cancel</button>
+            </div>
+          </div>;
+        })()}
       </section>
       <section className="fa-accounting-panel">
         <div className="fa-accounting-panel-heading"><div><h3><BookOpen size={17}/> Chart of accounts</h3><p>School-specific account codes and posting classifications.</p></div></div>
