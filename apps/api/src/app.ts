@@ -1589,13 +1589,18 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         && Math.round(line.debit * 100) === line.debit * 100 && Math.round(line.credit * 100) === line.credit * 100
         && ((line.debit > 0 && line.credit === 0) || (line.credit > 0 && line.debit === 0))
         && (line.description === undefined || (typeof line.description === "string" && line.description.length <= 200)));
+    const lineTotals = validLines && isRecord(body) && Array.isArray(body.lines)
+      ? (body.lines as Record<string, unknown>[]).reduce((totals, line) => ({
+          debit: totals.debit + Number(line.debit), credit: totals.credit + Number(line.credit),
+        }), { debit: 0, credit: 0 })
+      : null;
     if (!isRecord(body) || !financeUuid.test(String(body.periodId ?? "")) || !financeDate(body.entryDate)
       || typeof body.description !== "string" || body.description.trim().length < 3 || body.description.trim().length > 500
       || typeof body.sourceType !== "string" || !sourceTypes.includes(body.sourceType)
       || (body.sourceId !== undefined && body.sourceId !== null && !financeUuid.test(String(body.sourceId)))
       || typeof body.idempotencyKey !== "string" || body.idempotencyKey.trim().length < 8 || body.idempotencyKey.length > 160
-      || !validLines) {
-      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid period, date, description, source, idempotency key and 2–100 valid journal lines." });
+      || !validLines || !lineTotals || lineTotals.debit <= 0 || lineTotals.debit !== lineTotals.credit) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid period, date, description, source, idempotency key and balanced 2–100 journal lines." });
     }
     const poster = protectedDependencies.postFinanceJournal;
     const accessToken = request.authenticatedPrincipal?.accessToken;
