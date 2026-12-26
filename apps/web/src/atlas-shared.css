@@ -103,3 +103,16 @@
   .notice-header-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; width: 100%; }
   .notice-header-actions .notice-button { min-height: 44px; justify-content: center; }
 }
+
+@media (max-width: 640px) {
+  .table-stack { min-width: 0 !important; width: 100% !important; }
+  .workspace-table-wrap:has(.table-stack) { overflow-x: visible; background: none; }
+  .table-stack td { flex-wrap: wrap; overflow-wrap: anywhere; }
+  .table-stack td small { flex: 0 0 100%; text-align: right; color: var(--atlas-muted); }
+  .table-stack td:not([data-label]):not([data-primary]) { justify-content: flex-start; text-align: left; }
+}
+@media (max-width: 640px) {
+  .table-stack td:has(small) { display: block; text-align: left; white-space: normal; overflow-wrap: anywhere; }
+  .table-stack td:has(small)[data-label]::before { display: block; margin-bottom: 2px; }
+  .table-stack td:has(small) small { display: block; text-align: left; }
+}
