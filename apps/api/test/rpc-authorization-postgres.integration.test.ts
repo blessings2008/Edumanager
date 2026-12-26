@@ -164,6 +164,36 @@ describe("RPC authorization test database safety", () => {
           (SELECT payment_journal_entry_id FROM public.school_finance_expenses WHERE id='${expenseId}')
         )`);
       assert.equal(totals, "true");
+      const taggedExpense = runPsql(`SELECT (count(*)=1)::text
+        FROM public.school_finance_expenses e
+        JOIN public.school_finance_journal_lines jl
+          ON jl.school_id=e.school_id AND jl.journal_entry_id=e.journal_entry_id
+        WHERE e.school_id='${S1}' AND e.id='${expenseId}'
+          AND jl.account_id=e.expense_account_id AND jl.cost_centre_id=e.cost_centre_id`);
+      assert.equal(taggedExpense, "true");
+    });
+
+    it("allows separate cost-centre budget allocations for the same expense account", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Budget Test Period','2028-01-01'::date,'2028-12-31'::date)->>'id'
+      `));
+      const adminCentre = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_finance_cost_centre('${S1}','BUD-ADMIN','Budget Administration','')->>'id'
+      `));
+      const teachingCentre = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_finance_cost_centre('${S1}','BUD-TEACH','Budget Teaching','')->>'id'
+      `));
+      const result = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_finance_budget('${S1}','${periodId}'::uuid,'2028 Operating Budget',
+          jsonb_build_array(
+            jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),'costCentreId','${adminCentre}','department','Budget Administration','amount',100000),
+            jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),'costCentreId','${teachingCentre}','department','Budget Teaching','amount',150000)
+          ))::text
+      `))) as { budgetId: string; lineCount: number; totalBudget: number };
+      assert.equal(result.lineCount, 2);
+      assert.equal(Number(result.totalBudget), 250000);
+      const lines = runPsql(`SELECT count(*) FROM public.school_finance_budget_lines WHERE school_id='${S1}' AND budget_id='${result.budgetId}'`);
+      assert.equal(lines, "2");
     });
 
     it("records non-fee income and posts a balanced cash/bank-to-income journal", () => {
