@@ -1505,3 +1505,20 @@ export function createSupabaseFinanceIncomeRecorder(config: SupabaseAdapterConfi
     });
   };
 }
+
+export type FinanceFeeChargePoster = (input: { schoolId: string; chargeId: string; periodId: string; entryDate: string; accessToken: string }) => Promise<unknown>;
+export function createSupabaseFinanceFeeChargePoster(config: SupabaseAdapterConfig): FinanceFeeChargePoster {
+  const api = createSupabaseApi(config);
+  return async ({ schoolId, chargeId, periodId, entryDate, accessToken }) =>
+    api.request<unknown>("/rest/v1/rpc/post_student_fee_charge", accessToken, {
+      method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_charge_id: chargeId, p_period_id: periodId, p_entry_date: entryDate }),
+    });
+}
+export type FinanceFeeReceiptPoster = (input: { schoolId: string; paymentId: string; periodId: string; depositAccountId: string; entryDate: string; allocations: { chargeId: string; amount: number }[]; accessToken: string }) => Promise<unknown>;
+export function createSupabaseFinanceFeeReceiptPoster(config: SupabaseAdapterConfig): FinanceFeeReceiptPoster {
+  const api = createSupabaseApi(config);
+  return async ({ schoolId, paymentId, periodId, depositAccountId, entryDate, allocations, accessToken }) =>
+    api.request<unknown>("/rest/v1/rpc/allocate_and_post_fee_receipt", accessToken, {
+      method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_payment_id: paymentId, p_period_id: periodId, p_deposit_account_id: depositAccountId, p_entry_date: entryDate, p_allocations: allocations }),
+    });
+}
