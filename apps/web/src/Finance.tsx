@@ -212,7 +212,8 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
 
   const loadPayments = useCallback(async () => {
     const requestSchoolId = schoolId, requestAccessToken = accessToken, requestCanRead = canRead;
-    if (!canRead || studentScopeId) { setPayments([]); setPaymentsLoading(false); return; }
+    if (!canRead) { setPayments([]); setPaymentsLoading(false); return; }
+    if (studentScopeId) { setPayments([]); setPaymentsLoading(false); return; }
     setPaymentsLoading(true); setPaymentsError("");
     try {
       const allPayments: FeePayment[] = [];
