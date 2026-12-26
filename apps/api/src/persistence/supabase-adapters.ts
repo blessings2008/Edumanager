@@ -623,6 +623,66 @@ export function createSupabaseFinanceAccountPaymentRecorder(config: SupabaseAdap
   };
 }
 
+export type FinanceAccountingReader = (input: { schoolId: string; accessToken: string }) => Promise<{
+  accounts: unknown[]; periods: unknown[]; journals: unknown[]; trialBalance: unknown[];
+} | null>;
+export type FinancePeriodCreator = (input: {
+  schoolId: string; name: string; periodStart: string; periodEnd: string; accessToken: string;
+}) => Promise<unknown | null>;
+export type FinanceJournalPoster = (input: {
+  schoolId: string; periodId: string; entryDate: string; description: string; sourceType: string;
+  sourceId: string | null; idempotencyKey: string;
+  lines: { accountId: string; description: string; debit: number; credit: number }[];
+  accessToken: string;
+}) => Promise<unknown | null>;
+
+export function createSupabaseFinanceAccountingReader(config: SupabaseAdapterConfig): FinanceAccountingReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, accessToken }) => {
+    if (!isUuid(schoolId) || accessToken.length < 20) return null;
+    const scoped = new URLSearchParams({ school_id: `eq.${schoolId}` });
+    const [accounts, periods, journals, trialBalance] = await Promise.all([
+      api.request<unknown>(`/rest/v1/school_chart_of_accounts?select=id,school_id,parent_account_id,account_code,account_name,account_type,normal_balance,system_key,allow_posting,is_active&${scoped.toString()}&order=account_code.asc`, accessToken),
+      api.request<unknown>(`/rest/v1/school_financial_periods?select=id,school_id,name,period_start,period_end,status,created_at,closed_at&${scoped.toString()}&order=period_start.desc`, accessToken),
+      api.request<unknown>(`/rest/v1/school_finance_journal_entries?select=id,school_id,financial_period_id,entry_number,entry_date,description,source_type,status,total_debit,total_credit,posted_at&${scoped.toString()}&order=entry_date.desc,entry_number.desc&limit=100`, accessToken),
+      api.request<unknown>(`/rest/v1/school_finance_trial_balance?select=school_id,account_id,account_code,account_name,account_type,normal_balance,debit_total,credit_total,net_debit_balance,net_credit_balance&${scoped.toString()}&order=account_code.asc`, accessToken),
+    ]);
+    if (![accounts, periods, journals, trialBalance].every(Array.isArray)) return null;
+    return { accounts: accounts as unknown[], periods: periods as unknown[], journals: journals as unknown[], trialBalance: trialBalance as unknown[] };
+  };
+}
+
+export function createSupabaseFinancePeriodCreator(config: SupabaseAdapterConfig): FinancePeriodCreator {
+  const api = createDataApi(config);
+  return async ({ schoolId, name, periodStart, periodEnd, accessToken }) => {
+    if (!isUuid(schoolId) || accessToken.length < 20) return null;
+    return await api.request<unknown>("/rest/v1/rpc/create_school_financial_period", accessToken, {
+      method: "POST", body: JSON.stringify({
+        p_school_id: schoolId, p_name: name, p_period_start: periodStart, p_period_end: periodEnd,
+      }),
+    });
+  };
+}
+
+export function createSupabaseFinanceJournalPoster(config: SupabaseAdapterConfig): FinanceJournalPoster {
+  const api = createDataApi(config);
+  return async ({ schoolId, periodId, entryDate, description, sourceType, sourceId, idempotencyKey, lines, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(periodId) || (sourceId !== null && !isUuid(sourceId))
+      || accessToken.length < 20 || !Array.isArray(lines) || lines.length < 2 || lines.length > 100) return null;
+    return await api.request<unknown>("/rest/v1/rpc/post_school_finance_journal", accessToken, {
+      method: "POST", body: JSON.stringify({
+        p_school_id: schoolId, p_financial_period_id: periodId, p_entry_date: entryDate,
+        p_description: description, p_source_type: sourceType, p_source_id: sourceId,
+        p_idempotency_key: idempotencyKey,
+        p_lines: lines.map(line => ({
+          accountId: line.accountId, description: line.description,
+          debit: line.debit.toFixed(2), credit: line.credit.toFixed(2),
+        })),
+      }),
+    });
+  };
+}
+
 export type FinanceCatalogReader = (input: { schoolId: string; accessToken: string }) => Promise<{
   categories: unknown[];
   structures: unknown[];
