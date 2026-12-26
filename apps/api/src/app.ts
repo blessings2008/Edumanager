@@ -88,7 +88,9 @@ export interface ApiDependencies {
   issueParentAccessCode?: ParentAccessCodeIssuer;
   revokeParentAccessCode?: ParentAccessCodeRevoker;
   setParentPin?: ParentPinSetter;
-  readFinanceBalances?: FinanceBalanceReader;\n  readFinanceAccountBalances?: FinanceAccountBalanceReader;\n  recordFinanceAccountPayment?: FinanceAccountPaymentRecorder;
+  readFinanceBalances?: FinanceBalanceReader;
+  readFinanceAccountBalances?: FinanceAccountBalanceReader;
+  recordFinanceAccountPayment?: FinanceAccountPaymentRecorder;
   createFinanceInvoiceDraft?: FinanceInvoiceDraftCreator;
   issueFinanceInvoice?: FinanceInvoiceIssuer;
   recordFinancePayment?: FinancePaymentRecorder;
