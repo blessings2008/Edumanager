@@ -37,6 +37,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const [description, setDescription] = useState("");
   const [debitAccount, setDebitAccount] = useState("");
   const [creditAccount, setCreditAccount] = useState("");
+  const [journalCostCentre, setJournalCostCentre] = useState("");
   const [entryAmount, setEntryAmount] = useState("");
   const [reverseJournalId, setReverseJournalId] = useState("");
   const [reverseReason, setReverseReason] = useState("");
@@ -225,8 +226,9 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     event.preventDefault(); if (!canWrite || busy) return;
     const value = Number(entryAmount);
     if (!entryPeriod || !debitAccount || !creditAccount || debitAccount === creditAccount || !description.trim()
-      || !Number.isFinite(value) || value <= 0 || Math.round(value * 100) !== value * 100) {
-      setError("Choose an open period, two different accounts, a description and a valid amount."); return;
+      || !Number.isFinite(value) || value <= 0 || Math.round(value * 100) !== value * 100
+      || ((workspace.accounts.find(a=>a.id===debitAccount)?.account_type==="expense" || workspace.accounts.find(a=>a.id===creditAccount)?.account_type==="expense") && !journalCostCentre)) {
+      setError("Choose an open period, two different accounts, a description, a valid amount and a cost centre for expense entries."); return;
     }
     setBusy(true); setError(""); setNotice("");
     try {
@@ -236,8 +238,8 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
           periodId: entryPeriod, entryDate, description: description.trim(), sourceType: "manual",
           idempotencyKey: crypto.randomUUID(),
           lines: [
-            { accountId: debitAccount, description: description.trim(), debit: value, credit: 0 },
-            { accountId: creditAccount, description: description.trim(), debit: 0, credit: value },
+            { accountId: debitAccount, description: description.trim(), debit: value, credit: 0, ...(workspace.accounts.find(a=>a.id===debitAccount)?.account_type==="expense" && journalCostCentre ? { costCentreId: journalCostCentre } : {}) },
+            { accountId: creditAccount, description: description.trim(), debit: 0, credit: value, ...(workspace.accounts.find(a=>a.id===creditAccount)?.account_type==="expense" && journalCostCentre ? { costCentreId: journalCostCentre } : {}) },
           ],
         }),
       });
@@ -351,6 +353,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
           <label>Entry date<input required type="date" value={entryDate} onChange={e=>setEntryDate(e.target.value)}/></label>
           <label>Description<input required minLength={3} maxLength={500} value={description} onChange={e=>setDescription(e.target.value)} placeholder="Reason for this journal entry"/></label>
           <label>Debit account<select required value={debitAccount} onChange={e=>setDebitAccount(e.target.value)}><option value="">Choose account</option>{postingAccounts.map(account=><option key={account.id} value={account.id}>{account.account_code} · {account.account_name}</option>)}</select></label>
+          <label>Cost centre (required for expense entries)<select value={journalCostCentre} onChange={e=>setJournalCostCentre(e.target.value)}><option value="">Choose cost centre</option>{costCentres.map(centre=><option key={centre.id} value={centre.id}>{centre.cost_centre_code} · {centre.cost_centre_name}</option>)}</select></label>
           <label>Credit account<select required value={creditAccount} onChange={e=>setCreditAccount(e.target.value)}><option value="">Choose account</option>{postingAccounts.map(account=><option key={account.id} value={account.id}>{account.account_code} · {account.account_name}</option>)}</select></label>
           <label>Amount ({currencyCode})<input required type="number" min="0.01" step="0.01" value={entryAmount} onChange={e=>setEntryAmount(e.target.value)}/></label>
           <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length || !postingAccounts.length}>{busy ? "Posting…" : "Post balanced journal"}</button></div>
