@@ -164,7 +164,7 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
         <label>Description<input required minLength={3} maxLength={500} value={description} onChange={e=>setDescription(e.target.value)} placeholder="e.g. Electricity bill for December"/></label>
         <label>Supplier<select value={expenseSupplier} onChange={e=>setExpenseSupplier(e.target.value)}><option value="">Direct / no supplier</option>{workspace.suppliers.filter(s=>s.status==="active").map(s=><option key={s.id} value={s.id}>{s.supplier_name}</option>)}</select></label>
         <label>Expense category<select required value={expenseAccount} onChange={e=>setExpenseAccount(e.target.value)}><option value="">Choose account</option>{workspace.expenseAccounts.map(a=><option key={a.id} value={a.id}>{a.account_code} · {a.account_name}</option>)}</select></label>
-        <label>Amount (MWK)<input required type="number" min="0.01" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="0.00"/></label>
+        <label>Amount ({currencyCode})<input required type="number" min="0.01" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="0.00"/></label>
         <label>Expense date<input required type="date" value={expenseDate} onChange={e=>setExpenseDate(e.target.value)}/></label>
         <label>Due date (optional)<input type="date" min={expenseDate} value={dueDate} onChange={e=>setDueDate(e.target.value)}/></label>
         <label>Reference<input value={reference} onChange={e=>setReference(e.target.value)} placeholder="Invoice / receipt reference"/></label>
