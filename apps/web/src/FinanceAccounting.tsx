@@ -1,0 +1,156 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+import type { FormEvent } from "react";
+import { AlertCircle, BookOpen, CalendarDays, CheckCircle2, Plus, RefreshCw } from "lucide-react";
+
+const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
+
+type Account = { id: string; account_code: string; account_name: string; account_type: string; normal_balance: string; allow_posting: boolean; is_active: boolean };
+type Period = { id: string; name: string; period_start: string; period_end: string; status: "open" | "closed" | "locked" };
+type Journal = { id: string; entry_number: string; entry_date: string; description: string; source_type: string; status: string; total_debit: number; total_credit: number };
+type TrialBalance = { account_id: string; account_code: string; account_name: string; account_type: string; debit_total: number; credit_total: number; net_debit_balance: number; net_credit_balance: number };
+type Workspace = { accounts: Account[]; periods: Period[]; journals: Journal[]; trialBalance: TrialBalance[] };
+
+function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
+function money(value: number) { return new Intl.NumberFormat("en-MW", { style: "currency", currency: "MWK", maximumFractionDigits: 2 }).format(value); }
+
+export default function FinanceAccounting({ schoolId, accessToken, canRead, canWrite }: {
+  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean;
+}) {
+  const [workspace, setWorkspace] = useState<Workspace>({ accounts: [], periods: [], journals: [], trialBalance: [] });
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [periodName, setPeriodName] = useState("");
+  const [periodStart, setPeriodStart] = useState("");
+  const [periodEnd, setPeriodEnd] = useState("");
+  const [showPeriodForm, setShowPeriodForm] = useState(false);
+  const [entryPeriod, setEntryPeriod] = useState("");
+  const [entryDate, setEntryDate] = useState(new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Blantyre" }));
+  const [description, setDescription] = useState("");
+  const [debitAccount, setDebitAccount] = useState("");
+  const [creditAccount, setCreditAccount] = useState("");
+  const [entryAmount, setEntryAmount] = useState("");
+
+  const load = useCallback(async () => {
+    if (!canRead) { setWorkspace({ accounts: [], periods: [], journals: [], trialBalance: [] }); setLoading(false); return; }
+    setLoading(true); setError("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting`, {
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Accounting records could not be loaded.");
+      const data = isRecord(body) && isRecord(body.data) ? body.data : null;
+      if (!data || !Array.isArray(data.accounts) || !Array.isArray(data.periods) || !Array.isArray(data.journals) || !Array.isArray(data.trialBalance)) {
+        throw new Error("The accounting workspace response was incomplete.");
+      }
+      setWorkspace({
+        accounts: data.accounts as Account[], periods: data.periods as Period[],
+        journals: data.journals as Journal[], trialBalance: data.trialBalance as TrialBalance[],
+      });
+      const openPeriod = (data.periods as Period[]).find(period => period.status === "open");
+      if (openPeriod) setEntryPeriod(openPeriod.id);
+    } catch (e) { setError(e instanceof Error ? e.message : "Accounting records could not be loaded."); }
+    finally { setLoading(false); }
+  }, [schoolId, accessToken, canRead]);
+
+  useEffect(() => { setWorkspace({ accounts: [], periods: [], journals: [], trialBalance: [] }); setEntryPeriod(""); void load(); }, [load]);
+
+  const postingAccounts = useMemo(() => workspace.accounts.filter(account => account.is_active && account.allow_posting), [workspace.accounts]);
+  const openPeriods = workspace.periods.filter(period => period.status === "open");
+  const totalDebits = workspace.trialBalance.reduce((sum, row) => sum + Number(row.debit_total || 0), 0);
+  const totalCredits = workspace.trialBalance.reduce((sum, row) => sum + Number(row.credit_total || 0), 0);
+
+  async function createPeriod(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!canWrite || busy) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/periods`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ name: periodName.trim(), periodStart, periodEnd }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The financial period could not be created.");
+      setPeriodName(""); setPeriodStart(""); setPeriodEnd(""); setShowPeriodForm(false);
+      setNotice("Financial period created."); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "The financial period could not be created."); }
+    finally { setBusy(false); }
+  }
+
+  async function postJournal(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); if (!canWrite || busy) return;
+    const value = Number(entryAmount);
+    if (!entryPeriod || !debitAccount || !creditAccount || debitAccount === creditAccount || !description.trim()
+      || !Number.isFinite(value) || value <= 0 || Math.round(value * 100) !== value * 100) {
+      setError("Choose an open period, two different accounts, a description and a valid amount."); return;
+    }
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/journals`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          periodId: entryPeriod, entryDate, description: description.trim(), sourceType: "manual",
+          idempotencyKey: crypto.randomUUID(),
+          lines: [
+            { accountId: debitAccount, description: description.trim(), debit: value, credit: 0 },
+            { accountId: creditAccount, description: description.trim(), debit: 0, credit: value },
+          ],
+        }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The journal entry could not be posted.");
+      setDescription(""); setEntryAmount(""); setDebitAccount(""); setCreditAccount("");
+      setNotice("Balanced journal entry posted."); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "The journal entry could not be posted."); }
+    finally { setBusy(false); }
+  }
+
+  return <div className="fa-accounting">
+    <div className="fa-accounting-heading"><div><h2>Accounting</h2><p>Chart of accounts, financial periods, journal entries and trial balance.</p></div><button type="button" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/> Refresh</button></div>
+    {error && <div className="fa-accounting-alert error" role="alert"><AlertCircle size={16}/>{error}</div>}
+    {notice && <div className="fa-accounting-alert success" role="status"><CheckCircle2 size={16}/>{notice}</div>}
+    {loading ? <div className="fa-accounting-empty">Loading accounting records…</div> : <>
+      <div className="fa-accounting-stats">
+        <article><span>Chart of accounts</span><strong>{workspace.accounts.length}</strong></article>
+        <article><span>Open financial periods</span><strong>{openPeriods.length}</strong></article>
+        <article><span>Journal entries</span><strong>{workspace.journals.length}</strong></article>
+        <article><span>Trial balance status</span><strong>{Math.abs(totalDebits-totalCredits)<0.01 ? "Balanced" : "Review"}</strong></article>
+      </div>
+      <section className="fa-accounting-panel">
+        <div className="fa-accounting-panel-heading"><div><h3><CalendarDays size={17}/> Financial periods</h3><p>Entries can only be posted inside an open period.</p></div>{canWrite && <button type="button" onClick={()=>setShowPeriodForm(v=>!v)}><Plus size={15}/>{showPeriodForm ? "Close" : "New period"}</button>}</div>
+        {showPeriodForm && <form className="fa-period-form" onSubmit={createPeriod}>
+          <label>Period name<input required minLength={2} maxLength={100} value={periodName} onChange={e=>setPeriodName(e.target.value)} placeholder="e.g. 2027 Financial Year"/></label>
+          <label>Start date<input required type="date" value={periodStart} onChange={e=>setPeriodStart(e.target.value)}/></label>
+          <label>End date<input required type="date" min={periodStart || undefined} value={periodEnd} onChange={e=>setPeriodEnd(e.target.value)}/></label>
+          <button disabled={busy}>{busy ? "Creating…" : "Create period"}</button>
+        </form>}
+        {workspace.periods.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>PERIOD</th><th>START</th><th>END</th><th>STATUS</th></tr></thead><tbody>{workspace.periods.map(period=><tr key={period.id}><td>{period.name}</td><td>{period.period_start}</td><td>{period.period_end}</td><td><span className={"fa-status "+period.status}>{period.status}</span></td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No financial periods have been created yet.</p>}
+      </section>
+      <section className="fa-accounting-panel">
+        <div className="fa-accounting-panel-heading"><div><h3><BookOpen size={17}/> Chart of accounts</h3><p>School-specific account codes and posting classifications.</p></div></div>
+        {workspace.accounts.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>CODE</th><th>ACCOUNT</th><th>TYPE</th><th>NORMAL BALANCE</th><th>POSTING</th></tr></thead><tbody>{workspace.accounts.map(account=><tr key={account.id}><td>{account.account_code}</td><td>{account.account_name}</td><td>{account.account_type}</td><td>{account.normal_balance}</td><td>{account.allow_posting && account.is_active ? "Enabled" : "Disabled"}</td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">The chart of accounts will appear after the accounting migration is applied.</p>}
+      </section>
+      <section className="fa-accounting-panel">
+        <div className="fa-accounting-panel-heading"><div><h3>Trial balance</h3><p>Posted journal activity only. Reversed entries are excluded.</p></div></div>
+        {workspace.trialBalance.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>ACCOUNT</th><th>DEBITS</th><th>CREDITS</th><th>DEBIT BALANCE</th><th>CREDIT BALANCE</th></tr></thead><tbody>{workspace.trialBalance.map(row=><tr key={row.account_id}><td><strong>{row.account_code}</strong> · {row.account_name}</td><td>{money(Number(row.debit_total))}</td><td>{money(Number(row.credit_total))}</td><td>{money(Number(row.net_debit_balance))}</td><td>{money(Number(row.net_credit_balance))}</td></tr>)}</tbody><tfoot><tr><th>TOTAL</th><th>{money(totalDebits)}</th><th>{money(totalCredits)}</th><th colSpan={2}>{Math.abs(totalDebits-totalCredits)<0.01 ? "Debits equal credits" : "Debits and credits do not balance"}</th></tr></tfoot></table></div> : <p className="fa-accounting-empty">No posted journal activity is available yet.</p>}
+      </section>
+      {canWrite && <section className="fa-accounting-panel">
+        <div className="fa-accounting-panel-heading"><div><h3>Post a manual journal</h3><p>Every journal must balance before it can be posted.</p></div></div>
+        <form className="fa-journal-form" onSubmit={postJournal}>
+          <label>Financial period<select required value={entryPeriod} onChange={e=>setEntryPeriod(e.target.value)}><option value="">Choose an open period</option>{openPeriods.map(period=><option key={period.id} value={period.id}>{period.name}</option>)}</select></label>
+          <label>Entry date<input required type="date" value={entryDate} onChange={e=>setEntryDate(e.target.value)}/></label>
+          <label>Description<input required minLength={3} maxLength={500} value={description} onChange={e=>setDescription(e.target.value)} placeholder="Reason for this journal entry"/></label>
+          <label>Debit account<select required value={debitAccount} onChange={e=>setDebitAccount(e.target.value)}><option value="">Choose account</option>{postingAccounts.map(account=><option key={account.id} value={account.id}>{account.account_code} · {account.account_name}</option>)}</select></label>
+          <label>Credit account<select required value={creditAccount} onChange={e=>setCreditAccount(e.target.value)}><option value="">Choose account</option>{postingAccounts.map(account=><option key={account.id} value={account.id}>{account.account_code} · {account.account_name}</option>)}</select></label>
+          <label>Amount (MWK)<input required type="number" min="0.01" step="0.01" value={entryAmount} onChange={e=>setEntryAmount(e.target.value)}/></label>
+          <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length || !postingAccounts.length}>{busy ? "Posting…" : "Post balanced journal"}</button></div>
+        </form>
+      </section>}
+      <section className="fa-accounting-panel">
+        <div className="fa-accounting-panel-heading"><div><h3>Recent journal entries</h3><p>Latest 100 school journal records.</p></div></div>
+        {workspace.journals.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>ENTRY</th><th>DATE</th><th>DESCRIPTION</th><th>SOURCE</th><th>DEBIT</th><th>CREDIT</th><th>STATUS</th></tr></thead><tbody>{workspace.journals.map(journal=><tr key={journal.id}><td>{journal.entry_number}</td><td>{journal.entry_date}</td><td>{journal.description}</td><td>{journal.source_type}</td><td>{money(Number(journal.total_debit))}</td><td>{money(Number(journal.total_credit))}</td><td>{journal.status}</td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No journal entries have been posted yet.</p>}
+      </section>
+    </>}
+  </div>;
+}
