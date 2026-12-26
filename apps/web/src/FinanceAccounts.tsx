@@ -1,3 +1,4 @@
+import "./finance-accounts.css";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import type { FormEvent } from "react";
 import { AlertCircle, CheckCircle2, ReceiptText, Wallet } from "lucide-react";
@@ -156,7 +157,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   const accountStudentIds = new Set(accounts.filter(a => !selectedYear || a.academic_year_id === selectedYear).map(a => a.student_id));
   const availableStudents = students.filter(s => accountStudentIds.has(s.id) && (!studentScopeId || s.id === studentScopeId));
 
-  return <section className="space-y-6">
+  return <section className="finance-accounts space-y-6">
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="text-xl font-semibold">Student fee balances</h2><p className="mt-1 text-sm text-slate-500">Class fee structures create balances directly. Record payments and issue receipts without creating invoices.</p></div>
       <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600"><Wallet className="mr-2 inline h-4 w-4" /> Account-based fee ledger</div>
