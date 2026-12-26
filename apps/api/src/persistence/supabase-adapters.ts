@@ -1530,3 +1530,12 @@ export function createSupabaseFinanceFeeWorkspaceReader(config: SupabaseAdapterC
     method: "POST", body: JSON.stringify({ p_school_id: schoolId }),
   });
 }
+
+export type FinanceFeeMapping = (input: { schoolId: string; accessToken: string; categoryId?: string; incomeAccountId?: string }) => Promise<unknown>;
+export function createSupabaseFinanceFeeMapping(config: SupabaseAdapterConfig): FinanceFeeMapping {
+  const api = createDataApi(config);
+  return async ({ schoolId, accessToken, categoryId, incomeAccountId }) =>
+    api.request<unknown>("/rest/v1/rpc/" + (categoryId ? "configure_fee_income_account" : "get_fee_account_mapping_workspace"), accessToken, {
+      method: "POST", body: JSON.stringify({ p_school_id: schoolId, ...(categoryId ? { p_category_id: categoryId, p_income_account_id: incomeAccountId } : {}) }),
+    });
+}
