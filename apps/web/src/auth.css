@@ -71,3 +71,15 @@
 .auth-switch:hover{text-decoration:underline}
 
 .auth-parent-link{color:#3a463e;font-weight:600;text-decoration:none}.auth-parent-link:hover{text-decoration:underline}
+
+/* Phase 5 polish: sign-in on phones */
+.auth-input-wrap:focus-within{border-color:#14402f;box-shadow:0 0 0 3px rgba(20,64,47,.18)}
+.auth-footer{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 0;text-align:center}
+.auth-parent-prompt{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:18px;padding:12px 14px;border:1px solid #dce0da;border-radius:10px;background:#f7f9f6;color:#3a463e;font-size:13px;text-decoration:none}
+.auth-parent-prompt strong{color:#14402f;font-weight:600;white-space:nowrap}
+.auth-parent-prompt:hover{background:#e3ede7}
+@media(max-width:760px){
+  .auth-page{justify-content:center;padding:20px 14px 28px}
+  .auth-input-wrap{height:52px}
+  .auth-input-wrap input{font-size:16px}
+}
