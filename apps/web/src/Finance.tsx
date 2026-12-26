@@ -59,8 +59,8 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
   const [reversalReason, setReversalReason] = useState("");
   const receiptRequestVersion = useRef(0);
   const createFormRef = useRef<HTMLElement | null>(null);
-  const activeFinanceScope = useRef({ schoolId, accessToken, canRead });
-  activeFinanceScope.current = { schoolId, accessToken, canRead };
+  const activeFinanceScope = useRef({ schoolId, accessToken, canRead, studentScopeId });
+  activeFinanceScope.current = { schoolId, accessToken, canRead, studentScopeId };
   const [invoiceSearch, setInvoiceSearch] = useState("");
   const [invoiceFilter, setInvoiceFilter] = useState<"all" | "outstanding" | "paid" | "overdue">("all");
   const [loading, setLoading] = useState(true);
@@ -211,7 +211,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
   useEffect(() => { void loadInvoices(); }, [loadInvoices]);
 
   const loadPayments = useCallback(async () => {
-    const requestSchoolId = schoolId, requestAccessToken = accessToken, requestCanRead = canRead;
+    const requestSchoolId = schoolId, requestAccessToken = accessToken, requestCanRead = canRead, requestStudentScopeId = studentScopeId;
     if (!canRead) { setPayments([]); setPaymentsLoading(false); return; }
     setPaymentsLoading(true); setPaymentsError("");
     try {
@@ -237,11 +237,11 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
         if (body.data.length < 100) { complete = true; break; }
       }
       if (!complete) throw new Error("This school has more than 10,000 payment records. Please narrow the register before continuing.");
-      if (activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead) setPayments(allPayments);
+      if (activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead && activeFinanceScope.current.studentScopeId === requestStudentScopeId) setPayments(allPayments);
     } catch (error) {
-      if (!(activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead)) return;
+      if (!(activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead && activeFinanceScope.current.studentScopeId === requestStudentScopeId)) return;
       setPaymentsError(error instanceof Error ? error.message : "Payment records could not be loaded.");
-    } finally { if (activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead) setPaymentsLoading(false); }
+    } finally { if (activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead && activeFinanceScope.current.studentScopeId === requestStudentScopeId) setPaymentsLoading(false); }
   }, [schoolId, accessToken, canRead, studentScopeId]);
 
   useEffect(() => { void loadPayments(); }, [loadPayments]);
