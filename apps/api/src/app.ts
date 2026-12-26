@@ -1557,15 +1557,17 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to manage financial periods." });
     }
     const body = request.body;
+    const periodStart = isRecord(body) && typeof body.periodStart === "string" ? body.periodStart : "";
+    const periodEnd = isRecord(body) && typeof body.periodEnd === "string" ? body.periodEnd : "";
     if (!isRecord(body) || typeof body.name !== "string" || body.name.trim().length < 2 || body.name.trim().length > 100
-      || !financeDate(body.periodStart) || !financeDate(body.periodEnd) || body.periodEnd < body.periodStart) {
+      || !financeDate(periodStart) || !financeDate(periodEnd) || periodEnd < periodStart) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a period name and valid start and end dates." });
     }
     const creator = protectedDependencies.createFinancePeriod;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!creator || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Financial period management is not configured." });
     try {
-      const data = await creator({ schoolId: context.schoolId, name: body.name.trim(), periodStart: body.periodStart, periodEnd: body.periodEnd, accessToken });
+      const data = await creator({ schoolId: context.schoolId, name: body.name.trim(), periodStart, periodEnd, accessToken });
       if (!isRecord(data)) throw new Error("Invalid financial period response");
       return reply.code(201).send({ data });
     } catch (error) {
@@ -1606,6 +1608,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to post journal entries." });
     }
     const body = request.body;
+    const entryDate = isRecord(body) && typeof body.entryDate === "string" ? body.entryDate : "";
     const sourceTypes = ["manual","fee_payment","fee_adjustment","expense","payroll","bank_transfer","opening_balance","reversal","other"];
     const validLines = isRecord(body) && Array.isArray(body.lines) && body.lines.length >= 2 && body.lines.length <= 100
       && body.lines.every((line: unknown) => isRecord(line) && financeUuid.test(String(line.accountId ?? ""))
@@ -1619,7 +1622,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
           debit: totals.debit + Number(line.debit), credit: totals.credit + Number(line.credit),
         }), { debit: 0, credit: 0 })
       : null;
-    if (!isRecord(body) || !financeUuid.test(String(body.periodId ?? "")) || !financeDate(body.entryDate)
+    if (!isRecord(body) || !financeUuid.test(String(body.periodId ?? "")) || !financeDate(entryDate)
       || typeof body.description !== "string" || body.description.trim().length < 3 || body.description.trim().length > 500
       || typeof body.sourceType !== "string" || !sourceTypes.includes(body.sourceType)
       || (body.sourceId !== undefined && body.sourceId !== null && !financeUuid.test(String(body.sourceId)))
@@ -1632,7 +1635,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (!poster || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Journal posting is not configured." });
     try {
       const data = await poster({
-        schoolId: context.schoolId, periodId: body.periodId as string, entryDate: body.entryDate,
+        schoolId: context.schoolId, periodId: body.periodId as string, entryDate,
         description: body.description.trim(), sourceType: body.sourceType,
         sourceId: typeof body.sourceId === "string" ? body.sourceId : null,
         idempotencyKey: body.idempotencyKey.trim(),
