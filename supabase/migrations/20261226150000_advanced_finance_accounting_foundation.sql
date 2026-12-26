@@ -42,7 +42,7 @@ create table public.school_chart_of_accounts (
   updated_at timestamptz not null default now(),
   constraint school_chart_accounts_school_id_unique unique (school_id,id),
   constraint school_chart_accounts_code_unique unique (school_id,account_code),
-  constraint school_chart_accounts_system_key_unique unique nulls not distinct (school_id,system_key),
+  constraint school_chart_accounts_system_key_unique unique (school_id,system_key),
   constraint school_chart_accounts_parent_fk foreign key (school_id,parent_account_id)
     references public.school_chart_of_accounts(school_id,id) on delete restrict,
   constraint school_chart_accounts_normal_type check (
@@ -76,7 +76,7 @@ create table public.school_finance_journal_entries (
   constraint school_finance_journal_balanced check (total_debit=total_credit),
   constraint school_finance_journal_school_id_unique unique (school_id,id),
   constraint school_finance_journal_number_unique unique (school_id,entry_number),
-  constraint school_finance_journal_idempotency_unique unique nulls not distinct (school_id,idempotency_key),
+  constraint school_finance_journal_idempotency_unique unique (school_id,idempotency_key),
   constraint school_finance_journal_period_fk foreign key (school_id,financial_period_id)
     references public.school_financial_periods(school_id,id) on delete restrict,
   constraint school_finance_journal_reversal_fk foreign key (school_id,reversal_of_id)
