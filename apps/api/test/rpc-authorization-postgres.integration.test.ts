@@ -205,7 +205,7 @@ describe("RPC authorization test database safety", () => {
       assert.equal(approval, "approved");
       rejected({ person: "financeApprover" },
         "public.post_school_finance_journal('" + S1 + "',NULL,'2026-12-26'::date,'Manual journal attempt','manual',NULL,'approval-only-manual-journal','[]'::jsonb)",
-        /permission to post school journal entries/i);
+        /permission denied for function/i);
       rejected({ person: "financeApprover" },
         "private.post_school_finance_expense_journal('" + S1 + "',NULL,'2026-12-26'::date,'Fake expense posting','expense','" + expenseId + "'::uuid,'blocked-helper-call','[]'::jsonb)",
         /permission denied for function/i);
@@ -241,16 +241,19 @@ describe("RPC authorization test database safety", () => {
       const centreId = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_finance_cost_centre('${S1}','REV-ADMIN','Reversal Administration','')->>'id'
       `));
-      const journalId = runPsql(asCaller({ person: "admin" }, `
-        SELECT (public.post_school_finance_journal(
-          '${S1}','${periodId}'::uuid,'2029-02-01'::date,'Test cost-centre journal','manual',NULL,
+      const requestId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.submit_school_manual_journal(
+          '${S1}','${periodId}'::uuid,'2029-02-01'::date,'Test cost-centre journal',
           'cost-centre-reversal-test',
           jsonb_build_array(
             jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
               'costCentreId','${centreId}','description','Utilities','debit',2000,'credit',0),
             jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='cash_on_hand'),
               'description','Cash payment','debit',0,'credit',2000)
-          ))->>'id')
+          )->>'id'
+      `));
+      const journalId = runPsql(asCaller({ person: "owner" }, `
+        SELECT public.review_school_manual_journal('${S1}','${requestId}'::uuid,'approve',NULL)->>'journalId'
       `));
       const reversalId = runPsql(asCaller({ person: "admin" }, `
         SELECT (public.reverse_manual_finance_journal(
@@ -586,14 +589,17 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         WHERE jl.school_id='${S1}' AND jl.account_id='${bankAccountId}'::uuid
           AND j.status='posted' AND j.entry_date<DATE '2040-01-01'
       `));
-      const journalId = runPsql(asCaller({ person: "admin" }, `
-        SELECT (public.post_school_finance_journal(
-          '${S1}','${periodId}'::uuid,'2040-01-10'::date,'Bank reconciliation test deposit','manual',NULL,
+      const requestId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.submit_school_manual_journal(
+          '${S1}','${periodId}'::uuid,'2040-01-10'::date,'Bank reconciliation test deposit',
           'bank-reconciliation-test-deposit',
           jsonb_build_array(
             jsonb_build_object('accountId','${bankAccountId}','description','Bank deposit','debit',500,'credit',0),
             jsonb_build_object('accountId','${incomeAccountId}','description','Other income','debit',0,'credit',500)
-          ))->>'id')
+          )->>'id'
+      `));
+      const journalId = runPsql(asCaller({ person: "owner" }, `
+        SELECT public.review_school_manual_journal('${S1}','${requestId}'::uuid,'approve',NULL)->>'journalId'
       `));
       const sessionId = runPsql(asCaller({ person: "admin" }, `
         SELECT (public.create_school_finance_reconciliation(
