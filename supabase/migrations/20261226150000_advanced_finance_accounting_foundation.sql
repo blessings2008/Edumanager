@@ -343,10 +343,10 @@ select
   a.account_name,
   a.account_type,
   a.normal_balance,
-  coalesce(sum(l.debit),0)::numeric(16,2) as debit_total,
-  coalesce(sum(l.credit),0)::numeric(16,2) as credit_total,
-  (coalesce(sum(l.debit),0)-coalesce(sum(l.credit),0))::numeric(16,2) as net_debit_balance,
-  (coalesce(sum(l.credit),0)-coalesce(sum(l.debit),0))::numeric(16,2) as net_credit_balance
+  coalesce(sum(case when j.id is not null then l.debit else 0 end),0)::numeric(16,2) as debit_total,
+  coalesce(sum(case when j.id is not null then l.credit else 0 end),0)::numeric(16,2) as credit_total,
+  (coalesce(sum(case when j.id is not null then l.debit else 0 end),0)-coalesce(sum(case when j.id is not null then l.credit else 0 end),0))::numeric(16,2) as net_debit_balance,
+  (coalesce(sum(case when j.id is not null then l.credit else 0 end),0)-coalesce(sum(case when j.id is not null then l.debit else 0 end),0))::numeric(16,2) as net_credit_balance
 from public.school_chart_of_accounts a
 left join public.school_finance_journal_lines l
   on l.school_id=a.school_id and l.account_id=a.id
