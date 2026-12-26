@@ -65,6 +65,7 @@ create table public.school_finance_journal_entries (
     check (source_type in ('manual','fee_payment','fee_adjustment','expense','payroll','bank_transfer','opening_balance','reversal','other')),
   source_id uuid,
   idempotency_key text,
+  request_fingerprint text not null,
   status text not null default 'posted' check (status in ('posted','reversed')),
   total_debit numeric(16,2) not null check (total_debit > 0),
   total_credit numeric(16,2) not null check (total_credit > 0),
@@ -236,6 +237,7 @@ declare
   entry_id uuid;
   entry_number text;
   existing_entry public.school_finance_journal_entries%rowtype;
+  request_fingerprint text;
 begin
   if auth.uid() is null then raise exception 'Authentication is required'; end if;
   select u.id into actor_user_id from public.users u
@@ -257,9 +259,17 @@ begin
     raise exception 'A journal entry must contain between 2 and 100 lines';
   end if;
 
+  perform pg_advisory_xact_lock(hashtextextended(p_school_id::text || ':' || p_idempotency_key,0));
+  request_fingerprint := md5(jsonb_build_object(
+    'periodId',p_financial_period_id,'entryDate',p_entry_date,'description',btrim(p_description),
+    'sourceType',p_source_type,'sourceId',p_source_id,'lines',p_lines
+  )::text);
   select * into existing_entry from public.school_finance_journal_entries j
     where j.school_id=p_school_id and j.idempotency_key=p_idempotency_key;
   if found then
+    if existing_entry.request_fingerprint<>request_fingerprint then
+      raise exception 'The idempotency key has already been used for a different journal entry';
+    end if;
     return jsonb_build_object('id',existing_entry.id,'entryNumber',existing_entry.entry_number,
       'status',existing_entry.status,'alreadyPosted',true);
   end if;
@@ -305,10 +315,10 @@ begin
   entry_number := 'JRN-' || to_char(p_entry_date,'YYYYMMDD') || '-' || upper(substr(replace(entry_id::text,'-',''),1,8));
   insert into public.school_finance_journal_entries(
     id,school_id,financial_period_id,entry_number,entry_date,description,source_type,source_id,
-    idempotency_key,status,total_debit,total_credit,created_by,posted_by,posted_at
+    idempotency_key,request_fingerprint,status,total_debit,total_credit,created_by,posted_by,posted_at
   ) values (
     entry_id,p_school_id,p_financial_period_id,entry_number,p_entry_date,btrim(p_description),p_source_type,
-    p_source_id,p_idempotency_key,'posted',debit_total,credit_total,actor_user_id,actor_user_id,now()
+    p_source_id,p_idempotency_key,request_fingerprint,'posted',debit_total,credit_total,actor_user_id,actor_user_id,now()
   );
 
   line_count := 0;
