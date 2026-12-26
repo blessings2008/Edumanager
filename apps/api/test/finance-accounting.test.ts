@@ -103,17 +103,18 @@ test("journal posting accepts balanced lines and passes a stable idempotency key
         periodId, entryDate: "2027-01-01", description: "Opening cash entry", sourceType: "manual",
         idempotencyKey: "test-opening-entry-001",
         lines: [
-          { accountId: debitAccountId, debit: 1000, credit: 0, description: "Cash received" },
+          { accountId: debitAccountId, costCentreId: periodId, debit: 1000, credit: 0, description: "Cash received" },
           { accountId: creditAccountId, debit: 0, credit: 1000, description: "Opening funds" },
         ],
       },
     });
     assert.equal(response.statusCode, 201);
     assert.equal(calls.length, 1);
-    const call = calls[0] as { schoolId: string; periodId: string; idempotencyKey: string; lines: { debit: number; credit: number }[] };
+    const call = calls[0] as { schoolId: string; periodId: string; idempotencyKey: string; lines: { debit: number; credit: number; costCentreId?: string }[] };
     assert.equal(call.schoolId, schoolId);
     assert.equal(call.periodId, periodId);
     assert.equal(call.idempotencyKey, "test-opening-entry-001");
+    assert.equal(call.lines[0].costCentreId, periodId);
     assert.equal(call.lines.reduce((sum, line) => sum + line.debit, 0), call.lines.reduce((sum, line) => sum + line.credit, 0));
   } finally { await app.close(); }
 });
