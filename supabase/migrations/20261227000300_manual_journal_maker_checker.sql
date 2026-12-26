@@ -68,7 +68,7 @@ begin
       raise exception 'The idempotency key has already been used for a different journal entry';
     end if;
     return jsonb_build_object('id',existing_entry.id,'entryNumber',existing_entry.entry_number,
-      'status',existing_entry.status,'alreadyPosted',true);
+      'status',existing_entry.status,'totalDebit',existing_entry.total_debit,'totalCredit',existing_entry.total_credit,'alreadyPosted',true);
   end if;
 
   select * into period_row from public.school_financial_periods p
