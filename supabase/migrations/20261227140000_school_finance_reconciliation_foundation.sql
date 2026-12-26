@@ -89,8 +89,8 @@ create unique index school_finance_reconciliation_one_statement_match
   where matched_journal_line_id is not null;
 
 create unique index school_finance_reconciliation_external_reference_unique
-  on public.school_finance_reconciliation_lines(reconciliation_id,external_reference)
-  where external_reference is not null;
+  on public.school_finance_reconciliation_lines(reconciliation_id,lower(btrim(external_reference)))
+  where external_reference is not null and btrim(external_reference)<>'';
 create index school_finance_reconciliation_lines_session_idx
   on public.school_finance_reconciliation_lines(school_id,reconciliation_id,transaction_date,line_number);
 
