@@ -84,7 +84,7 @@ begin
     and r.financial_period_id=p_financial_period_id
     and r.status='in_progress';
   if open_reconciliation_count > 0 then
-    raise exception 'Complete or cancel all open bank and mobile-money reconciliations before closing this financial period';
+    raise exception 'Complete all open bank and mobile-money reconciliations before closing this financial period';
   end if;
 
   update public.school_financial_periods
