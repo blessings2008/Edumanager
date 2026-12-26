@@ -1620,7 +1620,7 @@ export function createSupabaseFinanceCostCentreReader(config: SupabaseAdapterCon
 
 export type FinanceReconciliationWorkspaceReader = (input: {
   schoolId: string; reconciliationId?: string; accessToken: string;
-}) => Promise<{ accounts: unknown[]; periods: unknown[]; reconciliations: unknown[]; lines: unknown[]; ledgerEntries: unknown[]; ledgerLines: unknown[]; events: unknown[] } | null>;
+}) => Promise<{ accounts: unknown[]; periods: unknown[]; reconciliations: unknown[]; lines: unknown[]; ledgerEntries: unknown[]; ledgerLines: unknown[]; matchedLedgerLineIds: string[]; events: unknown[] } | null>;
 
 export function createSupabaseFinanceReconciliationWorkspaceReader(config: SupabaseAdapterConfig): FinanceReconciliationWorkspaceReader {
   const api = createDataApi(config);
@@ -1633,16 +1633,17 @@ export function createSupabaseFinanceReconciliationWorkspaceReader(config: Supab
       api.request<unknown>(`/rest/v1/school_finance_reconciliations?select=id,account_id,financial_period_id,statement_start,statement_end,opening_balance,closing_balance,currency_code,source_type,source_name,status,created_at,completed_at&${school.toString()}&order=statement_end.desc&limit=100`, accessToken),
     ]);
     if (![accounts,periods,reconciliations].every(Array.isArray)) return null;
-    if (!reconciliationId) return { accounts, periods, reconciliations, lines: [], ledgerEntries: [], ledgerLines: [], events: [] };
+    if (!reconciliationId) return { accounts, periods, reconciliations, lines: [], ledgerEntries: [], ledgerLines: [], matchedLedgerLineIds: [], events: [] };
     const scope = new URLSearchParams({ school_id: `eq.${schoolId}`, reconciliation_id: `eq.${reconciliationId}` });
     const sessions = reconciliations as Record<string, unknown>[];
     const session = sessions.find(row => row.id === reconciliationId);
     if (!session) return null;
-    const [lines, events] = await Promise.all([
+    const [lines, events, matchedRows] = await Promise.all([
       api.request<unknown>(`/rest/v1/school_finance_reconciliation_lines?select=id,line_number,transaction_date,description,external_reference,signed_amount,matched_journal_line_id,matched_at,ignored_at,ignored_reason&${scope.toString()}&order=transaction_date.asc,line_number.asc`, accessToken),
       api.request<unknown>(`/rest/v1/school_finance_reconciliation_events?select=id,line_id,event_type,reason,details,created_at&${scope.toString()}&order=created_at.desc&limit=100`, accessToken),
+      api.request<unknown>(`/rest/v1/school_finance_reconciliation_lines?select=matched_journal_line_id&school_id=eq.${schoolId}&matched_journal_line_id=not.is.null&limit=5000`, accessToken),
     ]);
-    if (!Array.isArray(lines) || !Array.isArray(events)) return null;
+    if (!Array.isArray(lines) || !Array.isArray(events) || !Array.isArray(matchedRows)) return null;
     const accountId = String(session.account_id);
     const start = String(session.statement_start);
     const end = String(session.statement_end);
@@ -1663,7 +1664,8 @@ export function createSupabaseFinanceReconciliationWorkspaceReader(config: Supab
       if (!Array.isArray(rows)) return null;
       ledgerLines = rows;
     }
-    return { accounts, periods, reconciliations, lines, ledgerEntries: entries, ledgerLines, events };
+    const matchedLedgerLineIds = (matchedRows as Record<string, unknown>[]).map(row => row.matched_journal_line_id).filter((id): id is string => typeof id === "string");
+    return { accounts, periods, reconciliations, lines, ledgerEntries: entries, ledgerLines, matchedLedgerLineIds, events };
   };
 }
 
