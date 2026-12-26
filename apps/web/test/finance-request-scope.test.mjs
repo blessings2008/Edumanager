@@ -166,3 +166,26 @@ test("reconciliation audit history identifies the actor and renders recorded eve
   assert.match(reconciliation, /Object\.entries\(event\.details/);
   assert.match(reconciliation, /detailSummary/);
 });
+
+
+test("financial period closure requires a reviewed checklist and displays closure metadata", async () => {
+  assert.match(accounting, /preparePeriodClose/);
+  assert.match(accounting, /openReconciliationCount/);
+  assert.match(accounting, /periodReportsReviewed/);
+  assert.match(accounting, /periodExceptionsReviewed/);
+  assert.match(accounting, /Confirm period closure/);
+  assert.match(accounting, /CLOSED BY \/ DATE/);
+  assert.match(accounting, /period\.closed_by\.slice\(0,8\)/);
+});
+
+test("period closure is serialized against reconciliation writes and recorded in an immutable audit event", async () => {
+  const auditMigration = await readFile(new URL("../../../supabase/migrations/20261227160000_financial_period_closure_audit.sql", import.meta.url), "utf8");
+  assert.match(auditMigration, /school_financial_period_events/);
+  assert.match(auditMigration, /private\.has_school_permission\(school_id,'finance:read'\)/);
+  assert.match(auditMigration, /for update;/);
+  assert.match(auditMigration, /open_reconciliation_count > 0/);
+  assert.match(auditMigration, /insert into public\.school_financial_period_events/);
+  assert.match(auditMigration, /'previousStatus'/);
+  assert.match(auditMigration, /'newStatus','closed'/);
+  assert.match(auditMigration, /'openReconciliationCount'/);
+});
