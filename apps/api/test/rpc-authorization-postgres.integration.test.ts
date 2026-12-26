@@ -117,12 +117,15 @@ describe("RPC authorization test database safety", () => {
       const supplierId = runPsql(asCaller({ person: "admin" }, `
         SELECT (public.create_school_finance_supplier('${S1}','Fixture Supplier',NULL,NULL,'+265 999 000 000',NULL,NULL)->>'id')
       `));
+      const costCentreId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.create_school_finance_cost_centre('${S1}','ADMIN','Administration','Integration test')->>'id')
+      `));
       const expenseId = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_finance_expense(
           '${S1}','${supplierId}'::uuid,'December electricity bill','2026-12-26'::date,NULL,
           12500.50,'MWK',
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
-          'ESCOM-TEST','Integration test expense'
+          'ESCOM-TEST','Integration test expense','${costCentreId}'::uuid
         )->>'id'
       `));
       assert.match(periodId, /^[0-9a-f-]{36}$/i);
@@ -164,8 +167,8 @@ describe("RPC authorization test database safety", () => {
     });
 
     it("records non-fee income and posts a balanced cash/bank-to-income journal", () => {
-      runPsql(asCaller({ person: "admin" }, `
-        SELECT public.create_school_financial_period('${S1}','Income Test Period','2027-01-01'::date,'2027-12-31'::date)
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Income Test Period','2027-01-01'::date,'2027-12-31'::date)->>'id'
       `));
       const incomeId = runPsql(asCaller({ person: "admin" }, `
         SELECT (public.record_school_finance_income(
@@ -186,6 +189,15 @@ describe("RPC authorization test database safety", () => {
         JOIN public.school_finance_journal_entries j ON j.school_id=i.school_id AND j.id=i.journal_entry_id
         WHERE i.school_id='${S1}' AND i.id='${incomeId}'`);
       assert.equal(totals, "true");
+      const cashFlow = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.get_school_financial_statements('${S1}','${periodId}'::uuid)->'cashFlowStatement'::text
+      `))) as { operating: { net: number }; investing: { net: number }; financing: { net: number }; openingCash: number; closingCash: number; netChange: number; reconciles: boolean };
+      assert.equal(cashFlow.operating.net, 50000);
+      assert.equal(cashFlow.investing.net, 0);
+      assert.equal(cashFlow.financing.net, 0);
+      assert.equal(cashFlow.closingCash - cashFlow.openingCash, 50000);
+      assert.equal(cashFlow.netChange, 50000);
+      assert.equal(cashFlow.reconciles, true);
     });
 
     it("does not allow a school administrator to create an expense in another school's ledger", () => {
