@@ -313,3 +313,19 @@ test("expense review and payment routes enforce school scoped approval and payme
     }]);
   } finally { await app.close(); }
 });
+
+test("expense mutation endpoints deny finance readers without finance:write", async () => {
+  let called = false;
+  const app = buildApp(config, false, dependencies(["finance:read"], {
+    createFinanceSupplier: async () => { called = true; return {}; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/suppliers`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { supplierName: "Stationery supplier" },
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(called, false);
+  } finally { await app.close(); }
+});
