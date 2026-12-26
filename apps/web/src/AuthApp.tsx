@@ -7,7 +7,6 @@ import "./auth.css";
 import SchoolWorkspace from "./SchoolWorkspace";
 import FounderControlCentre from "./FounderControlCentre";
 import { getAuthCallbackMode } from "./authCallback";
-import { WorkspaceSkeleton } from "./Skeleton";
 import "./workspace-loading.css";
 
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
