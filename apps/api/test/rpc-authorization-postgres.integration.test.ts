@@ -282,10 +282,13 @@ describe("RPC authorization test database safety", () => {
       const journalId = runPsql(asCaller({ person: "owner" }, `
         SELECT public.review_school_manual_journal('${S1}','${requestId}'::uuid,'approve',NULL)->>'journalId'
       `));
-      const reversalId = runPsql(asCaller({ person: "admin" }, `
-        SELECT (public.reverse_manual_finance_journal(
-          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-02-02'::date,'Integration reversal'
-        )->>'id')
+      const reversalRequestId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.submit_school_manual_reversal(
+          '${S1}','${journalId}','${periodId}','2029-02-02','Integration reversal','reversal-request-test'
+        )->>'id'
+      `));
+      const reversalId = runPsql(asCaller({ person: "owner" }, `
+        SELECT public.review_school_manual_journal('${S1}','${reversalRequestId}','approve',NULL)->>'journalId'
       `));
       const preserved = runPsql(`SELECT (count(*)=1)::text
         FROM public.school_finance_journal_lines
