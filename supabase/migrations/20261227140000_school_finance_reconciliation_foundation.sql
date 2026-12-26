@@ -138,7 +138,9 @@ begin
   if p_statement_start is null or p_statement_end is null
     or p_statement_end<p_statement_start
     or p_opening_balance is null or p_closing_balance is null
-    or coalesce(p_currency_code,'') !~ '^[A-Z]{3}
+    or coalesce(p_currency_code,'') !~ '^[A-Z]{3}$'
+    or coalesce(p_source_type,'') not in ('manual','csv_import')
+    or length(btrim(coalesce(p_source_name,'')))>160 then
     raise exception 'Enter valid statement dates, balances, currency and source details';
   end if;
 
