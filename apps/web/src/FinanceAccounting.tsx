@@ -8,7 +8,7 @@ import { AlertCircle, BookOpen, CalendarDays, CheckCircle2, Plus, RefreshCw } fr
 const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
 
 type Account = { id: string; account_code: string; account_name: string; account_type: string; normal_balance: string; allow_posting: boolean; is_active: boolean };
-type Period = { id: string; name: string; period_start: string; period_end: string; status: "open" | "closed" | "locked" };
+type Period = { id: string; name: string; period_start: string; period_end: string; status: "open" | "closed" | "locked"; closed_by?: string | null; closed_at?: string | null };
 type Journal = { id: string; entry_number: string; entry_date: string; description: string; source_type: string; status: string; total_debit: number; total_credit: number };
 type TrialBalance = { account_id: string; account_code: string; account_name: string; account_type: string; debit_total: number; credit_total: number; net_debit_balance: number; net_credit_balance: number };
 type Workspace = { accounts: Account[]; periods: Period[]; journals: Journal[]; trialBalance: TrialBalance[] };
@@ -312,7 +312,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
           <label>End date<input required type="date" min={periodStart || undefined} value={periodEnd} onChange={e=>setPeriodEnd(e.target.value)}/></label>
           <button disabled={busy}>{busy ? "Creating…" : "Create period"}</button>
         </form>}
-        {workspace.periods.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>PERIOD</th><th>START</th><th>END</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{workspace.periods.map(period=><tr key={period.id}><td>{period.name}</td><td>{period.period_start}</td><td>{period.period_end}</td><td><span className={"fa-status "+period.status}>{period.status}</span></td><td>{canWrite && period.status === "open" && <button type="button" disabled={busy || closeChecklistLoading} onClick={()=>void preparePeriodClose(period)}>Review closure</button>}</td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No financial periods have been created yet.</p>}
+        {workspace.periods.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>PERIOD</th><th>START</th><th>END</th><th>STATUS</th><th>CLOSED BY / DATE</th><th>ACTION</th></tr></thead><tbody>{workspace.periods.map(period=><tr key={period.id}><td>{period.name}</td><td>{period.period_start}</td><td>{period.period_end}</td><td><span className={"fa-status "+period.status}>{period.status}</span></td><td>{period.closed_at ? <span title={period.closed_by ?? ""}>{period.closed_by ? period.closed_by.slice(0,8) : "Recorded"} · {new Date(period.closed_at).toLocaleString("en-MW")}</span> : "—"}</td><td>{canWrite && period.status === "open" && <button type="button" disabled={busy || closeChecklistLoading} onClick={()=>void preparePeriodClose(period)}>Review closure</button>}</td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No financial periods have been created yet.</p>}
         {confirmClosePeriod && (() => {
           const period=workspace.periods.find(item=>item.id===confirmClosePeriod);
           if (!period) return null;
