@@ -82,4 +82,4 @@ end;
 $function$;
 
 revoke all on function public.reverse_school_finance_income(uuid,uuid,date,text) from public,anon;
-grant execute on function public.reverse_school_finance_income(uuid,uuid,uuid,date,text) to authenticated;
+grant execute on function public.reverse_school_finance_income(uuid,uuid,date,text) to authenticated;
