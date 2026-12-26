@@ -71,7 +71,7 @@ begin
     if not (line ? 'accountId') or not (line ? 'amount')
       or nullif(line->>'department','') is null
       or length(line->>'department')>100
-      or (line->>'amount') !~ '^[0-9]+(\\.[0-9]{1,2})?$'
+      or (line->>'amount') !~ '^[0-9]+(\.[0-9]{1,2})?$'
       or (line->>'amount')::numeric<=0 then
       raise exception 'Each budget line needs an account, department and positive amount';
     end if;
