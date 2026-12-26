@@ -539,35 +539,9 @@ begin
   for item in select value from jsonb_array_elements(p_lines)
   loop
     if jsonb_typeof(item)<>'object'
-      or coalesce(item->>'transactionDate','') !~ '^\d{4}-\d{2}-\d{2}(uuid,uuid,uuid,date,date,numeric,numeric,text,text,text) from public,anon;
-revoke all on function public.add_school_finance_reconciliation_line(uuid,uuid,date,text,numeric,text) from public,anon;
-revoke all on function public.import_school_finance_reconciliation_lines(uuid,uuid,jsonb) from public,anon;
-revoke all on function public.match_school_finance_reconciliation_line(uuid,uuid,uuid,uuid) from public,anon;
-revoke all on function public.unmatch_school_finance_reconciliation_line(uuid,uuid,uuid,text) from public,anon;
-revoke all on function public.ignore_school_finance_reconciliation_line(uuid,uuid,uuid,text) from public,anon;
-revoke all on function public.complete_school_finance_reconciliation(uuid,uuid) from public,anon;
-grant execute on function public.create_school_finance_reconciliation(uuid,uuid,uuid,date,date,numeric,numeric,text,text,text) to authenticated;
-grant execute on function public.add_school_finance_reconciliation_line(uuid,uuid,date,text,numeric,text) to authenticated;
-grant execute on function public.import_school_finance_reconciliation_lines(uuid,uuid,jsonb) to authenticated;
-grant execute on function public.match_school_finance_reconciliation_line(uuid,uuid,uuid,uuid) to authenticated;
-grant execute on function public.unmatch_school_finance_reconciliation_line(uuid,uuid,uuid,text) to authenticated;
-grant execute on function public.ignore_school_finance_reconciliation_line(uuid,uuid,uuid,text) to authenticated;
-grant execute on function public.complete_school_finance_reconciliation(uuid,uuid) to authenticated;
-
+      or coalesce(item->>'transactionDate','') !~ '^\d{4}-\d{2}-\d{2}$'
       or length(btrim(coalesce(item->>'description',''))) not between 1 and 500
-      or coalesce(item->>'signedAmount','') !~ '^-?\d+(\.\d{1,2})?(uuid,uuid,uuid,date,date,numeric,numeric,text,text,text) from public,anon;
-revoke all on function public.add_school_finance_reconciliation_line(uuid,uuid,date,text,numeric,text) from public,anon;
-revoke all on function public.match_school_finance_reconciliation_line(uuid,uuid,uuid,uuid) from public,anon;
-revoke all on function public.unmatch_school_finance_reconciliation_line(uuid,uuid,uuid,text) from public,anon;
-revoke all on function public.ignore_school_finance_reconciliation_line(uuid,uuid,uuid,text) from public,anon;
-revoke all on function public.complete_school_finance_reconciliation(uuid,uuid) from public,anon;
-grant execute on function public.create_school_finance_reconciliation(uuid,uuid,uuid,date,date,numeric,numeric,text,text,text) to authenticated;
-grant execute on function public.add_school_finance_reconciliation_line(uuid,uuid,date,text,numeric,text) to authenticated;
-grant execute on function public.match_school_finance_reconciliation_line(uuid,uuid,uuid,uuid) to authenticated;
-grant execute on function public.unmatch_school_finance_reconciliation_line(uuid,uuid,uuid,text) to authenticated;
-grant execute on function public.ignore_school_finance_reconciliation_line(uuid,uuid,uuid,text) to authenticated;
-grant execute on function public.complete_school_finance_reconciliation(uuid,uuid) to authenticated;
-
+      or coalesce(item->>'signedAmount','') !~ '^-?\d+(\.\d{1,2})?$'
       or (item ? 'externalReference' and jsonb_typeof(item->'externalReference') not in ('string','null'))
       or length(coalesce(item->>'externalReference',''))>160 then
       raise exception 'A CSV row contains an invalid date, description, amount or reference';
@@ -588,12 +562,14 @@ $function$;
 
 revoke all on function public.create_school_finance_reconciliation(uuid,uuid,uuid,date,date,numeric,numeric,text,text,text) from public,anon;
 revoke all on function public.add_school_finance_reconciliation_line(uuid,uuid,date,text,numeric,text) from public,anon;
+revoke all on function public.import_school_finance_reconciliation_lines(uuid,uuid,jsonb) from public,anon;
 revoke all on function public.match_school_finance_reconciliation_line(uuid,uuid,uuid,uuid) from public,anon;
 revoke all on function public.unmatch_school_finance_reconciliation_line(uuid,uuid,uuid,text) from public,anon;
 revoke all on function public.ignore_school_finance_reconciliation_line(uuid,uuid,uuid,text) from public,anon;
 revoke all on function public.complete_school_finance_reconciliation(uuid,uuid) from public,anon;
 grant execute on function public.create_school_finance_reconciliation(uuid,uuid,uuid,date,date,numeric,numeric,text,text,text) to authenticated;
 grant execute on function public.add_school_finance_reconciliation_line(uuid,uuid,date,text,numeric,text) to authenticated;
+grant execute on function public.import_school_finance_reconciliation_lines(uuid,uuid,jsonb) to authenticated;
 grant execute on function public.match_school_finance_reconciliation_line(uuid,uuid,uuid,uuid) to authenticated;
 grant execute on function public.unmatch_school_finance_reconciliation_line(uuid,uuid,uuid,text) to authenticated;
 grant execute on function public.ignore_school_finance_reconciliation_line(uuid,uuid,uuid,text) to authenticated;
