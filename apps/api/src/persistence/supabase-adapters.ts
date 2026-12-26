@@ -457,19 +457,43 @@ export function createSupabaseFinancePaymentReader(config: SupabaseAdapterConfig
   const api = createDataApi(config);
   return async ({ schoolId, limit, offset, accessToken, studentId }) => {
     if (!isUuid(schoolId) || (studentId !== undefined && !isUuid(studentId)) || accessToken.length < 20) return null;
-    const params = new URLSearchParams({
+    const base = {
       select: "id,receipt_number,amount,currency_code,payment_method,status,payer_name,reference,notes,paid_at,created_at,reversal_reason,reversed_at",
       school_id: `eq.${schoolId}`,
       order: "paid_at.desc,created_at.desc",
-      limit: String(limit),
-      offset: String(offset),
-    });
-    if (studentId) {
-      params.set("select", params.get("select") + ",fee_payment_allocations!fee_payment_allocations_school_payment_fk!inner(student_invoices!fee_payment_allocations_school_invoice_fk!inner(student_id))");
-      params.set("fee_payment_allocations.student_invoices.student_id", `eq.${studentId}`);
+    };
+    if (!studentId) {
+      const params = new URLSearchParams({ ...base, limit: String(limit), offset: String(offset) });
+      const rows = await api.request<unknown>(`/rest/v1/fee_payments?${params.toString()}`, accessToken);
+      return Array.isArray(rows) ? rows : null;
     }
-    const rows = await api.request<unknown>(`/rest/v1/fee_payments?${params.toString()}`, accessToken);
-    return Array.isArray(rows) ? rows : null;
+    // Account receipts and legacy invoice allocations coexist during migration.
+    const legacyParams = new URLSearchParams({
+      ...base,
+      select: base.select + ",fee_payment_allocations!fee_payment_allocations_school_payment_fk!inner(student_invoices!fee_payment_allocations_school_invoice_fk!inner(student_id))",
+      "fee_payment_allocations.student_invoices.student_id": `eq.${studentId}`,
+      limit: String(limit + offset),
+      offset: "0",
+    });
+    const accountParams = new URLSearchParams({
+      ...base,
+      account_student_id: `eq.${studentId}`,
+      limit: String(limit + offset),
+      offset: "0",
+    });
+    const [legacyRows, accountRows] = await Promise.all([
+      api.request<unknown>(`/rest/v1/fee_payments?${legacyParams.toString()}`, accessToken),
+      api.request<unknown>(`/rest/v1/fee_payments?${accountParams.toString()}`, accessToken),
+    ]);
+    if (!Array.isArray(legacyRows) || !Array.isArray(accountRows)) return null;
+    const unique = new Map<string, Record<string, unknown>>();
+    for (const row of [...legacyRows, ...accountRows]) {
+      if (isRecord(row) && typeof row.id === "string") unique.set(row.id, row);
+    }
+    return [...unique.values()]
+      .sort((a, b) => String(b.paid_at ?? "").localeCompare(String(a.paid_at ?? ""))
+        || String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))
+      .slice(offset, offset + limit);
   };
 }
 
@@ -556,6 +580,48 @@ export function createSupabaseFinanceBalanceReader(config: SupabaseAdapterConfig
   };
 }
 
+
+export type FinanceAccountBalanceReader = (input: {
+  schoolId: string; limit: number; offset: number; accessToken: string; studentId?: string;
+}) => Promise<unknown[] | null>;
+export type FinanceAccountPaymentRecorder = (input: {
+  schoolId: string; studentId: string; academicYearId: string; amount: number;
+  paymentMethod: string; reference: string; payerName: string; paidAt: string | null;
+  notes: string; accessToken: string;
+}) => Promise<unknown | null>;
+
+export function createSupabaseFinanceAccountBalanceReader(config: SupabaseAdapterConfig): FinanceAccountBalanceReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, limit, offset, accessToken, studentId }) => {
+    if (!isUuid(schoolId) || (studentId !== undefined && !isUuid(studentId)) || accessToken.length < 20) return null;
+    const params = new URLSearchParams({
+      select: "school_id,student_id,academic_year_id,currency_code,due_date,charged_total,paid_total,outstanding_balance",
+      school_id: `eq.${schoolId}`,
+      order: "academic_year_id.asc,student_id.asc",
+      limit: String(limit),
+      offset: String(offset),
+    });
+    if (studentId) params.set("student_id", `eq.${studentId}`);
+    const rows = await api.request<unknown>(`/rest/v1/student_fee_account_balances?${params.toString()}`, accessToken);
+    return Array.isArray(rows) ? rows : null;
+  };
+}
+
+export function createSupabaseFinanceAccountPaymentRecorder(config: SupabaseAdapterConfig): FinanceAccountPaymentRecorder {
+  const api = createDataApi(config);
+  return async ({ schoolId, studentId, academicYearId, amount, paymentMethod, reference, payerName, paidAt, notes, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(studentId) || !isUuid(academicYearId)
+      || accessToken.length < 20 || !Number.isFinite(amount) || amount <= 0) return null;
+    return await api.request<unknown>("/rest/v1/rpc/record_fee_account_payment", accessToken, {
+      method: "POST",
+      body: JSON.stringify({
+        p_school_id: schoolId, p_student_id: studentId, p_academic_year_id: academicYearId,
+        p_amount: amount, p_payment_method: paymentMethod, p_reference: reference,
+        p_payer_name: payerName, p_paid_at: paidAt, p_notes: notes,
+      }),
+    });
+  };
+}
 
 export type FinanceCatalogReader = (input: { schoolId: string; accessToken: string }) => Promise<{
   categories: unknown[];
