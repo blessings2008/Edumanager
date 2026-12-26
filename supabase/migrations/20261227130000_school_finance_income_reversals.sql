@@ -27,7 +27,6 @@ alter table public.school_finance_income_records
 create or replace function public.reverse_school_finance_income(
   p_school_id uuid,
   p_income_id uuid,
-  p_period_id uuid,
   p_reversal_date date,
   p_reason text
 ) returns jsonb
@@ -60,14 +59,13 @@ begin
   end if;
 
   select * into period_row from public.school_financial_periods
-    where school_id=p_school_id and id=p_period_id for update;
-  if not found or period_row.status<>'open'
-    or p_reversal_date<period_row.period_start or p_reversal_date>period_row.period_end then
-    raise exception 'Choose an open financial period covering the reversal date';
-  end if;
+    where school_id=p_school_id and status='open'
+      and p_reversal_date between period_start and period_end
+    order by period_start desc limit 1 for update;
+  if not found then raise exception 'An open financial period covering the reversal date is required'; end if;
 
   reversal_result:=private.reverse_school_finance_journal(
-    p_school_id,income_row.journal_entry_id,p_period_id,p_reversal_date,
+    p_school_id,income_row.journal_entry_id,period_row.id,p_reversal_date,
     'Income '||income_row.income_number||': '||btrim(p_reason)
   );
 
@@ -83,5 +81,5 @@ begin
 end;
 $function$;
 
-revoke all on function public.reverse_school_finance_income(uuid,uuid,uuid,date,text) from public,anon;
+revoke all on function public.reverse_school_finance_income(uuid,uuid,date,text) from public,anon;
 grant execute on function public.reverse_school_finance_income(uuid,uuid,uuid,date,text) to authenticated;
