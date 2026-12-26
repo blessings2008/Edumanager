@@ -1672,7 +1672,7 @@ export function createSupabaseFinanceReconciliationWorkspaceReader(config: Supab
 export type FinanceReconciliationActions = {
   create(input: { schoolId: string; accountId: string; periodId: string; statementStart: string; statementEnd: string; openingBalance: number; closingBalance: number; currencyCode: string; sourceType: "manual" | "csv_import"; sourceName: string; accessToken: string }): Promise<unknown | null>;
   addLine(input: { schoolId: string; reconciliationId: string; transactionDate: string; description: string; signedAmount: number; externalReference: string; accessToken: string }): Promise<unknown | null>;
-  importLines(input: { schoolId: string; reconciliationId: string; lines: Array<{ transactionDate: string; description: string; signedAmount: number; externalReference: string }>; accessToken: string }): Promise<unknown | null>;
+  importLines(input: { schoolId: string; reconciliationId: string; lines: Array<{ transactionDate: string; description: string; signedAmount: number; externalReference: string }>; sourceName: string; accessToken: string }): Promise<unknown | null>;
   match(input: { schoolId: string; reconciliationId: string; lineId: string; journalLineId: string; accessToken: string }): Promise<unknown | null>;
   unmatch(input: { schoolId: string; reconciliationId: string; lineId: string; reason: string; accessToken: string }): Promise<unknown | null>;
   ignore(input: { schoolId: string; reconciliationId: string; lineId: string; reason: string; accessToken: string }): Promise<unknown | null>;
@@ -1692,11 +1692,12 @@ export function createSupabaseFinanceReconciliationActions(config: SupabaseAdapt
       if (![schoolId,reconciliationId].every(isUuid) || accessToken.length<20) return null;
       return rpc("add_school_finance_reconciliation_line", { p_school_id:schoolId,p_reconciliation_id:reconciliationId,p_transaction_date:transactionDate,p_description:description,p_signed_amount:signedAmount,p_external_reference:externalReference }, accessToken);
     },
-    importLines: async ({ schoolId,reconciliationId,lines,accessToken }) => {
+    importLines: async ({ schoolId,reconciliationId,lines,sourceName,accessToken }) => {
       if (![schoolId,reconciliationId].every(isUuid) || accessToken.length<20 || !Array.isArray(lines) || lines.length<1 || lines.length>500) return null;
       return rpc("import_school_finance_reconciliation_lines", {
         p_school_id:schoolId,p_reconciliation_id:reconciliationId,
         p_lines:lines.map(line=>({transactionDate:line.transactionDate,description:line.description,signedAmount:line.signedAmount,externalReference:line.externalReference})),
+        p_source_name:sourceName,
       }, accessToken);
     },
     match: async ({ schoolId,reconciliationId,lineId,journalLineId,accessToken }) => {
