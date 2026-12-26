@@ -1539,3 +1539,12 @@ export function createSupabaseFinanceFeeMapping(config: SupabaseAdapterConfig): 
       method: "POST", body: JSON.stringify({ p_school_id: schoolId, ...(categoryId ? { p_category_id: categoryId, p_income_account_id: incomeAccountId } : {}) }),
     });
 }
+
+export type FinanceManualJournalReverser = (input: { schoolId: string; journalId: string; periodId: string; entryDate: string; reason: string; accessToken: string }) => Promise<unknown>;
+export function createSupabaseFinanceManualJournalReverser(config: SupabaseAdapterConfig): FinanceManualJournalReverser {
+  const api = createDataApi(config);
+  return async ({ schoolId, journalId, periodId, entryDate, reason, accessToken }) =>
+    api.request<unknown>("/rest/v1/rpc/reverse_manual_finance_journal", accessToken, {
+      method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_journal_id: journalId, p_period_id: periodId, p_entry_date: entryDate, p_reason: reason }),
+    });
+}
