@@ -165,6 +165,17 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
   const selectedAccount = workspace.accounts.find(item => item.id === accountId);
   const completionEvent = workspace.events.find(event => event.event_type === "completed");
   const completionDetails = completionEvent?.details ?? null;
+  const unmatchedStatementLines = workspace.lines.filter(line => !line.matched_journal_line_id && !line.ignored_at);
+  const unmatchedStatementIn = unmatchedStatementLines.filter(line => Number(line.signed_amount) > 0);
+  const unmatchedStatementOut = unmatchedStatementLines.filter(line => Number(line.signed_amount) < 0);
+  const unmatchedLedgerLines = workspace.ledgerLines.filter(line => !matchedLedgerIds.has(line.id));
+  const unmatchedLedgerIn = unmatchedLedgerLines.filter(line => Number(line.debit) > Number(line.credit));
+  const unmatchedLedgerOut = unmatchedLedgerLines.filter(line => Number(line.credit) > Number(line.debit));
+  const ledgerMovement = workspace.ledgerLines.reduce((sum, line) => sum + Number(line.debit) - Number(line.credit), 0);
+  const expectedLedgerClosing = Number(active?.opening_balance ?? 0) + ledgerMovement;
+  const statementVariance = active ? Number(active.closing_balance) - expectedLedgerClosing : 0;
+  const ageDays = (date: string) => Math.max(0, Math.floor((Date.parse(today() + "T00:00:00Z") - Date.parse(date + "T00:00:00Z")) / 86400000));
+
 
   async function post(path: string, payload: Record<string, unknown>, success: string) {
     if (!canWrite || busy) return false;
@@ -261,6 +272,12 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
     <div className="fa-reconciliation-session-list">
       <label>Reconciliation session<select value={activeId} onChange={e=>{setActiveId(e.target.value);setSelectedLines({});setReasons({});setCsvPreview(null);}}><option value="">Select a session</option>{workspace.reconciliations.map(item=><option key={item.id} value={item.id}>{item.statement_start} – {item.statement_end} · {workspace.accounts.find(a=>a.id===item.account_id)?.account_name ?? "Account"} · {item.status}</option>)}</select></label>
     </div>
+    {workspace.reconciliations.length > 0 && <details className="fa-reconciliation-audit">
+      <summary>Period reconciliation history ({workspace.reconciliations.length})</summary>
+      <div className="fa-accounting-table-wrap"><table><thead><tr><th>ACCOUNT / PERIOD</th><th>STATEMENT RANGE</th><th>OPENING</th><th>CLOSING</th><th>STATUS</th></tr></thead><tbody>
+        {workspace.reconciliations.map(item=><tr key={item.id}><td>{workspace.accounts.find(a=>a.id===item.account_id)?.account_name ?? "Account"}<small className="fa-payment-note">{workspace.periods.find(p=>p.id===item.financial_period_id)?.name ?? "Financial period"}</small></td><td>{item.statement_start} – {item.statement_end}</td><td>{money(Number(item.opening_balance),item.currency_code)}</td><td>{money(Number(item.closing_balance),item.currency_code)}</td><td>{item.status.replaceAll("_"," ")}</td></tr>)}
+      </tbody></table></div>
+    </details>}
     {active && <>
       <div className="fa-accounting-stats">
         <article><span>Statement lines</span><strong>{workspace.lines.length}</strong></article>
@@ -269,6 +286,21 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
         <article><span>Unresolved</span><strong>{unresolvedCount}</strong></article>
       </div>
       <p className="fa-payment-note">Statement opening: {money(Number(active.opening_balance), active.currency_code)} · Closing: {money(Number(active.closing_balance), active.currency_code)}. Positive statement amounts are money received; negative amounts are money paid out.</p>
+      <div className="fa-finance-overview">
+        <article><span>Unmatched statement deposits</span><strong>{money(unmatchedStatementIn.reduce((sum,line)=>sum+Number(line.signed_amount),0),active.currency_code)}</strong><small>{unmatchedStatementIn.length} transactions</small></article>
+        <article><span>Unmatched statement payments</span><strong>{money(Math.abs(unmatchedStatementOut.reduce((sum,line)=>sum+Number(line.signed_amount),0)),active.currency_code)}</strong><small>{unmatchedStatementOut.length} transactions</small></article>
+        <article><span>Outstanding ledger deposits</span><strong>{money(unmatchedLedgerIn.reduce((sum,line)=>sum+Number(line.debit)-Number(line.credit),0),active.currency_code)}</strong><small>{unmatchedLedgerIn.length} posted movements</small></article>
+        <article><span>Outstanding ledger payments</span><strong>{money(unmatchedLedgerOut.reduce((sum,line)=>sum+Number(line.credit)-Number(line.debit),0),active.currency_code)}</strong><small>{unmatchedLedgerOut.length} posted movements</small></article>
+        <article><span>Expected ledger closing</span><strong>{money(expectedLedgerClosing,active.currency_code)}</strong><small>Opening balance + posted ledger movements in this statement period</small></article>
+        <article><span>Statement less expected ledger</span><strong>{money(statementVariance,active.currency_code)}</strong><small>{Math.abs(statementVariance)<0.005 ? "No unexplained variance at this stage" : "Review timing items and unmatched movements"}</small></article>
+      </div>
+      {unmatchedStatementLines.length > 0 && <div className="fa-accounting-table-wrap">
+        <table><thead><tr><th>UNMATCHED STATEMENT ITEM</th><th>AMOUNT</th><th>AGE</th><th>AGEING</th></tr></thead><tbody>
+          {unmatchedStatementLines.map(line=>{const age=ageDays(line.transaction_date);return <tr key={line.id}><td><strong>{line.transaction_date}</strong><small className="fa-payment-note">{line.description}</small></td><td>{money(Number(line.signed_amount),active.currency_code)}</td><td>{age} days</td><td>{age>=30?"30+ days":age>=14?"14–29 days":age>=7?"7–13 days":"0–6 days"}</td></tr>;})}
+        </tbody></table>
+      </div>}
+      <p className="fa-payment-note">Variance is a diagnostic only. Outstanding ledger movements are posted cash-account journal lines not yet matched to a statement line. No adjustment or journal is created automatically.</p>
+
       {active.status === "in_progress" && canWrite && <div className="fa-period-form fa-reconciliation-csv">
         <label>Import bank / mobile-money CSV<input type="file" accept=".csv,text/csv" onChange={event=>{const file=event.target.files?.[0];event.target.value="";void previewCsv(file);}} disabled={busy}/></label>
         <p className="fa-payment-note">Supports Date, Description and Amount columns, or Date, Description, Debit and Credit. Dates: YYYY-MM-DD or DD/MM/YYYY. Positive amounts are money in; negative amounts are money out. Maximum 500 rows and 5 MB.</p>
