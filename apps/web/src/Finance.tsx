@@ -90,6 +90,11 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
   const [structureAmount, setStructureAmount] = useState("");
   const [structureDueDate, setStructureDueDate] = useState("");
   const [structureMandatory, setStructureMandatory] = useState(true);
+  const [packageName, setPackageName] = useState("");
+  const [packageYear, setPackageYear] = useState(years[0]?.id ?? "");
+  const [packageClass, setPackageClass] = useState("");
+  const [packageDueDate, setPackageDueDate] = useState("");
+  const [packageItems, setPackageItems] = useState([{ categoryId: "", name: "", amount: "", isMandatory: true }]);
   const [description, setDescription] = useState("Tuition fees");
   const [amount, setAmount] = useState("");
   const [dueDate, setDueDate] = useState("");
@@ -359,6 +364,38 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
     finally { setBusy(false); }
   }
 
+  async function createFeePackage(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault(); setBusy(true); setActionError(""); setNotice("");
+    const items = packageItems.map(item => ({
+      categoryId: item.categoryId, name: item.name.trim(), amount: Number(item.amount), isMandatory: item.isMandatory,
+    }));
+    if (!packageYear || !packageName.trim() || !items.length
+      || items.some(item => !item.categoryId || item.name.length < 2 || !Number.isFinite(item.amount) || item.amount <= 0)
+      || !items.some(item => item.isMandatory)) {
+      setBusy(false); setActionError("Complete the package details, add valid fee items, and mark at least one item mandatory."); return;
+    }
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/packages`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({
+          academicYearId: packageYear, classId: packageClass || null, name: packageName.trim(),
+          dueDate: packageDueDate || null, items,
+        }),
+      });
+      const body: unknown = await response.json();
+      if (!response.ok || !isRecord(body) || !isRecord(body.data)) {
+        throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The class fee package could not be created.");
+      }
+      const created = body.data;
+      const invoiceCount = typeof created.invoice_count === "number" ? created.invoice_count : 0;
+      setNotice(`Fee package created. EduManager generated ${invoiceCount} student invoice${invoiceCount === 1 ? "" : "s"}.`);
+      setPackageName(""); setPackageDueDate("");
+      setPackageItems([{ categoryId: "", name: "", amount: "", isMandatory: true }]);
+      await Promise.all([loadCatalog(), loadInvoices()]);
+    } catch (error) { setActionError(error instanceof Error ? error.message : "The class fee package could not be created."); }
+    finally { setBusy(false); }
+  }
+
   async function createDraft(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); setBusy(true); setActionError(""); setNotice("");
     const parsedAmount = Number(amount);
@@ -558,6 +595,29 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
             <label className="finance-checkbox-label"><input type="checkbox" checked={structureMandatory} onChange={event => setStructureMandatory(event.target.checked)} /> Mandatory fee</label>
             <div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy || !categories.some(category => category.is_active)}>{busy ? "Saving…" : "Create structure"}</button></div>
           </form>}
+          {canWrite && <div className="finance-package-builder">
+            <h3>Class fee package</h3>
+            <p>Create a complete fee schedule once. EduManager will generate an issued invoice for every active student currently enrolled in the selected class (or all classes).</p>
+            <form className="finance-form finance-single-column" onSubmit={createFeePackage}>
+              <label>Academic year<Select required value={packageYear} onChange={event => setPackageYear(event.target.value)}><option value="">Select year</option>{years.filter(year => ["active", "planned"].includes(year.status)).map(year => <option key={year.id} value={year.id}>{year.name}</option>)}</Select></label>
+              <label>Class<Select value={packageClass} onChange={event => setPackageClass(event.target.value)}><option value="">All classes</option>{classes.filter(item => !item.academic_year_id || item.academic_year_id === packageYear).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}</Select></label>
+              <label>Package name<input required minLength={2} maxLength={120} value={packageName} onChange={event => setPackageName(event.target.value)} placeholder="e.g. Form 2 Term 1 Fees" /></label>
+              <label>Payment due date (optional)<input type="date" value={packageDueDate} onChange={event => setPackageDueDate(event.target.value)} /></label>
+              <div className="finance-package-items">
+                <strong>Fee items</strong>
+                {packageItems.map((item, index) => <div className="finance-package-item" key={index}>
+                  <label>Category<Select required value={item.categoryId} onChange={event => setPackageItems(current => current.map((row, i) => i === index ? { ...row, categoryId: event.target.value } : row))}><option value="">Select category</option>{categories.filter(category => category.is_active).map(category => <option key={category.id} value={category.id}>{category.name}</option>)}</Select></label>
+                  <label>Fee name<input required minLength={2} maxLength={120} value={item.name} onChange={event => setPackageItems(current => current.map((row, i) => i === index ? { ...row, name: event.target.value } : row))} placeholder="e.g. Tuition" /></label>
+                  <label>Amount<input required type="number" min="0.01" step="0.01" value={item.amount} onChange={event => setPackageItems(current => current.map((row, i) => i === index ? { ...row, amount: event.target.value } : row))} /></label>
+                  <label className="finance-checkbox-label"><input type="checkbox" checked={item.isMandatory} onChange={event => setPackageItems(current => current.map((row, i) => i === index ? { ...row, isMandatory: event.target.checked } : row))} /> Mandatory — include on student invoices</label>
+                  {packageItems.length > 1 && <button type="button" className="workspace-secondary" onClick={() => setPackageItems(current => current.filter((_, i) => i !== index))}>Remove item</button>}
+                </div>)}
+                <button type="button" className="workspace-secondary" onClick={() => setPackageItems(current => [...current, { categoryId: "", name: "", amount: "", isMandatory: true }])}>Add fee item</button>
+              </div>
+              <p className="finance-empty-note">Only mandatory items are added to the automatically generated invoices. Optional items stay in the package and are not charged automatically.</p>
+              <div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy || !categories.some(category => category.is_active)}>{busy ? "Creating package…" : "Create package & generate invoices"}</button></div>
+            </form>
+          </div>}
         </div>
       </div>}
     </section>}
