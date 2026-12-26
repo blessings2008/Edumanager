@@ -7,7 +7,7 @@ const finance = await readFile(new URL("../src/Finance.tsx", import.meta.url), "
 test("finance data is cleared immediately when school, account or permissions change", () => {
   assert.match(finance, /setInvoices\(\[\]\); setPayments\(\[\]\); setAdjustments\(\[\]\); setCategories\(\[\]\); setStructures\(\[\]\);/);
   assert.match(finance, /\}, \[schoolId, accessToken, canRead\]\)/);
-  assert.match(finance, /activeFinanceScope\.current = \{ schoolId, accessToken, canRead \}/);
+  assert.match(finance, /activeFinanceScope\.current = \{ schoolId, accessToken, canRead, studentScopeId \}/);
 });
 
 test("finance loaders ignore responses and errors belonging to a previous scope", () => {
