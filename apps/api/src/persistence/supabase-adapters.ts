@@ -1368,7 +1368,7 @@ export function createPlatformSubscriptionBillingSettingsUpdater(config: Supabas
 
 
 export type FinanceExpenseWorkspaceReader = (input: { schoolId: string; accessToken: string }) => Promise<{
-  suppliers: unknown[]; expenses: unknown[]; expenseAccounts: unknown[]; paymentAccounts: unknown[];
+  suppliers: unknown[]; expenses: unknown[]; expenseAccounts: unknown[]; paymentAccounts: unknown[]; costCentres: unknown[];
 } | null>;
 export type FinanceSupplierCreator = (input: {
   schoolId: string; supplierName: string; contactName: string; email: string; phone: string;
@@ -1376,7 +1376,7 @@ export type FinanceSupplierCreator = (input: {
 }) => Promise<unknown | null>;
 export type FinanceExpenseCreator = (input: {
   schoolId: string; supplierId: string | null; description: string; expenseDate: string;
-  dueDate: string | null; amount: number; currencyCode: string; expenseAccountId: string;
+  dueDate: string | null; amount: number; currencyCode: string; expenseAccountId: string; costCentreId: string;
   reference: string; notes: string; accessToken: string;
 }) => Promise<unknown | null>;
 export type FinanceExpenseReviewer = (input: {
@@ -1392,15 +1392,16 @@ export function createSupabaseFinanceExpenseWorkspaceReader(config: SupabaseAdap
   return async ({ schoolId, accessToken }) => {
     if (!isUuid(schoolId) || accessToken.length < 20) return null;
     const scope = new URLSearchParams({ school_id: `eq.${schoolId}` });
-    const [suppliers, expenses, accounts] = await Promise.all([
+    const [suppliers, expenses, accounts, costCentres] = await Promise.all([
       api.request<unknown>(`/rest/v1/school_finance_suppliers?select=id,supplier_name,contact_name,email,phone,tax_reference,status,created_at&${scope.toString()}&order=supplier_name.asc`, accessToken),
       api.request<unknown>(`/rest/v1/school_finance_expenses?select=id,expense_number,supplier_id,description,expense_date,due_date,amount,currency_code,expense_account_id,status,reference,notes,rejection_reason,journal_entry_id,payment_journal_entry_id,payment_account_id,payment_method,payment_reference,paid_at,created_at,reviewed_at&${scope.toString()}&order=expense_date.desc,created_at.desc&limit=500`, accessToken),
       api.request<unknown>(`/rest/v1/school_chart_of_accounts?select=id,account_code,account_name,account_type,system_key,is_active,allow_posting&${scope.toString()}&is_active=eq.true&allow_posting=eq.true&order=account_code.asc`, accessToken),
+      api.request<unknown>(`/rest/v1/school_finance_cost_centres?select=id,cost_centre_code,cost_centre_name,description,is_active&${scope.toString()}&is_active=eq.true&order=cost_centre_name.asc`, accessToken),
     ]);
-    if (![suppliers, expenses, accounts].every(Array.isArray)) return null;
+    if (![suppliers, expenses, accounts, costCentres].every(Array.isArray)) return null;
     const chart = accounts as Record<string, unknown>[];
     return {
-      suppliers: suppliers as unknown[], expenses: expenses as unknown[],
+      suppliers: suppliers as unknown[], expenses: expenses as unknown[], costCentres: costCentres as unknown[],
       expenseAccounts: chart.filter(a => a.account_type === "expense"),
       paymentAccounts: chart.filter(a => a.account_type === "asset" && ["cash_on_hand","bank_accounts","mobile_money_clearing"].includes(String(a.system_key))),
     };
@@ -1422,14 +1423,14 @@ export function createSupabaseFinanceSupplierCreator(config: SupabaseAdapterConf
 
 export function createSupabaseFinanceExpenseCreator(config: SupabaseAdapterConfig): FinanceExpenseCreator {
   const api = createDataApi(config);
-  return async ({ schoolId, supplierId, description, expenseDate, dueDate, amount, currencyCode, expenseAccountId, reference, notes, accessToken }) => {
-    if (!isUuid(schoolId) || (supplierId !== null && !isUuid(supplierId)) || !isUuid(expenseAccountId)
+  return async ({ schoolId, supplierId, description, expenseDate, dueDate, amount, currencyCode, expenseAccountId, costCentreId, reference, notes, accessToken }) => {
+    if (!isUuid(schoolId) || (supplierId !== null && !isUuid(supplierId)) || !isUuid(expenseAccountId) || !isUuid(costCentreId)
       || accessToken.length < 20 || !Number.isFinite(amount) || amount <= 0) return null;
     return await api.request<unknown>("/rest/v1/rpc/create_school_finance_expense", accessToken, {
       method: "POST", body: JSON.stringify({
         p_school_id: schoolId, p_supplier_id: supplierId, p_description: description,
         p_expense_date: expenseDate, p_due_date: dueDate, p_amount: amount,
-        p_currency_code: currencyCode, p_expense_account_id: expenseAccountId,
+        p_currency_code: currencyCode, p_expense_account_id: expenseAccountId, p_cost_centre_id: costCentreId,
         p_reference: reference || null, p_notes: notes || null,
       }),
     });
@@ -1579,5 +1580,14 @@ export function createSupabaseFinanceBudgetCreator(config: SupabaseAdapterConfig
     return api.request<unknown>("/rest/v1/rpc/create_school_finance_budget", accessToken, {
       method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_financial_period_id: periodId, p_budget_name: budgetName, p_lines: lines.map(line => ({ accountId: line.accountId, department: line.department, amount: line.amount, notes: line.notes ?? "" })) }),
     });
+  };
+}
+
+export type FinanceCostCentreCreator = (input: { schoolId: string; code: string; name: string; description: string; accessToken: string }) => Promise<unknown | null>;
+export function createSupabaseFinanceCostCentreCreator(config: SupabaseAdapterConfig): FinanceCostCentreCreator {
+  const api = createDataApi(config);
+  return async ({ schoolId, code, name, description, accessToken }) => {
+    if (!isUuid(schoolId) || accessToken.length < 20) return null;
+    return api.request<unknown>("/rest/v1/rpc/create_school_finance_cost_centre", accessToken, { method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_cost_centre_code: code, p_cost_centre_name: name, p_description: description }) });
   };
 }
