@@ -611,7 +611,7 @@ test("reconciliation creation validates balances and passes account, period and 
   const app = buildApp(config, false, dependencies(["finance:write"], {
     financeReconciliationActions: {
       create: async input => { calls.push(input); return { id: periodId, status: "in_progress" }; },
-      addLine: async () => null, match: async () => null, unmatch: async () => null,
+      addLine: async () => null, importLines: async () => null, match: async () => null, unmatch: async () => null,
       ignore: async () => null, complete: async () => null,
     },
   }));
@@ -652,7 +652,7 @@ test("reconciliation statement lines require a valid signed two-decimal amount",
     financeReconciliationActions: {
       create: async () => null,
       addLine: async input => { called++; return { id: periodId, lineNumber: 1, amount: input.signedAmount }; },
-      match: async () => null, unmatch: async () => null, ignore: async () => null, complete: async () => null,
+      importLines: async () => null, match: async () => null, unmatch: async () => null, ignore: async () => null, complete: async () => null,
     },
   }));
   try {
@@ -678,6 +678,7 @@ test("reconciliation matching requires a ledger line and ignore or unmatch requi
   const app = buildApp(config, false, dependencies(["finance:write"], {
     financeReconciliationActions: {
       create: async () => null, addLine: async () => null,
+      importLines: async () => null,
       match: async input => { calls.push({ action: "match", ...input }); return { matched: true }; },
       unmatch: async input => { calls.push({ action: "unmatch", ...input }); return true; },
       ignore: async input => { calls.push({ action: "ignore", ...input }); return true; },
