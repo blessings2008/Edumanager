@@ -577,7 +577,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
           '${S1}','${sessionId}'::uuid,
           jsonb_build_array(
             jsonb_build_object('transactionDate','2040-01-11','description','Should roll back','signedAmount',50,'externalReference','BANK-REC-ROLLBACK'),
-            jsonb_build_object('transactionDate','2040-01-12','description','Duplicate reference','signedAmount',25,'externalReference','BANK-REC-001')
+            jsonb_build_object('transactionDate','2040-01-12','description','Duplicate reference','signedAmount',25,'externalReference','bank-rec-001')
           )
         )
       `), true);
@@ -587,6 +587,16 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         WHERE school_id='${S1}' AND reconciliation_id='${sessionId}'::uuid
       `);
       assert.equal(lineCountAfterFailedBatch, "1");
+      const deniedImport = runPsql(asCaller({ person: "teacher1" }, `
+        SELECT public.import_school_finance_reconciliation_lines(
+          '${S1}','${sessionId}'::uuid,
+          jsonb_build_array(jsonb_build_object(
+            'transactionDate','2040-01-13','description','Unauthorized import',
+            'signedAmount',10,'externalReference','BANK-REC-UNAUTHORIZED'
+          ))
+        )
+      `), true);
+      assert.match(deniedImport, /You do not have permission to import statement lines/);
       const journalLineId = runPsql(`
         SELECT id FROM public.school_finance_journal_lines
         WHERE school_id='${S1}' AND journal_entry_id='${journalId}'::uuid
