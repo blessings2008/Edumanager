@@ -139,22 +139,95 @@ begin
   for line_item in select value from jsonb_array_elements(p_lines)
   loop
     if jsonb_typeof(line_item)<>'object'
-      or coalesce(line_item->>'accountId','') !~* '^[0-9a-f-]{36}
- p_school_id uuid,p_cost_centre_code text,p_cost_centre_name text,p_description text default ''
-) returns jsonb language plpgsql security definer
+      or coalesce(line_item->>'accountId','') !~* '^[0-9a-f-]{36}$'
+      or coalesce(line_item->>'debit','') !~ '^([0-9]+)([.][0-9]{1,2})?$'
+      or coalesce(line_item->>'credit','') !~ '^([0-9]+)([.][0-9]{1,2})?$' then
+      raise exception 'A journal line contains invalid account or amount values';
+    end if;
+    line_account_id := (line_item->>'accountId')::uuid;
+    line_cost_centre_id := nullif(line_item->>'costCentreId','')::uuid;
+    if line_cost_centre_id is not null then
+      select * into cost_centre_row from public.school_finance_cost_centres
+        where school_id=p_school_id and id=line_cost_centre_id and is_active;
+      if not found then raise exception 'A journal line references an inactive or unavailable cost centre'; end if;
+    end if;
+    line_debit := (line_item->>'debit')::numeric(16,2);
+    line_credit := (line_item->>'credit')::numeric(16,2);
+    line_description := left(btrim(coalesce(line_item->>'description','')),200);
+    if (line_debit>0 and line_credit>0) or (line_debit=0 and line_credit=0)
+      or line_debit<0 or line_credit<0 then
+      raise exception 'Each journal line must contain either a debit or a credit';
+    end if;
+    if not exists(select 1 from public.school_chart_of_accounts a
+      where a.id=line_account_id and a.school_id=p_school_id
+        and a.is_active and a.allow_posting) then
+      raise exception 'A journal line references an inactive or unavailable account';
+    end if;
+    debit_total := debit_total + line_debit;
+    credit_total := credit_total + line_credit;
+    line_count := line_count + 1;
+  end loop;
+
+  if line_count<2 or debit_total<=0 or debit_total<>credit_total then
+    raise exception 'Journal entries must have equal, non-zero debit and credit totals';
+  end if;
+
+  entry_id := gen_random_uuid();
+  entry_number := 'JRN-' || to_char(p_entry_date,'YYYYMMDD') || '-' || upper(substr(replace(entry_id::text,'-',''),1,8));
+  insert into public.school_finance_journal_entries(
+    id,school_id,financial_period_id,entry_number,entry_date,description,source_type,source_id,
+    idempotency_key,request_fingerprint,status,total_debit,total_credit,created_by,posted_by,posted_at
+  ) values (
+    entry_id,p_school_id,p_financial_period_id,entry_number,p_entry_date,btrim(p_description),p_source_type,
+    p_source_id,p_idempotency_key,request_fingerprint,'posted',debit_total,credit_total,actor_user_id,actor_user_id,now()
+  );
+
+  line_count := 0;
+  for line_item in select value from jsonb_array_elements(p_lines)
+  loop
+    line_count := line_count + 1;
+    insert into public.school_finance_journal_lines(
+      school_id,journal_entry_id,line_number,account_id,cost_centre_id,description,debit,credit
+    ) values (
+      p_school_id,entry_id,line_count,(line_item->>'accountId')::uuid,nullif(line_item->>'costCentreId','')::uuid,
+      left(btrim(coalesce(line_item->>'description','')),200),
+      (line_item->>'debit')::numeric(16,2),(line_item->>'credit')::numeric(16,2)
+    );
+  end loop;
+
+  return jsonb_build_object('id',entry_id,'entryNumber',entry_number,'status','posted',
+    'totalDebit',debit_total,'totalCredit',credit_total,'alreadyPosted',false);
+end;
+$function$;
+
+revoke all on function public.post_school_finance_journal(uuid,uuid,date,text,text,uuid,text,jsonb)
+  from public,anon;
+grant execute on function public.post_school_finance_journal(uuid,uuid,date,text,text,uuid,text,jsonb)
+  to authenticated;
+
+create or replace function public.create_school_finance_cost_centre(
+  p_school_id uuid,p_cost_centre_code text,p_cost_centre_name text,p_description text default ''
+) returns jsonb
+language plpgsql security definer
 set search_path=public,private,auth,pg_temp
 as $function$
-declare actor uuid:=auth.uid(); created public.school_finance_cost_centres%rowtype;
+declare actor_user_id uuid; created public.school_finance_cost_centres%rowtype;
 begin
- if actor is null or not private.has_school_permission(p_school_id,'finance:write') then raise exception 'Finance write permission required'; end if;
- if coalesce(p_cost_centre_code,'') !~ '^[A-Za-z0-9_-]{2,24}$'
-   or length(btrim(coalesce(p_cost_centre_name,''))) not between 2 and 120
-   or length(coalesce(p_description,''))>500 then raise exception 'Provide a valid cost centre code and name'; end if;
- insert into public.school_finance_cost_centres(school_id,cost_centre_code,cost_centre_name,description,created_by)
- values(p_school_id,upper(btrim(p_cost_centre_code)),btrim(p_cost_centre_name),btrim(coalesce(p_description,'')),
-   (select u.id from public.users u where u.auth_user_id=actor and u.status='active'))
- returning * into created;
- return jsonb_build_object('id',created.id,'code',created.cost_centre_code,'name',created.cost_centre_name,'active',created.is_active);
+  select u.id into actor_user_id from public.users u
+    where u.auth_user_id=auth.uid() and u.status='active';
+  if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:write') then
+    raise exception 'Finance write permission required';
+  end if;
+  if coalesce(p_cost_centre_code,'') !~ '^[A-Za-z0-9_-]{2,24}$'
+    or length(btrim(coalesce(p_cost_centre_name,''))) not between 2 and 120
+    or length(coalesce(p_description,''))>500 then
+    raise exception 'Provide a valid cost centre code and name';
+  end if;
+  insert into public.school_finance_cost_centres(school_id,cost_centre_code,cost_centre_name,description,created_by)
+  values(p_school_id,upper(btrim(p_cost_centre_code)),btrim(p_cost_centre_name),
+    btrim(coalesce(p_description,'')),actor_user_id)
+  returning * into created;
+  return jsonb_build_object('id',created.id,'code',created.cost_centre_code,'name',created.cost_centre_name,'active',created.is_active);
 end;
 $function$;
 revoke all on function public.create_school_finance_cost_centre(uuid,text,text,text) from public,anon;
@@ -358,8 +431,6 @@ end;
 $function$;
 revoke all on function public.create_school_finance_budget(uuid,uuid,text,jsonb) from public,anon;
 grant execute on function public.create_school_finance_budget(uuid,uuid,text,jsonb) to authenticated;
-revoke all on function public.create_school_finance_budget(uuid,uuid,text,jsonb) from public,anon;
-grant execute on function public.create_school_finance_budget(uuid,uuid,text,jsonb) to authenticated;
 
 create or replace function public.get_school_finance_budget_workspace(p_school_id uuid)
 returns jsonb
@@ -407,25 +478,3 @@ end;
 $function$;
 revoke all on function public.get_school_finance_budget_workspace(uuid) from public,anon;
 grant execute on function public.get_school_finance_budget_workspace(uuid) to authenticated;
-
-      or coalesce(line_item->>'debit','') !~ '^([0-9]+)([.][0-9]{1,2})?
- p_school_id uuid,p_cost_centre_code text,p_cost_centre_name text,p_description text default ''
-) returns jsonb language plpgsql security definer
-set search_path=public,private,auth,pg_temp
-as $function$
-declare actor uuid:=auth.uid(); created public.school_finance_cost_centres%rowtype;
-begin
- if actor is null or not private.has_school_permission(p_school_id,'finance:write') then raise exception 'Finance write permission required'; end if;
- if coalesce(p_cost_centre_code,'') !~ '^[A-Za-z0-9_-]{2,24}$'
-   or length(btrim(coalesce(p_cost_centre_name,''))) not between 2 and 120
-   or length(coalesce(p_description,''))>500 then raise exception 'Provide a valid cost centre code and name'; end if;
- insert into public.school_finance_cost_centres(school_id,cost_centre_code,cost_centre_name,description,created_by)
- values(p_school_id,upper(btrim(p_cost_centre_code)),btrim(p_cost_centre_name),btrim(coalesce(p_description,'')),
-   (select u.id from public.users u where u.auth_user_id=actor and u.status='active'))
- returning * into created;
- return jsonb_build_object('id',created.id,'code',created.cost_centre_code,'name',created.cost_centre_name,'active',created.is_active);
-end;
-$function$;
-revoke all on function public.create_school_finance_cost_centre(uuid,text,text,text) from public,anon;
-grant execute on function public.create_school_finance_cost_centre(uuid,text,text,text) to authenticated;
-
