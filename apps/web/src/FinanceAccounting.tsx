@@ -85,7 +85,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     } finally { if (isCurrent()) setLoading(false); }
   }, [schoolId, accessToken, canRead]);
 
-  useEffect(() => { setWorkspace({ accounts: [], periods: [], journals: [], trialBalance: [] }); setEntryPeriod(""); setReverseJournalId(""); setReverseReason(""); setReversePeriod(""); setReverseDate(""); setStatementPeriod(""); setStatements(null); void load(); }, [load]);
+  useEffect(() => { setWorkspace({ accounts: [], periods: [], journals: [], trialBalance: [] }); setEntryPeriod(""); setJournalCostCentre(""); setReverseJournalId(""); setReverseReason(""); setReversePeriod(""); setReverseDate(""); setStatementPeriod(""); setStatements(null); void load(); }, [load]);
 
   const postingAccounts = useMemo(() => workspace.accounts.filter(account => account.is_active && account.allow_posting), [workspace.accounts]);
   const openPeriods = workspace.periods.filter(period => period.status === "open");
@@ -324,7 +324,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
         })()}
       </section>
       <section className="fa-accounting-panel">
-        <div className="fa-accounting-panel-heading"><div><h3>Budgets and spending control</h3><p>Allocate spending by expense account and department, then compare posted ledger actuals against the budget for the financial period.</p></div><button type="button" disabled={budgetsLoading} onClick={()=>void loadBudgets()}><RefreshCw size={15}/> Refresh</button></div>
+        <div className="fa-accounting-panel-heading"><div><h3>Budgets and spending control</h3><p>Allocate spending by expense account and department, then compare posted ledger actuals against the budget for the financial period.</p></div><button type="button" disabled={budgetsLoading} onClick={()=>{void loadBudgets();void loadCostCentres().catch(e=>setError(e instanceof Error?e.message:"Cost centres could not be loaded."));}}><RefreshCw size={15}/> Refresh</button></div>
         {canWrite && <form className="fa-journal-form" onSubmit={createBudget}>
           <label>Budget name<input required minLength={2} maxLength={120} value={budgetName} onChange={e=>setBudgetName(e.target.value)} placeholder="e.g. 2027 operating budget"/></label>
           <label>Financial period<select required value={budgetPeriod} onChange={e=>setBudgetPeriod(e.target.value)}><option value="">Choose an open period</option>{openPeriods.map(period=><option key={period.id} value={period.id}>{period.name}</option>)}</select></label>
