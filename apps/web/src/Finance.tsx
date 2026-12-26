@@ -44,8 +44,8 @@ function schoolToday() {
   return `${part("year")}-${part("month")}-${part("day")}`;
 }
 
-export default function Finance({ schoolId, accessToken, canRead, canWrite, manualOnly = false, students, years, classes, enrolments }: {
-  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; manualOnly?: boolean;
+export default function Finance({ schoolId, accessToken, canRead, canWrite, manualOnly = false, studentScopeId, students, years, classes, enrolments }: {
+  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; manualOnly?: boolean; studentScopeId?: string;
   students: StudentOption[]; years: YearOption[]; classes: ClassOption[]; enrolments: EnrolmentOption[];
 }) {
   const [invoices, setInvoices] = useState<Invoice[]>([]);
@@ -77,7 +77,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
   useEffect(() => { if (showCreate) createFormRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }); }, [showCreate]);
   const [draft, setDraft] = useState<DraftInvoice | null>(null);
   const [paymentInvoice, setPaymentInvoice] = useState<Invoice | null>(null);
-  const [selectedStudent, setSelectedStudent] = useState("");
+  const [selectedStudent, setSelectedStudent] = useState(studentScopeId ?? "");
   const [selectedYear, setSelectedYear] = useState("");
   const [selectedStructureId, setSelectedStructureId] = useState("");
   const [categoryCode, setCategoryCode] = useState("");
@@ -131,13 +131,14 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
         invoice.invoice_number, invoice.student_id,
         student?.student_id_number ?? "", studentName(student),
       ].some(value => value.toLocaleLowerCase().includes(query));
+      if (studentScopeId && invoice.student_id !== studentScopeId) return false;
       if (!matchesSearch) return false;
       if (invoiceFilter === "outstanding" && invoice.outstanding_balance <= 0) return false;
       if (invoiceFilter === "paid" && invoice.outstanding_balance > 0) return false;
       if (invoiceFilter === "overdue" && (invoice.outstanding_balance <= 0 || !invoice.due_date || invoice.due_date >= today)) return false;
       return true;
     });
-  }, [invoices, students, invoiceSearch, invoiceFilter]);
+  }, [invoices, students, invoiceSearch, invoiceFilter, studentScopeId]);
 
 
   function exportInvoicesExcel() {
@@ -212,6 +213,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
   const loadPayments = useCallback(async () => {
     const requestSchoolId = schoolId, requestAccessToken = accessToken, requestCanRead = canRead;
     if (!canRead) { setPayments([]); setPaymentsLoading(false); return; }
+    if (studentScopeId) { setPayments([]); setPaymentsLoading(false); return; }
     setPaymentsLoading(true); setPaymentsError("");
     try {
       const allPayments: FeePayment[] = [];
@@ -267,7 +269,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
       if (!(activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead)) return;
       setActionError(error instanceof Error ? error.message : "Fee adjustments could not be loaded.");
     } finally { if (activeFinanceScope.current.schoolId === requestSchoolId && activeFinanceScope.current.accessToken === requestAccessToken && activeFinanceScope.current.canRead === requestCanRead) setAdjustmentsLoading(false); }
-  }, [schoolId, accessToken, canRead, manualOnly]);
+  }, [schoolId, accessToken, canRead, manualOnly, studentScopeId]);
 
   useEffect(() => { void loadAdjustments(); }, [loadAdjustments]);
 
@@ -306,12 +308,13 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
 
   useEffect(() => { void loadCatalog(); }, [loadCatalog]);
   useEffect(() => {
-    setSelectedStudent(""); setSelectedYear(activeYear?.id ?? ""); setSelectedStructureId(""); setStructureYear(activeYear?.id ?? ""); setStructureCategory(""); setDraft(null); setPaymentInvoice(null);
-  }, [schoolId, activeYear?.id]);
+    setSelectedStudent(studentScopeId ?? ""); setSelectedYear(activeYear?.id ?? ""); setSelectedStructureId(""); setStructureYear(activeYear?.id ?? ""); setStructureCategory(""); setDraft(null); setPaymentInvoice(null);
+  }, [schoolId, activeYear?.id, studentScopeId]);
 
-  const outstandingTotal = invoices.reduce((total, invoice) => total + invoice.outstanding_balance, 0);
-  const paidTotal = invoices.reduce((total, invoice) => total + invoice.paid_total, 0);
-  const currency = invoices[0]?.currency_code ?? structures[0]?.currency_code ?? "MWK";
+  const scopedInvoices = studentScopeId ? invoices.filter(invoice => invoice.student_id === studentScopeId) : invoices;
+  const outstandingTotal = scopedInvoices.reduce((total, invoice) => total + invoice.outstanding_balance, 0);
+  const paidTotal = scopedInvoices.reduce((total, invoice) => total + invoice.paid_total, 0);
+  const currency = scopedInvoices[0]?.currency_code ?? structures[0]?.currency_code ?? "MWK";
 
 
   async function createCategory(event: FormEvent<HTMLFormElement>) {
@@ -514,15 +517,15 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
     <div className="finance-summary-grid">
       <article className="workspace-card"><span><CircleDollarSign size={18} /></span><div><small>Outstanding balance</small><strong>{formatMoney(outstandingTotal, currency)}</strong></div></article>
       <article className="workspace-card"><span><Wallet size={18} /></span><div><small>Payments allocated</small><strong>{formatMoney(paidTotal, currency)}</strong></div></article>
-      <article className="workspace-card"><span><ReceiptText size={18} /></span><div><small>Issued invoices</small><strong>{invoices.length}</strong></div></article>
+      <article className="workspace-card"><span><ReceiptText size={18} /></span><div><small>Issued invoices</small><strong>{scopedInvoices.length}</strong></div></article>
     </div>
 
     {notice && <div className="finance-message finance-success"><CheckCircle2 size={16} />{notice}</div>}
     {actionError && <div className="finance-message finance-error"><AlertCircle size={16} />{actionError}</div>}
-    {draft && <section className="workspace-card finance-draft-card"><div><span className="workspace-eyebrow">DRAFT READY</span><h2>{draft.invoice_number}</h2><p>{draft.studentName} · {formatMoney(draft.amount, draft.currency_code)}. Add any required adjustments and review them before issuing this invoice.</p></div><form className="finance-form" onSubmit={createAdjustment}><label>Adjustment type<Select value={adjustmentType} onChange={event=>setAdjustmentType(event.target.value)}><option value="scholarship">Scholarship</option><option value="discount">Discount</option><option value="waiver">Waiver</option><option value="credit">Credit</option><option value="debit">Debit</option></Select></label><label>Adjustment amount<input required type="number" min="0.01" step="0.01" value={adjustmentAmount} onChange={event=>setAdjustmentAmount(event.target.value)}/></label><label>Reason<input required minLength={3} maxLength={500} value={adjustmentReason} onChange={event=>setAdjustmentReason(event.target.value)} placeholder="Explain why this adjustment is needed"/></label><div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy}>{busy?"Submitting…":"Submit adjustment for review"}</button></div></form><div className="finance-draft-actions"><button className="workspace-secondary" onClick={() => setDraft(null)} disabled={busy}>Keep as draft</button><button className="workspace-primary" onClick={() => void issueDraft()} disabled={busy || adjustments.some(a=>a.invoice_id===draft.invoice_id&&a.status==="pending")}>{busy ? "Issuing…" : "Issue invoice"}</button></div></section>}
+    {draft && <section className="workspace-card finance-draft-card"><div><span className="workspace-eyebrow">DRAFT READY</span><h2>{draft.invoice_number}</h2><p>{draft.studentName} · {formatMoney(draft.amount, draft.currency_code)}. {manualOnly ? "Review this invoice before issuing it." : "Add any required adjustments and review them before issuing this invoice."}</p></div>{!manualOnly && <form className="finance-form" onSubmit={createAdjustment}><label>Adjustment type<Select value={adjustmentType} onChange={event=>setAdjustmentType(event.target.value)}><option value="scholarship">Scholarship</option><option value="discount">Discount</option><option value="waiver">Waiver</option><option value="credit">Credit</option><option value="debit">Debit</option></Select></label><label>Adjustment amount<input required type="number" min="0.01" step="0.01" value={adjustmentAmount} onChange={event=>setAdjustmentAmount(event.target.value)}/></label><label>Reason<input required minLength={3} maxLength={500} value={adjustmentReason} onChange={event=>setAdjustmentReason(event.target.value)} placeholder="Explain why this adjustment is needed"/></label><div className="finance-form-actions"><button className="workspace-primary" type="submit" disabled={busy}>{busy?"Submitting…":"Submit adjustment for review"}</button></div></form>}<div className="finance-draft-actions"><button className="workspace-secondary" onClick={() => setDraft(null)} disabled={busy}>Keep as draft</button><button className="workspace-primary" onClick={() => void issueDraft()} disabled={busy || adjustments.some(a=>a.invoice_id===draft.invoice_id&&a.status==="pending")}>{busy ? "Issuing…" : "Issue invoice"}</button></div></section>}
 
 
-    {!manualOnly && <section className="workspace-card finance-invoice-card">
+    {!manualOnly && !studentScopeId && <section className="workspace-card finance-invoice-card">
       <div className="workspace-card-heading"><div><h2>Fee adjustments</h2><p>Scholarships, discounts, waivers, credits and debits require review before they affect an invoice.</p></div><button className="workspace-secondary" onClick={() => void loadAdjustments()} disabled={adjustmentsLoading}><RefreshCw size={14}/> Refresh</button></div>
       {adjustmentsLoading ? <WorkspaceContentSkeleton />
         : adjustments.length ? <div className="workspace-table-wrap"><table><thead><tr><th>INVOICE</th><th>TYPE</th><th>AMOUNT</th><th>REASON</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{adjustments.map(adjustment => <tr key={adjustment.id}><td data-primary="true">{adjustment.invoice_id.slice(0,8).toUpperCase()}</td><td data-label="Type">{adjustment.adjustment_type.replaceAll("_"," ")}</td><td data-label="Amount">{formatMoney(adjustment.amount,currency)}</td><td data-label="Reason">{adjustment.reason}</td><td data-label="Status">{adjustment.status}</td><td>{canWrite && adjustment.status === "pending" && <div className="finance-heading-actions"><button className="finance-table-action" disabled={busy} onClick={() => void reviewAdjustment(adjustment,"approved")}>Approve</button><button className="finance-table-action" disabled={busy} onClick={() => void reviewAdjustment(adjustment,"rejected")}>Reject</button></div>}</td></tr>)}</tbody></table></div>
@@ -561,14 +564,14 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
     </section>}
 
     <section className="workspace-card finance-invoice-card">
-      <div className="workspace-card-heading"><div><h2>Student invoices</h2><p>Issued invoices and their live outstanding balances</p></div><div className="finance-heading-actions"><button className="workspace-secondary" onClick={exportInvoicesExcel} disabled={filteredInvoices.length===0}><Download size={14}/> Export Excel</button><button className="workspace-secondary" onClick={() => setShowFeeSetup(value => !value)}>Fee setup</button><button className="workspace-secondary" onClick={() => void loadInvoices()} disabled={loading}><RefreshCw size={14} /> Refresh</button>{canWrite && <button className="workspace-primary compact" onClick={() => { setActionError(""); setShowCreate(value => !value); setSelectedYear(activeYear?.id ?? ""); }}><FilePlus2 size={15} /> Create invoice</button>}</div></div>
+      <div className="workspace-card-heading"><div><h2>Student invoices</h2><p>Issued invoices and their live outstanding balances</p></div><div className="finance-heading-actions"><button className="workspace-secondary" onClick={exportInvoicesExcel} disabled={filteredInvoices.length===0}><Download size={14}/> Export Excel</button>{!studentScopeId && <button className="workspace-secondary" onClick={() => setShowFeeSetup(value => !value)}>Fee setup</button>}<button className="workspace-secondary" onClick={() => void loadInvoices()} disabled={loading}><RefreshCw size={14} /> Refresh</button>{canWrite && <button className="workspace-primary compact" onClick={() => { setActionError(""); setShowCreate(value => !value); setSelectedYear(activeYear?.id ?? ""); }}><FilePlus2 size={15} /> Create invoice</button>}</div></div>
       {!canWrite && <p className="finance-read-only-note">You have read-only finance access.</p>}
       {loading ? <WorkspaceContentSkeleton />
         : loadError ? <div className="workspace-error"><strong>Finance records unavailable</strong><p>{loadError}</p><button onClick={() => void loadInvoices()}>Try again</button></div>
-        : invoices.length ? <><div className="finance-invoice-filters">
+        : scopedInvoices.length ? <><div className="finance-invoice-filters">
         <label className="finance-search-field"><span>Search invoices</span><input type="search" value={invoiceSearch} onChange={event => setInvoiceSearch(event.target.value)} placeholder="Invoice number, student name or ID" /></label>
         <label><span>Show</span><Select value={invoiceFilter} onChange={event => setInvoiceFilter(event.target.value as typeof invoiceFilter)}><option value="all">All invoices</option><option value="outstanding">Outstanding</option><option value="paid">Fully paid</option><option value="overdue">Overdue</option></Select></label>
-        <small>{filteredInvoices.length} of {invoices.length} invoices</small>
+        <small>{filteredInvoices.length} of {scopedInvoices.length} invoices</small>
       </div><div className="workspace-table-wrap"><table className="table-stack"><thead><tr><th>INVOICE</th><th>STUDENT</th><th>ISSUED</th><th>TOTAL</th><th>PAID</th><th>OUTSTANDING</th><th>ACTION</th></tr></thead><tbody>{filteredInvoices.map(invoice => {
           const student = students.find(item => item.id === invoice.student_id);
           return <tr key={invoice.invoice_id}><td data-primary="true"><strong>{invoice.invoice_number}</strong></td><td data-label="Student">{studentName(student)}<small className="finance-student-id">{student?.student_id_number ?? invoice.student_id}</small></td><td data-label="Issued">{invoice.issue_date}</td><td data-label="Total">{formatMoney(invoice.invoice_total, invoice.currency_code)}</td><td data-label="Paid">{formatMoney(invoice.paid_total, invoice.currency_code)}</td><td data-label="Outstanding"><strong>{formatMoney(invoice.outstanding_balance, invoice.currency_code)}</strong></td><td>{canWrite && invoice.outstanding_balance > 0 && <button className="finance-table-action" onClick={() => { setPaymentInvoice(invoice); setPaymentAmount(String(invoice.outstanding_balance)); setActionError(""); }}>Record payment</button>}</td></tr>;
@@ -576,13 +579,13 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
         : <div className="workspace-empty"><span><ReceiptText size={21} /></span><strong>No issued invoices yet</strong><p>Once your school creates and issues fee invoices, balances and payments will appear here. EduManager does not display sample finance figures.</p>{canWrite && <button onClick={() => { setShowCreate(true); setSelectedYear(activeYear?.id ?? ""); }}><FilePlus2 size={15} /> Create first invoice</button>}</div>}
     </section>
 
-    <section className="workspace-card finance-invoice-card">
+    {!studentScopeId && <section className="workspace-card finance-invoice-card">
       <div className="workspace-card-heading"><div><h2>Payment register</h2><p>Recorded school-fee receipts, including reversed entries. Original records remain visible for audit purposes.</p></div><button className="workspace-secondary" onClick={() => void loadPayments()} disabled={paymentsLoading}><RefreshCw size={14}/> Refresh</button></div>
       {paymentsError && <div className="finance-message finance-error"><AlertCircle size={16}/>{paymentsError}</div>}
       {paymentsLoading ? <WorkspaceContentSkeleton />
         : payments.length ? <div className="workspace-table-wrap"><table className="table-stack"><thead><tr><th>RECEIPT</th><th>DATE</th><th>PAYER</th><th>METHOD</th><th>REFERENCE</th><th>AMOUNT</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>{payments.map(payment => <tr key={payment.id}><td data-primary="true"><strong>{payment.receipt_number}</strong>{payment.notes && <small className="finance-student-id">{payment.notes}</small>}</td><td data-label="Date">{new Date(payment.paid_at).toLocaleDateString("en-MW",{timeZone:"Africa/Blantyre"})}</td><td data-label="Payer">{payment.payer_name || "—"}</td><td data-label="Method">{payment.payment_method.replaceAll("_"," ")}</td><td data-label="Reference">{payment.reference || "—"}</td><td data-label="Amount">{formatMoney(payment.amount,payment.currency_code)}</td><td data-label="Status"><strong>{payment.status}</strong>{payment.reversal_reason && <small className="finance-student-id">{payment.reversal_reason}</small>}</td><td><div className="finance-payment-actions"><button className="finance-table-action" onClick={() => void viewPaymentReceipt(payment)} disabled={receiptLoading}>View receipt</button>{!manualOnly && canWrite && payment.status === "confirmed" && <button className="finance-table-action finance-reverse-action" onClick={() => { setReversalPayment(payment); setReversalReason(""); setActionError(""); }}>Reverse</button>}</div></td></tr>)}</tbody></table></div>
         : <div className="finance-empty-note">No fee payments have been recorded yet.</div>}
-    </section>
+    </section>}
 
     {receiptError && <div className="finance-message finance-error"><AlertCircle size={16}/>{receiptError}<button className="workspace-secondary" onClick={() => setReceiptError("")}>Dismiss</button></div>}
     {receiptLoading && <section className="workspace-card finance-form-card"><WorkspaceContentSkeleton /></section>}
@@ -614,7 +617,7 @@ export default function Finance({ schoolId, accessToken, canRead, canWrite, manu
     {showCreate && <section ref={createFormRef} className="workspace-card finance-form-card"><div className="workspace-card-heading"><div><h2>Create a fee invoice</h2><p>Start with a draft. Review it before issuing it to the student account.</p></div><button className="workspace-secondary" onClick={() => setShowCreate(false)}>Close</button></div>
       {(!students.length || !years.length) ? <p className="finance-read-only-note">An active student and academic year are required. Make sure your account has student-record access and the school has completed its academic setup.</p>
         : <form className="finance-form" onSubmit={createDraft}>
-          <label>Student<Select required value={selectedStudent} onChange={event => { setSelectedStudent(event.target.value); setSelectedStructureId(""); }}><option value="">Select student</option>{students.filter(student => student).map(student => <option key={student.id} value={student.id}>{studentName(student)} · {student.student_id_number}</option>)}</Select></label>
+          <label>Student<Select required disabled={Boolean(studentScopeId)} value={selectedStudent} onChange={event => { setSelectedStudent(event.target.value); setSelectedStructureId(""); }}><option value="">Select student</option>{students.filter(student => !studentScopeId || student.id === studentScopeId).map(student => <option key={student.id} value={student.id}>{studentName(student)} · {student.student_id_number}</option>)}</Select></label>
           <label>Academic year<Select required value={selectedYear} onChange={event => { setSelectedYear(event.target.value); setSelectedStructureId(""); }}><option value="">Select year</option>{years.filter(year => ["active", "planned"].includes(year.status)).map(year => <option key={year.id} value={year.id}>{year.name}</option>)}</Select></label>
           <label>Fee structure (optional)<Select value={selectedStructureId} onChange={event => { const id = event.target.value; setSelectedStructureId(id); const selected = structures.find(item => item.id === id); if (selected) { setDescription(selected.name); setAmount(String(selected.amount)); } }}><option value="">Manual fee line</option>{applicableStructures.map(item => <option key={item.id} value={item.id}>{item.name} · {(item.class_id ? classes.find(entry => entry.id === item.class_id)?.name ?? "Class-specific" : "All classes")} · {formatMoney(item.amount, item.currency_code)}</option>)}</Select></label>
           <small className="finance-read-only-note">Class-specific fee structures are shown only when the selected student has an active class placement in this academic year.</small>
