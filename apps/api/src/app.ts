@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceExpenseWorkspaceReader, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceManualJournalReverser, FinanceExpenseWorkspaceReader, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -112,6 +112,7 @@ export interface ApiDependencies {
   createFinancePeriod?: FinancePeriodCreator;
   closeFinancePeriod?: FinancePeriodCloser;
   postFinanceJournal?: FinanceJournalPoster;
+  reverseManualFinanceJournal?: FinanceManualJournalReverser;
   readFinanceExpenseWorkspace?: FinanceExpenseWorkspaceReader;
   createFinanceSupplier?: FinanceSupplierCreator;
   createFinanceExpense?: FinanceExpenseCreator;
@@ -1706,6 +1707,29 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Financial period closing failed");
       return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The financial period could not be closed." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/accounting/journals/:journalId/reverse", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const { journalId } = request.params as { journalId: string };
+    const body = request.body;
+    if (!financeUuid.test(journalId) || !isRecord(body) || !financeUuid.test(String(body.periodId ?? ""))
+      || !financeDate(body.entryDate) || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 400) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid period, date and reversal reason." });
+    }
+    const reverse = protectedDependencies.reverseManualFinanceJournal;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reverse || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await reverse({ schoolId: context.schoolId, journalId, periodId: String(body.periodId), entryDate: body.entryDate, reason: body.reason.trim(), accessToken });
+      return reply.code(201).send({ data });
+    } catch (error) {
+      request.log.error({ err: error }, "Manual journal reversal failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "Journal reversal failed." });
     }
   });
 
