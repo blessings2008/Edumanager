@@ -1,0 +1,186 @@
+import { useCallback, useEffect, useMemo, useState } from "react";
+
+const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
+type Account = { id: string; account_code: string; account_name: string; system_key: string };
+type Period = { id: string; name: string; period_start: string; period_end: string; status: string };
+type Reconciliation = { id: string; account_id: string; financial_period_id: string; statement_start: string; statement_end: string; opening_balance: number; closing_balance: number; currency_code: string; source_type: string; status: string };
+type StatementLine = { id: string; line_number: number; transaction_date: string; description: string; external_reference: string | null; signed_amount: number; matched_journal_line_id: string | null; ignored_at: string | null; ignored_reason: string | null };
+type LedgerEntry = { id: string; entry_number: string; entry_date: string; description: string; source_type: string };
+type LedgerLine = { id: string; journal_entry_id: string; line_number: number; description: string; debit: number; credit: number };
+type Workspace = { accounts: Account[]; periods: Period[]; reconciliations: Reconciliation[]; lines: StatementLine[]; ledgerEntries: LedgerEntry[]; ledgerLines: LedgerLine[]; events: unknown[] };
+function record(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
+function money(value: number, currency: string) { try { return new Intl.NumberFormat("en-MW", { style: "currency", currency, maximumFractionDigits: 2 }).format(value); } catch { return currency + " " + value.toLocaleString("en-MW"); } }
+function today() { return new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Blantyre" }); }
+
+export default function FinanceReconciliation({ schoolId, accessToken, canRead, canWrite, currencyCode = "MWK" }: {
+  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; currencyCode?: string;
+}) {
+  const [workspace, setWorkspace] = useState<Workspace>({ accounts: [], periods: [], reconciliations: [], lines: [], ledgerEntries: [], ledgerLines: [], events: [] });
+  const [activeId, setActiveId] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [accountId, setAccountId] = useState("");
+  const [periodId, setPeriodId] = useState("");
+  const [startDate, setStartDate] = useState("");
+  const [endDate, setEndDate] = useState("");
+  const [opening, setOpening] = useState("");
+  const [closing, setClosing] = useState("");
+  const [sourceName, setSourceName] = useState("");
+  const [transactionDate, setTransactionDate] = useState(today());
+  const [description, setDescription] = useState("");
+  const [signedAmount, setSignedAmount] = useState("");
+  const [externalReference, setExternalReference] = useState("");
+  const [selectedLines, setSelectedLines] = useState<Record<string, string>>({});
+  const [reasons, setReasons] = useState<Record<string, string>>({});
+
+  const active = workspace.reconciliations.find(item => item.id === activeId) ?? null;
+  const load = useCallback(async (id?: string) => {
+    if (!canRead) { setWorkspace({ accounts: [], periods: [], reconciliations: [], lines: [], ledgerEntries: [], ledgerLines: [], events: [] }); return; }
+    setLoading(true); setError("");
+    try {
+      const suffix = id ? `?reconciliationId=${encodeURIComponent(id)}` : "";
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/reconciliations${suffix}`, {
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(record(body) && typeof body.message === "string" ? body.message : "Reconciliation workspace could not be loaded.");
+      const data = record(body) && record(body.data) ? body.data : null;
+      if (!data || !["accounts","periods","reconciliations","lines","ledgerEntries","ledgerLines","events"].every(key => Array.isArray(data[key]))) throw new Error("The reconciliation workspace response was incomplete.");
+      setWorkspace(data as unknown as Workspace);
+      if (!id && !activeId) {
+        const first = (data.reconciliations as Reconciliation[]).find(row => row.status === "in_progress");
+        if (first) setActiveId(first.id);
+      }
+    } catch (e) { setError(e instanceof Error ? e.message : "Reconciliation workspace could not be loaded."); }
+    finally { setLoading(false); }
+  }, [schoolId, accessToken, canRead, activeId]);
+
+  useEffect(() => {
+    setWorkspace({ accounts: [], periods: [], reconciliations: [], lines: [], ledgerEntries: [], ledgerLines: [], events: [] });
+    setActiveId(""); setSelectedLines({}); setReasons({}); void load();
+  }, [schoolId, accessToken, canRead]);
+
+  useEffect(() => { if (activeId) void load(activeId); }, [activeId]);
+
+  const entryById = useMemo(() => new Map(workspace.ledgerEntries.map(entry => [entry.id, entry])), [workspace.ledgerEntries]);
+  const matchedLedgerIds = useMemo(() => new Set(workspace.lines.map(line => line.matched_journal_line_id).filter((id): id is string => Boolean(id))), [workspace.lines]);
+  const matchedCount = workspace.lines.filter(line => line.matched_journal_line_id).length;
+  const ignoredCount = workspace.lines.filter(line => line.ignored_at).length;
+  const unresolvedCount = workspace.lines.length - matchedCount - ignoredCount;
+  const selectedAccount = workspace.accounts.find(item => item.id === accountId);
+
+  async function post(path: string, payload: Record<string, unknown>, success: string) {
+    if (!canWrite || busy) return false;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/${path}`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(record(body) && typeof body.message === "string" ? body.message : "The reconciliation action failed.");
+      setNotice(success);
+      await load(activeId || undefined);
+      return true;
+    } catch (e) { setError(e instanceof Error ? e.message : "The reconciliation action failed."); return false; }
+    finally { setBusy(false); }
+  }
+
+  async function createSession(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!accountId || !periodId || !startDate || !endDate || !Number.isFinite(Number(opening)) || !Number.isFinite(Number(closing))) return;
+    const ok = await post("reconciliations", {
+      accountId, periodId, statementStart: startDate, statementEnd: endDate,
+      openingBalance: Number(opening), closingBalance: Number(closing), currencyCode,
+      sourceType: "manual", sourceName: sourceName.trim(),
+    }, "Reconciliation session created.");
+    if (ok) { setOpening(""); setClosing(""); setSourceName(""); }
+  }
+
+  async function addStatementLine(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!active) return;
+    const amount = Number(signedAmount);
+    if (!Number.isFinite(amount) || amount === 0 || Math.round(amount * 100) !== amount * 100) return;
+    const ok = await post(`reconciliations/${encodeURIComponent(active.id)}/lines`, {
+      transactionDate, description: description.trim(), signedAmount: amount, externalReference: externalReference.trim(),
+    }, "Statement line added.");
+    if (ok) { setDescription(""); setSignedAmount(""); setExternalReference(""); }
+  }
+
+  async function resolveLine(line: StatementLine, action: "match" | "ignore" | "unmatch") {
+    if (!active) return;
+    const reason = (reasons[line.id] ?? "").trim();
+    const payload = action === "match" ? { journalLineId: selectedLines[line.id] } : { reason };
+    if (action === "match" && !selectedLines[line.id]) return;
+    if (action !== "match" && reason.length < 3) { setError("Enter a reason of at least 3 characters."); return; }
+    const ok = await post(`reconciliations/${encodeURIComponent(active.id)}/lines/${encodeURIComponent(line.id)}/${action}`, payload,
+      action === "match" ? "Statement line matched." : action === "ignore" ? "Statement line ignored with an audit reason." : "Statement line unmatched.");
+    if (ok) setReasons(old => ({ ...old, [line.id]: "" }));
+  }
+
+  async function complete() {
+    if (!active) return;
+    const result = await post(`reconciliations/${encodeURIComponent(active.id)}/complete`, {}, "Reconciliation completed. Check the ledger-to-statement variance before relying on the closing balance.");
+    if (result) await load(active.id);
+  }
+
+  if (!canRead) return null;
+  return <section className="fa-accounting-panel fa-reconciliation">
+    <div className="fa-accounting-panel-heading"><div><h3>Bank & mobile-money reconciliation</h3><p>Match statement movements to posted cash, bank and mobile-money ledger entries without changing the ledger.</p></div><button type="button" onClick={() => void load(activeId || undefined)} disabled={loading}><RefreshCwIcon/> Refresh</button></div>
+    {error && <div className="fa-accounting-alert error" role="alert">{error}</div>}
+    {notice && <div className="fa-accounting-alert success" role="status">{notice}</div>}
+    {canWrite && <form className="fa-period-form" onSubmit={createSession}>
+      <label>Cash / bank / mobile-money account<select required value={accountId} onChange={e=>setAccountId(e.target.value)}><option value="">Choose account</option>{workspace.accounts.map(item=><option key={item.id} value={item.id}>{item.account_code} · {item.account_name}</option>)}</select></label>
+      <label>Financial period<select required value={periodId} onChange={e=>setPeriodId(e.target.value)}><option value="">Choose period</option>{workspace.periods.filter(item=>item.status==="open").map(item=><option key={item.id} value={item.id}>{item.name} ({item.period_start} – {item.period_end})</option>)}</select></label>
+      <label>Statement start<input type="date" required value={startDate} onChange={e=>setStartDate(e.target.value)}/></label>
+      <label>Statement end<input type="date" required min={startDate || undefined} value={endDate} onChange={e=>setEndDate(e.target.value)}/></label>
+      <label>Opening balance ({currencyCode})<input type="number" step="0.01" required value={opening} onChange={e=>setOpening(e.target.value)}/></label>
+      <label>Closing balance ({currencyCode})<input type="number" step="0.01" required value={closing} onChange={e=>setClosing(e.target.value)}/></label>
+      <label>Statement source<input maxLength={160} value={sourceName} onChange={e=>setSourceName(e.target.value)} placeholder="e.g. National Bank statement"/></label>
+      <button disabled={busy || !selectedAccount}>{busy ? "Creating…" : "Start reconciliation"}</button>
+    </form>}
+    <div className="fa-reconciliation-session-list">
+      <label>Reconciliation session<select value={activeId} onChange={e=>{setActiveId(e.target.value);setSelectedLines({});setReasons({});}}><option value="">Select a session</option>{workspace.reconciliations.map(item=><option key={item.id} value={item.id}>{item.statement_start} – {item.statement_end} · {workspace.accounts.find(a=>a.id===item.account_id)?.account_name ?? "Account"} · {item.status}</option>)}</select></label>
+    </div>
+    {active && <>
+      <div className="fa-accounting-stats">
+        <article><span>Statement lines</span><strong>{workspace.lines.length}</strong></article>
+        <article><span>Matched</span><strong>{matchedCount}</strong></article>
+        <article><span>Ignored with reason</span><strong>{ignoredCount}</strong></article>
+        <article><span>Unresolved</span><strong>{unresolvedCount}</strong></article>
+      </div>
+      <p className="fa-payment-note">Statement opening: {money(Number(active.opening_balance), active.currency_code)} · Closing: {money(Number(active.closing_balance), active.currency_code)}. Positive statement amounts are money received; negative amounts are money paid out.</p>
+      {active.status === "in_progress" && canWrite && <form className="fa-period-form" onSubmit={addStatementLine}>
+        <label>Transaction date<input type="date" required min={active.statement_start} max={active.statement_end} value={transactionDate} onChange={e=>setTransactionDate(e.target.value)}/></label>
+        <label>Description<input required minLength={1} maxLength={500} value={description} onChange={e=>setDescription(e.target.value)}/></label>
+        <label>Signed amount ({active.currency_code})<input type="number" step="0.01" required value={signedAmount} onChange={e=>setSignedAmount(e.target.value)} placeholder="Positive in, negative out"/></label>
+        <label>External reference<input maxLength={160} value={externalReference} onChange={e=>setExternalReference(e.target.value)}/></label>
+        <button disabled={busy}>{busy ? "Adding…" : "Add statement line"}</button>
+      </form>}
+      <div className="fa-accounting-table-wrap"><table><thead><tr><th>DATE / DESCRIPTION</th><th>REFERENCE</th><th>STATEMENT</th><th>LEDGER MATCH</th><th>RESOLUTION</th></tr></thead><tbody>
+        {workspace.lines.map(line => {
+          const candidates = workspace.ledgerLines.filter(ledger => !matchedLedgerIds.has(ledger.id)
+            && Math.round((Number(ledger.debit)-Number(ledger.credit))*100) === Math.round(Number(line.signed_amount)*100));
+          const matched = workspace.ledgerLines.find(ledger => ledger.id === line.matched_journal_line_id);
+          const matchedEntry = matched ? entryById.get(matched.journal_entry_id) : null;
+          return <tr key={line.id}>
+            <td><strong>{line.transaction_date}</strong><small className="fa-payment-note">{line.description}</small></td>
+            <td>{line.external_reference || "—"}</td>
+            <td>{money(Number(line.signed_amount), active.currency_code)}</td>
+            <td>{matched ? <><strong>{matchedEntry?.entry_number ?? "Journal entry"}</strong><small className="fa-payment-note">{matchedEntry?.entry_date} · {matchedEntry?.description}</small></> : line.ignored_at ? <span>Ignored: {line.ignored_reason}</span> : active.status === "in_progress" && canWrite ? <select value={selectedLines[line.id] ?? ""} onChange={e=>setSelectedLines(old=>({...old,[line.id]:e.target.value}))}><option value="">Choose matching ledger movement</option>{candidates.map(ledger=>{const entry=entryById.get(ledger.journal_entry_id);return <option key={ledger.id} value={ledger.id}>{entry?.entry_number ?? "Journal"} · {entry?.entry_date} · {entry?.description ?? ledger.description}</option>;})}</select> : "Unmatched"}</td>
+            <td>{active.status === "in_progress" && canWrite && !line.matched_journal_line_id && !line.ignored_at ? <div className="fa-payment-actions"><button type="button" disabled={busy || !selectedLines[line.id]} onClick={()=>void resolveLine(line,"match")}>Match</button><input aria-label="Reason for ignoring statement line" value={reasons[line.id] ?? ""} onChange={e=>setReasons(old=>({...old,[line.id]:e.target.value}))} placeholder="Reason to ignore"/><button type="button" disabled={busy || (reasons[line.id] ?? "").trim().length<3} onClick={()=>void resolveLine(line,"ignore")}>Ignore</button></div> : line.matched_journal_line_id && active.status === "in_progress" && canWrite ? <div className="fa-payment-actions"><input aria-label="Reason for removing match" value={reasons[line.id] ?? ""} onChange={e=>setReasons(old=>({...old,[line.id]:e.target.value}))} placeholder="Reason to unmatch"/><button type="button" disabled={busy || (reasons[line.id] ?? "").trim().length<3} onClick={()=>void resolveLine(line,"unmatch")}>Unmatch</button></div> : <span>{line.ignored_at ? "Ignored" : line.matched_journal_line_id ? "Matched" : "Pending"}</span>}</td>
+          </tr>;
+        })}
+        {!workspace.lines.length && <tr><td colSpan={5} className="fa-accounting-empty">No statement lines have been entered for this session.</td></tr>}
+      </tbody></table></div>
+      {active.status === "in_progress" && canWrite && <div className="fa-expense-form-actions"><button type="button" disabled={busy || unresolvedCount>0 || workspace.lines.length===0} onClick={()=>void complete()}>{busy ? "Completing…" : "Complete reconciliation"}</button><span className="fa-payment-note">All lines must be matched or explicitly ignored, and statement opening + movements must equal the closing balance.</span></div>}
+      {active.status === "completed" && <p className="fa-payment-note">This reconciliation is complete and locked. Original statement lines and match history remain available for audit.</p>}
+    </>}
+    {loading && <p className="fa-accounting-empty">Loading reconciliation records…</p>}
+  </section>;
+}
+
+function RefreshCwIcon() { return <span aria-hidden="true">↻</span>; }
