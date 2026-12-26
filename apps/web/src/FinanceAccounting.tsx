@@ -27,6 +27,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const [periodStart, setPeriodStart] = useState("");
   const [periodEnd, setPeriodEnd] = useState("");
   const [showPeriodForm, setShowPeriodForm] = useState(false);
+  const [confirmClosePeriod, setConfirmClosePeriod] = useState("");
   const [entryPeriod, setEntryPeriod] = useState("");
   const [entryDate, setEntryDate] = useState(new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Blantyre" }));
   const [description, setDescription] = useState("");
@@ -89,6 +90,22 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     finally { setBusy(false); }
   }
 
+  async function closePeriod(period: Period) {
+    if (!canWrite || busy || period.status !== "open") return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/periods/${encodeURIComponent(period.id)}/close`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The financial period could not be closed.");
+      setConfirmClosePeriod("");
+      setNotice(`Financial period “${period.name}” closed. New entries can no longer be posted to it.`);
+      await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "The financial period could not be closed."); }
+    finally { setBusy(false); }
+  }
+
   async function postJournal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!canWrite || busy) return;
     const value = Number(entryAmount);
@@ -136,7 +153,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
           <label>End date<input required type="date" min={periodStart || undefined} value={periodEnd} onChange={e=>setPeriodEnd(e.target.value)}/></label>
           <button disabled={busy}>{busy ? "Creating…" : "Create period"}</button>
         </form>}
-        {workspace.periods.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>PERIOD</th><th>START</th><th>END</th><th>STATUS</th></tr></thead><tbody>{workspace.periods.map(period=><tr key={period.id}><td>{period.name}</td><td>{period.period_start}</td><td>{period.period_end}</td><td><span className={"fa-status "+period.status}>{period.status}</span></td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No financial periods have been created yet.</p>}
+        {workspace.periods.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>PERIOD</th><th>START</th><th>END</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{workspace.periods.map(period=><tr key={period.id}><td>{period.name}</td><td>{period.period_start}</td><td>{period.period_end}</td><td><span className={"fa-status "+period.status}>{period.status}</span></td><td>{canWrite && period.status === "open" && (confirmClosePeriod === period.id ? <span className="fa-period-confirm"><button type="button" disabled={busy} onClick={()=>void closePeriod(period)}>Confirm close</button><button type="button" disabled={busy} onClick={()=>setConfirmClosePeriod("")}>Cancel</button></span> : <button type="button" onClick={()=>setConfirmClosePeriod(period.id)}>Close period</button>)}</td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No financial periods have been created yet.</p>}
       </section>
       <section className="fa-accounting-panel">
         <div className="fa-accounting-panel-heading"><div><h3><BookOpen size={17}/> Chart of accounts</h3><p>School-specific account codes and posting classifications.</p></div></div>
