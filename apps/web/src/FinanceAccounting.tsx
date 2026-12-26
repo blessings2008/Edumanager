@@ -84,9 +84,9 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const accountsReceivable = balanceFor("1100","debit");
   const accountsPayable = balanceFor("2000","credit");
   const totalIncome = workspace.trialBalance.filter(row => row.account_type === "income")
-    .reduce((sum,row) => sum + Number(row.net_credit_balance || 0),0);
+    .reduce((sum,row) => sum + Number(row.net_credit_balance || 0) - Number(row.net_debit_balance || 0),0);
   const totalExpenses = workspace.trialBalance.filter(row => row.account_type === "expense")
-    .reduce((sum,row) => sum + Number(row.net_debit_balance || 0),0);
+    .reduce((sum,row) => sum + Number(row.net_debit_balance || 0) - Number(row.net_credit_balance || 0),0);
   const operatingSurplus = totalIncome-totalExpenses;
 
   async function createPeriod(event: FormEvent<HTMLFormElement>) {
