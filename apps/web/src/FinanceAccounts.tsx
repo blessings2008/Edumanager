@@ -1,5 +1,5 @@
 import "./finance-accounts.css";
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { AlertCircle, CheckCircle2, ReceiptText, Wallet } from "lucide-react";
 
@@ -26,6 +26,8 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   students: StudentOption[]; years: YearOption[]; classes: ClassOption[]; enrolments: EnrolmentOption[];
 }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
+  const activeScope = useRef({ schoolId, accessToken, canRead });
+  activeScope.current = { schoolId, accessToken, canRead };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [selectedStudent, setSelectedStudent] = useState(studentScopeId ?? "");
@@ -47,30 +49,42 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   const [showPackageSetup, setShowPackageSetup] = useState(false);
 
   const loadAccounts = useCallback(async () => {
-    if (!canRead) { setAccounts([]); setLoading(false); return; }
+    const requestSchoolId = schoolId;
+    const requestAccessToken = accessToken;
+    const requestCanRead = canRead;
+    const isCurrent = () => activeScope.current.schoolId === requestSchoolId
+      && activeScope.current.accessToken === requestAccessToken
+      && activeScope.current.canRead === requestCanRead;
+    if (!canRead) { setAccounts([]); setLoading(false); setError(""); return; }
     setLoading(true); setError("");
     try {
       const all: Account[] = [];
       let complete = false;
       for (let offset = 0; offset < 10000; offset += 100) {
-        const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounts?limit=100&offset=${offset}`, {
-          headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+        const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(requestSchoolId)}/finance/accounts?limit=100&offset=${offset}`, {
+          headers: { Authorization: `Bearer ${requestAccessToken}`, Accept: "application/json" }, cache: "no-store",
         });
         if (!response.ok) throw new Error(response.status === 403 ? "You do not have permission to view fee balances." : "Student fee balances could not be loaded.");
         const body: unknown = await response.json();
         if (!body || typeof body !== "object" || !Array.isArray((body as { data?: unknown }).data)) throw new Error("The fee balance response was incomplete.");
         const rows = (body as { data: unknown[] }).data;
         const valid = rows.filter((row): row is Account => !!row && typeof row === "object"
+          && typeof (row as Account).school_id === "string" && (row as Account).school_id === requestSchoolId
           && typeof (row as Account).student_id === "string" && typeof (row as Account).academic_year_id === "string"
           && typeof (row as Account).currency_code === "string" && typeof (row as Account).charged_total === "number"
-          && typeof (row as Account).paid_total === "number" && typeof (row as Account).outstanding_balance === "number");
-        if (valid.length !== rows.length) throw new Error("EduManager received an invalid fee balance record.");
+          && typeof (row as Account).paid_total === "number" && typeof (row as Account).outstanding_balance === "number"
+          && ((row as Account).due_date === null || typeof (row as Account).due_date === "string"));
+        if (valid.length !== rows.length) throw new Error("EduManager received an invalid or incorrectly scoped fee balance record.");
         all.push(...valid);
         if (rows.length < 100) { complete = true; break; }
       }
       if (!complete) throw new Error("This school has more than 10,000 student fee accounts. Narrow the report before continuing.");
-      setAccounts(all);    } catch (e) { setError(e instanceof Error ? e.message : "Student fee balances could not be loaded."); }
-    finally { setLoading(false); }
+      if (isCurrent()) setAccounts(all);
+    } catch (e) {
+      if (isCurrent()) setError(e instanceof Error ? e.message : "Student fee balances could not be loaded.");
+    } finally {
+      if (isCurrent()) setLoading(false);
+    }
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => { void loadAccounts(); }, [loadAccounts]);
