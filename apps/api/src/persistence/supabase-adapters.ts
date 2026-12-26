@@ -457,19 +457,43 @@ export function createSupabaseFinancePaymentReader(config: SupabaseAdapterConfig
   const api = createDataApi(config);
   return async ({ schoolId, limit, offset, accessToken, studentId }) => {
     if (!isUuid(schoolId) || (studentId !== undefined && !isUuid(studentId)) || accessToken.length < 20) return null;
-    const params = new URLSearchParams({
+    const base = {
       select: "id,receipt_number,amount,currency_code,payment_method,status,payer_name,reference,notes,paid_at,created_at,reversal_reason,reversed_at",
       school_id: `eq.${schoolId}`,
       order: "paid_at.desc,created_at.desc",
-      limit: String(limit),
-      offset: String(offset),
-    });
-    if (studentId) {
-      params.set("select", params.get("select") + ",fee_payment_allocations!fee_payment_allocations_school_payment_fk!inner(student_invoices!fee_payment_allocations_school_invoice_fk!inner(student_id))");
-      params.set("fee_payment_allocations.student_invoices.student_id", `eq.${studentId}`);
+    };
+    if (!studentId) {
+      const params = new URLSearchParams({ ...base, limit: String(limit), offset: String(offset) });
+      const rows = await api.request<unknown>(`/rest/v1/fee_payments?${params.toString()}`, accessToken);
+      return Array.isArray(rows) ? rows : null;
     }
-    const rows = await api.request<unknown>(`/rest/v1/fee_payments?${params.toString()}`, accessToken);
-    return Array.isArray(rows) ? rows : null;
+    // Account receipts and legacy invoice allocations coexist during migration.
+    const legacyParams = new URLSearchParams({
+      ...base,
+      select: base.select + ",fee_payment_allocations!fee_payment_allocations_school_payment_fk!inner(student_invoices!fee_payment_allocations_school_invoice_fk!inner(student_id))",
+      "fee_payment_allocations.student_invoices.student_id": `eq.${studentId}`,
+      limit: String(limit + offset),
+      offset: "0",
+    });
+    const accountParams = new URLSearchParams({
+      ...base,
+      account_student_id: `eq.${studentId}`,
+      limit: String(limit + offset),
+      offset: "0",
+    });
+    const [legacyRows, accountRows] = await Promise.all([
+      api.request<unknown>(`/rest/v1/fee_payments?${legacyParams.toString()}`, accessToken),
+      api.request<unknown>(`/rest/v1/fee_payments?${accountParams.toString()}`, accessToken),
+    ]);
+    if (!Array.isArray(legacyRows) || !Array.isArray(accountRows)) return null;
+    const unique = new Map<string, Record<string, unknown>>();
+    for (const row of [...legacyRows, ...accountRows]) {
+      if (isRecord(row) && typeof row.id === "string") unique.set(row.id, row);
+    }
+    return [...unique.values()]
+      .sort((a, b) => String(b.paid_at ?? "").localeCompare(String(a.paid_at ?? ""))
+        || String(b.created_at ?? "").localeCompare(String(a.created_at ?? "")))
+      .slice(offset, offset + limit);
   };
 }
 
