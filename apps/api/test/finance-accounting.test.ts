@@ -256,14 +256,14 @@ test("expense creation validates amounts and passes school scoped account data",
       payload: {
         supplierId: null, description: "December electricity bill", expenseDate: "2026-12-26",
         dueDate: "2026-12-31", amount: 12500.5, currencyCode: "MWK",
-        expenseAccountId: debitAccountId, reference: "ESCOM-001", notes: "School premises",
+        expenseAccountId: debitAccountId, costCentreId: creditAccountId, reference: "ESCOM-001", notes: "School premises",
       },
     });
     assert.equal(response.statusCode, 201);
     assert.deepEqual(calls, [{
       schoolId, supplierId: null, description: "December electricity bill", expenseDate: "2026-12-26",
       dueDate: "2026-12-31", amount: 12500.5, currencyCode: "MWK",
-      expenseAccountId: debitAccountId, reference: "ESCOM-001", notes: "School premises",
+      expenseAccountId: debitAccountId, costCentreId: creditAccountId, reference: "ESCOM-001", notes: "School premises",
       accessToken: "valid.finance.accounting.access.token",
     }]);
   } finally { await app.close(); }
