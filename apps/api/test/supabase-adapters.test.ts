@@ -25,6 +25,8 @@ import {
   createSupabaseFinanceExpenseCreator,
   createSupabaseFinanceExpenseReviewer,
   createSupabaseFinanceExpensePayer,
+  createSupabaseFinanceIncomeWorkspaceReader,
+  createSupabaseFinanceIncomeRecorder,
   createSupabaseFinanceCatalogReader,
   createSupabaseFinanceCategoryCreator,
   createSupabaseFinanceStructureCreator,
@@ -844,4 +846,38 @@ test("expense adapters keep supplier and expense records scoped to the authentic
   const supplierQuery = new URL(calls[0].url);
   assert.equal(supplierQuery.searchParams.get("school_id"), `eq.${schoolId}`);
   assert.equal(calls.find(call => call.url.includes("create_school_finance_expense"))?.body && (calls.find(call => call.url.includes("create_school_finance_expense"))?.body as Record<string, unknown>).p_school_id, schoolId);
+});
+
+
+test("income adapters filter school records and post using the authenticated finance token", async () => {
+  const calls: Array<{ url: string; authorization: string | null; body: unknown }> = [];
+  const fetcher = async (input: string | URL, init?: RequestInit) => {
+    calls.push({ url: String(input), authorization: new Headers(init?.headers).get("Authorization"), body: init?.body ? JSON.parse(String(init.body)) : null });
+    if (String(input).includes("school_finance_income_records?")) return jsonResponse([]);
+    if (String(input).includes("school_chart_of_accounts?")) return jsonResponse([
+      { id: "a4000000-0000-4000-8000-000000000004", account_type: "income", system_key: "grants_donations" },
+      { id: "a5000000-0000-4000-8000-000000000005", account_type: "asset", system_key: "bank_accounts" },
+      { id: "a6000000-0000-4000-8000-000000000006", account_type: "asset", system_key: "student_fee_receivables" },
+    ]);
+    return jsonResponse({ id: "a7000000-0000-4000-8000-000000000007", status: "posted" });
+  };
+  const schoolId = "a2000000-0000-4000-8000-000000000002";
+  const token = "verified.staff.access.token.value";
+  const reader = createSupabaseFinanceIncomeWorkspaceReader({ ...config, fetcher });
+  const recorder = createSupabaseFinanceIncomeRecorder({ ...config, fetcher });
+  const workspace = await reader({ schoolId, accessToken: token });
+  assert.equal(workspace?.incomeAccounts.length, 1);
+  assert.equal(workspace?.depositAccounts.length, 1);
+  assert.ok(await recorder({
+    schoolId, incomeSource: "grant", description: "Education grant", incomeDate: "2026-12-26",
+    amount: 25000, currencyCode: "MWK", incomeAccountId: "a4000000-0000-4000-8000-000000000004",
+    depositAccountId: "a5000000-0000-4000-8000-000000000005", paymentMethod: "bank_transfer",
+    reference: "GRANT-1", notes: "", accessToken: token,
+  }));
+  assert.ok(calls.every(call => call.authorization === `Bearer ${token}`));
+  const query = new URL(calls[0].url);
+  assert.equal(query.searchParams.get("school_id"), `eq.${schoolId}`);
+  const rpc = calls.find(call => call.url.includes("record_school_finance_income"));
+  assert.equal((rpc?.body as Record<string, unknown>).p_school_id, schoolId);
+  assert.equal((rpc?.body as Record<string, unknown>).p_income_source, "grant");
 });
