@@ -208,6 +208,88 @@ begin
 end;
 $migration$;
 
+create or replace function public.create_school_financial_period(
+  p_school_id uuid,
+  p_name text,
+  p_period_start date,
+  p_period_end date
+)
+returns jsonb
+language plpgsql
+security definer
+set search_path = public,private,auth,pg_temp
+as $function$
+declare
+  actor_user_id uuid;
+  period_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication is required'; end if;
+  select u.id into actor_user_id from public.users u
+    where u.auth_user_id=auth.uid() and u.status='active';
+  if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:write') then
+    raise exception 'You do not have permission to manage financial periods';
+  end if;
+  if length(btrim(coalesce(p_name,''))) not between 2 and 100
+    or p_period_start is null or p_period_end is null or p_period_end<p_period_start then
+    raise exception 'Enter a valid period name and date range';
+  end if;
+
+  -- Serialize period creation for this school before checking for overlap.
+  perform 1 from public.schools s where s.id=p_school_id for update;
+  if not found then raise exception 'The school was not found'; end if;
+  if exists(select 1 from public.school_financial_periods p
+    where p.school_id=p_school_id
+      and p.period_start<=p_period_end and p.period_end>=p_period_start) then
+    raise exception 'Financial periods for a school cannot overlap';
+  end if;
+
+  insert into public.school_financial_periods(
+    school_id,name,period_start,period_end,status,created_by
+  ) values (
+    p_school_id,btrim(p_name),p_period_start,p_period_end,'open',actor_user_id
+  ) returning id into period_id;
+
+  return jsonb_build_object('id',period_id,'name',btrim(p_name),
+    'periodStart',p_period_start,'periodEnd',p_period_end,'status','open');
+end;
+$function$;
+
+create or replace function public.close_school_financial_period(
+  p_school_id uuid,
+  p_financial_period_id uuid
+)
+returns boolean
+language plpgsql
+security definer
+set search_path = public,private,auth,pg_temp
+as $function$
+declare
+  actor_user_id uuid;
+  period_row public.school_financial_periods%rowtype;
+begin
+  if auth.uid() is null then raise exception 'Authentication is required'; end if;
+  select u.id into actor_user_id from public.users u
+    where u.auth_user_id=auth.uid() and u.status='active';
+  if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:write') then
+    raise exception 'You do not have permission to close financial periods';
+  end if;
+  select * into period_row from public.school_financial_periods p
+    where p.id=p_financial_period_id and p.school_id=p_school_id for update;
+  if not found then raise exception 'The financial period was not found'; end if;
+  if period_row.status<>'open' then return false; end if;
+
+  update public.school_financial_periods
+    set status='closed',closed_by=actor_user_id,closed_at=now(),updated_at=now()
+    where id=p_financial_period_id and school_id=p_school_id;
+  return true;
+end;
+$function$;
+
+revoke all on function public.create_school_financial_period(uuid,text,date,date) from public,anon;
+revoke all on function public.close_school_financial_period(uuid,uuid) from public,anon;
+grant execute on function public.create_school_financial_period(uuid,text,date,date) to authenticated;
+grant execute on function public.close_school_financial_period(uuid,uuid) to authenticated;
+
 create or replace function public.post_school_finance_journal(
   p_school_id uuid,
   p_financial_period_id uuid,
