@@ -1522,3 +1522,11 @@ export function createSupabaseFinanceFeeReceiptPoster(config: SupabaseAdapterCon
       method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_payment_id: paymentId, p_period_id: periodId, p_deposit_account_id: depositAccountId, p_entry_date: entryDate, p_allocations: allocations }),
     });
 }
+
+export type FinanceFeeWorkspaceReader = (input: { schoolId: string; accessToken: string }) => Promise<unknown>;
+export function createSupabaseFinanceFeeWorkspaceReader(config: SupabaseAdapterConfig): FinanceFeeWorkspaceReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, accessToken }) => api.request<unknown>("/rest/v1/rpc/get_fee_accounting_workspace", accessToken, {
+    method: "POST", body: JSON.stringify({ p_school_id: schoolId }),
+  });
+}
