@@ -398,6 +398,13 @@ test("financial statements require finance:read and use the authenticated school
     period: { id: periodId, name: "2027 Financial Year", start: "2027-01-01", end: "2027-12-31" },
     incomeStatement: { income: [], expenses: [], totalIncome: 0, totalExpenses: 0, netResult: 0 },
     balanceSheet: { accounts: [], assets: 0, liabilities: 0, equity: 0, retainedEarnings: 0, totalEquityIncludingResults: 0, balanced: true },
+    cashFlowStatement: {
+      method: "indirect_ledger_movement",
+      operating: { accounts: [], inflows: 0, outflows: 0, net: 0 },
+      investing: { accounts: [], inflows: 0, outflows: 0, net: 0 },
+      financing: { accounts: [], inflows: 0, outflows: 0, net: 0 },
+      openingCash: 0, closingCash: 0, netChange: 0, classifiedNetChange: 0, reconciles: true,
+    },
   };
   const app = buildApp(config, false, dependencies(["finance:read"], {
     readFinanceStatements: async input => { calls.push(input); return statement; },
