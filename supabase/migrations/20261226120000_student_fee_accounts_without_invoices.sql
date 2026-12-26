@@ -233,6 +233,41 @@ begin
 end;
 $function$;
 
+-- Students enrolled after a package is created receive the same mandatory charges.
+create or replace function public.assign_active_class_fee_packages_to_enrolment()
+returns trigger
+language plpgsql
+security definer
+set search_path = public,pg_temp
+as $function$
+declare
+  school_currency char(3);
+begin
+  if new.status <> 'active' then return new; end if;
+  select s.currency_code into school_currency
+  from public.schools s where s.id=new.school_id and s.status='active';
+  if school_currency is null then return new; end if;
+
+  insert into public.student_fee_charges(
+    school_id,student_id,academic_year_id,class_id,package_id,package_item_id,
+    category_id,description,amount,currency_code,due_date,created_by
+  )
+  select p.school_id,new.student_id,p.academic_year_id,new.class_id,p.id,i.id,
+    i.category_id,i.name,i.amount,school_currency,p.due_date,p.created_by
+  from public.fee_packages p
+  join public.fee_package_items i on i.school_id=p.school_id and i.package_id=p.id
+  where p.school_id=new.school_id and p.academic_year_id=new.academic_year_id
+    and p.status='active' and i.is_mandatory
+    and (p.class_id is null or p.class_id=new.class_id)
+  on conflict(package_id,student_id,package_item_id) do nothing;
+  return new;
+end;
+$function$;
+
+create trigger class_enrolments_assign_fee_packages
+  after insert or update of status,class_id,academic_year_id on public.class_enrolments
+  for each row execute function public.assign_active_class_fee_packages_to_enrolment();
+
 -- Payments are receipts against a student's academic-year account, not invoices.
 create or replace function public.record_fee_account_payment(
   p_school_id uuid,
