@@ -231,8 +231,13 @@ begin
     where l.school_id=p_school_id and l.journal_entry_id=p_journal_id;
   result:=public.submit_school_manual_journal(p_school_id,p_period_id,p_entry_date,'Reversal: '||btrim(p_reason),p_key,lines);
   req_id:=(result->>'id')::uuid;
+  if exists(select 1 from private.school_manual_journal_requests
+    where school_id=p_school_id and id=req_id and reversal_of_id=p_journal_id) then
+    return result;
+  end if;
   update private.school_manual_journal_requests set reversal_of_id=p_journal_id
-    where school_id=p_school_id and id=req_id and (reversal_of_id is null or reversal_of_id=p_journal_id);
+    where school_id=p_school_id and id=req_id and status='pending' and reversal_of_id is null;
+  if not found then raise exception 'This request key cannot be used for this reversal'; end if;
   return result;
 end;
 $function$;
