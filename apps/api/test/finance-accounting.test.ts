@@ -211,7 +211,7 @@ test("expense workspace is school scoped and requires finance:read", async () =>
   const app = buildApp(config, false, dependencies(["finance:read"], {
     readFinanceExpenseWorkspace: async input => {
       calls.push(input);
-      return { suppliers: [], expenses: [], expenseAccounts: [], paymentAccounts: [] };
+      return { suppliers: [], expenses: [], expenseAccounts: [], paymentAccounts: [], costCentres: [] };
     },
   }));
   try {
