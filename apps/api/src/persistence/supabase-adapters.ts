@@ -1640,7 +1640,7 @@ export function createSupabaseFinanceReconciliationWorkspaceReader(config: Supab
     if (!session) return null;
     const [lines, events, matchedRows] = await Promise.all([
       api.request<unknown>(`/rest/v1/school_finance_reconciliation_lines?select=id,line_number,transaction_date,description,external_reference,signed_amount,matched_journal_line_id,matched_at,ignored_at,ignored_reason&${scope.toString()}&order=transaction_date.asc,line_number.asc`, accessToken),
-      api.request<unknown>(`/rest/v1/school_finance_reconciliation_events?select=id,line_id,event_type,reason,details,created_at&${scope.toString()}&order=created_at.desc&limit=100`, accessToken),
+      api.request<unknown>(`/rest/v1/school_finance_reconciliation_events?select=id,line_id,actor_user_id,event_type,reason,details,created_at&${scope.toString()}&order=created_at.desc&limit=100`, accessToken),
       api.request<unknown>(`/rest/v1/school_finance_reconciliation_lines?select=matched_journal_line_id&school_id=eq.${schoolId}&matched_journal_line_id=not.is.null&limit=5000`, accessToken),
     ]);
     if (!Array.isArray(lines) || !Array.isArray(events) || !Array.isArray(matchedRows)) return null;
