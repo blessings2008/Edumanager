@@ -212,3 +212,7 @@
 @media(max-width:700px) { .fa-finance-overview { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 
 .fa-finance-overview-note { grid-column:1/-1; margin:0; color:var(--fa-muted); font-size:11px; }
+
+.fa-income { display:flex; flex-direction:column; gap:16px; min-width:0; }
+.fa-income-notes { display:flex; flex-direction:column; gap:6px; color:#334155; font-size:12px; font-weight:600; }
+.fa-income-notes input { width:100%; border:1px solid #d7e0e9; border-radius:8px; padding:9px 10px; background:#fff; color:#172b4d; font:inherit; font-weight:400; }
