@@ -68,9 +68,11 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
       const valid = (rows: unknown[]) => rows.every(record);
       if (![data.suppliers, data.expenses, data.expenseAccounts, data.paymentAccounts].every(valid)) throw new Error("The expense workspace contains an invalid record.");
       if (current()) {
+        const expenseAccounts = data.expenseAccounts as unknown as Account[];
+        const paymentAccounts = data.paymentAccounts as unknown as Account[];
         setWorkspace(data as unknown as Workspace);
-        setExpenseAccount(old => data.expenseAccounts.some((a: Account) => a.id === old) ? old : (data.expenseAccounts[0] as Account | undefined)?.id ?? "");
-        setPaymentAccount(old => data.paymentAccounts.some((a: Account) => a.id === old) ? old : (data.paymentAccounts[0] as Account | undefined)?.id ?? "");
+        setExpenseAccount(old => expenseAccounts.some(a => a.id === old) ? old : expenseAccounts[0]?.id ?? "");
+        setPaymentAccount(old => paymentAccounts.some(a => a.id === old) ? old : paymentAccounts[0]?.id ?? "");
       }
     } catch (e) { if (current()) setError(e instanceof Error ? e.message : "Expense records could not be loaded."); }
     finally { if (current()) setLoading(false); }
