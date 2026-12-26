@@ -2001,7 +2001,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (!actions || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
     try {
       const data = await actions.importLines({ schoolId: context.schoolId, reconciliationId: params.reconciliationId, lines, sourceName: typeof body.fileName === "string" ? body.fileName.trim() : "", accessToken });
-      if (!isRecord(data) || data.importedCount !== lines.length) throw new Error("The statement import did not confirm every row.");
+      if (!isRecord(data) || (data.alreadyImported === true ? data.importedCount !== 0 : data.importedCount !== lines.length)) throw new Error("The statement import did not confirm every row.");
       return reply.code(data.alreadyImported === true ? 200 : 201).send({ data });
     } catch (error) {
       return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Statement rows could not be imported." });
