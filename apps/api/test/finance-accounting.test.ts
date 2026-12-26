@@ -171,3 +171,36 @@ test("closing a period denies users without finance:write", async () => {
     assert.equal(called, false);
   } finally { await app.close(); }
 });
+
+test("legacy invoice creation is retired in favour of student account charges", async () => {
+  let called = false;
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    createFinanceInvoiceDraft: async () => { called = true; return {}; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/invoices`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { studentId: debitAccountId, academicYearId: periodId, lines: [{ description: "Tuition", quantity: 1, unitAmount: 100 }] },
+    });
+    assert.equal(response.statusCode, 410);
+    assert.match(response.json().message, /class fee structures and student account balances/i);
+    assert.equal(called, false);
+  } finally { await app.close(); }
+});
+
+test("legacy invoice issuing is retired without changing historical invoice records", async () => {
+  let called = false;
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    issueFinanceInvoice: async () => { called = true; return true; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/invoices/${periodId}/issue`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+    });
+    assert.equal(response.statusCode, 410);
+    assert.match(response.json().message, /invoice issuing is retired/i);
+    assert.equal(called, false);
+  } finally { await app.close(); }
+});
