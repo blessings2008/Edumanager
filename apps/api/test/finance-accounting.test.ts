@@ -710,12 +710,13 @@ test("reconciliation matching requires a ledger line and ignore or unmatch requi
 });
 
 
-test("CSV reconciliation import validates the entire batch and rejects duplicate references before persistence", async () => {
+test("CSV reconciliation import validates batches, preserves idempotent retries and rejects duplicate references", async () => {
   const calls: unknown[] = [];
+  let repeatImport = false;
   const app = buildApp(config, false, dependencies(["finance:write"], {
     financeReconciliationActions: {
       create: async () => null, addLine: async () => null,
-      importLines: async input => { calls.push(input); return { importedCount: input.lines.length, lines: [] }; },
+      importLines: async input => { calls.push(input); return repeatImport ? { importedCount: 0, alreadyImported: true, lines: [] } : { importedCount: input.lines.length, alreadyImported: false, lines: [] }; },
       match: async () => null, unmatch: async () => null, ignore: async () => null, complete: async () => null,
     },
   }));
@@ -732,6 +733,17 @@ test("CSV reconciliation import validates the entire batch and rejects duplicate
     });
     assert.equal(response.statusCode, 201);
     assert.equal(response.json().data.importedCount, 3);
+    repeatImport = true;
+    const repeated = await app.inject({
+      method: "POST", url, headers,
+      payload: { fileName: "bank-december.csv", lines: [
+        { transactionDate: "2026-12-10", description: "Cash deposit", signedAmount: 1000, externalReference: "BANK-1" },
+        { transactionDate: "2026-12-11", description: "Mobile money settlement", signedAmount: -250, externalReference: "MM-2" },
+        { transactionDate: "2026-12-12", description: "Small bank charge", signedAmount: -1.15, externalReference: "BANK-3" },
+      ] },
+    });
+    assert.equal(repeated.statusCode, 200);
+    assert.equal(repeated.json().data.alreadyImported, true);
     const invalid = await app.inject({
       method: "POST", url, headers,
       payload: { lines: [
@@ -744,7 +756,7 @@ test("CSV reconciliation import validates the entire batch and rejects duplicate
       transactionDate: "2026-12-10", description: "Deposit " + i, signedAmount: 1, externalReference: "REF-" + i,
     })) } });
     assert.equal(invalidBatch.statusCode, 400);
-    assert.equal(calls.length, 1);
+    assert.equal(calls.length, 2);
     assert.equal((calls[0] as { sourceName: string }).sourceName, "bank-december.csv");
     assert.deepEqual((calls[0] as { lines: unknown[] }).lines, [
       { transactionDate: "2026-12-10", description: "Cash deposit", signedAmount: 1000, externalReference: "BANK-1" },
