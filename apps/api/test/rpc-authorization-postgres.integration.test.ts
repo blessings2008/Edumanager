@@ -290,10 +290,12 @@ describe("RPC authorization test database safety", () => {
       assert.equal(repeated.alreadyReversed, true);
       assert.equal(repeated.reversalJournalEntryId, reversal.reversalJournalEntryId);
       const netCash = runPsql(`SELECT round(sum(l.debit-l.credit),2)::text
-        FROM public.school_chart_of_accounts a
+        FROM public.school_finance_income_records i
+        JOIN public.school_chart_of_accounts a ON a.school_id=i.school_id AND a.system_key='bank_accounts'
         JOIN public.school_finance_journal_lines l ON l.school_id=a.school_id AND l.account_id=a.id
         JOIN public.school_finance_journal_entries j ON j.school_id=l.school_id AND j.id=l.journal_entry_id
-        WHERE a.school_id='${S1}' AND a.system_key='bank_accounts' AND j.status='posted'`);
+        WHERE i.school_id='${S1}' AND i.id='${incomeId}'
+          AND j.id IN (i.journal_entry_id,i.reversal_journal_entry_id) AND j.status='posted'`);
       assert.equal(netCash, "0.00");
     });
 
