@@ -1615,7 +1615,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         && ((line.debit > 0 && line.credit === 0) || (line.credit > 0 && line.debit === 0))
         && (line.description === undefined || (typeof line.description === "string" && line.description.length <= 200)));
     const lineTotals = validLines && isRecord(body) && Array.isArray(body.lines)
-      ? (body.lines as Record<string, unknown>[]).reduce((totals, line) => ({
+      ? (body.lines as Record<string, unknown>[]).reduce<{ debit: number; credit: number }>((totals, line) => ({
           debit: totals.debit + Number(line.debit), credit: totals.credit + Number(line.credit),
         }), { debit: 0, credit: 0 })
       : null;
