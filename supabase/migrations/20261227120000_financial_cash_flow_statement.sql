@@ -124,7 +124,7 @@ begin
     join public.school_finance_journal_entries j on j.school_id=l.school_id and j.id=l.journal_entry_id
     where a.school_id=p_school_id and j.status='posted'
       and j.entry_date between period_row.period_start and period_row.period_end
-      and a.system_key not in ('cash_on_hand','bank_accounts','mobile_money_clearing')
+      and coalesce(a.system_key,'') not in ('cash_on_hand','bank_accounts','mobile_money_clearing')
       and (a.account_type in ('income','expense') or a.system_key in ('student_fee_receivables','prepaid_expenses','accounts_payable','accrued_payroll','fees_received_advance','statutory_deductions_payable'))
     group by a.id,a.account_code,a.account_name
     having round(sum(l.credit-l.debit),2)<>0
@@ -146,8 +146,8 @@ begin
     join public.school_finance_journal_entries j on j.school_id=l.school_id and j.id=l.journal_entry_id
     where a.school_id=p_school_id and j.status='posted'
       and j.entry_date between period_row.period_start and period_row.period_end
-      and a.system_key not in ('cash_on_hand','bank_accounts','mobile_money_clearing')
-      and (a.account_type='asset' and a.system_key not in ('student_fee_receivables','prepaid_expenses'))
+      and coalesce(a.system_key,'') not in ('cash_on_hand','bank_accounts','mobile_money_clearing')
+      and (a.account_type='asset' and coalesce(a.system_key,'') not in ('student_fee_receivables','prepaid_expenses'))
     group by a.id,a.account_code,a.account_name
     having round(sum(l.credit-l.debit),2)<>0
   ) q;
@@ -168,8 +168,8 @@ begin
     join public.school_finance_journal_entries j on j.school_id=l.school_id and j.id=l.journal_entry_id
     where a.school_id=p_school_id and j.status='posted'
       and j.entry_date between period_row.period_start and period_row.period_end
-      and a.system_key not in ('cash_on_hand','bank_accounts','mobile_money_clearing')
-      and (a.account_type in ('liability','equity') and a.system_key not in ('accounts_payable','accrued_payroll','fees_received_advance','statutory_deductions_payable'))
+      and coalesce(a.system_key,'') not in ('cash_on_hand','bank_accounts','mobile_money_clearing')
+      and (a.account_type in ('liability','equity') and coalesce(a.system_key,'') not in ('accounts_payable','accrued_payroll','fees_received_advance','statutory_deductions_payable'))
     group by a.id,a.account_code,a.account_name
     having round(sum(l.credit-l.debit),2)<>0
   ) q;
