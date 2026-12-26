@@ -1,0 +1,197 @@
+import { useCallback, useEffect, useRef, useState } from "react";
+import { AlertCircle, CheckCircle2, Plus, RefreshCw, Wallet } from "lucide-react";
+
+const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-live.onrender.com").replace(/\/$/, "");
+type Supplier = { id: string; supplier_name: string; contact_name?: string | null; phone?: string | null; status: string };
+type Account = { id: string; account_code: string; account_name: string; system_key?: string | null };
+type Expense = {
+  id: string; expense_number: string; supplier_id: string | null; description: string; expense_date: string;
+  due_date: string | null; amount: number; currency_code: string; expense_account_id: string; status: string;
+  reference: string | null; notes: string | null; rejection_reason: string | null; payment_method: string | null;
+  payment_reference: string | null; paid_at: string | null;
+};
+type Workspace = { suppliers: Supplier[]; expenses: Expense[]; expenseAccounts: Account[]; paymentAccounts: Account[] };
+function record(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
+function money(amount: number, currency: string) {
+  try { return new Intl.NumberFormat("en-MW", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount); }
+  catch { return currency + " " + amount.toLocaleString("en-MW"); }
+}
+function today() { return new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Blantyre" }); }
+
+export default function FinanceExpenses({ schoolId, accessToken, canRead, canWrite }: {
+  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean;
+}) {
+  const [workspace, setWorkspace] = useState<Workspace>({ suppliers: [], expenses: [], expenseAccounts: [], paymentAccounts: [] });
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [showSupplier, setShowSupplier] = useState(false);
+  const [showExpense, setShowExpense] = useState(false);
+  const [supplierName, setSupplierName] = useState("");
+  const [supplierContact, setSupplierContact] = useState("");
+  const [supplierPhone, setSupplierPhone] = useState("");
+  const [supplierEmail, setSupplierEmail] = useState("");
+  const [expenseSupplier, setExpenseSupplier] = useState("");
+  const [description, setDescription] = useState("");
+  const [expenseDate, setExpenseDate] = useState(today());
+  const [dueDate, setDueDate] = useState("");
+  const [amount, setAmount] = useState("");
+  const [expenseAccount, setExpenseAccount] = useState("");
+  const [reference, setReference] = useState("");
+  const [notes, setNotes] = useState("");
+  const [reviewExpense, setReviewExpense] = useState<Expense | null>(null);
+  const [reviewReason, setReviewReason] = useState("");
+  const [payExpense, setPayExpense] = useState<Expense | null>(null);
+  const [paymentAccount, setPaymentAccount] = useState("");
+  const [paymentMethod, setPaymentMethod] = useState("bank_transfer");
+  const [paymentDate, setPaymentDate] = useState(today());
+  const [paymentReference, setPaymentReference] = useState("");
+  const scope = useRef({ schoolId, accessToken, canRead });
+  scope.current = { schoolId, accessToken, canRead };
+
+  const load = useCallback(async () => {
+    const sid = schoolId, token = accessToken, allowed = canRead;
+    const current = () => scope.current.schoolId === sid && scope.current.accessToken === token && scope.current.canRead === allowed;
+    if (!allowed) { setWorkspace({ suppliers: [], expenses: [], expenseAccounts: [], paymentAccounts: [] }); return; }
+    setLoading(true); setError("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(sid)}/finance/expenses`, {
+        headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, cache: "no-store",
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(record(body) && typeof body.message === "string" ? body.message : "Expense records could not be loaded.");
+      const data = record(body) && record(body.data) ? body.data : null;
+      if (!data || !Array.isArray(data.suppliers) || !Array.isArray(data.expenses)
+        || !Array.isArray(data.expenseAccounts) || !Array.isArray(data.paymentAccounts)) throw new Error("The expense workspace response was incomplete.");
+      const valid = (rows: unknown[]) => rows.every(record);
+      if (![data.suppliers, data.expenses, data.expenseAccounts, data.paymentAccounts].every(valid)) throw new Error("The expense workspace contains an invalid record.");
+      if (current()) {
+        setWorkspace(data as unknown as Workspace);
+        setExpenseAccount(old => data.expenseAccounts.some((a: Account) => a.id === old) ? old : (data.expenseAccounts[0] as Account | undefined)?.id ?? "");
+        setPaymentAccount(old => data.paymentAccounts.some((a: Account) => a.id === old) ? old : (data.paymentAccounts[0] as Account | undefined)?.id ?? "");
+      }
+    } catch (e) { if (current()) setError(e instanceof Error ? e.message : "Expense records could not be loaded."); }
+    finally { if (current()) setLoading(false); }
+  }, [schoolId, accessToken, canRead]);
+
+  useEffect(() => {
+    setWorkspace({ suppliers: [], expenses: [], expenseAccounts: [], paymentAccounts: [] });
+    setReviewExpense(null); setPayExpense(null); setError(""); setNotice("");
+    void load();
+  }, [load]);
+
+  async function submit(path: string, payload: Record<string, unknown>, success: string) {
+    if (!canWrite || busy) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/${path}`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(record(body) && typeof body.message === "string" ? body.message : "The finance action could not be completed.");
+      setNotice(success); await load(); return true;
+    } catch (e) { setError(e instanceof Error ? e.message : "The finance action could not be completed."); return false; }
+    finally { setBusy(false); }
+  }
+
+  async function addSupplier(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const ok = await submit("suppliers", { supplierName, contactName: supplierContact, phone: supplierPhone, email: supplierEmail }, "Supplier added.");
+    if (ok) { setSupplierName(""); setSupplierContact(""); setSupplierPhone(""); setSupplierEmail(""); setShowSupplier(false); }
+  }
+  async function addExpense(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const value = Number(amount);
+    if (!Number.isFinite(value) || value <= 0 || Math.round(value * 100) !== value * 100) { setError("Enter a valid amount with no more than two decimal places."); return; }
+    const ok = await submit("expenses", {
+      supplierId: expenseSupplier || null, description, expenseDate, dueDate: dueDate || null,
+      amount: value, currencyCode: "MWK", expenseAccountId: expenseAccount, reference, notes,
+    }, "Expense submitted for approval.");
+    if (ok) { setDescription(""); setAmount(""); setReference(""); setNotes(""); setDueDate(""); setExpenseSupplier(""); setShowExpense(false); }
+  }
+  async function review(decision: "approve" | "reject") {
+    if (!reviewExpense) return;
+    const ok = await submit(`expenses/${encodeURIComponent(reviewExpense.id)}/review`, { decision, reason: reviewReason }, decision === "approve" ? "Expense approved and posted to accounts payable." : "Expense rejected.");
+    if (ok) { setReviewExpense(null); setReviewReason(""); }
+  }
+  async function pay() {
+    if (!payExpense) return;
+    const ok = await submit(`expenses/${encodeURIComponent(payExpense.id)}/pay`, {
+      paymentAccountId: paymentAccount, paymentMethod, paidAt: paymentDate, paymentReference,
+    }, "Expense payment recorded and posted to the ledger.");
+    if (ok) { setPayExpense(null); setPaymentReference(""); }
+  }
+
+  if (!canRead) return null;
+  const supplierNameFor = (id: string | null) => workspace.suppliers.find(s => s.id === id)?.supplier_name ?? "Direct / no supplier";
+  const accountNameFor = (id: string) => workspace.expenseAccounts.find(a => a.id === id)?.account_name ?? "Expense account";
+  const pending = workspace.expenses.filter(e => e.status === "pending_approval").length;
+  const payable = workspace.expenses.filter(e => e.status === "approved").reduce((sum,e)=>sum+e.amount,0);
+  const paid = workspace.expenses.filter(e => e.status === "paid").reduce((sum,e)=>sum+e.amount,0);
+
+  return <section className="fa-expenses">
+    <div className="fa-expense-heading"><div><h2>Expenses & suppliers</h2><p>Record costs, review requests and pay approved suppliers through the accounting ledger.</p></div><button type="button" onClick={()=>void load()} disabled={loading}><RefreshCw size={14}/> Refresh</button></div>
+    {error && <div role="alert" className="fa-accounting-alert error"><AlertCircle size={15}/>{error}</div>}
+    {notice && <div role="status" className="fa-accounting-alert success"><CheckCircle2 size={15}/>{notice}</div>}
+    <div className="fa-expense-metrics">
+      <div><span>Awaiting approval</span><strong>{pending}</strong></div>
+      <div><span>Approved · unpaid</span><strong>{money(payable,"MWK")}</strong></div>
+      <div><span>Paid expenses</span><strong>{money(paid,"MWK")}</strong></div>
+    </div>
+    {canWrite && <div className="fa-expense-actions">
+      <button type="button" onClick={()=>setShowExpense(v=>!v)}><Plus size={14}/> Record expense</button>
+      <button type="button" onClick={()=>setShowSupplier(v=>!v)}><Plus size={14}/> Add supplier</button>
+    </div>}
+    {showSupplier && canWrite && <form className="fa-expense-form" onSubmit={addSupplier}>
+      <h3>New supplier</h3>
+      <div className="fa-expense-form-grid">
+        <label>Supplier name<input required minLength={2} maxLength={160} value={supplierName} onChange={e=>setSupplierName(e.target.value)} placeholder="Supplier / business name"/></label>
+        <label>Contact person<input value={supplierContact} onChange={e=>setSupplierContact(e.target.value)} placeholder="Optional"/></label>
+        <label>Phone<input value={supplierPhone} onChange={e=>setSupplierPhone(e.target.value)} placeholder="+265…"/></label>
+        <label>Email<input type="email" value={supplierEmail} onChange={e=>setSupplierEmail(e.target.value)} placeholder="Optional"/></label>
+      </div>
+      <div className="fa-expense-form-actions"><button type="button" onClick={()=>setShowSupplier(false)} disabled={busy}>Cancel</button><button disabled={busy}>{busy ? "Saving…" : "Save supplier"}</button></div>
+    </form>}
+    {showExpense && canWrite && <form className="fa-expense-form" onSubmit={addExpense}>
+      <h3>Record a school expense</h3>
+      <p>New expenses enter approval first. Approval records the cost and liability; payment later clears the liability from the selected cash or bank account.</p>
+      <div className="fa-expense-form-grid">
+        <label>Description<input required minLength={3} maxLength={500} value={description} onChange={e=>setDescription(e.target.value)} placeholder="e.g. Electricity bill for December"/></label>
+        <label>Supplier<select value={expenseSupplier} onChange={e=>setExpenseSupplier(e.target.value)}><option value="">Direct / no supplier</option>{workspace.suppliers.filter(s=>s.status==="active").map(s=><option key={s.id} value={s.id}>{s.supplier_name}</option>)}</select></label>
+        <label>Expense category<select required value={expenseAccount} onChange={e=>setExpenseAccount(e.target.value)}><option value="">Choose account</option>{workspace.expenseAccounts.map(a=><option key={a.id} value={a.id}>{a.account_code} · {a.account_name}</option>)}</select></label>
+        <label>Amount (MWK)<input required type="number" min="0.01" step="0.01" value={amount} onChange={e=>setAmount(e.target.value)} placeholder="0.00"/></label>
+        <label>Expense date<input required type="date" value={expenseDate} onChange={e=>setExpenseDate(e.target.value)}/></label>
+        <label>Due date (optional)<input type="date" min={expenseDate} value={dueDate} onChange={e=>setDueDate(e.target.value)}/></label>
+        <label>Reference<input value={reference} onChange={e=>setReference(e.target.value)} placeholder="Invoice / receipt reference"/></label>
+        <label>Notes<input value={notes} onChange={e=>setNotes(e.target.value)} placeholder="Additional details"/></label>
+      </div>
+      <div className="fa-expense-form-actions"><button type="button" onClick={()=>setShowExpense(false)} disabled={busy}>Cancel</button><button disabled={busy || !expenseAccount}>{busy ? "Submitting…" : "Submit for approval"}</button></div>
+    </form>}
+    {loading ? <p className="fa-accounting-empty">Loading expense records…</p> : <div className="fa-accounting-table-wrap"><table><thead><tr><th>EXPENSE</th><th>SUPPLIER</th><th>CATEGORY</th><th>DATE</th><th>AMOUNT</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>
+      {workspace.expenses.map(expense=><tr key={expense.id}>
+        <td><strong>{expense.expense_number}</strong><small className="fa-payment-note">{expense.description}</small>{expense.rejection_reason && <small className="fa-payment-note">Reason: {expense.rejection_reason}</small>}</td>
+        <td>{supplierNameFor(expense.supplier_id)}</td><td>{accountNameFor(expense.expense_account_id)}</td>
+        <td>{new Date(expense.expense_date+"T00:00:00").toLocaleDateString("en-MW")}</td>
+        <td>{money(expense.amount,expense.currency_code)}</td><td><span className={"fa-status "+(expense.status==="paid"?"open":expense.status==="rejected"||expense.status==="void"?"closed":"pending")}>{expense.status.replaceAll("_"," ")}</span></td>
+        <td><div className="fa-payment-actions">
+          {canWrite && expense.status==="pending_approval" && <button type="button" onClick={()=>{setReviewExpense(expense);setReviewReason("");}}>Review</button>}
+          {canWrite && expense.status==="approved" && <button type="button" onClick={()=>{setPayExpense(expense);setPaymentDate(today());}}>Record payment</button>}
+        </div></td>
+      </tr>)}
+      {!workspace.expenses.length && <tr><td colSpan={7} className="fa-accounting-empty">No expenses have been recorded yet.</td></tr>}
+    </tbody></table></div>}
+    <div className="fa-supplier-register"><div><h3>Supplier directory</h3><span>{workspace.suppliers.length} supplier{workspace.suppliers.length===1?"":"s"}</span></div>
+      {workspace.suppliers.map(s=><div key={s.id}><strong>{s.supplier_name}</strong><span>{[s.contact_name,s.phone].filter(Boolean).join(" · ") || "No contact details"}</span></div>)}
+      {!workspace.suppliers.length && <p>No suppliers registered yet.</p>}
+    </div>
+    {reviewExpense && <div className="fa-expense-dialog"><h3>Review {reviewExpense.expense_number}</h3><p>{reviewExpense.description} · {money(reviewExpense.amount,reviewExpense.currency_code)}</p><label>Reason (required only when rejecting)<textarea value={reviewReason} onChange={e=>setReviewReason(e.target.value)} placeholder="Explain why this expense is being rejected, if applicable."/></label><div><button type="button" onClick={()=>setReviewExpense(null)} disabled={busy}>Cancel</button><button type="button" onClick={()=>void review("reject")} disabled={busy||reviewReason.trim().length<3}>Reject</button><button type="button" onClick={()=>void review("approve")} disabled={busy}>Approve</button></div><small>The person who recorded an expense cannot approve their own request.</small></div>}
+    {payExpense && <div className="fa-expense-dialog"><h3>Pay {payExpense.expense_number}</h3><p>{payExpense.description} · {money(payExpense.amount,payExpense.currency_code)}</p><div className="fa-expense-form-grid">
+      <label>Pay from<select value={paymentAccount} onChange={e=>setPaymentAccount(e.target.value)}>{workspace.paymentAccounts.map(a=><option key={a.id} value={a.id}>{a.account_code} · {a.account_name}</option>)}</select></label>
+      <label>Payment method<select value={paymentMethod} onChange={e=>setPaymentMethod(e.target.value)}><option value="bank_transfer">Bank transfer</option><option value="cash">Cash</option><option value="airtel_money">Airtel Money</option><option value="mpamba">Mpamba</option><option value="cheque">Cheque</option><option value="other">Other</option></select></label>
+      <label>Payment date<input type="date" value={paymentDate} onChange={e=>setPaymentDate(e.target.value)}/></label>
+      <label>Payment reference<input value={paymentReference} onChange={e=>setPaymentReference(e.target.value)} placeholder="Bank / mobile money reference"/></label>
+    </div><div><button type="button" onClick={()=>setPayExpense(null)} disabled={busy}>Cancel</button><button type="button" onClick={()=>void pay()} disabled={busy||!paymentAccount}>{busy?"Recording…":"Confirm payment"}</button></div></div>}
+  </section>;
+}
