@@ -25,8 +25,8 @@ function nameOf(student?: StudentOption) {
   return student ? [student.first_name, student.other_names, student.last_name].filter(Boolean).join(" ") : "Student";
 }
 
-export default function FinanceAccounts({ schoolId, accessToken, canRead, canWrite, manualOnly = false, studentScopeId, students, years, classes }: {
-  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; manualOnly?: boolean; studentScopeId?: string;
+export default function FinanceAccounts({ schoolId, accessToken, canRead, canWrite, canApprove, manualOnly = false, studentScopeId, students, years, classes }: {
+  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; canApprove: boolean; manualOnly?: boolean; studentScopeId?: string;
   students: StudentOption[]; years: YearOption[]; classes: ClassOption[]; enrolments: EnrolmentOption[];
 }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -194,7 +194,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
 
   if (activeSection === "accounting" && canRead && !manualOnly) return <section className="finance-accounts space-y-6">
     <div className="fa-section-switch"><button type="button" onClick={() => setActiveSection("student-accounts")}><Wallet size={15}/> Student accounts</button><button type="button" onClick={() => setActiveSection("expenses")}><ReceiptText size={15}/> Expenses</button><span><BookOpen size={15}/> Accounting</span></div>
-    <FinanceAccounting schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} currencyCode={accounts[0]?.currency_code ?? "MWK"}/>
+    <FinanceAccounting schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} canApprove={canApprove} currencyCode={accounts[0]?.currency_code ?? "MWK"}/>
   </section>;
   if (activeSection === "expenses" && canRead && !manualOnly) return <section className="finance-accounts space-y-6">
     <div className="fa-section-switch"><button type="button" onClick={() => setActiveSection("student-accounts")}><Wallet size={15}/> Student accounts</button><span><ReceiptText size={15}/> Expenses</span><button type="button" onClick={() => setActiveSection("accounting")}><BookOpen size={15}/> Accounting</button></div>
