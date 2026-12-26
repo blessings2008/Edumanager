@@ -135,3 +135,7 @@
  .fa-accounting-panel { padding:14px; }
  .fa-accounting-heading,.fa-accounting-panel-heading { flex-direction:column; }
 }
+
+.fa-period-confirm { display:inline-flex; align-items:center; gap:6px; }
+.fa-period-confirm button:first-child { background:var(--fa-green); color:#fff; border-color:var(--fa-green); }
+.fa-period-confirm button:last-child { color:var(--fa-muted); }
