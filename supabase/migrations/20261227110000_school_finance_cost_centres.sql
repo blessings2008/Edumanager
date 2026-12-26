@@ -32,9 +32,9 @@ grant select on public.school_finance_cost_centres to authenticated;
 -- Preserve existing budget department labels as named cost centres.
 insert into public.school_finance_cost_centres(school_id,cost_centre_code,cost_centre_name,created_by)
 select distinct bl.school_id,'LEGACY-'||upper(substr(md5(bl.department),1,8)),bl.department,
-  (select u.id from public.users u where u.auth_user_id=(
-    select m.user_id from public.school_memberships m where m.school_id=bl.school_id limit 1
-  ) limit 1)
+  (select b.created_by from public.school_finance_budgets b
+    join public.school_finance_budget_lines x on x.school_id=b.school_id and x.budget_id=b.id
+    where x.school_id=bl.school_id and x.department=bl.department limit 1)
 from public.school_finance_budget_lines bl
 where not exists(select 1 from public.school_finance_cost_centres cc where cc.school_id=bl.school_id and cc.cost_centre_name=bl.department)
 on conflict do nothing;
@@ -89,7 +89,9 @@ begin
     where a.id=p_expense_account_id and a.school_id=p_school_id and a.account_type='expense'
       and a.is_active and a.allow_posting;
   if not found then raise exception 'Choose an active expense account'; end if;
-  select * into cost_centre_row from public.school_finance_cost_centres where school_id=p_school_id and id=p_cost_centre_id and is_active;\n  if not found then raise exception 'Choose an active cost centre'; end if;\n  if p_supplier_id is not null then
+  select * into cost_centre_row from public.school_finance_cost_centres where school_id=p_school_id and id=p_cost_centre_id and is_active;
+  if not found then raise exception 'Choose an active cost centre'; end if;
+  if p_supplier_id is not null then
     select * into supplier_row from public.school_finance_suppliers s
       where s.id=p_supplier_id and s.school_id=p_school_id and s.status='active';
     if not found then raise exception 'The selected supplier is unavailable'; end if;
@@ -210,8 +212,11 @@ begin
       where school_id=p_school_id and id=(line->>'accountId')::uuid
         and account_type='expense' and is_active and allow_posting;
     if not found then raise exception 'Budget lines must use active posting expense accounts'; end if;
-    insert into public.school_finance_budget_lines(school_id,budget_id,account_id,department,budgeted_amount,notes)
-    values(p_school_id,budget_id,account_row.id,btrim(line->>'department'),(line->>'amount')::numeric,
+    select * into cost_centre_row from public.school_finance_cost_centres
+      where school_id=p_school_id and id=(line->>'costCentreId')::uuid and is_active;
+    if not found then raise exception 'Choose an active cost centre for every budget allocation'; end if;
+    insert into public.school_finance_budget_lines(school_id,budget_id,account_id,cost_centre_id,department,budgeted_amount,notes)
+    values(p_school_id,budget_id,account_row.id,cost_centre_row.id,cost_centre_row.cost_centre_name,(line->>'amount')::numeric,
       left(coalesce(line->>'notes',''),500));
     line_count:=line_count+1;
     total_budget:=total_budget+(line->>'amount')::numeric;
@@ -248,7 +253,8 @@ begin
             else round(coalesce(actual.amount,0)/bl.budgeted_amount*100,2) end,'notes',bl.notes
         ) order by bl.department,a.account_code)
         from public.school_finance_budget_lines bl
-        join public.school_chart_of_accounts a on a.school_id=bl.school_id and a.id=bl.account_id\n        join public.school_finance_cost_centres cc on cc.school_id=bl.school_id and cc.id=bl.cost_centre_id
+        join public.school_chart_of_accounts a on a.school_id=bl.school_id and a.id=bl.account_id
+        join public.school_finance_cost_centres cc on cc.school_id=bl.school_id and cc.id=bl.cost_centre_id
         left join lateral (
           select round(sum(jl.debit-jl.credit),2) amount
           from public.school_finance_journal_lines jl
