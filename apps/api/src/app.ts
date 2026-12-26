@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -88,7 +88,7 @@ export interface ApiDependencies {
   issueParentAccessCode?: ParentAccessCodeIssuer;
   revokeParentAccessCode?: ParentAccessCodeRevoker;
   setParentPin?: ParentPinSetter;
-  readFinanceBalances?: FinanceBalanceReader;
+  readFinanceBalances?: FinanceBalanceReader;\n  readFinanceAccountBalances?: FinanceAccountBalanceReader;\n  recordFinanceAccountPayment?: FinanceAccountPaymentRecorder;
   createFinanceInvoiceDraft?: FinanceInvoiceDraftCreator;
   issueFinanceInvoice?: FinanceInvoiceIssuer;
   recordFinancePayment?: FinancePaymentRecorder;
@@ -1521,6 +1521,76 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value)
     && !Number.isNaN(Date.parse(`${value}T00:00:00Z`))
     && new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value;
+
+  app.get("/api/v1/schools/:schoolId/finance/accounts", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance_manual_recording")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    reply.header("Cache-Control", "no-store");
+    if (!context.permissions?.includes("finance:read")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to view student fee balances." });
+    }
+    const page = parseSchoolRecordPage(request.query);
+    if (!page) return reply.code(400).send({ error: "Bad Request", message: "Pagination must use limit 1–100 and offset 0–1000000." });
+    const query = request.query as Record<string, unknown>;
+    const studentId = query.studentId;
+    if (studentId !== undefined && (typeof studentId !== "string" || !financeUuid.test(studentId))) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid student identifier is required." });
+    }
+    const reader = protectedDependencies.readFinanceAccountBalances;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Student fee account access is not configured." });
+    try {
+      const records = await reader({ schoolId: context.schoolId, ...page, accessToken, ...(typeof studentId === "string" ? { studentId } : {}) });
+      if (!Array.isArray(records)) throw new Error("Invalid student fee account response");
+      return { data: records, pagination: page };
+    } catch (error) {
+      request.log.error({ err: error }, "Student fee account reader failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Student fee balances are temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/account-payments", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance_manual_recording")],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to record fee payments." });
+    }
+    const body = request.body;
+    const methods = ["cash", "bank_transfer", "mobile_money", "airtel_money", "mpamba", "cheque", "other"];
+    if (!isRecord(body) || !financeUuid.test(String(body.studentId ?? ""))
+      || !financeUuid.test(String(body.academicYearId ?? ""))
+      || typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount <= 0
+      || Math.round(body.amount * 100) !== body.amount * 100
+      || typeof body.paymentMethod !== "string" || !methods.includes(body.paymentMethod)
+      || (body.reference !== undefined && (typeof body.reference !== "string" || body.reference.length > 160))
+      || (body.payerName !== undefined && (typeof body.payerName !== "string" || body.payerName.length > 160))
+      || (body.notes !== undefined && (typeof body.notes !== "string" || body.notes.length > 1000))
+      || (body.paidAt !== undefined && body.paidAt !== null
+        && (typeof body.paidAt !== "string" || Number.isNaN(Date.parse(body.paidAt))))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid student, academic year, amount, payment method and optional payment details." });
+    }
+    const recorder = protectedDependencies.recordFinanceAccountPayment;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!recorder || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Student account payment recording is not configured." });
+    try {
+      const result = await recorder({
+        schoolId: context.schoolId, studentId: body.studentId as string, academicYearId: body.academicYearId as string,
+        amount: body.amount, paymentMethod: body.paymentMethod,
+        reference: typeof body.reference === "string" ? body.reference.trim() : "",
+        payerName: typeof body.payerName === "string" ? body.payerName.trim() : "",
+        paidAt: typeof body.paidAt === "string" ? body.paidAt : null,
+        notes: typeof body.notes === "string" ? body.notes.trim() : "", accessToken,
+      });
+      if (!isRecord(result)) throw new Error("Invalid student account payment response");
+      return reply.code(201).send({ data: result });
+    } catch (error) {
+      request.log.error({ err: error }, "Student account payment recording failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "The payment could not be recorded. Check the student's balance and payment details." });
+    }
+  });
 
   app.get("/api/v1/schools/:schoolId/finance/invoices", {
     preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance_manual_recording")],
