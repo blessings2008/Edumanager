@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceManualJournalReverser, FinanceExpenseWorkspaceReader, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceManualJournalReverser, FinanceStatementReader, FinanceExpenseWorkspaceReader, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -113,6 +113,7 @@ export interface ApiDependencies {
   closeFinancePeriod?: FinancePeriodCloser;
   postFinanceJournal?: FinanceJournalPoster;
   reverseManualFinanceJournal?: FinanceManualJournalReverser;
+  readFinanceStatements?: FinanceStatementReader;
   readFinanceExpenseWorkspace?: FinanceExpenseWorkspaceReader;
   createFinanceSupplier?: FinanceSupplierCreator;
   createFinanceExpense?: FinanceExpenseCreator;
@@ -1707,6 +1708,26 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Financial period closing failed");
       return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The financial period could not be closed." });
+    }
+  });
+
+  app.get("/api/v1/schools/:schoolId/finance/accounting/statements/:periodId", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:read")) return reply.code(403).send({ error: "Forbidden" });
+    const { periodId } = request.params as { periodId: string };
+    if (!financeUuid.test(periodId)) return reply.code(400).send({ error: "Bad Request", message: "A valid financial period is required." });
+    const reader = protectedDependencies.readFinanceStatements;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Financial statements are not configured." });
+    try {
+      const data = await reader({ schoolId: context.schoolId, periodId, accessToken });
+      if (!isRecord(data)) throw new Error("Invalid financial statement response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Financial statement retrieval failed");
+      return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "Financial statements could not be loaded." });
     }
   });
 
