@@ -36,6 +36,10 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const [debitAccount, setDebitAccount] = useState("");
   const [creditAccount, setCreditAccount] = useState("");
   const [entryAmount, setEntryAmount] = useState("");
+  const [reverseJournalId, setReverseJournalId] = useState("");
+  const [reverseReason, setReverseReason] = useState("");
+  const [reversePeriod, setReversePeriod] = useState("");
+  const [reverseDate, setReverseDate] = useState("");
 
   const load = useCallback(async () => {
     const requestSchoolId = schoolId;
@@ -69,7 +73,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     } finally { if (isCurrent()) setLoading(false); }
   }, [schoolId, accessToken, canRead]);
 
-  useEffect(() => { setWorkspace({ accounts: [], periods: [], journals: [], trialBalance: [] }); setEntryPeriod(""); void load(); }, [load]);
+  useEffect(() => { setWorkspace({ accounts: [], periods: [], journals: [], trialBalance: [] }); setEntryPeriod(""); setReverseJournalId(""); setReverseReason(""); setReversePeriod(""); setReverseDate(""); void load(); }, [load]);
 
   const postingAccounts = useMemo(() => workspace.accounts.filter(account => account.is_active && account.allow_posting), [workspace.accounts]);
   const openPeriods = workspace.periods.filter(period => period.status === "open");
@@ -120,6 +124,23 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
       setNotice(`Financial period “${period.name}” closed. New entries can no longer be posted to it.`);
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : "The financial period could not be closed."); }
+    finally { setBusy(false); }
+  }
+
+  async function reverseJournal(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canWrite || busy || !reverseJournalId || !reversePeriod || !reverseDate || reverseReason.trim().length < 3) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/journals/${encodeURIComponent(reverseJournalId)}/reverse`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ periodId: reversePeriod, entryDate: reverseDate, reason: reverseReason.trim() }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Journal reversal failed.");
+      setReverseJournalId(""); setReverseReason(""); setReversePeriod(""); setReverseDate("");
+      setNotice("Opposite journal posted. The original entry remains in the audit trail."); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "Journal reversal failed."); }
     finally { setBusy(false); }
   }
 
@@ -202,9 +223,18 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
           <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length || !postingAccounts.length}>{busy ? "Posting…" : "Post balanced journal"}</button></div>
         </form>
       </section>}
+      {canWrite && reverseJournalId && <section className="fa-accounting-panel">
+        <div className="fa-accounting-panel-heading"><div><h3>Reverse manual journal</h3><p>This posts an opposite entry without deleting the original.</p></div></div>
+        <form className="fa-journal-form" onSubmit={reverseJournal}>
+          <label>Financial period<select required value={reversePeriod} onChange={e=>setReversePeriod(e.target.value)}><option value="">Choose an open period</option>{openPeriods.map(period=><option key={period.id} value={period.id}>{period.name}</option>)}</select></label>
+          <label>Reversal date<input required type="date" value={reverseDate} onChange={e=>setReverseDate(e.target.value)}/></label>
+          <label>Reason<input required minLength={3} maxLength={400} value={reverseReason} onChange={e=>setReverseReason(e.target.value)} placeholder="Why is this entry being reversed?"/></label>
+          <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length}>Confirm reversal</button> <button type="button" disabled={busy} onClick={()=>{setReverseJournalId("");setReverseReason("");}}>Cancel</button></div>
+        </form>
+      </section>}
       <section className="fa-accounting-panel">
         <div className="fa-accounting-panel-heading"><div><h3>Recent journal entries</h3><p>Latest 100 school journal records.</p></div></div>
-        {workspace.journals.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>ENTRY</th><th>DATE</th><th>DESCRIPTION</th><th>SOURCE</th><th>DEBIT</th><th>CREDIT</th><th>STATUS</th></tr></thead><tbody>{workspace.journals.map(journal=><tr key={journal.id}><td>{journal.entry_number}</td><td>{journal.entry_date}</td><td>{journal.description}</td><td>{journal.source_type}</td><td>{money(Number(journal.total_debit),currencyCode)}</td><td>{money(Number(journal.total_credit),currencyCode)}</td><td>{journal.status}</td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No journal entries have been posted yet.</p>}
+        {workspace.journals.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>ENTRY</th><th>DATE</th><th>DESCRIPTION</th><th>SOURCE</th><th>DEBIT</th><th>CREDIT</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{workspace.journals.map(journal=><tr key={journal.id}><td>{journal.entry_number}</td><td>{journal.entry_date}</td><td>{journal.description}</td><td>{journal.source_type}</td><td>{money(Number(journal.total_debit),currencyCode)}</td><td>{money(Number(journal.total_credit),currencyCode)}</td><td>{journal.status}</td><td>{canWrite && journal.source_type === "manual" && journal.status === "posted" && <button type="button" disabled={busy} onClick={()=>{setReverseJournalId(journal.id);setReverseReason("");setReversePeriod("");setReverseDate("");}}>Reverse</button>}</td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No journal entries have been posted yet.</p>}
       </section>
     </>}
   </div>;
