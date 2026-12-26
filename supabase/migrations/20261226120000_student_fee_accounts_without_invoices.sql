@@ -68,7 +68,6 @@ select
   c.school_id,
   c.student_id,
   c.academic_year_id,
-  c.class_id,
   c.currency_code,
   min(c.due_date) as due_date,
   coalesce(sum(c.amount),0)::numeric(14,2) as charged_total,
@@ -87,7 +86,7 @@ select
       and a.academic_year_id=c.academic_year_id and p.status='confirmed'
   ),0))::numeric(14,2) as outstanding_balance
 from public.student_fee_charges c
-group by c.school_id,c.student_id,c.academic_year_id,c.class_id,c.currency_code;
+group by c.school_id,c.student_id,c.academic_year_id,c.currency_code;
 
 grant select on public.student_fee_account_balances to authenticated;
 
