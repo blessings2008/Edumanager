@@ -11,7 +11,7 @@ const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-
 type Account = { id: string; account_code: string; account_name: string; account_type: string; normal_balance: string; allow_posting: boolean; is_active: boolean };
 type Period = { id: string; name: string; period_start: string; period_end: string; status: "open" | "closed" | "locked"; closed_by?: string | null; closed_at?: string | null };
 type Journal = { id: string; entry_number: string; entry_date: string; description: string; source_type: string; status: string; total_debit: number; total_credit: number };
-type ManualRequest = { id: string; entry_date: string; description: string; status: "pending" | "approved" | "rejected"; created_by: string; rejection_reason: string | null; lines: { accountId: string; debit: number | string; credit: number | string }[] };
+type ManualRequest = { id: string; entry_date: string; description: string; status: "pending" | "approved" | "rejected"; created_by: string; reversal_of_id: string | null; rejection_reason: string | null; lines: { accountId: string; debit: number | string; credit: number | string }[] };
 type TrialBalance = { account_id: string; account_code: string; account_name: string; account_type: string; debit_total: number; credit_total: number; net_debit_balance: number; net_credit_balance: number };
 type Workspace = { accounts: Account[]; periods: Period[]; journals: Journal[]; trialBalance: TrialBalance[] };
 type BudgetLine = { id: string; accountId: string; accountCode: string; accountName: string; costCentreId: string; costCentreCode: string; costCentreName: string; department: string; budgeted: number; actual: number; variance: number; utilizationPercent: number; notes: string };
@@ -270,14 +270,14 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     if (!canWrite || busy || !reverseJournalId || !reversePeriod || !reverseDate || reverseReason.trim().length < 3) return;
     setBusy(true); setError(""); setNotice("");
     try {
-      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/journals/${encodeURIComponent(reverseJournalId)}/reverse`, {
-        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ periodId: reversePeriod, entryDate: reverseDate, reason: reverseReason.trim() }),
+      if (!supabase) throw new Error("Journal reversal requests are unavailable.");
+      const { error: rpcError } = await supabase.rpc("submit_school_manual_reversal", {
+        p_school_id: schoolId, p_journal_id: reverseJournalId, p_period_id: reversePeriod,
+        p_entry_date: reverseDate, p_reason: reverseReason.trim(), p_key: crypto.randomUUID(),
       });
-      const body: unknown = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Journal reversal failed.");
+      if (rpcError) throw new Error(rpcError.message);
       setReverseJournalId(""); setReverseReason(""); setReversePeriod(""); setReverseDate("");
-      setNotice("Opposite journal posted. The original entry remains in the audit trail."); await load();
+      setNotice("Reversal submitted for independent approval."); await loadManualRequests(); await load();
     } catch (e) { setError(e instanceof Error ? e.message : "Journal reversal failed."); }
     finally { setBusy(false); }
   }
@@ -465,7 +465,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
       <section className="fa-accounting-panel">
         <div className="fa-accounting-panel-heading"><div><h3>Manual journal requests</h3><p>Requests do not affect the ledger until independently approved.</p></div></div>
         {manualRequests.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>DATE</th><th>DESCRIPTION</th><th>DEBIT TOTAL</th><th>STATUS</th><th>REVIEW</th></tr></thead><tbody>
-          {manualRequests.map(req => <tr key={req.id}><td>{req.entry_date}</td><td>{req.description}
+          {manualRequests.map(req => <tr key={req.id}><td>{req.entry_date}</td><td>{req.description}{req.reversal_of_id && <p>Reversal request</p>}
             <details><summary>Journal lines</summary>{req.lines.map((line, i) => {
               const account = workspace.accounts.find(a => a.id === line.accountId);
               return <p key={i}>{account ? account.account_code + " · " + account.account_name : line.accountId} · Dr {money(Number(line.debit), currencyCode)} / Cr {money(Number(line.credit), currencyCode)}</p>;
@@ -479,12 +479,12 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
         </tbody></table></div> : <p className="fa-accounting-empty">No manual journal requests.</p>}
       </section>
       {canWrite && reverseJournalId && <section className="fa-accounting-panel">
-        <div className="fa-accounting-panel-heading"><div><h3>Reverse manual journal</h3><p>This posts an opposite entry without deleting the original.</p></div></div>
+        <div className="fa-accounting-panel-heading"><div><h3>Reverse manual journal</h3><p>An independent reviewer must approve the opposite entry. The original is preserved.</p></div></div>
         <form className="fa-journal-form" onSubmit={reverseJournal}>
           <label>Financial period<select required value={reversePeriod} onChange={e=>setReversePeriod(e.target.value)}><option value="">Choose an open period</option>{openPeriods.map(period=><option key={period.id} value={period.id}>{period.name}</option>)}</select></label>
           <label>Reversal date<input required type="date" value={reverseDate} onChange={e=>setReverseDate(e.target.value)}/></label>
           <label>Reason<input required minLength={3} maxLength={400} value={reverseReason} onChange={e=>setReverseReason(e.target.value)} placeholder="Why is this entry being reversed?"/></label>
-          <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length}>Confirm reversal</button> <button type="button" disabled={busy} onClick={()=>{setReverseJournalId("");setReverseReason("");}}>Cancel</button></div>
+          <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length}>Submit reversal for approval</button> <button type="button" disabled={busy} onClick={()=>{setReverseJournalId("");setReverseReason("");}}>Cancel</button></div>
         </form>
       </section>}
       <section className="fa-accounting-panel">
