@@ -329,3 +329,63 @@ test("expense mutation endpoints deny finance readers without finance:write", as
     assert.equal(called, false);
   } finally { await app.close(); }
 });
+
+
+test("income workspace is school scoped and requires finance:read", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, dependencies(["finance:read"], {
+    readFinanceIncomeWorkspace: async input => { calls.push(input); return { incomeRecords: [], incomeAccounts: [], depositAccounts: [] }; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${schoolId}/finance/income`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.equal(response.headers["cache-control"], "no-store");
+    assert.deepEqual(calls, [{ schoolId, accessToken: "valid.finance.accounting.access.token" }]);
+  } finally { await app.close(); }
+});
+
+test("income recording validates and passes school scoped ledger accounts", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    recordFinanceIncome: async input => { calls.push(input); return { id: periodId, incomeNumber: "INC-20261226-ABCD1234", status: "posted" }; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/income`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: {
+        incomeSource: "donation", description: "Community library donation", incomeDate: "2026-12-26",
+        amount: 50000, currencyCode: "MWK", incomeAccountId: debitAccountId,
+        depositAccountId: creditAccountId, paymentMethod: "bank_transfer", reference: "DON-001", notes: "Library project",
+      },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.deepEqual(calls, [{
+      schoolId, incomeSource: "donation", description: "Community library donation", incomeDate: "2026-12-26",
+      amount: 50000, currencyCode: "MWK", incomeAccountId: debitAccountId,
+      depositAccountId: creditAccountId, paymentMethod: "bank_transfer", reference: "DON-001",
+      notes: "Library project", accessToken: "valid.finance.accounting.access.token",
+    }]);
+  } finally { await app.close(); }
+});
+
+test("income recording rejects invalid source and amount before persistence", async () => {
+  let called = false;
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    recordFinanceIncome: async () => { called = true; return {}; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/income`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { incomeSource: "salary", description: "Donation", incomeDate: "2026-12-26",
+        amount: 100.001, currencyCode: "MWK", incomeAccountId: debitAccountId,
+        depositAccountId: creditAccountId, paymentMethod: "cash" },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(called, false);
+  } finally { await app.close(); }
+});
