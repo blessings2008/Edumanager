@@ -58,6 +58,7 @@ begin
     select permission
     from unnest(role_permissions) permission
     where permission = any(member_override)
+       or (permission = 'finance:read' and 'finance:approve' = any(member_override))
     order by permission
   ), array[]::text[]);
 end;
