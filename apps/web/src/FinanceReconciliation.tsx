@@ -7,7 +7,7 @@ type Reconciliation = { id: string; account_id: string; financial_period_id: str
 type StatementLine = { id: string; line_number: number; transaction_date: string; description: string; external_reference: string | null; signed_amount: number; matched_journal_line_id: string | null; ignored_at: string | null; ignored_reason: string | null };
 type LedgerEntry = { id: string; entry_number: string; entry_date: string; description: string; source_type: string };
 type LedgerLine = { id: string; journal_entry_id: string; line_number: number; description: string; debit: number; credit: number };
-type Workspace = { accounts: Account[]; periods: Period[]; reconciliations: Reconciliation[]; lines: StatementLine[]; ledgerEntries: LedgerEntry[]; ledgerLines: LedgerLine[]; events: unknown[] };
+type Workspace = { accounts: Account[]; periods: Period[]; reconciliations: Reconciliation[]; lines: StatementLine[]; ledgerEntries: LedgerEntry[]; ledgerLines: LedgerLine[]; matchedLedgerLineIds: string[]; events: unknown[] };
 function record(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
 function money(value: number, currency: string) { try { return new Intl.NumberFormat("en-MW", { style: "currency", currency, maximumFractionDigits: 2 }).format(value); } catch { return currency + " " + value.toLocaleString("en-MW"); } }
 function today() { return new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Blantyre" }); }
@@ -15,7 +15,7 @@ function today() { return new Date().toLocaleDateString("en-CA", { timeZone: "Af
 export default function FinanceReconciliation({ schoolId, accessToken, canRead, canWrite, currencyCode = "MWK" }: {
   schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; currencyCode?: string;
 }) {
-  const [workspace, setWorkspace] = useState<Workspace>({ accounts: [], periods: [], reconciliations: [], lines: [], ledgerEntries: [], ledgerLines: [], events: [] });
+  const [workspace, setWorkspace] = useState<Workspace>({ accounts: [], periods: [], reconciliations: [], lines: [], ledgerEntries: [], ledgerLines: [], matchedLedgerLineIds: [], events: [] });
   const [activeId, setActiveId] = useState("");
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -47,7 +47,7 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(record(body) && typeof body.message === "string" ? body.message : "Reconciliation workspace could not be loaded.");
       const data = record(body) && record(body.data) ? body.data : null;
-      if (!data || !["accounts","periods","reconciliations","lines","ledgerEntries","ledgerLines","events"].every(key => Array.isArray(data[key]))) throw new Error("The reconciliation workspace response was incomplete.");
+      if (!data || !["accounts","periods","reconciliations","lines","ledgerEntries","ledgerLines","matchedLedgerLineIds","events"].every(key => Array.isArray(data[key]))) throw new Error("The reconciliation workspace response was incomplete.");
       setWorkspace(data as unknown as Workspace);
       if (!id && !activeId) {
         const first = (data.reconciliations as Reconciliation[]).find(row => row.status === "in_progress");
@@ -65,7 +65,7 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
   useEffect(() => { if (activeId) void load(activeId); }, [activeId]);
 
   const entryById = useMemo(() => new Map(workspace.ledgerEntries.map(entry => [entry.id, entry])), [workspace.ledgerEntries]);
-  const matchedLedgerIds = useMemo(() => new Set(workspace.lines.map(line => line.matched_journal_line_id).filter((id): id is string => Boolean(id))), [workspace.lines]);
+  const matchedLedgerIds = useMemo(() => new Set(workspace.matchedLedgerLineIds), [workspace.matchedLedgerLineIds]);
   const matchedCount = workspace.lines.filter(line => line.matched_journal_line_id).length;
   const ignoredCount = workspace.lines.filter(line => line.ignored_at).length;
   const unresolvedCount = workspace.lines.length - matchedCount - ignoredCount;
