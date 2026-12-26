@@ -426,3 +426,60 @@ test("financial statements reject invalid period identifiers before persistence"
     assert.equal(called, false);
   } finally { await app.close(); }
 });
+
+
+test("budget workspace is school scoped and requires finance:read", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, dependencies(["finance:read"], {
+    readFinanceBudgetWorkspace: async input => { calls.push(input); return { budgets: [] }; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${schoolId}/finance/accounting/budgets`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().data, { budgets: [] });
+    assert.deepEqual(calls, [{ schoolId, accessToken: "valid.finance.accounting.access.token" }]);
+  } finally { await app.close(); }
+});
+
+test("budget creation validates allocations and passes tenant-scoped data", async () => {
+  const calls: unknown[] = [];
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    createFinanceBudget: async input => { calls.push(input); return { budgetId: periodId, lineCount: 1, totalBudget: 120000, status: "draft" }; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/accounting/budgets`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { budgetName: "2027 Operations", periodId, lines: [
+        { accountId: debitAccountId, department: "Administration", amount: 120000, notes: "Stationery and utilities" },
+      ] },
+    });
+    assert.equal(response.statusCode, 201);
+    assert.deepEqual(calls, [{
+      schoolId, periodId, budgetName: "2027 Operations",
+      lines: [{ accountId: debitAccountId, department: "Administration", amount: 120000, notes: "Stationery and utilities" }],
+      accessToken: "valid.finance.accounting.access.token",
+    }]);
+  } finally { await app.close(); }
+});
+
+test("budget creation rejects malformed allocation amounts before persistence", async () => {
+  let called = false;
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    createFinanceBudget: async () => { called = true; return {}; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "POST", url: `/api/v1/schools/${schoolId}/finance/accounting/budgets`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+      payload: { budgetName: "2027 Operations", periodId, lines: [
+        { accountId: debitAccountId, department: "Administration", amount: 120000.001 },
+      ] },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(called, false);
+  } finally { await app.close(); }
+});
