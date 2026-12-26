@@ -14,7 +14,7 @@
 
 /* Form controls */
 .workspace-shell label { color: var(--atlas-ink); font-family: var(--atlas-font-body); }
-.workspace-shell input:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="search"]),
+.workspace-shell input:where(:not([type="checkbox"]):not([type="radio"]):not([type="file"]):not([type="range"]):not([type="search"])),
 .workspace-shell select,
 .workspace-shell textarea {
   box-sizing: border-box; min-height: 44px; border: 1px solid var(--atlas-line); border-radius: var(--atlas-radius);
@@ -52,3 +52,23 @@
 }
 
 .workspace-modal h2 { font: 500 20px var(--atlas-font-display); color: var(--atlas-ink); letter-spacing: -.01em; }
+
+/* Inputs that live inside a bordered wrapper (search boxes) must not draw a second border */
+.workspace-shell .workspace-search input, .workspace-shell .atlas-nav-search input {
+  border: 0; outline: 0; background: transparent; min-height: 0; padding: 0; box-shadow: none;
+}
+
+/* Reusable stacked table: add className="table-stack", data-label on cells, data-primary on the title cell */
+@media (max-width: 640px) {
+  .student-register-filters { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  .student-register-filters > * { flex: none; min-width: 0; width: 100%; box-sizing: border-box; }
+  .student-register-filters .workspace-search { min-width: 0; }
+
+  .table-stack, .table-stack tbody, .table-stack tr, .table-stack td { display: block; width: 100%; box-sizing: border-box; }
+  .table-stack thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
+  .table-stack tr { padding: 12px 0; border-bottom: 1px solid var(--atlas-line-soft); }
+  .table-stack td { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; border: 0; text-align: right; font-size: 14px; }
+  .table-stack td[data-label]::before { content: attr(data-label); flex: none; color: var(--atlas-muted); font-size: 12.5px; text-align: left; }
+  .table-stack td[data-primary] { display: block; text-align: left; padding-bottom: 6px; }
+  .table-stack td[data-primary] button { text-align: left; font: 600 16px var(--atlas-font-display); white-space: normal; overflow-wrap: anywhere; }
+}
