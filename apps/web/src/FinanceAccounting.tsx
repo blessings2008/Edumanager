@@ -40,6 +40,9 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const [reverseReason, setReverseReason] = useState("");
   const [reversePeriod, setReversePeriod] = useState("");
   const [reverseDate, setReverseDate] = useState("");
+  const [statementPeriod, setStatementPeriod] = useState("");
+  const [statements, setStatements] = useState<Record<string, unknown> | null>(null);
+  const [statementsLoading, setStatementsLoading] = useState(false);
 
   const load = useCallback(async () => {
     const requestSchoolId = schoolId;
@@ -73,7 +76,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     } finally { if (isCurrent()) setLoading(false); }
   }, [schoolId, accessToken, canRead]);
 
-  useEffect(() => { setWorkspace({ accounts: [], periods: [], journals: [], trialBalance: [] }); setEntryPeriod(""); setReverseJournalId(""); setReverseReason(""); setReversePeriod(""); setReverseDate(""); void load(); }, [load]);
+  useEffect(() => { setWorkspace({ accounts: [], periods: [], journals: [], trialBalance: [] }); setEntryPeriod(""); setReverseJournalId(""); setReverseReason(""); setReversePeriod(""); setReverseDate(""); setStatementPeriod(""); setStatements(null); void load(); }, [load]);
 
   const postingAccounts = useMemo(() => workspace.accounts.filter(account => account.is_active && account.allow_posting), [workspace.accounts]);
   const openPeriods = workspace.periods.filter(period => period.status === "open");
@@ -125,6 +128,22 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
       await load();
     } catch (e) { setError(e instanceof Error ? e.message : "The financial period could not be closed."); }
     finally { setBusy(false); }
+  }
+
+  async function loadStatements() {
+    if (!canRead || !statementPeriod || statementsLoading) return;
+    setStatementsLoading(true); setError("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/statements/${encodeURIComponent(statementPeriod)}`, {
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Financial statements could not be loaded.");
+      const data = isRecord(body) && isRecord(body.data) ? body.data : null;
+      if (!data || !isRecord(data.incomeStatement) || !isRecord(data.balanceSheet)) throw new Error("The financial statement response was incomplete.");
+      setStatements(data);
+    } catch (e) { setError(e instanceof Error ? e.message : "Financial statements could not be loaded."); }
+    finally { setStatementsLoading(false); }
   }
 
   async function reverseJournal(event: FormEvent<HTMLFormElement>) {
@@ -208,6 +227,41 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
       <section className="fa-accounting-panel">
         <div className="fa-accounting-panel-heading"><div><h3>Trial balance</h3><p>Posted journal activity only. Reversed entries are excluded.</p></div></div>
         {workspace.trialBalance.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>ACCOUNT</th><th>DEBITS</th><th>CREDITS</th><th>DEBIT BALANCE</th><th>CREDIT BALANCE</th></tr></thead><tbody>{workspace.trialBalance.map(row=><tr key={row.account_id}><td><strong>{row.account_code}</strong> · {row.account_name}</td><td>{money(Number(row.debit_total),currencyCode)}</td><td>{money(Number(row.credit_total),currencyCode)}</td><td>{money(Number(row.net_debit_balance),currencyCode)}</td><td>{money(Number(row.net_credit_balance),currencyCode)}</td></tr>)}</tbody><tfoot><tr><th>TOTAL</th><th>{money(totalDebits,currencyCode)}</th><th>{money(totalCredits,currencyCode)}</th><th colSpan={2}>{Math.abs(totalDebits-totalCredits)<0.01 ? "Debits equal credits" : "Debits and credits do not balance"}</th></tr></tfoot></table></div> : <p className="fa-accounting-empty">No posted journal activity is available yet.</p>}
+      </section>
+      <section className="fa-accounting-panel">
+        <div className="fa-accounting-panel-heading"><div><h3>Financial statements</h3><p>Ledger-based income statement and cumulative balance sheet. Only posted journals are included.</p></div></div>
+        <div className="fa-journal-form">
+          <label>Reporting period<select value={statementPeriod} onChange={e=>{setStatementPeriod(e.target.value);setStatements(null);}}><option value="">Choose a financial period</option>{workspace.periods.map(period=><option key={period.id} value={period.id}>{period.name}</option>)}</select></label>
+          <div className="fa-journal-submit"><button type="button" disabled={!statementPeriod || statementsLoading} onClick={()=>void loadStatements()}>{statementsLoading ? "Loading…" : "Generate statements"}</button></div>
+        </div>
+        {statements && (() => {
+          const income = statements.incomeStatement as Record<string, unknown>;
+          const balance = statements.balanceSheet as Record<string, unknown>;
+          const incomeLines = Array.isArray(income.income) ? income.income as Record<string, unknown>[] : [];
+          const expenseLines = Array.isArray(income.expenses) ? income.expenses as Record<string, unknown>[] : [];
+          const balanceLines = Array.isArray(balance.accounts) ? balance.accounts as Record<string, unknown>[] : [];
+          return <div className="fa-accounting-table-wrap">
+            <h4>Income statement · {isRecord(statements.period) ? String(statements.period.name) : ""}</h4>
+            <table><thead><tr><th>INCOME</th><th>AMOUNT</th></tr></thead><tbody>
+              {incomeLines.map(line=><tr key={String(line.accountId)}><td>{String(line.code)} · {String(line.name)}</td><td>{money(Number(line.amount),currencyCode)}</td></tr>)}
+              <tr><th>Total income</th><th>{money(Number(income.totalIncome),currencyCode)}</th></tr>
+            </tbody></table>
+            <table><thead><tr><th>EXPENSES</th><th>AMOUNT</th></tr></thead><tbody>
+              {expenseLines.map(line=><tr key={String(line.accountId)}><td>{String(line.code)} · {String(line.name)}</td><td>{money(Number(line.amount),currencyCode)}</td></tr>)}
+              <tr><th>Total expenses</th><th>{money(Number(income.totalExpenses),currencyCode)}</th></tr>
+              <tr><th>Net result for period</th><th>{money(Number(income.netResult),currencyCode)}</th></tr>
+            </tbody></table>
+            <h4>Balance sheet · cumulative to period end</h4>
+            <table><thead><tr><th>ACCOUNT</th><th>TYPE</th><th>BALANCE</th></tr></thead><tbody>
+              {balanceLines.map(line=><tr key={String(line.accountId)}><td>{String(line.code)} · {String(line.name)}</td><td>{String(line.type)}</td><td>{money(Number(line.amount),currencyCode)}</td></tr>)}
+              <tr><th colSpan={2}>Total assets</th><th>{money(Number(balance.assets),currencyCode)}</th></tr>
+              <tr><th colSpan={2}>Total liabilities</th><th>{money(Number(balance.liabilities),currencyCode)}</th></tr>
+              <tr><th colSpan={2}>Equity (including retained results)</th><th>{money(Number(balance.totalEquityIncludingResults),currencyCode)}</th></tr>
+              <tr><th colSpan={2}>Balance check</th><th>{balance.balanced === true ? "Balanced" : "Needs review"}</th></tr>
+            </tbody></table>
+            <p className="fa-accounting-empty">The balance sheet carries cumulative income less expenses as retained results; no year-end closing entry is assumed.</p>
+          </div>;
+        })()}
       </section>
       <FinanceFeeMappings schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} accounts={workspace.accounts} />
       <FinanceFeePosting schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} periods={workspace.periods} accounts={workspace.accounts} onPosted={() => void load()} />
