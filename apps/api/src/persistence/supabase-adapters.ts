@@ -1616,3 +1616,94 @@ export function createSupabaseFinanceCostCentreReader(config: SupabaseAdapterCon
     return Array.isArray(rows) ? rows : null;
   };
 }
+
+
+export type FinanceReconciliationWorkspaceReader = (input: {
+  schoolId: string; reconciliationId?: string; accessToken: string;
+}) => Promise<{ accounts: unknown[]; periods: unknown[]; reconciliations: unknown[]; lines: unknown[]; ledgerEntries: unknown[]; ledgerLines: unknown[]; events: unknown[] } | null>;
+
+export function createSupabaseFinanceReconciliationWorkspaceReader(config: SupabaseAdapterConfig): FinanceReconciliationWorkspaceReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, reconciliationId, accessToken }) => {
+    if (!isUuid(schoolId) || accessToken.length < 20 || (reconciliationId && !isUuid(reconciliationId))) return null;
+    const school = new URLSearchParams({ school_id: `eq.${schoolId}` });
+    const [accounts, periods, reconciliations] = await Promise.all([
+      api.request<unknown>(`/rest/v1/school_chart_of_accounts?select=id,school_id,account_code,account_name,account_type,system_key,is_active&${school.toString()}&account_type=eq.asset&system_key=in.(cash_on_hand,bank_accounts,mobile_money_clearing)&is_active=eq.true&order=account_code.asc`, accessToken),
+      api.request<unknown>(`/rest/v1/school_financial_periods?select=id,name,period_start,period_end,status&${school.toString()}&order=period_start.desc`, accessToken),
+      api.request<unknown>(`/rest/v1/school_finance_reconciliations?select=id,account_id,financial_period_id,statement_start,statement_end,opening_balance,closing_balance,currency_code,source_type,source_name,status,created_at,completed_at&${school.toString()}&order=statement_end.desc&limit=100`, accessToken),
+    ]);
+    if (![accounts,periods,reconciliations].every(Array.isArray)) return null;
+    if (!reconciliationId) return { accounts, periods, reconciliations, lines: [], ledgerEntries: [], ledgerLines: [], events: [] };
+    const scope = new URLSearchParams({ school_id: `eq.${schoolId}`, reconciliation_id: `eq.${reconciliationId}` });
+    const sessions = reconciliations as Record<string, unknown>[];
+    const session = sessions.find(row => row.id === reconciliationId);
+    if (!session) return null;
+    const [lines, events] = await Promise.all([
+      api.request<unknown>(`/rest/v1/school_finance_reconciliation_lines?select=id,line_number,transaction_date,description,external_reference,signed_amount,matched_journal_line_id,matched_at,ignored_at,ignored_reason&${scope.toString()}&order=transaction_date.asc,line_number.asc`, accessToken),
+      api.request<unknown>(`/rest/v1/school_finance_reconciliation_events?select=id,line_id,event_type,reason,details,created_at&${scope.toString()}&order=created_at.desc&limit=100`, accessToken),
+    ]);
+    if (!Array.isArray(lines) || !Array.isArray(events)) return null;
+    const accountId = String(session.account_id);
+    const start = String(session.statement_start);
+    const end = String(session.statement_end);
+    const entryScope = new URLSearchParams({
+      school_id: `eq.${schoolId}`, status: "eq.posted",
+      entry_date: `gte.${start}`,
+    });
+    const entries = await api.request<unknown>(`/rest/v1/school_finance_journal_entries?select=id,entry_number,entry_date,description,source_type,status&${entryScope.toString()}&entry_date=lte.${end}&order=entry_date.asc&limit=1000`, accessToken);
+    if (!Array.isArray(entries)) return null;
+    const entryIds = (entries as Record<string, unknown>[]).map(row => row.id).filter((id): id is string => typeof id === "string" && isUuid(id));
+    let ledgerLines: unknown[] = [];
+    if (entryIds.length) {
+      const ids = entryIds.join(",");
+      const lineScope = new URLSearchParams({
+        school_id: `eq.${schoolId}`, account_id: `eq.${accountId}`,
+      });
+      const rows = await api.request<unknown>(`/rest/v1/school_finance_journal_lines?select=id,journal_entry_id,line_number,description,debit,credit&${lineScope.toString()}&journal_entry_id=in.(${ids})&order=line_number.asc&limit=2000`, accessToken);
+      if (!Array.isArray(rows)) return null;
+      ledgerLines = rows;
+    }
+    return { accounts, periods, reconciliations, lines, ledgerEntries: entries, ledgerLines, events };
+  };
+}
+
+export type FinanceReconciliationActions = {
+  create(input: { schoolId: string; accountId: string; periodId: string; statementStart: string; statementEnd: string; openingBalance: number; closingBalance: number; currencyCode: string; sourceType: "manual" | "csv_import"; sourceName: string; accessToken: string }): Promise<unknown | null>;
+  addLine(input: { schoolId: string; reconciliationId: string; transactionDate: string; description: string; signedAmount: number; externalReference: string; accessToken: string }): Promise<unknown | null>;
+  match(input: { schoolId: string; reconciliationId: string; lineId: string; journalLineId: string; accessToken: string }): Promise<unknown | null>;
+  unmatch(input: { schoolId: string; reconciliationId: string; lineId: string; reason: string; accessToken: string }): Promise<unknown | null>;
+  ignore(input: { schoolId: string; reconciliationId: string; lineId: string; reason: string; accessToken: string }): Promise<unknown | null>;
+  complete(input: { schoolId: string; reconciliationId: string; accessToken: string }): Promise<unknown | null>;
+};
+
+export function createSupabaseFinanceReconciliationActions(config: SupabaseAdapterConfig): FinanceReconciliationActions {
+  const api = createDataApi(config);
+  const rpc = (name: string, body: Record<string, unknown>, accessToken: string) =>
+    api.request<unknown>(`/rest/v1/rpc/${name}`, accessToken, { method: "POST", body: JSON.stringify(body) });
+  return {
+    create: async ({ schoolId, accountId, periodId, statementStart, statementEnd, openingBalance, closingBalance, currencyCode, sourceType, sourceName, accessToken }) => {
+      if (![schoolId,accountId,periodId].every(isUuid) || accessToken.length<20) return null;
+      return rpc("create_school_finance_reconciliation", { p_school_id:schoolId,p_account_id:accountId,p_financial_period_id:periodId,p_statement_start:statementStart,p_statement_end:statementEnd,p_opening_balance:openingBalance,p_closing_balance:closingBalance,p_currency_code:currencyCode,p_source_type:sourceType,p_source_name:sourceName }, accessToken);
+    },
+    addLine: async ({ schoolId,reconciliationId,transactionDate,description,signedAmount,externalReference,accessToken }) => {
+      if (![schoolId,reconciliationId].every(isUuid) || accessToken.length<20) return null;
+      return rpc("add_school_finance_reconciliation_line", { p_school_id:schoolId,p_reconciliation_id:reconciliationId,p_transaction_date:transactionDate,p_description:description,p_signed_amount:signedAmount,p_external_reference:externalReference }, accessToken);
+    },
+    match: async ({ schoolId,reconciliationId,lineId,journalLineId,accessToken }) => {
+      if (![schoolId,reconciliationId,lineId,journalLineId].every(isUuid) || accessToken.length<20) return null;
+      return rpc("match_school_finance_reconciliation_line", { p_school_id:schoolId,p_reconciliation_id:reconciliationId,p_line_id:lineId,p_journal_line_id:journalLineId }, accessToken);
+    },
+    unmatch: async ({ schoolId,reconciliationId,lineId,reason,accessToken }) => {
+      if (![schoolId,reconciliationId,lineId].every(isUuid) || accessToken.length<20) return null;
+      return rpc("unmatch_school_finance_reconciliation_line", { p_school_id:schoolId,p_reconciliation_id:reconciliationId,p_line_id:lineId,p_reason:reason }, accessToken);
+    },
+    ignore: async ({ schoolId,reconciliationId,lineId,reason,accessToken }) => {
+      if (![schoolId,reconciliationId,lineId].every(isUuid) || accessToken.length<20) return null;
+      return rpc("ignore_school_finance_reconciliation_line", { p_school_id:schoolId,p_reconciliation_id:reconciliationId,p_line_id:lineId,p_reason:reason }, accessToken);
+    },
+    complete: async ({ schoolId,reconciliationId,accessToken }) => {
+      if (![schoolId,reconciliationId].every(isUuid) || accessToken.length<20) return null;
+      return rpc("complete_school_finance_reconciliation", { p_school_id:schoolId,p_reconciliation_id:reconciliationId }, accessToken);
+    },
+  };
+}
