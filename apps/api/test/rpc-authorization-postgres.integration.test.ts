@@ -196,6 +196,41 @@ describe("RPC authorization test database safety", () => {
       assert.equal(lines, "2");
     });
 
+    it("preserves cost-centre attribution when reversing a manual journal", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Reversal Test Period','2029-01-01'::date,'2029-12-31'::date)->>'id'
+      `));
+      const centreId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_finance_cost_centre('${S1}','REV-ADMIN','Reversal Administration','')->>'id'
+      `));
+      const journalId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.post_school_finance_journal(
+          '${S1}','${periodId}'::uuid,'2029-02-01'::date,'Test cost-centre journal','manual',NULL,
+          'cost-centre-reversal-test',
+          jsonb_build_array(
+            jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
+              'costCentreId','${centreId}','description','Utilities','debit',2000,'credit',0),
+            jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='cash_on_hand'),
+              'description','Cash payment','debit',0,'credit',2000)
+          ))->>'id')
+      `));
+      const reversalId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.reverse_manual_finance_journal(
+          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-02-02'::date,'Integration reversal'
+        )->>'id')
+      `));
+      const preserved = runPsql(`SELECT (count(*)=1)::text
+        FROM public.school_finance_journal_lines
+        WHERE school_id='${S1}' AND journal_entry_id='${reversalId}'
+          AND account_id=(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities')
+          AND cost_centre_id='${centreId}'::uuid AND credit=2000 AND debit=0`);
+      assert.equal(preserved, "true");
+      const originalStatus = runPsql(`SELECT status FROM public.school_finance_journal_entries WHERE school_id='${S1}' AND id='${journalId}'`);
+      assert.equal(originalStatus, "posted");
+      const linked = runPsql(`SELECT (reversal_of_id='${journalId}'::uuid)::text FROM public.school_finance_journal_entries WHERE school_id='${S1}' AND id='${reversalId}'`);
+      assert.equal(linked, "true");
+    });
+
     it("records non-fee income and posts a balanced cash/bank-to-income journal", () => {
       const periodId = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Income Test Period','2027-01-01'::date,'2027-12-31'::date)->>'id'
