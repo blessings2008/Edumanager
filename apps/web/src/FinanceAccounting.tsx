@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { AlertCircle, BookOpen, CalendarDays, CheckCircle2, Plus, RefreshCw } from "lucide-react";
 
@@ -17,6 +17,8 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean;
 }) {
   const [workspace, setWorkspace] = useState<Workspace>({ accounts: [], periods: [], journals: [], trialBalance: [] });
+  const activeScope = useRef({ schoolId, accessToken, canRead });
+  activeScope.current = { schoolId, accessToken, canRead };
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -33,11 +35,17 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const [entryAmount, setEntryAmount] = useState("");
 
   const load = useCallback(async () => {
-    if (!canRead) { setWorkspace({ accounts: [], periods: [], journals: [], trialBalance: [] }); setLoading(false); return; }
+    const requestSchoolId = schoolId;
+    const requestAccessToken = accessToken;
+    const requestCanRead = canRead;
+    const isCurrent = () => activeScope.current.schoolId === requestSchoolId
+      && activeScope.current.accessToken === requestAccessToken
+      && activeScope.current.canRead === requestCanRead;
+    if (!canRead) { setWorkspace({ accounts: [], periods: [], journals: [], trialBalance: [] }); setLoading(false); setError(""); return; }
     setLoading(true); setError("");
     try {
-      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting`, {
-        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(requestSchoolId)}/finance/accounting`, {
+        headers: { Authorization: `Bearer ${requestAccessToken}`, Accept: "application/json" }, cache: "no-store",
       });
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Accounting records could not be loaded.");
@@ -45,14 +53,17 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
       if (!data || !Array.isArray(data.accounts) || !Array.isArray(data.periods) || !Array.isArray(data.journals) || !Array.isArray(data.trialBalance)) {
         throw new Error("The accounting workspace response was incomplete.");
       }
-      setWorkspace({
-        accounts: data.accounts as Account[], periods: data.periods as Period[],
-        journals: data.journals as Journal[], trialBalance: data.trialBalance as TrialBalance[],
-      });
-      const openPeriod = (data.periods as Period[]).find(period => period.status === "open");
-      if (openPeriod) setEntryPeriod(openPeriod.id);
-    } catch (e) { setError(e instanceof Error ? e.message : "Accounting records could not be loaded."); }
-    finally { setLoading(false); }
+      if (isCurrent()) {
+        setWorkspace({
+          accounts: data.accounts as Account[], periods: data.periods as Period[],
+          journals: data.journals as Journal[], trialBalance: data.trialBalance as TrialBalance[],
+        });
+        const openPeriod = (data.periods as Period[]).find(period => period.status === "open");
+        setEntryPeriod(openPeriod?.id ?? "");
+      }
+    } catch (e) {
+      if (isCurrent()) setError(e instanceof Error ? e.message : "Accounting records could not be loaded.");
+    } finally { if (isCurrent()) setLoading(false); }
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => { setWorkspace({ accounts: [], periods: [], journals: [], trialBalance: [] }); setEntryPeriod(""); void load(); }, [load]);
