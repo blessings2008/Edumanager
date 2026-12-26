@@ -24,7 +24,7 @@ type FeePayment = { id: string; receipt_number: string; amount: number; currency
 type FeePaymentReceipt = {
   id: string; receiptNumber: string; amount: number; currencyCode: string; paymentMethod: string;
   status: string; payerName: string; reference: string; notes: string; paidAt: string; recordedAt: string;
-  recordedBy: string; recordedAt: string; reversedAt: string | null; reversalReason: string;
+  recordedBy: string; reversedAt: string | null; reversalReason: string;
   allocations: { invoiceId: string; invoiceNumber: string; studentId: string; studentName: string; amount: number }[];
 };
 
