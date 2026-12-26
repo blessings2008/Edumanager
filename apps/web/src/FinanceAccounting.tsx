@@ -11,10 +11,10 @@ type TrialBalance = { account_id: string; account_code: string; account_name: st
 type Workspace = { accounts: Account[]; periods: Period[]; journals: Journal[]; trialBalance: TrialBalance[] };
 
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
-function money(value: number) { return new Intl.NumberFormat("en-MW", { style: "currency", currency: "MWK", maximumFractionDigits: 2 }).format(value); }
+function money(value: number, currencyCode: string) { try { return new Intl.NumberFormat("en-MW", { style: "currency", currency: currencyCode, maximumFractionDigits: 2 }).format(value); } catch { return currencyCode + " " + value.toLocaleString("en-MW"); } }
 
-export default function FinanceAccounting({ schoolId, accessToken, canRead, canWrite }: {
-  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean;
+export default function FinanceAccounting({ schoolId, accessToken, canRead, canWrite, currencyCode = "MWK" }: {
+  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; currencyCode?: string;
 }) {
   const [workspace, setWorkspace] = useState<Workspace>({ accounts: [], periods: [], journals: [], trialBalance: [] });
   const activeScope = useRef({ schoolId, accessToken, canRead });
@@ -73,6 +73,18 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const openPeriods = workspace.periods.filter(period => period.status === "open");
   const totalDebits = workspace.trialBalance.reduce((sum, row) => sum + Number(row.debit_total || 0), 0);
   const totalCredits = workspace.trialBalance.reduce((sum, row) => sum + Number(row.credit_total || 0), 0);
+  const balanceFor = (code: string, side: "debit" | "credit") => {
+    const row = workspace.trialBalance.find(item => item.account_code === code);
+    return row ? Number(side === "debit" ? row.net_debit_balance : row.net_credit_balance) : 0;
+  };
+  const cashAndEquivalents = balanceFor("1000","debit") + balanceFor("1010","debit") + balanceFor("1020","debit");
+  const accountsReceivable = balanceFor("1100","debit");
+  const accountsPayable = balanceFor("2000","credit");
+  const totalIncome = workspace.trialBalance.filter(row => row.account_type === "income")
+    .reduce((sum,row) => sum + Number(row.net_credit_balance || 0),0);
+  const totalExpenses = workspace.trialBalance.filter(row => row.account_type === "expense")
+    .reduce((sum,row) => sum + Number(row.net_debit_balance || 0),0);
+  const operatingSurplus = totalIncome-totalExpenses;
 
   async function createPeriod(event: FormEvent<HTMLFormElement>) {
     event.preventDefault(); if (!canWrite || busy) return;
@@ -145,6 +157,14 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
         <article><span>Journal entries</span><strong>{workspace.journals.length}</strong></article>
         <article><span>Trial balance status</span><strong>{Math.abs(totalDebits-totalCredits)<0.01 ? "Balanced" : "Review"}</strong></article>
       </div>
+      <div className="fa-finance-overview">
+        <article><span>Cash & equivalents</span><strong>{money(cashAndEquivalents,currencyCode)}</strong></article>
+        <article><span>Student receivables</span><strong>{money(accountsReceivable,currencyCode)}</strong></article>
+        <article><span>Accounts payable</span><strong>{money(accountsPayable,currencyCode)}</strong></article>
+        <article><span>Income recognised</span><strong>{money(totalIncome,currencyCode)}</strong></article>
+        <article><span>Expenses recognised</span><strong>{money(totalExpenses,currencyCode)}</strong></article>
+        <article><span>Operating surplus</span><strong>{money(operatingSurplus,currencyCode)}</strong></article>
+      </div>
       <section className="fa-accounting-panel">
         <div className="fa-accounting-panel-heading"><div><h3><CalendarDays size={17}/> Financial periods</h3><p>Entries can only be posted inside an open period.</p></div>{canWrite && <button type="button" onClick={()=>setShowPeriodForm(v=>!v)}><Plus size={15}/>{showPeriodForm ? "Close" : "New period"}</button>}</div>
         {showPeriodForm && <form className="fa-period-form" onSubmit={createPeriod}>
@@ -161,7 +181,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
       </section>
       <section className="fa-accounting-panel">
         <div className="fa-accounting-panel-heading"><div><h3>Trial balance</h3><p>Posted journal activity only. Reversed entries are excluded.</p></div></div>
-        {workspace.trialBalance.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>ACCOUNT</th><th>DEBITS</th><th>CREDITS</th><th>DEBIT BALANCE</th><th>CREDIT BALANCE</th></tr></thead><tbody>{workspace.trialBalance.map(row=><tr key={row.account_id}><td><strong>{row.account_code}</strong> · {row.account_name}</td><td>{money(Number(row.debit_total))}</td><td>{money(Number(row.credit_total))}</td><td>{money(Number(row.net_debit_balance))}</td><td>{money(Number(row.net_credit_balance))}</td></tr>)}</tbody><tfoot><tr><th>TOTAL</th><th>{money(totalDebits)}</th><th>{money(totalCredits)}</th><th colSpan={2}>{Math.abs(totalDebits-totalCredits)<0.01 ? "Debits equal credits" : "Debits and credits do not balance"}</th></tr></tfoot></table></div> : <p className="fa-accounting-empty">No posted journal activity is available yet.</p>}
+        {workspace.trialBalance.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>ACCOUNT</th><th>DEBITS</th><th>CREDITS</th><th>DEBIT BALANCE</th><th>CREDIT BALANCE</th></tr></thead><tbody>{workspace.trialBalance.map(row=><tr key={row.account_id}><td><strong>{row.account_code}</strong> · {row.account_name}</td><td>{money(Number(row.debit_total),currencyCode)}</td><td>{money(Number(row.credit_total),currencyCode)}</td><td>{money(Number(row.net_debit_balance),currencyCode)}</td><td>{money(Number(row.net_credit_balance),currencyCode)}</td></tr>)}</tbody><tfoot><tr><th>TOTAL</th><th>{money(totalDebits,currencyCode)}</th><th>{money(totalCredits,currencyCode)}</th><th colSpan={2}>{Math.abs(totalDebits-totalCredits)<0.01 ? "Debits equal credits" : "Debits and credits do not balance"}</th></tr></tfoot></table></div> : <p className="fa-accounting-empty">No posted journal activity is available yet.</p>}
       </section>
       {canWrite && <section className="fa-accounting-panel">
         <div className="fa-accounting-panel-heading"><div><h3>Post a manual journal</h3><p>Every journal must balance before it can be posted.</p></div></div>
@@ -171,13 +191,13 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
           <label>Description<input required minLength={3} maxLength={500} value={description} onChange={e=>setDescription(e.target.value)} placeholder="Reason for this journal entry"/></label>
           <label>Debit account<select required value={debitAccount} onChange={e=>setDebitAccount(e.target.value)}><option value="">Choose account</option>{postingAccounts.map(account=><option key={account.id} value={account.id}>{account.account_code} · {account.account_name}</option>)}</select></label>
           <label>Credit account<select required value={creditAccount} onChange={e=>setCreditAccount(e.target.value)}><option value="">Choose account</option>{postingAccounts.map(account=><option key={account.id} value={account.id}>{account.account_code} · {account.account_name}</option>)}</select></label>
-          <label>Amount (MWK)<input required type="number" min="0.01" step="0.01" value={entryAmount} onChange={e=>setEntryAmount(e.target.value)}/></label>
+          <label>Amount ({currencyCode})<input required type="number" min="0.01" step="0.01" value={entryAmount} onChange={e=>setEntryAmount(e.target.value)}/></label>
           <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length || !postingAccounts.length}>{busy ? "Posting…" : "Post balanced journal"}</button></div>
         </form>
       </section>}
       <section className="fa-accounting-panel">
         <div className="fa-accounting-panel-heading"><div><h3>Recent journal entries</h3><p>Latest 100 school journal records.</p></div></div>
-        {workspace.journals.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>ENTRY</th><th>DATE</th><th>DESCRIPTION</th><th>SOURCE</th><th>DEBIT</th><th>CREDIT</th><th>STATUS</th></tr></thead><tbody>{workspace.journals.map(journal=><tr key={journal.id}><td>{journal.entry_number}</td><td>{journal.entry_date}</td><td>{journal.description}</td><td>{journal.source_type}</td><td>{money(Number(journal.total_debit))}</td><td>{money(Number(journal.total_credit))}</td><td>{journal.status}</td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No journal entries have been posted yet.</p>}
+        {workspace.journals.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>ENTRY</th><th>DATE</th><th>DESCRIPTION</th><th>SOURCE</th><th>DEBIT</th><th>CREDIT</th><th>STATUS</th></tr></thead><tbody>{workspace.journals.map(journal=><tr key={journal.id}><td>{journal.entry_number}</td><td>{journal.entry_date}</td><td>{journal.description}</td><td>{journal.source_type}</td><td>{money(Number(journal.total_debit),currencyCode)}</td><td>{money(Number(journal.total_credit),currencyCode)}</td><td>{journal.status}</td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No journal entries have been posted yet.</p>}
       </section>
     </>}
   </div>;
