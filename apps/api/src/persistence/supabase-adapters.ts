@@ -1365,3 +1365,98 @@ export function createPlatformSubscriptionBillingSettingsUpdater(config: Supabas
     p_reason: input.reason,
   });
 }
+
+
+export type FinanceExpenseWorkspaceReader = (input: { schoolId: string; accessToken: string }) => Promise<{
+  suppliers: unknown[]; expenses: unknown[]; expenseAccounts: unknown[]; paymentAccounts: unknown[];
+} | null>;
+export type FinanceSupplierCreator = (input: {
+  schoolId: string; supplierName: string; contactName: string; email: string; phone: string;
+  taxReference: string; notes: string; accessToken: string;
+}) => Promise<unknown | null>;
+export type FinanceExpenseCreator = (input: {
+  schoolId: string; supplierId: string | null; description: string; expenseDate: string;
+  dueDate: string | null; amount: number; currencyCode: string; expenseAccountId: string;
+  reference: string; notes: string; accessToken: string;
+}) => Promise<unknown | null>;
+export type FinanceExpenseReviewer = (input: {
+  schoolId: string; expenseId: string; decision: "approve" | "reject"; reason: string; accessToken: string;
+}) => Promise<unknown | null>;
+export type FinanceExpensePayer = (input: {
+  schoolId: string; expenseId: string; paymentAccountId: string; paymentMethod: string;
+  paidAt: string; paymentReference: string; accessToken: string;
+}) => Promise<unknown | null>;
+
+export function createSupabaseFinanceExpenseWorkspaceReader(config: SupabaseAdapterConfig): FinanceExpenseWorkspaceReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, accessToken }) => {
+    if (!isUuid(schoolId) || accessToken.length < 20) return null;
+    const scope = new URLSearchParams({ school_id: `eq.${schoolId}` });
+    const [suppliers, expenses, accounts] = await Promise.all([
+      api.request<unknown>(`/rest/v1/school_finance_suppliers?select=id,supplier_name,contact_name,email,phone,tax_reference,status,created_at&${scope.toString()}&order=supplier_name.asc`, accessToken),
+      api.request<unknown>(`/rest/v1/school_finance_expenses?select=id,expense_number,supplier_id,description,expense_date,due_date,amount,currency_code,expense_account_id,status,reference,notes,rejection_reason,journal_entry_id,payment_journal_entry_id,payment_account_id,payment_method,payment_reference,paid_at,created_at,reviewed_at&${scope.toString()}&order=expense_date.desc,created_at.desc&limit=500`, accessToken),
+      api.request<unknown>(`/rest/v1/school_chart_of_accounts?select=id,account_code,account_name,account_type,system_key,is_active,allow_posting&${scope.toString()}&is_active=eq.true&allow_posting=eq.true&order=account_code.asc`, accessToken),
+    ]);
+    if (![suppliers, expenses, accounts].every(Array.isArray)) return null;
+    const chart = accounts as Record<string, unknown>[];
+    return {
+      suppliers: suppliers as unknown[], expenses: expenses as unknown[],
+      expenseAccounts: chart.filter(a => a.account_type === "expense"),
+      paymentAccounts: chart.filter(a => a.account_type === "asset"),
+    };
+  };
+}
+
+export function createSupabaseFinanceSupplierCreator(config: SupabaseAdapterConfig): FinanceSupplierCreator {
+  const api = createDataApi(config);
+  return async ({ schoolId, supplierName, contactName, email, phone, taxReference, notes, accessToken }) => {
+    if (!isUuid(schoolId) || accessToken.length < 20 || supplierName.trim().length < 2) return null;
+    return await api.request<unknown>("/rest/v1/rpc/create_school_finance_supplier", accessToken, {
+      method: "POST", body: JSON.stringify({
+        p_school_id: schoolId, p_supplier_name: supplierName, p_contact_name: contactName || null,
+        p_email: email || null, p_phone: phone || null, p_tax_reference: taxReference || null, p_notes: notes || null,
+      }),
+    });
+  };
+}
+
+export function createSupabaseFinanceExpenseCreator(config: SupabaseAdapterConfig): FinanceExpenseCreator {
+  const api = createDataApi(config);
+  return async ({ schoolId, supplierId, description, expenseDate, dueDate, amount, currencyCode, expenseAccountId, reference, notes, accessToken }) => {
+    if (!isUuid(schoolId) || (supplierId !== null && !isUuid(supplierId)) || !isUuid(expenseAccountId)
+      || accessToken.length < 20 || !Number.isFinite(amount) || amount <= 0) return null;
+    return await api.request<unknown>("/rest/v1/rpc/create_school_finance_expense", accessToken, {
+      method: "POST", body: JSON.stringify({
+        p_school_id: schoolId, p_supplier_id: supplierId, p_description: description,
+        p_expense_date: expenseDate, p_due_date: dueDate, p_amount: amount,
+        p_currency_code: currencyCode, p_expense_account_id: expenseAccountId,
+        p_reference: reference || null, p_notes: notes || null,
+      }),
+    });
+  };
+}
+
+export function createSupabaseFinanceExpenseReviewer(config: SupabaseAdapterConfig): FinanceExpenseReviewer {
+  const api = createDataApi(config);
+  return async ({ schoolId, expenseId, decision, reason, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(expenseId) || accessToken.length < 20) return null;
+    return await api.request<unknown>("/rest/v1/rpc/review_school_finance_expense", accessToken, {
+      method: "POST", body: JSON.stringify({
+        p_school_id: schoolId, p_expense_id: expenseId, p_decision: decision, p_reason: reason || null,
+      }),
+    });
+  };
+}
+
+export function createSupabaseFinanceExpensePayer(config: SupabaseAdapterConfig): FinanceExpensePayer {
+  const api = createDataApi(config);
+  return async ({ schoolId, expenseId, paymentAccountId, paymentMethod, paidAt, paymentReference, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(expenseId) || !isUuid(paymentAccountId) || accessToken.length < 20) return null;
+    return await api.request<unknown>("/rest/v1/rpc/pay_school_finance_expense", accessToken, {
+      method: "POST", body: JSON.stringify({
+        p_school_id: schoolId, p_expense_id: expenseId, p_payment_account_id: paymentAccountId,
+        p_payment_method: paymentMethod, p_paid_at: paidAt, p_payment_reference: paymentReference || null,
+      }),
+    });
+  };
+}
