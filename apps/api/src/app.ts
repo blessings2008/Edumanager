@@ -2373,7 +2373,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
 
 
   app.get("/api/v1/schools/:schoolId/finance/paychangu/connection", {
-    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance_manual_recording")],
+    preHandler: [requireAuthentication, requireTenantContext],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -2426,7 +2426,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.delete("/api/v1/schools/:schoolId/finance/paychangu/connection", {
-    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance_manual_recording")],
+    preHandler: [requireAuthentication, requireTenantContext],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
