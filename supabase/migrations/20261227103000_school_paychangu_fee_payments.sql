@@ -36,6 +36,7 @@ create table if not exists public.school_paychangu_fee_payment_intents (
   academic_year_id uuid not null,
   amount numeric(14,2) not null check (amount > 0),
   currency_code char(3) not null check (currency_code = 'MWK'),
+  mode text not null check (mode in ('test','live')),
   payer_name text not null default '',
   payer_email text,
   tx_ref text not null unique check (tx_ref ~ '^edu_fee_[A-Za-z0-9_-]{12,100}$'),
@@ -213,7 +214,7 @@ create or replace function public.create_school_paychangu_fee_payment_intent(
 language plpgsql security definer
 set search_path = public, private, auth, pg_temp
 as $$
-declare actor_user_id uuid; account_row record; intent_id uuid; reserved numeric(14,2);
+declare actor_user_id uuid; account_row record; intent_id uuid; reserved numeric(14,2); connection_mode text;
 begin
   if auth.uid() is null then raise exception 'Authentication is required'; end if;
   select u.id into actor_user_id from public.users u
@@ -226,8 +227,9 @@ begin
     raise exception 'A valid amount and transaction reference are required';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(p_school_id::text||':'||p_student_id::text||':'||p_academic_year_id::text,0));
-  if not exists(select 1 from public.school_paychangu_connections
-    where school_id=p_school_id and status='connected') then
+  select mode into connection_mode from public.school_paychangu_connections
+    where school_id=p_school_id and status='connected';
+  if connection_mode is null then
     raise exception 'Connect this school PayChangu account before creating a checkout';
   end if;
   select * into account_row from public.student_fee_account_balances
@@ -242,9 +244,9 @@ begin
     raise exception 'Payment amount exceeds the unreserved outstanding fee balance';
   end if;
   insert into public.school_paychangu_fee_payment_intents(
-    school_id,student_id,academic_year_id,amount,currency_code,payer_name,payer_email,tx_ref,created_by
+    school_id,student_id,academic_year_id,amount,currency_code,mode,payer_name,payer_email,tx_ref,created_by
   ) values (
-    p_school_id,p_student_id,p_academic_year_id,p_amount,'MWK',
+    p_school_id,p_student_id,p_academic_year_id,p_amount,'MWK',connection_mode,
     left(coalesce(btrim(p_payer_name),''),160),nullif(left(btrim(coalesce(p_payer_email,'')),254),''),
     p_tx_ref,actor_user_id
   ) returning id into intent_id;
@@ -278,7 +280,7 @@ as $$
 declare r record;
 begin
   if coalesce(auth.role(),'') <> 'service_role' then raise exception 'Service role required'; end if;
-  select i.*,c.access_token_ciphertext,c.access_token_iv,c.access_token_tag,c.mode as connection_mode
+  select i.*,c.access_token_ciphertext,c.access_token_iv,c.access_token_tag
   into r from public.school_paychangu_fee_payment_intents i
   join public.school_paychangu_connections c on c.school_id=i.school_id
   where i.tx_ref=p_tx_ref;
@@ -286,7 +288,7 @@ begin
   return jsonb_build_object('id',r.id,'schoolId',r.school_id,'studentId',r.student_id,
     'academicYearId',r.academic_year_id,'amount',r.amount,'currency',r.currency_code,
     'payerName',r.payer_name,'payerEmail',r.payer_email,'txRef',r.tx_ref,'status',r.status,
-    'expiresAt',r.expires_at,'mode',r.connection_mode,
+    'expiresAt',r.expires_at,'mode',r.mode,
     'accessTokenCiphertext',r.access_token_ciphertext,'accessTokenIv',r.access_token_iv,
     'accessTokenTag',r.access_token_tag);
 end;
@@ -311,7 +313,7 @@ begin
     return jsonb_build_object('status',i.status,'alreadyConfirmed',false);
   end if;
   if p_provider_reference is null or btrim(p_provider_reference)='' or p_currency<>'MWK'
-    or p_mode<> (select mode from public.school_paychangu_connections where school_id=i.school_id and status='connected') then
+    or p_mode<>i.mode then
     update public.school_paychangu_fee_payment_intents set status='review_required',
       provider_reference=nullif(btrim(p_provider_reference),''),provider_paid_amount=p_paid_amount,
       provider_channel=left(coalesce(p_provider_channel,''),80),reviewed_at=now(),
@@ -482,6 +484,19 @@ begin
      jsonb_build_object('accountId',receivable_id,'debit',0,'credit',payment_row.amount,'description','Clear student receivables')));
 end;
 $$;
+
+revoke all on function public.create_school_paychangu_connect_request(uuid,uuid,text,text) from public, anon, authenticated;
+revoke all on function public.consume_school_paychangu_connect_request(text) from public, anon, authenticated;
+revoke all on function public.complete_school_paychangu_connect(text,text,text,text,text,text) from public, anon, authenticated;
+revoke all on function public.get_school_paychangu_connection_status(uuid) from public, anon;
+revoke all on function public.disconnect_school_paychangu(uuid) from public, anon;
+revoke all on function public.get_school_paychangu_connection_credentials(uuid) from public, anon, authenticated;
+revoke all on function public.create_school_paychangu_fee_payment_intent(uuid,uuid,uuid,numeric,text,text,text) from public, anon;
+revoke all on function public.attach_school_paychangu_fee_checkout(text,text) from public, anon, authenticated;
+revoke all on function public.get_school_paychangu_fee_payment_intent(text) from public, anon, authenticated;
+revoke all on function public.confirm_school_paychangu_fee_payment(text,text,numeric,text,text,text) from public, anon, authenticated;
+revoke all on function public.record_fee_account_payment(uuid,uuid,uuid,numeric,text,text,text,timestamptz,text) from public, anon;
+revoke all on function public.post_allocated_fee_receipt(uuid,uuid,uuid,uuid,date) from public, anon;
 
 grant execute on function public.create_school_paychangu_connect_request(uuid,uuid,text,text) to service_role;
 grant execute on function public.consume_school_paychangu_connect_request(text) to service_role;
