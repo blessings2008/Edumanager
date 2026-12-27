@@ -264,6 +264,25 @@ describe("RPC authorization test database safety", () => {
       assert.equal(cashFlow.netChange, 50000);
       assert.equal(cashFlow.reconciles, true);
 
+      // A credit purchase of equipment changes the ledger but not cash.
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.post_school_finance_journal(
+          '${S1}','${periodId}'::uuid,'2027-02-03'::date,
+          'Equipment purchased on supplier credit','manual',NULL,'noncash-equipment-test',
+          jsonb_build_array(
+            jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='property_equipment'),'debit',12000,'credit',0,'description','Equipment'),
+            jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='accounts_payable'),'debit',0,'credit',12000,'description','Supplier payable')
+          )
+        )
+      `));
+      const afterNonCashPurchase = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.get_school_financial_statements('${S1}','${periodId}'::uuid)->'cashFlowStatement'::text
+      `))) as { operating: { net: number }; investing: { net: number }; financing: { net: number }; openingCash: number; closingCash: number; netChange: number; reconciles: boolean };
+      assert.equal(afterNonCashPurchase.investing.net, 0);
+      assert.equal(afterNonCashPurchase.closingCash - afterNonCashPurchase.openingCash, 50000);
+      assert.equal(afterNonCashPurchase.netChange, 50000);
+      assert.equal(afterNonCashPurchase.reconciles, true);
+
       const reversal = JSON.parse(runPsql(asCaller({ person: "admin" }, `
         SELECT public.reverse_school_finance_income(
           '${S1}','${incomeId}'::uuid,'2027-02-02'::date,'Duplicate grant receipt'
