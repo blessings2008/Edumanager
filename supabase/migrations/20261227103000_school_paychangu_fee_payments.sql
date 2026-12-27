@@ -240,7 +240,7 @@ begin
   select coalesce(sum(amount),0) into reserved from public.school_paychangu_fee_payment_intents
     where school_id=p_school_id and student_id=p_student_id and academic_year_id=p_academic_year_id
       and status in ('pending','checkout_created') and expires_at>now();
-  if p_amount > account_row.outstanding_balance-reserved then
+  if p_amount > coalesce(account_row.outstanding_balance,0)-reserved then
     raise exception 'Payment amount exceeds the unreserved outstanding fee balance';
   end if;
   insert into public.school_paychangu_fee_payment_intents(
@@ -355,7 +355,7 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(i.school_id::text||':'||i.student_id::text||':'||i.academic_year_id::text,0));
   select * into account_row from public.student_fee_account_balances
     where school_id=i.school_id and student_id=i.student_id and academic_year_id=i.academic_year_id;
-  if account_row.student_id is null or i.amount>account_row.outstanding_balance then
+  if account_row.student_id is null or i.amount>coalesce(account_row.outstanding_balance,0) then
     update public.school_paychangu_fee_payment_intents set status='review_required',
       provider_reference=p_provider_reference,provider_paid_amount=p_paid_amount,
       provider_channel=left(coalesce(p_provider_channel,''),80),reviewed_at=now(),
