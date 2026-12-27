@@ -15,7 +15,9 @@ type ReceiptDetails = {
   reversedAt: string | null; reversalReason: string; allocations: Allocation[];
 };
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
-function paymentMethodLabel(method: string) { return method === "paychangu" ? "PayChangu" : method.replaceAll("_", " "); }
+function paymentMethodLabel(method: string, notes = "") {
+  return method === "paychangu" || notes.startsWith("PayChangu checkout") ? "PayChangu" : method.replaceAll("_", " ");
+}
 function money(amount: number, currency: string) {
   try { return new Intl.NumberFormat("en-MW", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount); }
   catch { return `${currency} ${amount.toLocaleString("en-MW")}`; }
@@ -142,13 +144,13 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
     {loading ? <p className="fa-accounting-empty">Loading payment history…</p> : payments.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>RECEIPT</th><th>DATE</th><th>PAYER</th><th>METHOD</th><th>REFERENCE</th><th>AMOUNT</th><th>STATUS</th><th>ACTIONS</th></tr></thead><tbody>{payments.map(payment=><tr key={payment.id}>
       <td><strong>{payment.receipt_number}</strong>{payment.notes && <small className="fa-payment-note">{payment.notes}</small>}</td>
       <td>{new Date(payment.paid_at).toLocaleDateString("en-MW",{timeZone:"Africa/Blantyre"})}</td>
-      <td>{payment.payer_name || "—"}</td><td>{paymentMethodLabel(payment.payment_method)}</td><td>{payment.reference || "—"}</td>
+      <td>{payment.payer_name || "—"}</td><td>{paymentMethodLabel(payment.payment_method,payment.notes)}</td><td>{payment.reference || "—"}</td>
       <td>{money(payment.amount,payment.currency_code)}</td><td><span className={"fa-status "+(payment.status === "reversed" ? "closed" : "open")}>{payment.status}</span>{payment.reversal_reason && <small className="fa-payment-note">{payment.reversal_reason}</small>}</td>
       <td><div className="fa-payment-actions"><button type="button" onClick={()=>void viewReceipt(payment)} disabled={receiptLoading===payment.id}><Eye size={13}/> Receipt</button>{canWrite && !manualOnly && payment.status === "confirmed" && <button type="button" onClick={()=>{setReversing(payment);setReason("");}}><RotateCcw size={13}/> Reverse</button>}</div></td>
     </tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No payment receipts have been recorded yet.</p>}
     {receipt && <div className="fa-receipt-detail">
       <div className="fa-payment-heading"><div><span className="fa-receipt-kicker">PAYMENT RECEIPT</span><h3>{receipt.receiptNumber}</h3></div><button type="button" onClick={()=>setReceipt(null)} aria-label="Close receipt"><X size={15}/></button></div>
-      <div className="fa-receipt-grid"><div><span>Amount received</span><strong>{money(receipt.amount,receipt.currencyCode)}</strong></div><div><span>Paid by</span><strong>{receipt.payerName || "—"}</strong></div><div><span>Payment method</span><strong>{paymentMethodLabel(receipt.paymentMethod)}</strong></div><div><span>Recorded by</span><strong>{receipt.recordedBy}</strong></div><div><span>Payment date</span><strong>{new Date(receipt.paidAt).toLocaleString("en-MW",{timeZone:"Africa/Blantyre"})}</strong></div><div><span>Transaction reference</span><strong>{receipt.reference || "—"}</strong></div></div>
+      <div className="fa-receipt-grid"><div><span>Amount received</span><strong>{money(receipt.amount,receipt.currencyCode)}</strong></div><div><span>Paid by</span><strong>{receipt.payerName || "—"}</strong></div><div><span>Payment method</span><strong>{paymentMethodLabel(receipt.paymentMethod,receipt.notes)}</strong></div><div><span>Recorded by</span><strong>{receipt.recordedBy}</strong></div><div><span>Payment date</span><strong>{new Date(receipt.paidAt).toLocaleString("en-MW",{timeZone:"Africa/Blantyre"})}</strong></div><div><span>Transaction reference</span><strong>{receipt.reference || "—"}</strong></div></div>
       {receipt.allocations.length>0 && <div className="fa-receipt-allocations"><strong>Allocated to</strong>{receipt.allocations.map((item,index)=><div key={item.studentId+index}><span>{item.studentName}{item.invoiceNumber ? " · "+item.invoiceNumber : item.academicYearId ? " · student account" : ""}</span><b>{money(item.amount,receipt.currencyCode)}</b></div>)}</div>}
       {receipt.notes && <p className="fa-receipt-notes">{receipt.notes}</p>}
       {receipt.reversalReason && <p className="fa-receipt-notes">Reversal reason: {receipt.reversalReason}</p>}
