@@ -654,6 +654,37 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       `);
       assert.equal(originalJournalStillPosted, "true");
     });
+
+
+    it("assigns distinct fingerprints to identical statement lines without external references", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Duplicate Line Fingerprint Period','2041-01-01'::date,'2041-12-31'::date)->>'id'
+      `));
+      const bankAccountId = runPsql(`SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'`);
+      const sessionId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.create_school_finance_reconciliation(
+          '${S1}','${bankAccountId}'::uuid,'${periodId}'::uuid,
+          '2041-01-01'::date,'2041-12-31'::date,0,200,'MWK','manual','Duplicate line test'
+        )->>'id')
+      `));
+      const first = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.add_school_finance_reconciliation_line(
+          '${S1}','${sessionId}'::uuid,'2041-02-01'::date,'Same bank charge',100,NULL
+        )::text
+      `)));
+      const second = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.add_school_finance_reconciliation_line(
+          '${S1}','${sessionId}'::uuid,'2041-02-01'::date,'Same bank charge',100,NULL
+        )::text
+      `)));
+      assert.equal(first.lineNumber, 1);
+      assert.equal(second.lineNumber, 2);
+      assert.notEqual(first.id, second.id);
+      assert.equal(runPsql(`
+        SELECT count(*)::text FROM public.school_finance_reconciliation_lines
+        WHERE school_id='${S1}' AND reconciliation_id='${sessionId}'::uuid
+      `), "2");
+    });
   });
 
   // Callers that must be refused for EVERY function because they have no valid active membership in S1.
