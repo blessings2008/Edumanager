@@ -16,7 +16,7 @@ type EnrolmentOption = { id: string; student_id: string; class_id: string; acade
 type Account = { school_id: string; student_id: string; academic_year_id: string; currency_code: string; due_date: string | null; charged_total: number; paid_total: number; outstanding_balance: number };
 type Receipt = { payment_id: string; receipt_number: string; amount: number; currency_code: string; outstanding_balance: number };
 type Category = { id: string; code: string; name: string; is_active: boolean };
-type PayChanguConnection = { connected: boolean; mode?: string; providerAccountName?: string | null; status?: string };
+type PayChanguConnection = { connected: boolean; mode?: string; providerAccountName?: string | null; status?: string; reviewRequiredCount?: number };
 type PayChanguCheckout = { txRef: string; checkoutUrl: string; amount: number; currency: string };
 
 function money(value: number, currency: string) {
@@ -365,6 +365,8 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
           ? <button type="button" onClick={disconnectPayChangu} disabled={payChanguBusy} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50">{payChanguBusy ? "Please wait…" : "Disconnect"}</button>
           : <button type="button" onClick={connectPayChangu} disabled={payChanguBusy} className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{payChanguBusy ? "Connecting…" : "Connect PayChangu"}</button>)}
       </div>
+      {typeof payChanguConnection.reviewRequiredCount === "number" && payChanguConnection.reviewRequiredCount > 0
+        && <p role="alert" className="mt-3 text-sm text-amber-800">{payChanguConnection.reviewRequiredCount} PayChangu payment(s) need finance review because the provider amount or student balance did not match the checkout.</p>}
       {payChanguError && <p role="alert" className="mt-3 text-sm text-rose-700">{payChanguError}</p>}
       {payChanguCheckout && <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
         <p className="text-sm font-semibold text-slate-800">Payment link ready · {money(payChanguCheckout.amount,payChanguCheckout.currency)}</p>
