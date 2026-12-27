@@ -2463,6 +2463,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || !protectedDependencies.attachSchoolPayChanguFeeCheckout) {
       return reply.code(503).send({ error: "Service Unavailable", message: "School PayChangu checkout is not configured." });
     }
+    let createdTxRef: string | null = null;
     try {
       const txRef = `edu_fee_${randomUUID().replace(/-/g, "")}`;
       const intentValue = await protectedDependencies.createSchoolPayChanguFeeIntent({
@@ -2473,6 +2474,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       if (!isRecord(intentValue) || intentValue.txRef !== txRef || Number(intentValue.amount) !== body.amount || intentValue.currency !== "MWK") {
         throw new Error("The PayChangu fee intent did not match the requested payment.");
       }
+      createdTxRef = txRef;
       const credentialsValue = await protectedDependencies.readSchoolPayChanguConnectionCredentials({ schoolId: context.schoolId });
       if (!isRecord(credentialsValue) || typeof credentialsValue.accessTokenCiphertext !== "string"
         || typeof credentialsValue.accessTokenIv !== "string" || typeof credentialsValue.accessTokenTag !== "string"
@@ -2494,6 +2496,10 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       await protectedDependencies.attachSchoolPayChanguFeeCheckout({ txRef, checkoutUrl: session.checkoutUrl });
       return reply.code(201).send({ data: { status: "checkout_created", txRef, amount: body.amount, currency: "MWK", checkoutUrl: session.checkoutUrl } });
     } catch (error) {
+      if (createdTxRef && protectedDependencies.failSchoolPayChanguFeePayment) {
+        try { await protectedDependencies.failSchoolPayChanguFeePayment({ txRef: createdTxRef, providerStatus: "checkout_creation_failed" }); }
+        catch (releaseError) { request.log.error({ err: releaseError, txRef: createdTxRef }, "Failed to release incomplete PayChangu checkout reservation"); }
+      }
       request.log.error({ err: error, schoolId: context.schoolId }, "School PayChangu fee checkout creation failed");
       return reply.code(422).send({ error: "Unprocessable Entity", message: error instanceof Error ? error.message : "The online fee payment link could not be created." });
     }
@@ -2531,6 +2537,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
 
   app.get("/api/v1/payments/paychangu/connect/callback", { logLevel: "silent" }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
+    reply.header("Referrer-Policy", "no-referrer");
     const query = request.query as { access_token?: unknown; state?: unknown; error?: unknown };
     const accessToken = typeof query.access_token === "string" ? query.access_token : "";
     const state = typeof query.state === "string" ? query.state : "";
