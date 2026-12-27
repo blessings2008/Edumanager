@@ -130,10 +130,9 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
       setPayChanguError("PayChangu connection was not completed. Try again, or check the school's PayChangu account.");
       params.delete("paychangu");
     }
-    if (window.location.search !== `?${params.toString()}` && params.toString()) {
-      window.history.replaceState({}, "", `${window.location.pathname}?${params.toString()}${window.location.hash}`);
-    } else if (!params.toString() && window.location.search) {
-      window.history.replaceState({}, "", `${window.location.pathname}${window.location.hash}`);
+    const cleanedQuery = params.toString();
+    if (window.location.search !== (cleanedQuery ? `?${cleanedQuery}` : "")) {
+      window.history.replaceState({}, "", `${window.location.pathname}${cleanedQuery ? `?${cleanedQuery}` : ""}${window.location.hash}`);
     }
     const txRef = params.get("tx_ref");
     if (params.get("payment") === "paychangu" && txRef) {
