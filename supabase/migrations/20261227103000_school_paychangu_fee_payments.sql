@@ -180,10 +180,10 @@ begin
   if auth.uid() is null or not private.has_school_permission(p_school_id,'finance:write') then
     raise exception 'Finance write permission required';
   end if;
+  -- Keep the encrypted token temporarily so already-issued checkout sessions can
+  -- still be verified. New checkouts are blocked by status='disconnected'.
   update public.school_paychangu_connections
-  set status='disconnected',access_token_ciphertext='revoked-token-cleared',
-      access_token_iv='revoked-token-cleared',access_token_tag='revoked-token-cleared',
-      revoked_at=now(),updated_at=now()
+  set status='disconnected',revoked_at=now(),updated_at=now()
   where school_id=p_school_id and status='connected';
   return jsonb_build_object('disconnected',true);
 end;
@@ -280,7 +280,7 @@ begin
   if coalesce(auth.role(),'') <> 'service_role' then raise exception 'Service role required'; end if;
   select i.*,c.access_token_ciphertext,c.access_token_iv,c.access_token_tag,c.mode as connection_mode
   into r from public.school_paychangu_fee_payment_intents i
-  join public.school_paychangu_connections c on c.school_id=i.school_id and c.status='connected'
+  join public.school_paychangu_connections c on c.school_id=i.school_id
   where i.tx_ref=p_tx_ref;
   if not found then raise exception 'PayChangu fee payment intent was not found'; end if;
   return jsonb_build_object('id',r.id,'schoolId',r.school_id,'studentId',r.student_id,
