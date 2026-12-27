@@ -1,6 +1,7 @@
 -- PROPOSED ONLY: not an applied migration. Generate a new Supabase migration
--- and test locally before applying. Retains legacy columns and historical runs.
+-- and test locally before applying. Retains legacy columns and historical run values.
 -- Assumes remove_tax_metadata_from_payroll_items has already been applied.
+-- Replace the payroll-run function first; only then retire the unused calculator and rules.
 -- Correct monthly payroll calculations for mid-period salary changes and final pay.
 -- Include all effective salary segments, prorated by calendar days, and ended
 -- employees whose employment dates overlap the payroll period.
@@ -140,3 +141,9 @@ exception when unique_violation then
   raise exception 'A payroll run already exists for this month';
 end;
 $function$;
+
+
+-- New payroll snapshots always store zero in legacy PAYE columns.
+-- Do not drop these columns: historical payroll snapshots may contain real values.
+drop function if exists private.calculate_malawi_monthly_paye(numeric,date);
+drop table if exists public.payroll_statutory_rules;
