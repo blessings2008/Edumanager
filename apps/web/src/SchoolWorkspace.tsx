@@ -139,7 +139,7 @@ export default function SchoolWorkspace({ session, schools, onSignOut, signingOu
   session: Session; schools: SchoolMembership[]; onSignOut: () => void; signingOut: boolean;
 }) {
   const requestedPage = new URLSearchParams(window.location.search).get("page");
-  const [page, setPage] = useState<Page>(requestedPage === "Subscription" ? "Subscription" : "Overview");
+  const [page, setPage] = useState<Page>(requestedPage === "Subscription" ? "Subscription" : requestedPage === "Finance" ? "Finance" : "Overview");
   const [staffEntryTab, setStaffEntryTab] = useState<"directory" | "leave">("directory");
   useEffect(() => { if (page !== "Staff") setStaffEntryTab("directory"); }, [page]);
   const requestedSchoolId = new URLSearchParams(window.location.search).get("schoolId");
