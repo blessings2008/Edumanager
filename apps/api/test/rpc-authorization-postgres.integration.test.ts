@@ -812,7 +812,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       runPsql(`UPDATE public.school_chart_of_accounts SET is_active=false
         WHERE school_id='${S1}' AND id='${accountId}'`);
       const reversalId = runPsql(asCaller({ person: "admin" }, `
-        SELECT (private.reverse_school_finance_journal(
+        SELECT (public.reverse_manual_finance_journal(
           '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2030-02-02'::date,'Account retired after posting'
         )->>'id')
       `));
