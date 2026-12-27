@@ -230,7 +230,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   }
 
   async function connectPayChangu() {
-    if (!canManagePaymentProviders || payChanguBusy) return;
+    if (!canManagePaymentProviders || !canWrite || payChanguBusy) return;
     setPayChanguBusy(true); setPayChanguError("");
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/paychangu/connect`, {
@@ -393,7 +393,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
             ? <p className="mt-2 text-sm text-emerald-700">Connected{payChanguConnection.providerAccountName ? ` · ${payChanguConnection.providerAccountName}` : ""} · {payChanguConnection.mode === "live" ? "Live" : "Test"} mode</p>
             : <p className="mt-2 text-sm text-slate-500">{payChanguConnection.status === "disconnected" ? "PayChangu is disabled in EduManager. Reconnect to accept new payments." : "No PayChangu account connected."}</p>}
         </div>
-        {canManagePaymentProviders && (payChanguConnection.connected
+        {canManagePaymentProviders && canWrite && (payChanguConnection.connected
           ? <button type="button" onClick={disconnectPayChangu} disabled={payChanguBusy} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50">{payChanguBusy ? "Please wait…" : "Disable PayChangu"}</button>
           : <button type="button" onClick={connectPayChangu} disabled={payChanguBusy} className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{payChanguBusy ? "Connecting…" : payChanguConnection.status === "disconnected" ? "Reconnect PayChangu" : "Connect PayChangu"}</button>)}
       </div>
