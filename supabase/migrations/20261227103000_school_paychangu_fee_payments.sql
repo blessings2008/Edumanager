@@ -337,7 +337,7 @@ begin
   end if;
   return jsonb_build_object('status',r.status,'txRef',r.tx_ref);
 end;
-$;
+$fn$;
 
 create or replace function public.confirm_school_paychangu_fee_payment(
   p_tx_ref text,p_provider_reference text,p_paid_amount numeric,p_currency text,p_mode text,p_provider_channel text default ''
