@@ -654,6 +654,15 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       `);
       assert.equal(originalJournalStillPosted, "true");
     });
+
+    it("indexes audit events by school, reconciliation and newest-first timestamp", () => {
+      const indexDefinition = runPsql(`
+        SELECT indexdef FROM pg_indexes
+        WHERE schemaname='public'
+          AND indexname='school_finance_reconciliation_events_session_timeline_idx'
+      `);
+      assert.match(indexDefinition, /\(school_id, reconciliation_id, created_at DESC\)/i);
+    });
   });
 
   // Callers that must be refused for EVERY function because they have no valid active membership in S1.
