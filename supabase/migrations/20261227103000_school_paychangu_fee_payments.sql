@@ -92,7 +92,8 @@ begin
   if not exists (
     select 1 from public.school_memberships m
     where m.school_id=p_school_id and m.user_id=p_actor_user_id and m.status='active'
-  ) then raise exception 'Active school membership required'; end if;
+      and m.role in ('school_owner','school_admin')
+  ) then raise exception 'An active school owner or admin is required to connect a merchant account'; end if;
   insert into public.school_paychangu_connect_requests(state_hash,school_id,initiated_by,mode,expires_at)
   values(p_state_hash,p_school_id,p_actor_user_id,p_mode,now()+interval '10 minutes');
   return jsonb_build_object('created',true,'expiresAt',now()+interval '10 minutes');
@@ -129,6 +130,11 @@ begin
   select * into r from public.school_paychangu_connect_requests
     where state_hash=p_state_hash and consumed_at is null and expires_at>now() for update;
   if not found or r.expires_at <= now() then raise exception 'PayChangu Connect request is invalid or expired'; end if;
+  if not exists(select 1 from public.school_memberships m
+    where m.school_id=r.school_id and m.user_id=r.initiated_by and m.status='active'
+      and m.role in ('school_owner','school_admin')) then
+    raise exception 'School owner/admin access was revoked before PayChangu connection completed';
+  end if;
   if length(coalesce(p_access_token_ciphertext,'')) < 20 or length(coalesce(p_access_token_iv,'')) < 8
     or length(coalesce(p_access_token_tag,'')) < 8 then raise exception 'Encrypted PayChangu token is invalid'; end if;
   update public.school_paychangu_connect_requests set consumed_at=now() where state_hash=p_state_hash;
@@ -176,10 +182,17 @@ create or replace function public.disconnect_school_paychangu(p_school_id uuid)
 returns jsonb
 language plpgsql security definer
 set search_path = public, private, auth, pg_temp
-as $$
+as $
+declare actor_user_id uuid;
 begin
-  if auth.uid() is null or not private.has_school_permission(p_school_id,'finance:write') then
-    raise exception 'Finance write permission required';
+  if auth.uid() is null then raise exception 'Authentication is required'; end if;
+  select u.id into actor_user_id from public.users u
+    where u.auth_user_id=auth.uid() and u.status='active';
+  if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:write')
+    or not exists(select 1 from public.school_memberships m
+      where m.school_id=p_school_id and m.user_id=actor_user_id and m.status='active'
+        and m.role in ('school_owner','school_admin')) then
+    raise exception 'An active school owner or admin with finance write permission is required';
   end if;
   -- Keep the encrypted token for already-issued checkout sessions. New checkouts
   -- are blocked by status='disconnected'; pending sessions can still be verified.
