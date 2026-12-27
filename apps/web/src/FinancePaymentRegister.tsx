@@ -15,8 +15,8 @@ type ReceiptDetails = {
   reversedAt: string | null; reversalReason: string; allocations: Allocation[];
 };
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
-function paymentMethodLabel(method: string, notes = "") {
-  return method === "paychangu" || notes.startsWith("PayChangu checkout") ? "PayChangu" : method.replaceAll("_", " ");
+function paymentMethodLabel(method: string, notes?: string | null) {
+  return method === "paychangu" || notes?.startsWith("PayChangu checkout") ? "PayChangu" : method.replaceAll("_", " ");
 }
 function money(amount: number, currency: string) {
   try { return new Intl.NumberFormat("en-MW", { style: "currency", currency, maximumFractionDigits: 2 }).format(amount); }
