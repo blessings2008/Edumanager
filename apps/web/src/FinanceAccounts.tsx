@@ -16,7 +16,8 @@ type EnrolmentOption = { id: string; student_id: string; class_id: string; acade
 type Account = { school_id: string; student_id: string; academic_year_id: string; currency_code: string; due_date: string | null; charged_total: number; paid_total: number; outstanding_balance: number };
 type Receipt = { payment_id: string; receipt_number: string; amount: number; currency_code: string; outstanding_balance: number };
 type Category = { id: string; code: string; name: string; is_active: boolean };
-type PayChanguConnection = { connected: boolean; mode?: string; providerAccountName?: string | null; status?: string; reviewRequiredCount?: number };
+type PayChanguReview = { txRef: string; studentId: string; expectedAmount: number; receivedAmount: number | null; providerReference: string | null; reason: string | null; createdAt: string };
+type PayChanguConnection = { connected: boolean; mode?: string; providerAccountName?: string | null; status?: string; reviewRequiredCount?: number; reviewRequired?: PayChanguReview[] };
 type PayChanguCheckout = { txRef: string; checkoutUrl: string; amount: number; currency: string };
 
 function money(value: number, currency: string) {
@@ -404,6 +405,20 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
       </div>
       {typeof payChanguConnection.reviewRequiredCount === "number" && payChanguConnection.reviewRequiredCount > 0
         && <p role="alert" className="mt-3 text-sm text-amber-800">{payChanguConnection.reviewRequiredCount} PayChangu payment(s) need finance review because the provider amount or student balance did not match the checkout.</p>}
+      {payChanguConnection.reviewRequired && payChanguConnection.reviewRequired.length > 0 && <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+        <p className="text-sm font-semibold text-amber-900">Payments requiring manual review</p>
+        <p className="mt-1 text-xs text-amber-800">Check the school's PayChangu dashboard before recording a separate receipt or arranging a refund.</p>
+        <div className="mt-2 space-y-2">
+          {payChanguConnection.reviewRequired.map(item => <div key={item.txRef} className="rounded-md border border-amber-200 bg-white p-2 text-sm">
+            <div className="flex flex-wrap justify-between gap-2"><span className="font-medium text-slate-800">{money(item.expectedAmount,"MWK")} expected</span>
+              <span className="text-slate-600">Received: {item.receivedAmount === null ? "Not available" : money(item.receivedAmount,"MWK")}</span></div>
+            <p className="mt-1 break-all text-xs text-slate-500">Student: {item.studentId} · Reference: {item.providerReference || item.txRef}</p>
+            {item.reason && <p className="mt-1 text-xs text-amber-800">{item.reason}</p>}
+          </div>)}
+        </div>
+        {typeof payChanguConnection.reviewRequiredCount === "number" && payChanguConnection.reviewRequiredCount > payChanguConnection.reviewRequired.length
+          && <p className="mt-2 text-xs text-amber-800">Showing the 10 most recent of {payChanguConnection.reviewRequiredCount} items.</p>}
+      </div>}
       {payChanguError && <p role="alert" className="mt-3 text-sm text-rose-700">{payChanguError}</p>}
       {payChanguCheckout && <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
         <p className="text-sm font-semibold text-slate-800">Payment link ready · {money(payChanguCheckout.amount,payChanguCheckout.currency)}</p>
