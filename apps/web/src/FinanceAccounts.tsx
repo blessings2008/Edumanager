@@ -113,7 +113,6 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
         throw new Error("PayChangu connection response was incomplete.");
       }
       setPayChanguConnection(data as PayChanguConnection);
-      setPayChanguError("");
     } catch (e) {
       setPayChanguError(e instanceof Error ? e.message : "PayChangu connection status could not be loaded.");
     }
