@@ -11,7 +11,7 @@ const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-
 type Account = { id: string; account_code: string; account_name: string; account_type: string; normal_balance: string; allow_posting: boolean; is_active: boolean };
 type Period = { id: string; name: string; period_start: string; period_end: string; status: "open" | "closed" | "locked"; closed_by?: string | null; closed_at?: string | null };
 type Journal = { id: string; entry_number: string; entry_date: string; description: string; source_type: string; status: string; total_debit: number; total_credit: number };
-type ManualRequest = { id: string; entry_date: string; description: string; status: "pending" | "approved" | "rejected"; created_by: string; reversal_of_id: string | null; rejection_reason: string | null; lines: { accountId: string; debit: number | string; credit: number | string }[] };
+type ManualRequest = { id: string; entry_date: string; description: string; status: "pending" | "approved" | "rejected"; created_by: string; reversal_of_id: string | null; rejection_reason: string | null; lines: { accountId: string; costCentreId?: string | null; description?: string | null; debit: number | string; credit: number | string }[] };
 type TrialBalance = { account_id: string; account_code: string; account_name: string; account_type: string; debit_total: number; credit_total: number; net_debit_balance: number; net_credit_balance: number };
 type Workspace = { accounts: Account[]; periods: Period[]; journals: Journal[]; trialBalance: TrialBalance[] };
 type BudgetLine = { id: string; accountId: string; accountCode: string; accountName: string; costCentreId: string; costCentreCode: string; costCentreName: string; department: string; budgeted: number; actual: number; variance: number; utilizationPercent: number; notes: string };
@@ -468,7 +468,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
           {manualRequests.map(req => <tr key={req.id}><td>{req.entry_date}</td><td>{req.description}{req.reversal_of_id && <p>Reversal request</p>}
             <details><summary>Journal lines</summary>{req.lines.map((line, i) => {
               const account = workspace.accounts.find(a => a.id === line.accountId);
-              return <p key={i}>{account ? account.account_code + " · " + account.account_name : line.accountId} · Dr {money(Number(line.debit), currencyCode)} / Cr {money(Number(line.credit), currencyCode)}</p>;
+              return <p key={i}>{account ? account.account_code + " · " + account.account_name : line.accountId} · Dr {money(Number(line.debit), currencyCode)} / Cr {money(Number(line.credit), currencyCode)}{line.costCentreId && <><br/>Cost centre: {line.costCentreId}</>}{line.description && <><br/>{line.description}</>}</p>;
             })}</details>{req.rejection_reason && <p>{req.rejection_reason}</p>}</td>
             <td>{money(req.lines.reduce((sum, line) => sum + Number(line.debit), 0), currencyCode)}</td><td>{req.status}</td>
             <td>{canApprove && req.status === "pending" && <><button type="button" disabled={busy} onClick={() => void reviewManualRequest(req.id, "approve")}>Approve &amp; post</button>
