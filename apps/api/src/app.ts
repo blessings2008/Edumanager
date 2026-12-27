@@ -2536,10 +2536,10 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || !protectedDependencies.consumeSchoolPayChanguConnectRequest || !protectedDependencies.completeSchoolPayChanguConnect
       || !config.paychanguTokenEncryptionKey) return reply.redirect(failureUrl, 303);
     try {
+      const account = await verifyPayChanguConnectedAccount({ accessToken });
       const stateHash = createHash("sha256").update(state, "utf8").digest("hex");
       const requestValue = await protectedDependencies.consumeSchoolPayChanguConnectRequest({ stateHash });
-      if (!isRecord(requestValue) || typeof requestValue.mode !== "string") throw new Error("Invalid Connect state.");
-      const account = await verifyPayChanguConnectedAccount({ accessToken });
+      if (!isRecord(requestValue) || (requestValue.mode !== "test" && requestValue.mode !== "live")) throw new Error("Invalid Connect state.");
       const encrypted = encryptPayChanguAccessToken(accessToken, config.paychanguTokenEncryptionKey);
       await protectedDependencies.completeSchoolPayChanguConnect({
         stateHash, ciphertext: encrypted.ciphertext, iv: encrypted.iv, tag: encrypted.tag,
