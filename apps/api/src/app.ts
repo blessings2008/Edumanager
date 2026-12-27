@@ -2450,8 +2450,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
     if (!isRecord(body) || !financeUuid.test(String(body.studentId ?? ""))
       || !financeUuid.test(String(body.academicYearId ?? ""))
-      || typeof body.amount !== "number" || !Number.isFinite(body.amount) || body.amount <= 0
-      || Math.round(body.amount * 100) !== body.amount * 100
+      || typeof body.amount !== "number" || !Number.isSafeInteger(body.amount) || body.amount <= 0 || body.amount > 2147483647
       || (body.payerName !== undefined && (typeof body.payerName !== "string" || body.payerName.length > 160))
       || (body.payerEmail !== undefined && (typeof body.payerEmail !== "string" || body.payerEmail.length > 254))) {
       return reply.code(400).send({ error: "Bad Request", message: "Provide a valid student, academic year, amount and optional payer details." });
@@ -2511,6 +2510,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       throw new Error("The PayChangu fee payment intent was not found.");
     }
     if (intent.status === "confirmed") return { status: "confirmed", alreadyConfirmed: true };
+    if (intent.status !== "pending" && intent.status !== "checkout_created") return { status: intent.status };
     const token = decryptPayChanguAccessToken({
       ciphertext: String(intent.accessTokenCiphertext), iv: String(intent.accessTokenIv),
       tag: String(intent.accessTokenTag), key: config.paychanguTokenEncryptionKey,
@@ -2521,7 +2521,8 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     });
     return confirmer({
       txRef, providerReference: verified.providerReference, amount: verified.amount,
-      currency: verified.currency, mode: verified.mode ?? intent.mode,
+      currency: verified.currency,
+      mode: String(verified.mode ?? intent.mode).toLowerCase() === "live" ? "live" : "test",
       ...(verified.channel ? { channel: verified.channel } : {}),
     });
   };
