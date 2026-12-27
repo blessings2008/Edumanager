@@ -6,7 +6,7 @@ These checks must pass in a disposable database and PayChangu test mode before p
 |---|---|---|
 | Tenant isolation | School A connects an account and creates a checkout | Only School A's connection and intent are used |
 | Tenant isolation | School B attempts to read School A's intent/status | Not found / denied |
-| Connect state | Callback uses an unknown, expired or replayed state | Connection is rejected |
+| Connect state | PayChangu returns the original OAuth state on the redirect; unknown, expired or replayed state is tested | Valid state connects once; unknown/expired/replayed state is rejected. The published Connect guide does not explicitly document state passthrough, so verify this in sandbox before production |
 | Connect token | Invalid access token is returned by PayChangu | No token is stored |
 | Token storage | Inspect connection row and browser responses | Token is encrypted in database; plaintext never reaches browser |
 | Checkout | Amount is zero, decimal, above int32 or above outstanding balance | Request rejected |
