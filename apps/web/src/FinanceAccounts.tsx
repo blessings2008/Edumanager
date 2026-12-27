@@ -135,7 +135,12 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
       window.history.replaceState({}, "", `${window.location.pathname}${cleanedQuery ? `?${cleanedQuery}` : ""}${window.location.hash}`);
     }
     const txRef = params.get("tx_ref");
-    if (params.get("payment") === "paychangu" && txRef) {
+    if (params.get("payment") === "paychangu" && txRef && params.get("status") === "failed") {
+      setNotice("The PayChangu payment attempt failed or was cancelled. No receipt was issued; the hosted checkout may still allow another attempt.");
+      params.delete("payment"); params.delete("tx_ref"); params.delete("status");
+      const query = params.toString();
+      window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+    } else if (params.get("payment") === "paychangu" && txRef) {
       void (async () => {
         try {
           const response = await fetch(`${API_URL}/api/v1/payments/paychangu/school-fees/status/${encodeURIComponent(txRef)}`, {
