@@ -11,7 +11,8 @@ function findPayChanguUrl(value: unknown, depth = 0): string | null {
   if (typeof value === "string") {
     try {
       const url = new URL(value);
-      return url.protocol === "https:" && /(^|\\.)paychangu\\.com$/i.test(url.hostname) ? url.toString() : null;
+      return url.protocol === "https:" && !url.username && !url.password && !url.hash
+        && /(^|\\.)paychangu\\.com$/i.test(url.hostname) ? url.toString() : null;
     } catch { return null; }
   }
   if (Array.isArray(value)) {
