@@ -256,7 +256,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
       if (!response.ok) throw new Error("PayChangu could not be disconnected.");
       setPayChanguConnection({ connected: false, status: "disconnected" });
       setPayChanguCheckout(null);
-      setNotice("New PayChangu checkouts are disabled for this school. Existing payment sessions can still finish verification.");
+      setNotice("New PayChangu checkouts are disabled in EduManager. Existing payment sessions can still finish verification. To revoke access completely, remove EduManager from PayChangu's Connected Apps.");
     } catch (e) { setPayChanguError(e instanceof Error ? e.message : "PayChangu could not be disconnected."); }
     finally { setPayChanguBusy(false); }
   }
@@ -361,11 +361,11 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
           <p className="mt-1 text-sm text-slate-500">Connect this school's own PayChangu merchant account. Customer payments go directly to the school.</p>
           {payChanguConnection.connected
             ? <p className="mt-2 text-sm text-emerald-700">Connected{payChanguConnection.providerAccountName ? ` · ${payChanguConnection.providerAccountName}` : ""} · {payChanguConnection.mode === "live" ? "Live" : "Test"} mode</p>
-            : <p className="mt-2 text-sm text-slate-500">No PayChangu account connected.</p>}
+            : <p className="mt-2 text-sm text-slate-500">{payChanguConnection.status === "disconnected" ? "PayChangu is disabled in EduManager. Reconnect to accept new payments." : "No PayChangu account connected."}</p>}
         </div>
         {canWrite && (payChanguConnection.connected
-          ? <button type="button" onClick={disconnectPayChangu} disabled={payChanguBusy} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50">{payChanguBusy ? "Please wait…" : "Disconnect"}</button>
-          : <button type="button" onClick={connectPayChangu} disabled={payChanguBusy} className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{payChanguBusy ? "Connecting…" : "Connect PayChangu"}</button>)}
+          ? <button type="button" onClick={disconnectPayChangu} disabled={payChanguBusy} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50">{payChanguBusy ? "Please wait…" : "Disable PayChangu"}</button>
+          : <button type="button" onClick={connectPayChangu} disabled={payChanguBusy} className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{payChanguBusy ? "Connecting…" : payChanguConnection.status === "disconnected" ? "Reconnect PayChangu" : "Connect PayChangu"}</button>)}
       </div>
       {typeof payChanguConnection.reviewRequiredCount === "number" && payChanguConnection.reviewRequiredCount > 0
         && <p role="alert" className="mt-3 text-sm text-amber-800">{payChanguConnection.reviewRequiredCount} PayChangu payment(s) need finance review because the provider amount or student balance did not match the checkout.</p>}
