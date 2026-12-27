@@ -103,8 +103,8 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
       ["Payroll period","Status","Employees","Gross pay (MWK)","Employee deductions (MWK)","Net pay (MWK)","Employer contributions (MWK)","Total employer cost (MWK)"],
       [selectedRun.period_start.slice(0,7),selectedRun.status,selectedRun.employee_count,selectedRun.total_gross,selectedRun.total_employee_deductions,selectedRun.total_net,selectedRun.total_employer_contributions,Number(selectedRun.total_gross)+Number(selectedRun.total_employer_contributions)]
     ];
-    const csv=rows.map(row=>row.map(value=>'"'+String(value).replaceAll('"','""')+'"').join(",")).join("\\r\\n");
-    const url=URL.createObjectURL(new Blob(["\\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
+    const csv=rows.map(row=>row.map(value=>'"'+String(value).replaceAll('"','""')+'"').join(",")).join("\r\n");
+    const url=URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
     const link=document.createElement("a");link.href=url;link.download="payroll-summary-"+selectedRun.period_start.slice(0,7)+".csv";link.click();
     window.setTimeout(()=>URL.revokeObjectURL(url),1000);
   };
