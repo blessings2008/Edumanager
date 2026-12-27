@@ -794,4 +794,27 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       rejected({ person: "narrowedTeacher" }, `public.get_school_payroll_runs('${S1}')`, /permission/);
     });
   });
+
+  describe("trigger function execution privileges", () => {
+    it("removes direct API-role execution while preserving both active triggers", () => {
+      const privileges = runPsql(`
+        SELECT
+          has_function_privilege('anon','public.assign_active_class_fee_packages_to_enrolment()','EXECUTE')::text || ':' ||
+          has_function_privilege('authenticated','public.assign_active_class_fee_packages_to_enrolment()','EXECUTE')::text || ':' ||
+          has_function_privilege('anon','public.seed_school_chart_of_accounts_after_school_insert()','EXECUTE')::text || ':' ||
+          has_function_privilege('authenticated','public.seed_school_chart_of_accounts_after_school_insert()','EXECUTE')::text
+      `);
+      assert.equal(privileges, "false:false:false:false");
+
+      const triggers = runPsql(`
+        SELECT string_agg(t.tgname || ':' || t.tgenabled, ',' ORDER BY t.tgname)
+        FROM pg_trigger t
+        JOIN pg_class c ON c.oid=t.tgrelid
+        JOIN pg_namespace n ON n.oid=c.relnamespace
+        WHERE NOT t.tgisinternal AND n.nspname='public'
+          AND t.tgname IN ('class_enrolments_assign_fee_packages','schools_seed_chart_of_accounts')
+      `);
+      assert.equal(triggers, "class_enrolments_assign_fee_packages:O,schools_seed_chart_of_accounts:O");
+    });
+  });
 });
