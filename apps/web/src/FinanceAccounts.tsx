@@ -143,6 +143,8 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
             if (data && typeof data === "object" && (data as {status?:string}).status === "confirmed") {
               setNotice("PayChangu payment confirmed. The student's fee balance has been updated.");
               await loadAccounts();
+            } else if (data && typeof data === "object" && (data as {status?:string}).status === "review_required") {
+              setNotice("PayChangu confirmed a payment that needs finance review before it can be allocated to the student's balance.");
             } else setNotice("PayChangu returned you to EduManager. The payment is still being verified.");
           } else setNotice("Your payment is not yet confirmed. Refresh the account shortly.");
         } catch { setNotice("Your payment is not yet confirmed. Refresh the account shortly."); }
