@@ -95,6 +95,7 @@ begin
     where m.school_id=p_school_id and m.user_id=p_actor_user_id and m.status='active'
       and m.role in ('school_owner','school_admin')
   ) then raise exception 'An active school owner or admin is required to connect a merchant account'; end if;
+  delete from public.school_paychangu_connect_requests where expires_at<=now() or consumed_at is not null;
   insert into public.school_paychangu_connect_requests(state_hash,school_id,initiated_by,mode,expires_at)
   values(p_state_hash,p_school_id,p_actor_user_id,p_mode,now()+interval '10 minutes');
   return jsonb_build_object('created',true,'expiresAt',now()+interval '10 minutes');
