@@ -27,8 +27,8 @@ function nameOf(student?: StudentOption) {
   return student ? [student.first_name, student.other_names, student.last_name].filter(Boolean).join(" ") : "Student";
 }
 
-export default function FinanceAccounts({ schoolId, accessToken, canRead, canWrite, manualOnly = false, studentScopeId, students, years, classes }: {
-  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; manualOnly?: boolean; studentScopeId?: string;
+export default function FinanceAccounts({ schoolId, accessToken, canRead, canWrite, canManagePaymentProviders = false, manualOnly = false, studentScopeId, students, years, classes }: {
+  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; canManagePaymentProviders?: boolean; manualOnly?: boolean; studentScopeId?: string;
   students: StudentOption[]; years: YearOption[]; classes: ClassOption[]; enrolments: EnrolmentOption[];
 }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -230,7 +230,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   }
 
   async function connectPayChangu() {
-    if (!canWrite || payChanguBusy) return;
+    if (!canManagePaymentProviders || payChanguBusy) return;
     setPayChanguBusy(true); setPayChanguError("");
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/paychangu/connect`, {
@@ -393,7 +393,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
             ? <p className="mt-2 text-sm text-emerald-700">Connected{payChanguConnection.providerAccountName ? ` · ${payChanguConnection.providerAccountName}` : ""} · {payChanguConnection.mode === "live" ? "Live" : "Test"} mode</p>
             : <p className="mt-2 text-sm text-slate-500">{payChanguConnection.status === "disconnected" ? "PayChangu is disabled in EduManager. Reconnect to accept new payments." : "No PayChangu account connected."}</p>}
         </div>
-        {canWrite && (payChanguConnection.connected
+        {canManagePaymentProviders && (payChanguConnection.connected
           ? <button type="button" onClick={disconnectPayChangu} disabled={payChanguBusy} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50">{payChanguBusy ? "Please wait…" : "Disable PayChangu"}</button>
           : <button type="button" onClick={connectPayChangu} disabled={payChanguBusy} className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{payChanguBusy ? "Connecting…" : payChanguConnection.status === "disconnected" ? "Reconnect PayChangu" : "Connect PayChangu"}</button>)}
       </div>
