@@ -52,6 +52,7 @@ create table if not exists public.school_paychangu_fee_payment_intents (
   confirmed_at timestamptz,
   reviewed_at timestamptz,
   review_reason text,
+  failure_reason text,
   constraint school_paychangu_fee_intent_student_fk
     foreign key (school_id, student_id) references public.students(school_id, id) on delete restrict,
   constraint school_paychangu_fee_intent_year_fk
@@ -295,6 +296,27 @@ begin
 end;
 $$;
 
+create or replace function public.fail_school_paychangu_fee_payment(
+  p_tx_ref text,p_provider_status text default 'failed'
+) returns jsonb
+language plpgsql security definer
+set search_path = public, private, auth, pg_temp
+as $
+declare r public.school_paychangu_fee_payment_intents%rowtype;
+begin
+  if coalesce(auth.role(),'') <> 'service_role' then raise exception 'Service role required'; end if;
+  update public.school_paychangu_fee_payment_intents
+  set status='failed',failure_reason='PayChangu reported payment status: '||left(coalesce(p_provider_status,'failed'),40)
+  where tx_ref=p_tx_ref and status in ('pending','checkout_created')
+  returning * into r;
+  if not found then
+    select * into r from public.school_paychangu_fee_payment_intents where tx_ref=p_tx_ref;
+    if not found then raise exception 'PayChangu fee payment intent was not found'; end if;
+  end if;
+  return jsonb_build_object('status',r.status,'txRef',r.tx_ref);
+end;
+$;
+
 create or replace function public.confirm_school_paychangu_fee_payment(
   p_tx_ref text,p_provider_reference text,p_paid_amount numeric,p_currency text,p_mode text,p_provider_channel text default ''
 ) returns jsonb
@@ -383,6 +405,7 @@ revoke all on function public.create_school_paychangu_fee_payment_intent(uuid,uu
 revoke all on function public.attach_school_paychangu_fee_checkout(text,text) from public, anon, authenticated;
 revoke all on function public.get_school_paychangu_fee_payment_intent(text) from public, anon, authenticated;
 revoke all on function public.confirm_school_paychangu_fee_payment(text,text,numeric,text,text,text) from public, anon, authenticated;
+revoke all on function public.fail_school_paychangu_fee_payment(text,text) from public, anon, authenticated;
 
 grant execute on function public.create_school_paychangu_connect_request(uuid,uuid,text,text) to service_role;
 grant execute on function public.consume_school_paychangu_connect_request(text) to service_role;
@@ -394,3 +417,4 @@ grant execute on function public.create_school_paychangu_fee_payment_intent(uuid
 grant execute on function public.attach_school_paychangu_fee_checkout(text,text) to service_role;
 grant execute on function public.get_school_paychangu_fee_payment_intent(text) to service_role;
 grant execute on function public.confirm_school_paychangu_fee_payment(text,text,numeric,text,text,text) to service_role;
+grant execute on function public.fail_school_paychangu_fee_payment(text,text) to service_role;
