@@ -49,6 +49,7 @@ Do not put these values in browser-side environment variables or commit real sec
 - Provider webhook signatures are checked against the exact raw request body.
 - Webhooks and return-page status checks both verify with PayChangu; browser redirects alone never confirm a payment.
 - Duplicate provider callbacks are idempotent.
+- Failed-attempt webhooks do not close the checkout intent because PayChangu may keep the hosted checkout open for retries. The receipt is created only after a successful server-side verification.
 - Amount mismatches or balance changes after checkout move the intent to `review_required`; EduManager does not silently over-allocate or invent a refund.
 - Disabling PayChangu in EduManager blocks new checkout creation but preserves the encrypted credential so already-issued sessions can still be verified. To revoke the authorization itself, the school must remove EduManager from PayChangu Settings → Developer → Connect → Connected Apps.
 - PayChangu fee receipts use the school's mobile-money clearing account in the existing fee-receipt ledger workflow.
