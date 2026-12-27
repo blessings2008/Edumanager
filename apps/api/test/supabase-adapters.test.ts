@@ -890,7 +890,7 @@ test("income adapters filter school records and post using the authenticated fin
 });
 
 
-test("reconciliation workspace paginates every statement line beyond one API page", async () => {
+test("reconciliation workspace paginates statement lines, sessions and audit events beyond one API page", async () => {
   const schoolId = "a2000000-0000-4000-8000-000000000002";
   const accountId = "a3000000-0000-4000-8000-000000000003";
   const periodId = "a4000000-0000-4000-8000-000000000004";
@@ -900,37 +900,55 @@ test("reconciliation workspace paginates every statement line beyond one API pag
     id: `a${String(index + 1).padStart(7, "0")}-0000-4000-8000-000000000006`,
     line_number: index + 1,
   }));
-  const requestedRanges: string[] = [];
+  const sessionRows = Array.from({ length: 501 }, (_, index) => ({
+    id: index === 0 ? reconciliationId : `b${String(index + 1).padStart(7, "0")}-0000-4000-8000-000000000006`,
+    account_id: accountId, statement_start: "2030-01-01", statement_end: `2030-12-${String(31 - (index % 28)).padStart(2, "0")}`,
+    opening_balance: 0, closing_balance: 0, currency_code: "MWK", status: "in_progress",
+  }));
+  const eventRows = Array.from({ length: 501 }, (_, index) => ({
+    id: `c${String(index + 1).padStart(7, "0")}-0000-4000-8000-000000000006`,
+    event_type: "line_added", created_at: new Date(Date.UTC(2030, 0, 31 - Math.floor(index / 20), 12, 0, index % 60)).toISOString(),
+    details: {}, actor_user_id: "a9000000-0000-4000-8000-000000000009",
+  }));
+  const requested: Record<string, string[]> = { sessions: [], events: [], lines: [] };
+  const paged = (rows: unknown[], init?: RequestInit) => {
+    const range = new Headers(init?.headers).get("Range") ?? "0-499";
+    const [startText, endText] = range.split("-");
+    const start = Number(startText), end = Math.min(Number(endText), rows.length - 1);
+    const page = rows.slice(start, end + 1);
+    return new Response(JSON.stringify(page), { status: 200, headers: {
+      "Content-Type": "application/json",
+      "Content-Range": page.length ? `${start}-${end}/${rows.length}` : `*/${rows.length}`,
+    }});
+  };
   const fetcher = async (input: string | URL, init?: RequestInit) => {
     const url = new URL(String(input));
     if (url.pathname.endsWith("/school_chart_of_accounts")) return jsonResponse([{ id: accountId }]);
     if (url.pathname.endsWith("/school_financial_periods")) return jsonResponse([{ id: periodId }]);
-    if (url.pathname.endsWith("/school_finance_reconciliations")) return jsonResponse([{
-      id: reconciliationId, account_id: accountId, statement_start: "2030-01-01",
-      statement_end: "2030-12-31", opening_balance: 0, closing_balance: 0, currency_code: "MWK",
-    }]);
-    if (url.pathname.endsWith("/school_finance_reconciliation_events")) return jsonResponse([]);
+    if (url.pathname.endsWith("/school_finance_reconciliations")) {
+      requested.sessions.push(new Headers(init?.headers).get("Range") ?? "");
+      return paged(sessionRows, init);
+    }
+    if (url.pathname.endsWith("/school_finance_reconciliation_events")) {
+      requested.events.push(new Headers(init?.headers).get("Range") ?? "");
+      return paged(eventRows, init);
+    }
     if (url.pathname.endsWith("/school_finance_journal_entries")) return jsonResponse([]);
     if (url.pathname.endsWith("/school_finance_reconciliation_lines") && url.searchParams.get("select") === "matched_journal_line_id") return jsonResponse([]);
     if (url.pathname.endsWith("/school_finance_reconciliation_lines")) {
-      const range = new Headers(init?.headers).get("Range") ?? "0-499";
-      requestedRanges.push(range);
-      const [startText, endText] = range.split("-");
-      const start = Number(startText);
-      const end = Math.min(Number(endText), statementRows.length - 1);
-      const page = statementRows.slice(start, end + 1);
-      const contentRange = page.length ? `${start}-${end}/${statementRows.length}` : `*/${statementRows.length}`;
-      return new Response(JSON.stringify(page), {
-        status: 200,
-        headers: { "Content-Type": "application/json", "Content-Range": contentRange },
-      });
+      requested.lines.push(new Headers(init?.headers).get("Range") ?? "");
+      return paged(statementRows, init);
     }
     throw new Error(`Unexpected reconciliation request: ${url.pathname}`);
   };
   const reader = createSupabaseFinanceReconciliationWorkspaceReader({ ...config, fetcher });
   const workspace = await reader({ schoolId, reconciliationId, accessToken: token });
+  assert.equal(workspace?.reconciliations.length, 501);
+  assert.equal(workspace?.events.length, 501);
   assert.equal(workspace?.lines.length, 501);
-  assert.deepEqual(requestedRanges, ["0-499", "500-999"]);
+  assert.deepEqual(requested.sessions, ["0-499", "500-999"]);
+  assert.deepEqual(requested.events, ["0-499", "500-999"]);
+  assert.deepEqual(requested.lines, ["0-499", "500-999"]);
 });
 
 test("reconciliation adapters load school-scoped statement and ledger data and call scoped RPCs", async () => {
