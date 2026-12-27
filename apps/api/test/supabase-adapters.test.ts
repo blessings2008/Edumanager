@@ -47,7 +47,12 @@ const config = {
 function jsonResponse(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
-    headers: { "Content-Type": "application/json" },
+    headers: {
+      "Content-Type": "application/json",
+      ...(Array.isArray(body)
+        ? { "Content-Range": body.length ? `0-${body.length - 1}/${body.length}` : "*/0" }
+        : {}),
+    },
   });
 }
 
