@@ -124,15 +124,17 @@ begin
   end if;
 
   if payroll_row.ledger_journal_entry_id is not null then
-    select j.id,j.entry_number,j.status,j.total_debit,j.total_credit
-      into journal_result
+    select jsonb_build_object(
+      'id',j.id,'entryNumber',j.entry_number,'status',j.status,
+      'totalDebit',j.total_debit,'totalCredit',j.total_credit,'alreadyPosted',true
+    )
+    into journal_result
     from public.school_finance_journal_entries j
     where j.school_id=p_school_id and j.id=payroll_row.ledger_journal_entry_id;
-    return jsonb_build_object(
-      'id',journal_result.id,'entryNumber',journal_result.entry_number,
-      'status',journal_result.status,'totalDebit',journal_result.total_debit,
-      'totalCredit',journal_result.total_credit,'alreadyPosted',true
-    );
+    if journal_result is null then
+      raise exception 'The linked payroll journal could not be found';
+    end if;
+    return journal_result;
   end if;
 
   select * into period_row
