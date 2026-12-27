@@ -260,7 +260,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   async function createPayChanguPaymentLink() {
     if (!selectedAccount || !canWrite || !payChanguConnection.connected || payChanguBusy) return;
     const numericAmount = Number(amount);
-    if (!Number.isFinite(numericAmount) || numericAmount <= 0 || Math.round(numericAmount * 100) !== numericAmount * 100
+    if (!Number.isSafeInteger(numericAmount) || numericAmount <= 0 || numericAmount > 2147483647
       || numericAmount > selectedAccount.outstanding_balance) {
       setPayChanguError("Enter a valid amount within the student's outstanding balance."); return;
     }
