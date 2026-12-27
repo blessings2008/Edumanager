@@ -264,3 +264,38 @@ This section supersedes older live-state statements above where they conflict wi
 - Supabase advisors currently report three warning groups: leaked-password protection is disabled; 30 RLS policies have per-row auth/current-setting evaluation warnings; and 78 `SECURITY DEFINER` functions are executable by `authenticated`. The function warning requires function-by-function authorization review; it is not, by itself, proof that every function is exploitable. No policy/function changes were made.
 - Render's connected web static site and API service are configured on `main` and are not suspended. Their latest observed live deployments use commit `06780a886c8b5b51fcae2926a9a500ac8d7169c9` (2026-12-26). The API service has no Render health-check path configured. Sampled API logs for 2026-12-26 06:45–07:45 UTC contained successful 200/201 responses and no error/warning-level API entries. The web build completed, but emitted a bundle-size warning for a minified JavaScript chunk above 500 kB.
 - Pull request #223 remains open for workspace loading and payment-record attribution. Its first CI run failed on two stale finance assertions: an optional `studentId` key was passed as `undefined`, and the frontend finance-scope test did not include the existing `studentScopeId` dimension. The branch now omits the optional key when absent, aligns the scope assertion with the actual student-scoped implementation, and removes a duplicate receipt timestamp type member. Re-run CI is pending; do not mark the PR validated until the final head's tests, type-check and build all pass.
+
+## Read-only live-state reconciliation — 2026-12-27
+
+This dated checkpoint supersedes earlier live-state figures in this document where they differ. Inspection was read-only. No production rows, Auth settings, grants, RLS policies, migrations, secrets, Render configuration, or deployments were changed.
+
+### GitHub repository and CI
+
+- Repository default branch is main; inspected main head: df9d1045a380012ea82c7bb7638d3e31df98b13b (frontend bundle splitting and lazy-loaded authenticated/portal entry points).
+- PRs #228 (advanced finance foundation), #229 (Render finance build corrections), #230 (frontend CSS warning and bundle splitting), and #223 (workspace loading and payment attribution) are merged. PR #231 (finance approval limits and maker-checker controls) remains open and draft.
+- PR #231 head 3dea5d77d91f0bcd29985b9fa872ed3ee639732e has a GitHub Actions failure on job initialization: runner ID 0 and no steps. Retry attempt 2 failed in the same pre-step state. This is inconclusive runner/infrastructure failure, not evidence that code tests failed. Keep the PR draft until a real runner completes tests, type-check, and build.
+- The most recent sampled main-branch Actions runs also failed before reporting steps. The latest known successful main run in the sampled window was 2026-12-26 11:30 UTC (commit c04d4f33a576c5295583c7158cc2531fee2e3929). Revalidate CI after runner availability returns.
+
+### Supabase project — read-only inspection
+
+- Project rtcpeatxwuisefdymocp reports ACTIVE_HEALTHY, PostgreSQL 17.11.
+- Migration history reports 139 applied migrations; latest version 20261226195044 (financial_period_closure_audit).
+- The public schema reports 76 tables, and every returned table has RLS enabled.
+- Aggregate-only row counts confirm this database is populated: 2 schools, 3 global users, 5 school memberships, 178 students, 179 guardians, 177 guardian-student links, 177 class enrolments, 70 attendance sessions, 880 attendance records, 224 assessments, 2,816 assessment scores, 42 fee payments, and 43 audit events. No student or guardian row contents were read.
+- This remains a material conflict with the Founder instruction that the first school has not been selected and school-specific production data must not be provisioned without explicit authorization. Do not infer that these records are approved pilot data, test data, or safe to delete. Do not create, invite, seed, clean up, or modify school data until the Founder classifies the existing dataset and confirms the intended environment.
+- Current Supabase issue checks report: 2 anonymous-executable SECURITY DEFINER warnings; 110 authenticated-executable SECURITY DEFINER warnings; 30 RLS init-plan performance warnings; and leaked-password protection disabled. These are current advisor findings, not proof that every function is exploitable.
+- The two anonymous-executable functions are trigger functions: assign_active_class_fee_packages_to_enrolment() (trigger on class enrolments) and seed_school_chart_of_accounts_after_school_insert() (trigger on schools). Both currently have execute privileges inherited by PUBLIC, anon, and authenticated. Review a narrowly scoped privilege-revocation migration with disposable PostgreSQL tests proving trigger behavior remains intact before any production approval. No grants were changed.
+- Review authenticated-executable security-definer functions individually against intended API use, explicit authorization checks, search paths, and tenant boundaries. Do not blanket-revoke them. Leaked-password protection and the 30 RLS performance findings also remain pending; no Auth settings or policies were changed.
+
+### Render deployment and operational checks
+
+- The connected Render web static site edumanager-web-mvtd and API service edumanager-api-live are configured on main, not suspended, and both have a live deployment for commit df9d1045a380012ea82c7bb7638d3e31df98b13b from 2026-12-26 around 20:02 UTC.
+- The API service has no health-check path configured.
+- A filtered API request-log query for HTTP 5xx responses from 2026-12-26 09:00 UTC through 2026-12-27 08:00 UTC returned no matching entries. This is a bounded log query, not a full uptime or end-to-end workflow test.
+- The Render public status page reported all systems operational and no incident on 2026-12-27. Provider-wide status does not prove EduManager-specific health.
+
+### Current full-product review and next work
+
+- The active web entry point lazy-loads AuthApp and ParentPortal; the school workspace is a real Supabase-backed route rather than the legacy local-preview component in App.tsx. The web package uses React 19, TypeScript, Vite 7, and Supabase JS 2.120.0.
+- The API server wires Supabase-backed school, parent, finance, academic, and subscription adapters. Finance approval governance is being developed in draft PR #231 and still needs CI validation and review before merge.
+- Highest-priority safe next work: prepare and test the two-function anonymous EXECUTE revocation in a repository migration; continue function-by-function review of authenticated SECURITY DEFINER findings; then verify Auth leaked-password protection and RLS policy performance changes in a disposable environment. Keep all production changes behind Founder review and approval.
