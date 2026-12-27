@@ -155,6 +155,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
               await loadAccounts();
             } else if (data && typeof data === "object" && (data as {status?:string}).status === "review_required") {
               setNotice("PayChangu confirmed a payment that needs finance review before it can be allocated to the student's balance.");
+              await loadPayChanguConnection();
             } else if (data && typeof data === "object" && (data as {status?:string}).status === "failed") {
               setNotice("The PayChangu payment failed or was cancelled. No fee receipt was issued.");
             } else setNotice("PayChangu returned you to EduManager. The payment is still being verified.");
