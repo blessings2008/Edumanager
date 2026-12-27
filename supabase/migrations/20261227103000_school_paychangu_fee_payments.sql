@@ -112,7 +112,6 @@ begin
   if not found or r.consumed_at is not null or r.expires_at <= now() then
     raise exception 'PayChangu Connect request is invalid or expired';
   end if;
-  update public.school_paychangu_connect_requests set consumed_at=now() where state_hash=p_state_hash;
   return jsonb_build_object('schoolId',r.school_id,'initiatedBy',r.initiated_by,'mode',r.mode);
 end;
 $$;
@@ -128,10 +127,11 @@ declare r public.school_paychangu_connect_requests%rowtype;
 begin
   if coalesce(auth.role(),'') <> 'service_role' then raise exception 'Service role required'; end if;
   select * into r from public.school_paychangu_connect_requests
-    where state_hash=p_state_hash and consumed_at is not null for update;
+    where state_hash=p_state_hash and consumed_at is null and expires_at>now() for update;
   if not found or r.expires_at <= now() then raise exception 'PayChangu Connect request is invalid or expired'; end if;
   if length(coalesce(p_access_token_ciphertext,'')) < 20 or length(coalesce(p_access_token_iv,'')) < 8
     or length(coalesce(p_access_token_tag,'')) < 8 then raise exception 'Encrypted PayChangu token is invalid'; end if;
+  update public.school_paychangu_connect_requests set consumed_at=now() where state_hash=p_state_hash;
   insert into public.school_paychangu_connections(
     school_id,access_token_ciphertext,access_token_iv,access_token_tag,
     provider_account_id,provider_account_name,mode,status,connected_by,connected_at,revoked_at,updated_at
