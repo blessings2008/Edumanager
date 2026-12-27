@@ -91,6 +91,7 @@ begin
   end if;
   if not exists (
     select 1 from public.school_memberships m
+    join public.users u on u.id=m.user_id and u.status='active'
     where m.school_id=p_school_id and m.user_id=p_actor_user_id and m.status='active'
       and m.role in ('school_owner','school_admin')
   ) then raise exception 'An active school owner or admin is required to connect a merchant account'; end if;
@@ -131,6 +132,7 @@ begin
     where state_hash=p_state_hash and consumed_at is null and expires_at>now() for update;
   if not found or r.expires_at <= now() then raise exception 'PayChangu Connect request is invalid or expired'; end if;
   if not exists(select 1 from public.school_memberships m
+    join public.users u on u.id=m.user_id and u.status='active'
     where m.school_id=r.school_id and m.user_id=r.initiated_by and m.status='active'
       and m.role in ('school_owner','school_admin')) then
     raise exception 'School owner/admin access was revoked before PayChangu connection completed';
