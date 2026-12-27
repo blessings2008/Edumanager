@@ -166,18 +166,29 @@ returns jsonb
 language plpgsql security definer
 set search_path = public, private, auth, pg_temp
 as $fn$
-declare r public.school_paychangu_connections%rowtype; review_count integer;
+declare r public.school_paychangu_connections%rowtype; review_count integer; review_items jsonb;
 begin
   if auth.uid() is null or not private.has_school_permission(p_school_id,'finance:read') then
     raise exception 'Finance read permission required';
   end if;
   select count(*)::integer into review_count from public.school_paychangu_fee_payment_intents
     where school_id=p_school_id and status='review_required';
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'txRef',q.tx_ref,'studentId',q.student_id,'expectedAmount',q.amount,
+    'receivedAmount',q.provider_paid_amount,'providerReference',q.provider_reference,
+    'reason',q.review_reason,'createdAt',q.created_at
+  ) order by q.created_at desc),'[]'::jsonb) into review_items
+  from (
+    select tx_ref,student_id,amount,provider_paid_amount,provider_reference,review_reason,created_at
+    from public.school_paychangu_fee_payment_intents
+    where school_id=p_school_id and status='review_required'
+    order by created_at desc limit 10
+  ) q;
   select * into r from public.school_paychangu_connections where school_id=p_school_id;
-  if not found then return jsonb_build_object('connected',false,'reviewRequiredCount',review_count); end if;
+  if not found then return jsonb_build_object('connected',false,'reviewRequiredCount',review_count,'reviewRequired',review_items); end if;
   return jsonb_build_object('connected',r.status='connected','mode',r.mode,
     'providerAccountName',r.provider_account_name,'connectedAt',r.connected_at,'status',r.status,
-    'reviewRequiredCount',review_count);
+    'reviewRequiredCount',review_count,'reviewRequired',review_items);
 end;
 $fn$;
 
