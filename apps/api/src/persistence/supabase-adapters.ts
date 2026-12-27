@@ -82,7 +82,7 @@ function createDataApi(config: SupabaseAdapterConfig) {
         throw new Error("Supabase paged data request failed.");
       }
       const contentRange = response.headers.get("content-range");
-      const match = contentRange?.match(/^(?:\\d+-\\d+|\\*)\\/(\\d+)$/);
+      const match = contentRange?.match(/^(?:\d+-\d+|\*)\/(\d+)$/);
       if (!match) throw new Error("Supabase did not return an exact count for a paged finance query.");
       const pageTotal = Number(match[1]);
       if (!Number.isSafeInteger(pageTotal) || (total !== null && total !== pageTotal)) {
