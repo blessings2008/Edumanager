@@ -92,9 +92,9 @@ begin
   );
 
   insert into public.school_finance_journal_lines(
-    school_id,journal_entry_id,line_number,account_id,description,debit,credit
+    school_id,journal_entry_id,line_number,account_id,cost_centre_id,description,debit,credit
   )
-  select p_school_id,reversal_id,l.line_number,l.account_id,'Reversal',
+  select p_school_id,reversal_id,l.line_number,l.account_id,l.cost_centre_id,'Reversal',
     l.credit,l.debit
   from public.school_finance_journal_lines l
   where l.school_id=p_school_id and l.journal_entry_id=p_journal_id
