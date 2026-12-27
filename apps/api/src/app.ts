@@ -1084,19 +1084,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
     const eventStatus = typeof payload.status === "string" ? payload.status
       : eventData && typeof eventData.status === "string" ? eventData.status : null;
-    if (eventStatus && eventStatus.toLowerCase() !== "success") {
-      const normalizedStatus = eventStatus.toLowerCase();
-      if (["failed","cancelled","canceled","error"].includes(normalizedStatus)) {
-        try {
-          const failureRecorder = protectedDependencies.failSchoolPayChanguFeePayment;
-          if (failureRecorder) await failureRecorder({ txRef, providerStatus: normalizedStatus });
-        } catch (error) {
-          request.log.error({ err: error, txRef }, "School PayChangu failed-payment update failed");
-          return reply.code(503).send({ error: "Service Unavailable", message: "Payment status update will be retried." });
-        }
-      }
-      return reply.code(200).send({ received: true });
-    }
+    if (eventStatus && eventStatus.toLowerCase() !== "success") return reply.code(200).send({ received: true });
     if (!config.paychanguSecretKey || !protectedDependencies.readPayChanguCheckoutIntent || !protectedDependencies.confirmPayChanguPayment) {
       return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu payment verification is not configured." });
     }
@@ -2628,8 +2616,21 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return reply.code(400).send({ error: "Bad Request", message: "Webhook transaction reference is missing." });
     }
     const eventStatus = typeof payload.status === "string" ? payload.status
-      : data && typeof data.status === "string" ? data.status : null;
-    if (eventStatus && eventStatus.toLowerCase() !== "success") return reply.code(200).send({ received: true });
+      : data && typeof data.status === "string" ? data.status
+      : nested && typeof nested.status === "string" ? nested.status : null;
+    if (eventStatus && eventStatus.toLowerCase() !== "success") {
+      const normalizedStatus = eventStatus.toLowerCase();
+      if (["failed","cancelled","canceled","error"].includes(normalizedStatus)) {
+        try {
+          const failureRecorder = protectedDependencies.failSchoolPayChanguFeePayment;
+          if (failureRecorder) await failureRecorder({ txRef, providerStatus: normalizedStatus });
+        } catch (error) {
+          request.log.error({ err: error, txRef }, "School PayChangu failed-payment update failed");
+          return reply.code(503).send({ error: "Service Unavailable", message: "Payment status update will be retried." });
+        }
+      }
+      return reply.code(200).send({ received: true });
+    }
     try {
       const result = await confirmSchoolPayChanguFeePayment(txRef);
       return reply.code(200).send({ received: true, result });
