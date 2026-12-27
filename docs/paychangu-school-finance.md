@@ -13,6 +13,8 @@ PayChangu documentation:
 
 ## Required PayChangu setup
 
+Each school must already have its own PayChangu account. PayChangu Connect links that merchant account to EduManager; it does not require the school to share its API keys. EduManager does not add a platform commission or split—the connected school's funds are paid into that school's PayChangu wallet.
+
 Create a Connect app in the PayChangu dashboard and configure:
 
 - Redirect URL: `https://<API_PUBLIC_URL>/api/v1/payments/paychangu/connect/callback`
@@ -22,8 +24,8 @@ Create a Connect app in the PayChangu dashboard and configure:
 Set these API environment variables on the Render API service:
 
 - `PAYCHANGU_CONNECT_CLIENT_ID`: the Connect app client ID.
-- `PAYCHANGU_CONNECT_WEBHOOK_SECRET`: a random secret configured for the Connect webhook.
-- `PAYCHANGU_TOKEN_ENCRYPTION_KEY`: 32 random bytes encoded as 64 hex characters. Generate with `openssl rand -hex 32`.
+- `PAYCHANGU_CONNECT_WEBHOOK_SECRET`: a random secret used for the Connect webhook. Generate with `openssl rand -hex 32`.
+- `PAYCHANGU_TOKEN_ENCRYPTION_KEY`: 32 random bytes encoded as 64 hex characters. Generate separately with `openssl rand -hex 32`. Keep this key stable; rotating it requires reconnecting existing school accounts.
 - `PAYCHANGU_SECRET_KEY`: the server-side PayChangu key used to generate Connect authorization links.
 - `PAYCHANGU_MODE=test` while testing.
 - `API_PUBLIC_URL`: the public HTTPS origin of the API.
