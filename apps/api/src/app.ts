@@ -2485,7 +2485,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         secretKey: connectedToken, amount: body.amount, currency: "MWK",
         expectedMode: credentialsValue.mode, txRef,
         callbackUrl: `${config.apiPublicUrl}/api/v1/payments/paychangu/school-fees/callback`,
-        returnUrl: `${config.webOrigins[0]}/?payment=paychangu&tx_ref=${encodeURIComponent(txRef)}`,
+        returnUrl: `${config.webOrigins[0]}/?page=Finance&payment=paychangu&tx_ref=${encodeURIComponent(txRef)}`,
         email: typeof body.payerEmail === "string" ? body.payerEmail.trim() : undefined,
         title: "School fee payment", description: "EduManager student fee account payment",
       });
@@ -2532,7 +2532,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     const query = request.query as { access_token?: unknown; state?: unknown; error?: unknown };
     const accessToken = typeof query.access_token === "string" ? query.access_token : "";
     const state = typeof query.state === "string" ? query.state : "";
-    const failureUrl = `${config.webOrigins[0]}/?paychangu=connection_error`;
+    const failureUrl = `${config.webOrigins[0]}/?page=Finance&paychangu=connection_error`;
     if (!accessToken || !state || state.length < 32 || state.length > 256
       || !protectedDependencies.consumeSchoolPayChanguConnectRequest || !protectedDependencies.completeSchoolPayChanguConnect
       || !config.paychanguTokenEncryptionKey) return reply.redirect(failureUrl, 303);
@@ -2547,7 +2547,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         ...(account.accountId ? { providerAccountId: account.accountId } : {}),
         ...(account.accountName ? { providerAccountName: account.accountName } : {}),
       });
-      return reply.redirect(`${config.webOrigins[0]}/?paychangu=connected`, 303);
+      return reply.redirect(`${config.webOrigins[0]}/?page=Finance&paychangu=connected`, 303);
     } catch (error) {
       request.log.error({ err: error }, "PayChangu Connect callback failed");
       return reply.redirect(failureUrl, 303);
@@ -2557,8 +2557,8 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   app.get("/api/v1/payments/paychangu/school-fees/callback", { logLevel: "silent" }, async (request, reply) => {
     const query = request.query as { tx_ref?: unknown };
     const txRef = typeof query.tx_ref === "string" && /^[A-Za-z0-9_-]{12,100}$/.test(query.tx_ref) ? query.tx_ref : "";
-    return reply.redirect(txRef ? `${config.webOrigins[0]}/?payment=paychangu&tx_ref=${encodeURIComponent(txRef)}`
-      : `${config.webOrigins[0]}/?payment=paychangu`, 303);
+    return reply.redirect(txRef ? `${config.webOrigins[0]}/?page=Finance&payment=paychangu&tx_ref=${encodeURIComponent(txRef)}`
+      : `${config.webOrigins[0]}/?page=Finance&payment=paychangu`, 303);
   });
 
   app.get("/api/v1/payments/paychangu/school-fees/status/:txRef", {
