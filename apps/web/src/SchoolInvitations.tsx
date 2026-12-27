@@ -6,6 +6,7 @@ import { supabase } from "./supabase";
 import { Select } from "./SearchableSelect";
 
 type IncomingInvitation = { id: string; school_id: string; school_name: string; school_id_number: string; email: string; role: string; status: string; expires_at: string; created_at: string };
+type ApprovalLimit = { membership_id: string; max_approval_amount: number | string; currency_code: string; updated_at: string };
 type Person = {
   record_type: "member" | "invitation";
   id: string;
@@ -39,6 +40,7 @@ const PERMISSION_LABELS: Record<string, string> = {
   "academics:write": "Manage academics and marks",
   "finance:read": "View finance",
   "finance:write": "Manage finance",
+  "finance:approve": "Approve or reject expenses",
   "staff:payroll:read": "View confidential payroll",
   "staff:payroll:manage": "Prepare and manage payroll",
   "staff:payroll:approve": "Approve payroll runs",
@@ -66,6 +68,9 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
   const canManageMembers = myPermissions.includes("users:manage");
   const isOwner = myPermissions.includes("school:manage");
   const [permissionDrafts, setPermissionDrafts] = useState<Record<string, string[]>>({});
+  const [approvalLimits, setApprovalLimits] = useState<Record<string, ApprovalLimit>>({});
+  const [approvalLimitDrafts, setApprovalLimitDrafts] = useState<Record<string, string>>({});
+  const [schoolCurrency, setSchoolCurrency] = useState("MWK");
   const permissionChoices = Object.entries(PERMISSION_LABELS).filter(([key]) => key !== "school:manage");
   const invitationRoleOptions = isOwner
     ? [...ROLE_OPTIONS, { value: "school_owner", label: "School owner (transfer ownership)" }]
@@ -79,7 +84,35 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
     const people = Array.isArray(data) ? data as Person[] : [];
     setItems(people);
     const { data: permissionData, error: permissionError } = await supabase.rpc("get_my_school_permissions", { p_school_id: schoolId });
-    setMyPermissions(!permissionError && Array.isArray(permissionData) ? permissionData.filter((item): item is string => typeof item === "string") : []);
+    const currentPermissions = !permissionError && Array.isArray(permissionData)
+      ? permissionData.filter((item): item is string => typeof item === "string") : [];
+    setMyPermissions(currentPermissions);
+    if (currentPermissions.includes("school:manage")) {
+      const [limitsResult, settingsResult] = await Promise.all([
+        supabase.rpc("get_school_finance_approval_limits", { p_school_id: schoolId }),
+        supabase.rpc("get_school_settings", { p_school_id: schoolId }),
+      ]);
+      if (limitsResult.error) {
+        setError("Finance approval limits could not be loaded. Refresh and try again.");
+      } else {
+        const limits = Array.isArray(limitsResult.data) ? limitsResult.data as ApprovalLimit[] : [];
+        const byMembership = Object.fromEntries(limits.map(limit => [limit.membership_id, limit]));
+        setApprovalLimits(byMembership);
+        setApprovalLimitDrafts(current => {
+          const next = { ...current };
+          for (const limit of limits) if (!(limit.membership_id in next)) next[limit.membership_id] = String(limit.max_approval_amount);
+          return next;
+        });
+      }
+      const settingsRows = Array.isArray(settingsResult.data) ? settingsResult.data : [];
+      const settings = settingsRows[0] as { currency_code?: unknown } | undefined;
+      if (typeof settings?.currency_code === "string" && /^[A-Z]{3}$/.test(settings.currency_code)) {
+        setSchoolCurrency(settings.currency_code);
+      }
+    } else {
+      setApprovalLimits({});
+      setApprovalLimitDrafts({});
+    }
 
   }, [schoolId, canManage, session.user.id]);
 
@@ -133,6 +166,28 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
     setBusy(false);
     if (saveError) { setError(saveError.message); return; }
     setMessage(resetToRoleDefaults ? "Member permissions restored to role defaults." : "Member permissions updated.");
+    await load();
+  }
+
+  async function saveApprovalLimit(person: Person, remove = false) {
+    if (!supabase || !schoolId || person.record_type !== "member" || person.role === "school_owner" || !isOwner) return;
+    const rawAmount = (approvalLimitDrafts[person.id] ?? "").trim();
+    const amount = remove ? null : Number(rawAmount);
+    if (!remove && (!rawAmount || !Number.isFinite(Number(rawAmount)) || Number(rawAmount) <= 0)) {
+      setError("Enter an approval limit greater than zero.");
+      return;
+    }
+    setBusy(true); setError(""); setMessage("");
+    const { error: saveError } = await supabase.rpc("manage_school_finance_approval_limit", {
+      p_school_id: schoolId,
+      p_membership_id: person.id,
+      p_max_approval_amount: amount,
+      p_currency_code: schoolCurrency,
+    });
+    setBusy(false);
+    if (saveError) { setError(saveError.message); return; }
+    setMessage(remove ? "Finance approval limit removed." : "Finance approval limit updated.");
+    if (remove) setApprovalLimitDrafts(current => ({ ...current, [person.id]: "" }));
     await load();
   }
 
@@ -209,7 +264,10 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
             <span className="school-person-avatar">{(person.full_name?.[0] ?? person.email[0] ?? "U").toUpperCase()}</span>
             <div className="school-person-identity"><strong>{person.full_name || person.email}</strong><small>{person.email}</small><div className="school-person-meta"><span>{roleName(person.role)}</span><span className={"record-status status-" + statusTone(person.status)}>{person.status}</span>{person.record_type === "invitation" && person.expires_at && <span>Expires {new Date(person.expires_at).toLocaleDateString()}</span>}</div></div>
           </div>
-          <button className="school-person-expand" type="button" onClick={() => { const opening = expanded !== person.id; setExpanded(opening ? person.id : null); if (opening && person.record_type === "member") setPermissionDrafts(current => ({ ...current, [person.id]: [...(person.permissions ?? [])] })); }} aria-expanded={expanded === person.id}><span>Member profile & privileges</span><ChevronDown size={16}/></button>
+          <button className="school-person-expand" type="button" onClick={() => { const opening = expanded !== person.id; setExpanded(opening ? person.id : null); if (opening && person.record_type === "member") {
+            setPermissionDrafts(current => ({ ...current, [person.id]: [...(person.permissions ?? [])] }));
+            setApprovalLimitDrafts(current => ({ ...current, [person.id]: current[person.id] ?? (approvalLimits[person.id] ? String(approvalLimits[person.id].max_approval_amount) : "") }));
+          } }} aria-expanded={expanded === person.id}><span>Member profile & privileges</span><ChevronDown size={16}/></button>
           {expanded === person.id && <div className="school-person-details">
             <div><strong>Assigned role</strong><span>{roleName(person.role)}</span></div>
             <div><strong>Access status</strong><span>{person.status}</span></div>
@@ -220,6 +278,14 @@ export default function SchoolInvitations({ session, schoolId, canManage = false
               <div className="member-permissions-actions">
                 <button className="workspace-primary" type="button" disabled={busy} onClick={() => void saveMemberPermissions(person)}><Save size={15}/> Save privileges</button>
                 <button className="people-refresh" type="button" disabled={busy} onClick={() => void saveMemberPermissions(person, true)}>Restore role defaults</button>
+              </div>
+            </div>}
+            {person.record_type === "member" && person.role !== "school_owner" && isOwner && (person.permissions ?? []).includes("finance:approve") && <div className="member-permissions-editor">
+              <div><strong>Finance approval ceiling</strong><small>Maximum value this member may approve per expense or manual journal. An explicit limit is required for every approver except the school owner.</small></div>
+              <label>Maximum approval amount ({schoolCurrency})<input type="number" min="0.01" step="0.01" value={approvalLimitDrafts[person.id] ?? (approvalLimits[person.id] ? String(approvalLimits[person.id].max_approval_amount) : "")} disabled={busy} onChange={event => setApprovalLimitDrafts(current => ({ ...current, [person.id]: event.target.value }))} placeholder="e.g. 50000.00"/></label>
+              <div className="member-permissions-actions">
+                <button className="workspace-primary" type="button" disabled={busy} onClick={() => void saveApprovalLimit(person)}><Save size={15}/> Save approval limit</button>
+                {approvalLimits[person.id] && <button className="people-refresh" type="button" disabled={busy} onClick={() => void saveApprovalLimit(person, true)}>Remove limit</button>}
               </div>
             </div>}
             {person.record_type === "member" && person.role !== "school_owner" && canManageMembers && <div className="school-person-actions">

@@ -20,8 +20,8 @@ function money(amount: number, currency: string) {
 }
 function today() { return new Date().toLocaleDateString("en-CA", { timeZone: "Africa/Blantyre" }); }
 
-export default function FinanceExpenses({ schoolId, accessToken, canRead, canWrite, currencyCode = "MWK" }: {
-  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; currencyCode?: string;
+export default function FinanceExpenses({ schoolId, accessToken, canRead, canWrite, canApprove, currencyCode = "MWK" }: {
+  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; canApprove: boolean; currencyCode?: string;
 }) {
   const [workspace, setWorkspace] = useState<Workspace>({ suppliers: [], expenses: [], expenseAccounts: [], paymentAccounts: [], costCentres: [] });
   const [loading, setLoading] = useState(false);
@@ -199,7 +199,7 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
         <td>{new Date(expense.expense_date+"T00:00:00").toLocaleDateString("en-MW")}</td>
         <td>{money(expense.amount,expense.currency_code)}</td><td><span className={"fa-status "+(expense.status==="paid"?"open":expense.status==="rejected"||expense.status==="void"?"closed":"pending")}>{expense.status.replaceAll("_"," ")}</span></td>
         <td><div className="fa-payment-actions">
-          {canWrite && expense.status==="pending_approval" && <button type="button" onClick={()=>{setReviewExpense(expense);setReviewReason("");}}>Review</button>}
+          {canApprove && expense.status==="pending_approval" && <button type="button" onClick={()=>{setReviewExpense(expense);setReviewReason("");}}>Review</button>}
           {canWrite && expense.status==="approved" && <button type="button" onClick={()=>{setPayExpense(expense);setPaymentDate(today());}}>Record payment</button>}
         </div></td>
       </tr>)}
@@ -209,7 +209,7 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
       {workspace.suppliers.map(s=><div key={s.id}><strong>{s.supplier_name}</strong><span>{[s.contact_name,s.phone].filter(Boolean).join(" · ") || "No contact details"}</span></div>)}
       {!workspace.suppliers.length && <p>No suppliers registered yet.</p>}
     </div>
-    {reviewExpense && <div className="fa-expense-dialog"><h3>Review {reviewExpense.expense_number}</h3><p>{reviewExpense.description} · {money(reviewExpense.amount,reviewExpense.currency_code)}</p><label>Reason (required only when rejecting)<textarea value={reviewReason} onChange={e=>setReviewReason(e.target.value)} placeholder="Explain why this expense is being rejected, if applicable."/></label><div><button type="button" onClick={()=>setReviewExpense(null)} disabled={busy}>Cancel</button><button type="button" onClick={()=>void review("reject")} disabled={busy||reviewReason.trim().length<3}>Reject</button><button type="button" onClick={()=>void review("approve")} disabled={busy}>Approve</button></div><small>The person who recorded an expense cannot approve their own request.</small></div>}
+    {reviewExpense && canApprove && <div className="fa-expense-dialog"><h3>Review {reviewExpense.expense_number}</h3><p>{reviewExpense.description} · {money(reviewExpense.amount,reviewExpense.currency_code)}</p><label>Reason (required only when rejecting)<textarea value={reviewReason} onChange={e=>setReviewReason(e.target.value)} placeholder="Explain why this expense is being rejected, if applicable."/></label><div><button type="button" onClick={()=>setReviewExpense(null)} disabled={busy}>Cancel</button><button type="button" onClick={()=>void review("reject")} disabled={busy||reviewReason.trim().length<3}>Reject</button><button type="button" onClick={()=>void review("approve")} disabled={busy}>Approve</button></div><small>The person who recorded an expense cannot approve their own request.</small></div>}
     {payExpense && <div className="fa-expense-dialog"><h3>Pay {payExpense.expense_number}</h3><p>{payExpense.description} · {money(payExpense.amount,payExpense.currency_code)}</p><div className="fa-expense-form-grid">
       <label>Pay from<select value={paymentAccount} onChange={e=>setPaymentAccount(e.target.value)}>{workspace.paymentAccounts.map(a=><option key={a.id} value={a.id}>{a.account_code} · {a.account_name}</option>)}</select></label>
       <label>Payment method<select value={paymentMethod} onChange={e=>{const method=e.target.value;setPaymentMethod(method);const key=method==="cash"?"cash_on_hand":method==="bank_transfer"||method==="cheque"?"bank_accounts":method==="airtel_money"||method==="mpamba"?"mobile_money_clearing":"";const match=workspace.paymentAccounts.find(a=>a.system_key===key);if(match)setPaymentAccount(match.id);}}><option value="bank_transfer">Bank transfer</option><option value="cash">Cash</option><option value="airtel_money">Airtel Money</option><option value="mpamba">Mpamba</option><option value="cheque">Cheque</option><option value="other">Other</option></select></label>

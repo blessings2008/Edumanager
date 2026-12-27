@@ -1,3 +1,4 @@
+import { supabase } from "./supabase";
 import FinanceFeeMappings from "./FinanceFeeMappings";
 import FinanceFeePosting from "./FinanceFeePosting";
 import FinanceReconciliation from "./FinanceReconciliation";
@@ -10,6 +11,7 @@ const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-
 type Account = { id: string; account_code: string; account_name: string; account_type: string; normal_balance: string; allow_posting: boolean; is_active: boolean };
 type Period = { id: string; name: string; period_start: string; period_end: string; status: "open" | "closed" | "locked"; closed_by?: string | null; closed_at?: string | null };
 type Journal = { id: string; entry_number: string; entry_date: string; description: string; source_type: string; status: string; total_debit: number; total_credit: number };
+type ManualRequest = { id: string; entry_date: string; description: string; status: "pending" | "approved" | "rejected"; created_by: string; reversal_of_id: string | null; rejection_reason: string | null; lines: { accountId: string; costCentreId?: string | null; description?: string | null; debit: number | string; credit: number | string }[] };
 type TrialBalance = { account_id: string; account_code: string; account_name: string; account_type: string; debit_total: number; credit_total: number; net_debit_balance: number; net_credit_balance: number };
 type Workspace = { accounts: Account[]; periods: Period[]; journals: Journal[]; trialBalance: TrialBalance[] };
 type BudgetLine = { id: string; accountId: string; accountCode: string; accountName: string; costCentreId: string; costCentreCode: string; costCentreName: string; department: string; budgeted: number; actual: number; variance: number; utilizationPercent: number; notes: string };
@@ -18,8 +20,8 @@ type Budget = { id: string; name: string; periodId: string; periodName: string; 
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
 function money(value: number, currencyCode: string) { try { return new Intl.NumberFormat("en-MW", { style: "currency", currency: currencyCode, maximumFractionDigits: 2 }).format(value); } catch { return currencyCode + " " + value.toLocaleString("en-MW"); } }
 
-export default function FinanceAccounting({ schoolId, accessToken, canRead, canWrite, currencyCode = "MWK" }: {
-  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; currencyCode?: string;
+export default function FinanceAccounting({ schoolId, accessToken, canRead, canWrite, canApprove, currencyCode = "MWK" }: {
+  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; canApprove: boolean; currencyCode?: string;
 }) {
   const [workspace, setWorkspace] = useState<Workspace>({ accounts: [], periods: [], journals: [], trialBalance: [] });
   const activeScope = useRef({ schoolId, accessToken, canRead });
@@ -45,6 +47,31 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const [creditAccount, setCreditAccount] = useState("");
   const [journalCostCentre, setJournalCostCentre] = useState("");
   const [entryAmount, setEntryAmount] = useState("");
+  const [manualRequests, setManualRequests] = useState<ManualRequest[]>([]);
+  const [reviewId, setReviewId] = useState("");
+  const [reviewReason, setReviewReason] = useState("");
+  const loadManualRequests = useCallback(async () => {
+    if (!supabase || !canRead) { setManualRequests([]); return; }
+    const { data, error: rpcError } = await supabase.rpc("list_school_manual_journal_requests", { p_school_id: schoolId });
+    if (activeScope.current.schoolId !== schoolId || activeScope.current.accessToken !== accessToken) return;
+    if (rpcError) { setError("Journal requests could not be loaded."); return; }
+    setManualRequests(Array.isArray(data) ? data as ManualRequest[] : []);
+  }, [schoolId, accessToken, canRead]);
+  useEffect(() => { setManualRequests([]); setReviewId(""); setReviewReason(""); void loadManualRequests(); }, [loadManualRequests]);
+  async function reviewManualRequest(id: string, decision: "approve" | "reject") {
+    if (!supabase || !canApprove || busy || (decision === "reject" && reviewReason.trim().length < 3)) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const { error: rpcError } = await supabase.rpc("review_school_manual_journal", {
+        p_school_id: schoolId, p_request_id: id, p_decision: decision, p_reason: decision === "reject" ? reviewReason.trim() : null,
+      });
+      if (rpcError) throw new Error(rpcError.message);
+      setReviewId(""); setReviewReason("");
+      setNotice(decision === "approve" ? "Journal approved and posted." : "Journal request rejected.");
+      await loadManualRequests(); await load();
+    } catch (e) { setError(e instanceof Error ? e.message : "Journal review failed."); }
+    finally { setBusy(false); }
+  }
   const [reverseJournalId, setReverseJournalId] = useState("");
   const [reverseReason, setReverseReason] = useState("");
   const [reversePeriod, setReversePeriod] = useState("");
@@ -243,14 +270,14 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     if (!canWrite || busy || !reverseJournalId || !reversePeriod || !reverseDate || reverseReason.trim().length < 3) return;
     setBusy(true); setError(""); setNotice("");
     try {
-      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/journals/${encodeURIComponent(reverseJournalId)}/reverse`, {
-        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ periodId: reversePeriod, entryDate: reverseDate, reason: reverseReason.trim() }),
+      if (!supabase) throw new Error("Journal reversal requests are unavailable.");
+      const { error: rpcError } = await supabase.rpc("submit_school_manual_reversal", {
+        p_school_id: schoolId, p_journal_id: reverseJournalId, p_period_id: reversePeriod,
+        p_entry_date: reverseDate, p_reason: reverseReason.trim(), p_key: crypto.randomUUID(),
       });
-      const body: unknown = await response.json().catch(() => null);
-      if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Journal reversal failed.");
+      if (rpcError) throw new Error(rpcError.message);
       setReverseJournalId(""); setReverseReason(""); setReversePeriod(""); setReverseDate("");
-      setNotice("Opposite journal posted. The original entry remains in the audit trail."); await load();
+      setNotice("Reversal submitted for independent approval."); await loadManualRequests(); await load();
     } catch (e) { setError(e instanceof Error ? e.message : "Journal reversal failed."); }
     finally { setBusy(false); }
   }
@@ -279,7 +306,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The journal entry could not be posted.");
       setDescription(""); setEntryAmount(""); setDebitAccount(""); setCreditAccount("");
-      setNotice("Balanced journal entry posted."); await load();
+      setNotice("Journal submitted for independent approval."); await loadManualRequests(); await load();
     } catch (e) { setError(e instanceof Error ? e.message : "The journal entry could not be posted."); }
     finally { setBusy(false); }
   }
@@ -423,7 +450,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
       <FinanceFeeMappings schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} accounts={workspace.accounts} />
       <FinanceFeePosting schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} periods={workspace.periods} accounts={workspace.accounts} onPosted={() => void load()} />
       {canWrite && <section className="fa-accounting-panel">
-        <div className="fa-accounting-panel-heading"><div><h3>Post a manual journal</h3><p>Every journal must balance before it can be posted.</p></div></div>
+        <div className="fa-accounting-panel-heading"><div><h3>Submit a manual journal</h3><p>An independent reviewer must approve the balanced entry before it reaches the ledger.</p></div></div>
         <form className="fa-journal-form" onSubmit={postJournal}>
           <label>Financial period<select required value={entryPeriod} onChange={e=>setEntryPeriod(e.target.value)}><option value="">Choose an open period</option>{openPeriods.map(period=><option key={period.id} value={period.id}>{period.name}</option>)}</select></label>
           <label>Entry date<input required type="date" value={entryDate} onChange={e=>setEntryDate(e.target.value)}/></label>
@@ -432,16 +459,32 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
           <label>Cost centre (required for expense entries)<select value={journalCostCentre} onChange={e=>setJournalCostCentre(e.target.value)}><option value="">Choose cost centre</option>{costCentres.map(centre=><option key={centre.id} value={centre.id}>{centre.cost_centre_code} · {centre.cost_centre_name}</option>)}</select></label>
           <label>Credit account<select required value={creditAccount} onChange={e=>setCreditAccount(e.target.value)}><option value="">Choose account</option>{postingAccounts.map(account=><option key={account.id} value={account.id}>{account.account_code} · {account.account_name}</option>)}</select></label>
           <label>Amount ({currencyCode})<input required type="number" min="0.01" step="0.01" value={entryAmount} onChange={e=>setEntryAmount(e.target.value)}/></label>
-          <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length || !postingAccounts.length}>{busy ? "Posting…" : "Post balanced journal"}</button></div>
+          <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length || !postingAccounts.length}>{busy ? "Submitting…" : "Submit for approval"}</button></div>
         </form>
       </section>}
+      <section className="fa-accounting-panel">
+        <div className="fa-accounting-panel-heading"><div><h3>Manual journal requests</h3><p>Requests do not affect the ledger until independently approved.</p></div></div>
+        {manualRequests.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>DATE</th><th>DESCRIPTION</th><th>DEBIT TOTAL</th><th>STATUS</th><th>REVIEW</th></tr></thead><tbody>
+          {manualRequests.map(req => <tr key={req.id}><td>{req.entry_date}</td><td>{req.description}{req.reversal_of_id && <p>Reversal request</p>}
+            <details><summary>Journal lines</summary>{req.lines.map((line, i) => {
+              const account = workspace.accounts.find(a => a.id === line.accountId);
+              return <p key={i}>{account ? account.account_code + " · " + account.account_name : line.accountId} · Dr {money(Number(line.debit), currencyCode)} / Cr {money(Number(line.credit), currencyCode)}{line.costCentreId && <><br/>Cost centre: {line.costCentreId}</>}{line.description && <><br/>{line.description}</>}</p>;
+            })}</details>{req.rejection_reason && <p>{req.rejection_reason}</p>}</td>
+            <td>{money(req.lines.reduce((sum, line) => sum + Number(line.debit), 0), currencyCode)}</td><td>{req.status}</td>
+            <td>{canApprove && req.status === "pending" && <><button type="button" disabled={busy} onClick={() => void reviewManualRequest(req.id, "approve")}>Approve &amp; post</button>
+              <button type="button" disabled={busy} onClick={() => { setReviewId(req.id); setReviewReason(""); }}>Reject</button>
+              {reviewId === req.id && <div><input aria-label="Rejection reason" placeholder="Rejection reason" minLength={3} maxLength={500} value={reviewReason} onChange={e => setReviewReason(e.target.value)}/>
+                <button type="button" disabled={busy || reviewReason.trim().length < 3} onClick={() => void reviewManualRequest(req.id, "reject")}>Confirm rejection</button>
+                <button type="button" onClick={() => setReviewId("")}>Cancel</button></div>}</>}</td></tr>)}
+        </tbody></table></div> : <p className="fa-accounting-empty">No manual journal requests.</p>}
+      </section>
       {canWrite && reverseJournalId && <section className="fa-accounting-panel">
-        <div className="fa-accounting-panel-heading"><div><h3>Reverse manual journal</h3><p>This posts an opposite entry without deleting the original.</p></div></div>
+        <div className="fa-accounting-panel-heading"><div><h3>Reverse manual journal</h3><p>An independent reviewer must approve the opposite entry. The original is preserved.</p></div></div>
         <form className="fa-journal-form" onSubmit={reverseJournal}>
           <label>Financial period<select required value={reversePeriod} onChange={e=>setReversePeriod(e.target.value)}><option value="">Choose an open period</option>{openPeriods.map(period=><option key={period.id} value={period.id}>{period.name}</option>)}</select></label>
           <label>Reversal date<input required type="date" value={reverseDate} onChange={e=>setReverseDate(e.target.value)}/></label>
           <label>Reason<input required minLength={3} maxLength={400} value={reverseReason} onChange={e=>setReverseReason(e.target.value)} placeholder="Why is this entry being reversed?"/></label>
-          <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length}>Confirm reversal</button> <button type="button" disabled={busy} onClick={()=>{setReverseJournalId("");setReverseReason("");}}>Cancel</button></div>
+          <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length}>Submit reversal for approval</button> <button type="button" disabled={busy} onClick={()=>{setReverseJournalId("");setReverseReason("");}}>Cancel</button></div>
         </form>
       </section>}
       <section className="fa-accounting-panel">

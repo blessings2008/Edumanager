@@ -173,6 +173,71 @@ describe("RPC authorization test database safety", () => {
       assert.equal(taggedExpense, "true");
     });
 
+
+    it("supports delegated expense approval without granting manual journal write access", () => {
+      const delegated = runPsql(asCaller({ person: "owner" },
+        "SELECT public.manage_school_member_permissions('" + S1 + "','" + membership(13) + "'::uuid,ARRAY['finance:approve']::text[])->>'membership_id'"));
+      assert.equal(delegated, membership(13));
+      const permissions = runPsql(asCaller({ person: "financeApprover" },
+        "SELECT private.has_school_permission('" + S1 + "','finance:approve')::text || ':' || private.has_school_permission('" + S1 + "','finance:read')::text || ':' || private.has_school_permission('" + S1 + "','finance:write')::text"));
+      assert.equal(permissions, "true:true:false");
+      const periodId = runPsql(asCaller({ person: "admin" },
+        "SELECT public.create_school_financial_period('" + S1 + "','Delegated Approval Period','2026-01-01'::date,'2026-12-31'::date)->>'id'"));
+      const supplierId = runPsql(asCaller({ person: "admin" },
+        "SELECT public.create_school_finance_supplier('" + S1 + "','Delegated Approval Supplier',NULL,NULL,NULL,NULL,NULL)->>'id'"));
+      const centreId = runPsql(asCaller({ person: "admin" },
+        "SELECT public.create_school_finance_cost_centre('" + S1 + "','DELEGATED','Delegated Approval','')->>'id'"));
+      const expenseId = runPsql(asCaller({ person: "admin" },
+        "SELECT public.create_school_finance_expense('" + S1 + "','" + supplierId + "'::uuid,'Delegated approval test','2026-12-26'::date,NULL,2500,'MWK',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='" + S1 + "' AND system_key='utilities'),'DELEGATED-TEST','Approval-only reviewer test','" + centreId + "'::uuid)->>'id'"));
+      rejected({ person: "financeApprover" },
+        "public.review_school_finance_expense('" + S1 + "','" + expenseId + "'::uuid,'approve',NULL)",
+        /must assign an approval limit/i);
+      const lowLimit = runPsql(asCaller({ person: "owner" },
+        "SELECT public.manage_school_finance_approval_limit('" + S1 + "','" + membership(13) + "'::uuid,2000,'MWK')->>'currency_code'"));
+      assert.equal(lowLimit, "MWK");
+      rejected({ person: "financeApprover" },
+        "public.review_school_finance_expense('" + S1 + "','" + expenseId + "'::uuid,'approve',NULL)",
+        /exceeds your approval limit/i);
+      runPsql(asCaller({ person: "owner" },
+        "SELECT public.manage_school_finance_approval_limit('" + S1 + "','" + membership(13) + "'::uuid,3000,'MWK')"));
+      const approval = runPsql(asCaller({ person: "financeApprover" },
+        "SELECT public.review_school_finance_expense('" + S1 + "','" + expenseId + "'::uuid,'approve',NULL)->>'status'"));
+      assert.equal(approval, "approved");
+      rejected({ person: "financeApprover" },
+        "public.post_school_finance_journal('" + S1 + "',NULL,'2026-12-26'::date,'Manual journal attempt','manual',NULL,'approval-only-manual-journal','[]'::jsonb)",
+        /permission denied for function/i);
+      rejected({ person: "financeApprover" },
+        "private.post_school_finance_expense_journal('" + S1 + "',NULL,'2026-12-26'::date,'Fake expense posting','expense','" + expenseId + "'::uuid,'blocked-helper-call','[]'::jsonb)",
+        /permission denied for function/i);
+    });
+
+    it("requires independent review before posting manual journals", () => {
+      const periodId = runPsql(asCaller({ person: "admin" },
+        "SELECT public.create_school_financial_period('" + S1 + "','Manual Review Period','2041-01-01','2041-12-31')->>'id'"));
+      const lines = `jsonb_build_array(
+        jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='cash_on_hand'),'debit',100,'credit',0),
+        jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND account_type='income' AND allow_posting AND is_active LIMIT 1),'debit',0,'credit',100)
+      )`;
+      const requestId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.submit_school_manual_journal('${S1}','${periodId}','2041-01-10','Independent review test','manual-review-test',${lines})->>'id'
+      `));
+      rejected({ person: "admin" }, `public.review_school_manual_journal('${S1}','${requestId}','approve',NULL)`, /cannot review your own/i);
+      rejected({ person: "admin" }, `public.post_school_finance_journal('${S1}','${periodId}','2041-01-10','Bypass attempt','manual',NULL,'bypass-test',${lines})`, /permission denied for function/i);
+      rejected({ person: "outsiderS2Admin" }, `public.review_school_manual_journal('${S1}','${requestId}','approve',NULL)`, /cannot review/i);
+      const before = runPsql(`SELECT count(*) FROM public.school_finance_journal_entries WHERE school_id='${S1}' AND source_id='${requestId}'`);
+      assert.equal(before, "0");
+      const journalId = runPsql(asCaller({ person: "owner" },
+        `SELECT public.review_school_manual_journal('${S1}','${requestId}','approve',NULL)->>'journalId'`));
+      assert.ok(journalId);
+      rejected({ person: "owner" }, `public.review_school_manual_journal('${S1}','${requestId}','approve',NULL)`, /not pending/i);
+      const secondId = runPsql(asCaller({ person: "admin" },
+        `SELECT public.submit_school_manual_journal('${S1}','${periodId}','2041-01-11','Rejection test','manual-reject-test',${lines})->>'id'`));
+      rejected({ person: "owner" }, `public.review_school_manual_journal('${S1}','${secondId}','reject',NULL)`, /rejection reason/i);
+      const status = runPsql(asCaller({ person: "owner" },
+        `SELECT public.review_school_manual_journal('${S1}','${secondId}','reject','Incorrect account')->>'status'`));
+      assert.equal(status, "rejected");
+    });
+
     it("allows separate cost-centre budget allocations for the same expense account", () => {
       const periodId = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Budget Test Period','2028-01-01'::date,'2028-12-31'::date)->>'id'
@@ -203,21 +268,27 @@ describe("RPC authorization test database safety", () => {
       const centreId = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_finance_cost_centre('${S1}','REV-ADMIN','Reversal Administration','')->>'id'
       `));
-      const journalId = runPsql(asCaller({ person: "admin" }, `
-        SELECT (public.post_school_finance_journal(
-          '${S1}','${periodId}'::uuid,'2029-02-01'::date,'Test cost-centre journal','manual',NULL,
+      const requestId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.submit_school_manual_journal(
+          '${S1}','${periodId}'::uuid,'2029-02-01'::date,'Test cost-centre journal',
           'cost-centre-reversal-test',
           jsonb_build_array(
             jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
               'costCentreId','${centreId}','description','Utilities','debit',2000,'credit',0),
             jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='cash_on_hand'),
               'description','Cash payment','debit',0,'credit',2000)
-          ))->>'id')
+          )->>'id'
       `));
-      const reversalId = runPsql(asCaller({ person: "admin" }, `
-        SELECT (public.reverse_manual_finance_journal(
-          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-02-02'::date,'Integration reversal'
-        )->>'id')
+      const journalId = runPsql(asCaller({ person: "owner" }, `
+        SELECT public.review_school_manual_journal('${S1}','${requestId}'::uuid,'approve',NULL)->>'journalId'
+      `));
+      const reversalRequestId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.submit_school_manual_reversal(
+          '${S1}','${journalId}','${periodId}','2029-02-02','Integration reversal','reversal-request-test'
+        )->>'id'
+      `));
+      const reversalId = runPsql(asCaller({ person: "owner" }, `
+        SELECT public.review_school_manual_journal('${S1}','${reversalRequestId}','approve',NULL)->>'journalId'
       `));
       const preserved = runPsql(`SELECT (count(*)=1)::text
         FROM public.school_finance_journal_lines
@@ -354,7 +425,7 @@ const S3 = school(3);          // a suspended school
 const people = {
   owner: 1, admin: 2, teacher1: 3, teacher2: 4, student: 5, outsiderS2Admin: 6,
   revokedAdmin: 7, suspendedAdmin: 8, invitedAdmin: 9, disabledUserAdmin: 10,
-  suspendedSchoolAdmin: 11, narrowedTeacher: 12, nobody: 13,
+  suspendedSchoolAdmin: 11, narrowedTeacher: 12, nobody: 13, financeApprover: 14,
 } as const;
 type Person = keyof typeof people;
 const sub = (person: Person) => authUser(people[person]);
@@ -442,6 +513,7 @@ INSERT INTO public.school_memberships (id, school_id, user_id, role, status, per
     m(11, S3, "suspendedSchoolAdmin", "school_admin"),
     // Active teacher whose permissions were narrowed by an administrator to school:read only.
     m(12, S1, "narrowedTeacher", "teacher", "active", "ARRAY['school:read']::text[]"),
+    m(13, S1, "financeApprover", "school_staff"),
   ].join(",\n  ")};
 
 -- Leave requests. S1: teacher1 x2, teacher2 x1, admin x1. S2: the outsider's own request.
@@ -547,14 +619,17 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         WHERE jl.school_id='${S1}' AND jl.account_id='${bankAccountId}'::uuid
           AND j.status='posted' AND j.entry_date<DATE '2040-01-01'
       `));
-      const journalId = runPsql(asCaller({ person: "admin" }, `
-        SELECT (public.post_school_finance_journal(
-          '${S1}','${periodId}'::uuid,'2040-01-10'::date,'Bank reconciliation test deposit','manual',NULL,
+      const requestId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.submit_school_manual_journal(
+          '${S1}','${periodId}'::uuid,'2040-01-10'::date,'Bank reconciliation test deposit',
           'bank-reconciliation-test-deposit',
           jsonb_build_array(
             jsonb_build_object('accountId','${bankAccountId}','description','Bank deposit','debit',500,'credit',0),
             jsonb_build_object('accountId','${incomeAccountId}','description','Other income','debit',0,'credit',500)
-          ))->>'id')
+          )->>'id'
+      `));
+      const journalId = runPsql(asCaller({ person: "owner" }, `
+        SELECT public.review_school_manual_journal('${S1}','${requestId}'::uuid,'approve',NULL)->>'journalId'
       `));
       const sessionId = runPsql(asCaller({ person: "admin" }, `
         SELECT (public.create_school_finance_reconciliation(

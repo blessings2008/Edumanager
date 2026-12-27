@@ -2136,7 +2136,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     const context = request.tenantContext!;
-    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to review expenses." });
+    if (!context.permissions?.includes("finance:approve")) return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to approve or reject expenses." });
     const params = request.params as { expenseId?: unknown };
     const body = request.body;
     if (typeof params.expenseId !== "string" || !financeUuid.test(params.expenseId)

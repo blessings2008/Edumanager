@@ -9,7 +9,11 @@ type Account = { id: string; account_code: string; account_name: string; account
 type Workspace = { charges: Charge[]; payments: Payment[] };
 const empty: Workspace = { charges: [], payments: [] };
 function isRecord(v: unknown): v is Record<string, unknown> { return typeof v === "object" && v !== null && !Array.isArray(v); }
-function today() { return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Blantyre", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
+function today() {
+  const parts = new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Blantyre", year: "numeric", month: "2-digit", day: "2-digit" }).formatToParts(new Date());
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find(p => p.type === type)?.value ?? "";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+}
 
 export default function FinanceFeePosting({ schoolId, accessToken, canRead, canWrite, periods, accounts, onPosted }: {
   schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; periods: Period[]; accounts: Account[]; onPosted: () => void;
@@ -50,6 +54,10 @@ export default function FinanceFeePosting({ schoolId, accessToken, canRead, canW
     if (kind === "payment" && (!payment || !allocations.length || Math.round(allocations.reduce((s,a) => s+a.amount,0)*100) !== Math.round(payment.amount*100))) {
       setError("Allocate the full receipt amount to posted charges."); return;
     }
+    if (kind === "payment" && allocations.some(a => {
+      const charge = eligible.find(c => c.id === a.chargeId);
+      return !charge || !Number.isFinite(a.amount) || Math.round(a.amount * 100) > Math.round((Number(charge.amount) - Number(charge.allocated)) * 100);
+    })) { setError("An allocation exceeds the remaining charge balance."); return; }
     setBusy(true);
     try {
       const id = kind === "charge" ? chargeId : paymentId;

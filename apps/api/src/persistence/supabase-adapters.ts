@@ -679,13 +679,12 @@ export function createSupabaseFinancePeriodCreator(config: SupabaseAdapterConfig
 export function createSupabaseFinanceJournalPoster(config: SupabaseAdapterConfig): FinanceJournalPoster {
   const api = createDataApi(config);
   return async ({ schoolId, periodId, entryDate, description, sourceType, sourceId, idempotencyKey, lines, accessToken }) => {
-    if (!isUuid(schoolId) || !isUuid(periodId) || (sourceId !== null && !isUuid(sourceId))
+    if (sourceType !== "manual" || sourceId !== null || !isUuid(schoolId) || !isUuid(periodId) || (sourceId !== null && !isUuid(sourceId))
       || accessToken.length < 20 || !Array.isArray(lines) || lines.length < 2 || lines.length > 100) return null;
-    return await api.request<unknown>("/rest/v1/rpc/post_school_finance_journal", accessToken, {
+    return await api.request<unknown>("/rest/v1/rpc/submit_school_manual_journal", accessToken, {
       method: "POST", body: JSON.stringify({
-        p_school_id: schoolId, p_financial_period_id: periodId, p_entry_date: entryDate,
-        p_description: description, p_source_type: sourceType, p_source_id: sourceId,
-        p_idempotency_key: idempotencyKey,
+        p_school_id: schoolId, p_period_id: periodId, p_entry_date: entryDate,
+        p_description: description, p_key: idempotencyKey,
         p_lines: lines.map(line => ({
           accountId: line.accountId, description: line.description,
           debit: line.debit.toFixed(2), credit: line.credit.toFixed(2), ...(line.costCentreId ? { costCentreId: line.costCentreId } : {}),

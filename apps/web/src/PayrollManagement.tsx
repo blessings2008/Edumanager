@@ -9,10 +9,14 @@ import { Select } from "./SearchableSelect";
 type Staff = { membership_id:string; full_name:string; employee_number:string|null; job_title:string|null; employment_status:string; monthly_basic_salary:number|null; compensation_effective_from:string|null };
 type PayItem = { id:string; item_name:string; item_type:string; amount:number; effective_from:string; effective_to:string|null; is_active:boolean };
 type CompensationHistory = { id:string; monthly_basic_salary:number; effective_from:string; effective_to:string|null; is_active:boolean; created_at:string };
-type Run = { id:string; period_start:string; period_end:string; status:string; employee_count:number; total_gross:number; total_employee_deductions:number; total_net:number; total_employer_contributions:number; created_at:string };
-type Line = { membership_id:string; staff_name:string; employee_number:string|null; job_title:string|null; basic_salary:number; allowances:number; employee_deductions:number; employer_contributions:number; gross_pay:number; net_pay:number };
+type Run = { id:string; period_start:string; period_end:string; status:string; employee_count:number; total_gross:number; total_paye:number; total_employee_deductions:number; total_net:number; total_employer_contributions:number; created_at:string };
+type Line = { membership_id:string; staff_name:string; employee_number:string|null; job_title:string|null; basic_salary:number; allowances:number; paye:number; employee_deductions:number; employer_contributions:number; gross_pay:number; net_pay:number };
 const money=(v:number)=>new Intl.NumberFormat("en-MW",{style:"currency",currency:"MWK",maximumFractionDigits:2}).format(Number(v||0));
-const today=()=>new Date().toLocaleDateString("en-CA",{timeZone:"Africa/Blantyre"});
+const today=()=>{
+  const parts=new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Blantyre",year:"numeric",month:"2-digit",day:"2-digit"}).formatToParts(new Date());
+  const part=(type:Intl.DateTimeFormatPartTypes)=>parts.find(p=>p.type===type)?.value??"";
+  return `${part("year")}-${part("month")}-${part("day")}`;
+};
 const firstOfMonth=()=>today().slice(0,7)+"-01";
 const pretty=(v:string)=>v.replaceAll("_"," ").replace(/\b\w/g,x=>x.toUpperCase());
 
@@ -93,6 +97,19 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
     const {data,error:e}=await supabase.rpc("get_school_payroll_run_lines",{p_school_id:schoolId,p_run_id:run.id});
     setSaving(false);if(e){setError(e.message);return;}setSelectedRun(run);setLines((data??[]) as Line[]);
   };
+  // Reconcile aggregate payroll figures without assuming statutory tax withholding.
+  const payrollDifference=(run:Run)=>Math.round((Number(run.total_gross)-Number(run.total_employee_deductions)-Number(run.total_paye||0)-Number(run.total_net))*100)/100;
+  const exportRunSummary=()=>{
+    if(!selectedRun)return;
+    const rows=[
+      ["Payroll period","Status","Employees","Gross pay (MWK)","Historical PAYE (older runs only) (MWK)","Employee deductions (MWK)","Net pay (MWK)","Employer contributions (MWK)","Total employer cost (MWK)","Unreconciled difference (MWK)"],
+      [selectedRun.period_start.slice(0,7),selectedRun.status,selectedRun.employee_count,selectedRun.total_gross,selectedRun.total_paye||0,selectedRun.total_employee_deductions,selectedRun.total_net,selectedRun.total_employer_contributions,Number(selectedRun.total_gross)+Number(selectedRun.total_employer_contributions),payrollDifference(selectedRun)]
+    ];
+    const csv=rows.map(row=>row.map(value=>'"'+String(value).replaceAll('"','""')+'"').join(",")).join("\r\n");
+    const url=URL.createObjectURL(new Blob(["\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
+    const link=document.createElement("a");link.href=url;link.download="payroll-summary-"+selectedRun.period_start.slice(0,7)+".csv";link.click();
+    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
   const approve=async()=>{
     if(!supabase||!selectedRun||!canApprove)return;setSaving(true);setError("");
     const {error:e}=await supabase.rpc("approve_school_payroll_run",{p_school_id:schoolId,p_run_id:selectedRun.id});
@@ -128,13 +145,14 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
       {canManage&&<div className="payroll-create"><label>Payroll month<input type="month" value={period.slice(0,7)} onChange={e=>setPeriod(e.target.value+"-01")}/></label><button className="workspace-primary" disabled={saving||!staff.length} onClick={()=>void createRun()}><Plus size={14}/> Create draft payroll</button></div>}
       {runs.length?<div className="workspace-table-wrap"><table><thead><tr><th>PERIOD</th><th>STAFF</th><th>GROSS</th><th>NET PAY</th><th>STATUS</th><th></th></tr></thead><tbody>{runs.map(r=><tr key={r.id}><td>{r.period_start.slice(0,7)}</td><td>{r.employee_count}</td><td>{money(r.total_gross)}</td><td><strong>{money(r.total_net)}</strong></td><td><span className={"record-status status-"+r.status}>{pretty(r.status)}</span></td><td><button className="workspace-secondary compact" onClick={()=>void openRun(r)}>View payslips</button></td></tr>)}</tbody></table></div>:<div className="staff-empty"><Wallet size={20}/><strong>No payroll runs yet</strong><span>Configure compensation for all active staff, then create the first monthly draft.</span></div>}
     </section>}
-    <div className="payroll-note"><ShieldCheck size={16}/><span>EduManager does not calculate or withhold income tax. Any deductions must be entered and managed by the school as recurring employee deductions. Approval is separate from preparation. Recording payment does not initiate a bank or mobile-money transfer.</span></div>
+    <div className="payroll-note"><ShieldCheck size={16}/><span>The school defines and manages employee deductions. EduManager does not calculate or withhold PAYE. Historical PAYE values, if present, are displayed only on older payroll runs. Approval is separate from preparation. Recording payment does not initiate a bank or mobile-money transfer.</span></div>
     {selectedRun&&<div className="workspace-modal-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!saving)setSelectedRun(null);}}><section className="workspace-modal payroll-modal" role="dialog" aria-modal="true" aria-labelledby="payroll-title">
       <div className="workspace-modal-heading"><div><span className="workspace-eyebrow">CONFIDENTIAL PAYSLIPS</span><h2 id="payroll-title">{selectedRun.period_start.slice(0,7)} payroll</h2><p>{selectedRun.employee_count} employees · {pretty(selectedRun.status)}</p></div><button onClick={()=>setSelectedRun(null)} aria-label="Close"><X size={18}/></button></div>
-      <div className="payroll-totals"><div><small>Gross pay</small><strong>{money(selectedRun.total_gross)}</strong></div><div><small>Net pay</small><strong>{money(selectedRun.total_net)}</strong></div></div>
+      <div className="payroll-totals"><div><small>Gross pay</small><strong>{money(selectedRun.total_gross)}</strong></div><div><small>Employee deductions</small><strong>{money(selectedRun.total_employee_deductions)}</strong></div>{Number(selectedRun.total_paye)>0&&<div><small>Historical PAYE (existing run)</small><strong>{money(selectedRun.total_paye)}</strong></div>}<div><small>Net pay</small><strong>{money(selectedRun.total_net)}</strong></div><div><small>Employer contributions</small><strong>{money(selectedRun.total_employer_contributions)}</strong></div><div><small>Total employer cost</small><strong>{money(Number(selectedRun.total_gross)+Number(selectedRun.total_employer_contributions))}</strong></div></div>
+      <div className={payrollDifference(selectedRun)===0?"payroll-note":"workspace-error"}><strong>{payrollDifference(selectedRun)===0?"Payroll totals reconcile":"Payroll totals need review"}</strong><p>Gross pay less employee deductions and any legacy PAYE should equal net pay. Difference: {money(payrollDifference(selectedRun))}. Employer contributions are additional employer cost, not employee deductions.</p></div>
       <div className="workspace-table-wrap"><table><thead><tr><th>EMPLOYEE</th><th>BASIC</th><th>ALLOWANCES</th><th>DEDUCTIONS</th><th>NET PAY</th></tr></thead><tbody>{lines.map(l=><tr key={l.membership_id}><td>{l.staff_name}</td><td>{money(l.basic_salary)}</td><td>{money(l.allowances)}</td><td>{money(l.employee_deductions)}</td><td><strong>{money(l.net_pay)}</strong></td></tr>)}</tbody></table></div>
-      {lines.map(l=><article className="payroll-payslip" key={"slip-"+l.membership_id}><h3>{l.staff_name}</h3><small>{l.employee_number||"Staff member"} · {l.job_title||"Position not set"}</small><div className="payroll-slip-grid"><span>Basic salary</span><strong>{money(l.basic_salary)}</strong><span>Allowances</span><strong>{money(l.allowances)}</strong><span>Employee deductions</span><strong>− {money(l.employee_deductions)}</strong><span>Employer contributions</span><strong>{money(l.employer_contributions)}</strong><span>Net pay</span><strong>{money(l.net_pay)}</strong></div></article>)}
-      <div className="payroll-actions"><button className="workspace-secondary" onClick={()=>window.print()}>Print payslips</button>{selectedRun.status==="draft"&&canManage&&<button className="workspace-secondary" disabled={saving} onClick={()=>void voidDraft()}>Void draft</button>}{selectedRun.status==="draft"&&canApprove&&<button className="workspace-primary" disabled={saving} onClick={()=>void approve()}><Check size={14}/> Approve payroll</button>}{selectedRun.status==="approved"&&canManage&&<><input placeholder="Payment reference" value={reference} onChange={e=>setReference(e.target.value)}/><button className="workspace-primary" disabled={saving||!reference.trim()} onClick={()=>void markPaid()}>Record as paid</button></>}</div>
+      {lines.map(l=><article className="payroll-payslip" key={"slip-"+l.membership_id}><h3>{l.staff_name}</h3><small>{l.employee_number||"Staff member"} · {l.job_title||"Position not set"}</small><div className="payroll-slip-grid"><span>Basic salary</span><strong>{money(l.basic_salary)}</strong><span>Allowances</span><strong>{money(l.allowances)}</strong><span>Employee deductions</span><strong>− {money(l.employee_deductions)}</strong>{Number(l.paye)>0&&<><span>Historical PAYE (existing run)</span><strong>− {money(l.paye)}</strong></>}<span>Employer contributions</span><strong>{money(l.employer_contributions)}</strong><span>Net pay</span><strong>{money(l.net_pay)}</strong></div></article>)}
+      <div className="payroll-actions"><button className="workspace-secondary" onClick={exportRunSummary}>Export finance summary (CSV)</button><button className="workspace-secondary" onClick={()=>window.print()}>Print payslips</button>{selectedRun.status==="draft"&&canManage&&<button className="workspace-secondary" disabled={saving} onClick={()=>void voidDraft()}>Void draft</button>}{selectedRun.status==="draft"&&canApprove&&<button className="workspace-primary" disabled={saving} onClick={()=>void approve()}><Check size={14}/> Approve payroll</button>}{selectedRun.status==="approved"&&canManage&&<><input placeholder="Payment reference" value={reference} onChange={e=>setReference(e.target.value)}/><button className="workspace-primary" disabled={saving||!reference.trim()} onClick={()=>void markPaid()}>Record as paid</button></>}</div>
     </section></div>}
   </div>;
 }
