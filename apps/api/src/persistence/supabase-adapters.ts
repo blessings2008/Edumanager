@@ -1702,13 +1702,17 @@ export function createSupabaseFinanceReconciliationWorkspaceReader(config: Supab
     const entryIds = (entries as Record<string, unknown>[]).map(row => row.id).filter((id): id is string => typeof id === "string" && isUuid(id));
     let ledgerLines: unknown[] = [];
     if (entryIds.length) {
-      const ids = entryIds.join(",");
       const lineScope = new URLSearchParams({
         school_id: `eq.${schoolId}`, account_id: `eq.${accountId}`,
       });
-      const rows = await api.requestAll<unknown>(`/rest/v1/school_finance_journal_lines?select=id,journal_entry_id,line_number,description,debit,credit&${lineScope.toString()}&journal_entry_id=in.(${ids})&order=line_number.asc`, accessToken);
-      if (!Array.isArray(rows)) return null;
-      ledgerLines = rows;
+      const entryIdBatches: string[][] = [];
+      for (let index = 0; index < entryIds.length; index += 200) {
+        entryIdBatches.push(entryIds.slice(index, index + 200));
+      }
+      const lineBatches = await Promise.all(entryIdBatches.map(ids =>
+        api.requestAll<unknown>(`/rest/v1/school_finance_journal_lines?select=id,journal_entry_id,line_number,description,debit,credit&${lineScope.toString()}&journal_entry_id=in.(${ids.join(",")})&order=line_number.asc`, accessToken)
+      ));
+      ledgerLines = lineBatches.flat();
     }
     const matchedLedgerLineIds = (matchedRows as Record<string, unknown>[]).map(row => row.matched_journal_line_id).filter((id): id is string => typeof id === "string");
     return { accounts: accountRows, periods: periodRows, reconciliations: reconciliationRows, lines: lines as unknown[], ledgerEntries: entries as unknown[], ledgerLines, matchedLedgerLineIds, events: events as unknown[] };
