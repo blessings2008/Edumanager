@@ -127,6 +127,9 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
       setNotice("This school's PayChangu account is connected.");
       void loadPayChanguConnection();
       params.delete("paychangu");
+    } else if (params.get("paychangu") === "connection_error") {
+      setPayChanguError("PayChangu connection was not completed. Try again, or check the school's PayChangu account.");
+      params.delete("paychangu");
       const query = params.toString();
       window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
     }
