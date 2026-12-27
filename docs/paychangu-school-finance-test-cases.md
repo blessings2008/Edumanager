@@ -15,7 +15,8 @@ These checks must pass in a disposable database and PayChangu test mode before p
 | Checkout | School is disabled/disconnected | New checkout is rejected |
 | Verification | Browser returns without a successful provider verification | No receipt is created |
 | Verification | Wrong tx_ref, currency, mode or amount | No receipt is created; intent requires review when provider confirms mismatched payment |
-| Verification | Provider reports failed/cancelled in signed webhook | Intent becomes failed and releases its reservation |
+| Verification | PayChangu sends a failed-attempt webhook while hosted checkout remains open | Intent stays retryable; no receipt is created and the reservation remains until success or expiry |
+| Checkout | EduManager fails to create or attach a hosted checkout URL | Local intent becomes failed and its reservation is released |
 | Verification | Same successful webhook is delivered more than once | One fee receipt and one student-account allocation only |
 | Verification | Student balance changes after checkout and payment now exceeds balance | Intent becomes review_required; no over-allocation occurs |
 | Payment register | Verified payment is confirmed | Receipt appears as PayChangu in the register and student account balance decreases |
