@@ -2394,8 +2394,9 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     reply.header("Cache-Control", "no-store");
     const principal = request.authenticatedPrincipal;
     const context = request.tenantContext!;
-    if (!principal?.userId || !context.permissions?.includes("finance:write")) {
-      return reply.code(403).send({ error: "Forbidden", message: "Finance write permission required." });
+    if (!principal?.userId || !context.permissions?.includes("finance:write")
+      || !["school_owner","school_admin"].includes(context.role)) {
+      return reply.code(403).send({ error: "Forbidden", message: "Only a school owner or admin with finance write permission can connect the school's PayChangu account." });
     }
     if (!config.paychanguConnectClientId || !config.paychanguSecretKey || !config.paychanguConnectWebhookSecret
       || !config.paychanguTokenEncryptionKey || !config.apiPublicUrl
@@ -2429,7 +2430,9 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
-    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden", message: "Finance write permission required." });
+    if (!context.permissions?.includes("finance:write") || !["school_owner","school_admin"].includes(context.role)) {
+      return reply.code(403).send({ error: "Forbidden", message: "Only a school owner or admin with finance write permission can disable PayChangu." });
+    }
     const disconnector = protectedDependencies.disconnectSchoolPayChangu;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!disconnector || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu disconnection is not configured." });
