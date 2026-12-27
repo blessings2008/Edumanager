@@ -60,7 +60,7 @@ A successful provider payment is immediately recorded as a confirmed student-acc
 ## Deployment sequence
 
 1. Configure the PayChangu Connect app and Render API secrets.
-2. Review the migration `20261227103000_school_paychangu_fee_payments.sql` and run its database tests in a disposable PostgreSQL environment.
+2. Review the migration `20261227110000_school_paychangu_fee_payments.sql` and run its database tests in a disposable PostgreSQL environment.
 3. Apply the migration to the existing EduManager Supabase project only after review and explicit approval.
 4. Deploy the API and web changes.
 5. Connect a test-mode school account and run the payment, duplicate webhook, mismatch, disconnect and reconciliation tests.
