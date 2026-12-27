@@ -793,5 +793,44 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       rejected({ person: "narrowedTeacher" }, `public.get_school_staff_leave_requests('${S1}')`, /permission/);
       rejected({ person: "narrowedTeacher" }, `public.get_school_payroll_runs('${S1}')`, /permission/);
     });
+    it("reverses a posted journal after one of its accounts has been deactivated", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Inactive Account Reversal','2030-01-01'::date,'2030-12-31'::date)->>'id'
+      `));
+      const accountId = runPsql(`SELECT id FROM public.school_chart_of_accounts
+        WHERE school_id='${S1}' AND system_key='utilities'`);
+      const journalId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.post_school_finance_journal(
+          '${S1}','${periodId}'::uuid,'2030-02-01'::date,'Inactive account reversal test','manual',NULL,
+          'inactive-account-reversal-test',
+          jsonb_build_array(
+            jsonb_build_object('accountId','${accountId}','description','Utilities','debit',1500,'credit',0),
+            jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='cash_on_hand'),
+              'description','Cash payment','debit',0,'credit',1500)
+          ))->>'id')
+      `));
+      runPsql(`UPDATE public.school_chart_of_accounts SET is_active=false
+        WHERE school_id='${S1}' AND id='${accountId}'`);
+      const reversalId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (private.reverse_school_finance_journal(
+          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2030-02-02'::date,'Account retired after posting'
+        )->>'id')
+      `));
+      const reversed = runPsql(`SELECT (
+        reversal.reversal_of_id=original.id
+        AND original.status='posted' AND reversal.status='posted'
+        AND EXISTS (
+          SELECT 1 FROM public.school_finance_journal_lines l
+          WHERE l.school_id='${S1}' AND l.journal_entry_id=reversal.id
+            AND l.account_id='${accountId}'::uuid AND l.credit=1500 AND l.debit=0
+        )
+      )::text
+      FROM public.school_finance_journal_entries original
+      JOIN public.school_finance_journal_entries reversal
+        ON reversal.school_id=original.school_id
+      WHERE original.school_id='${S1}' AND original.id='${journalId}'
+        AND reversal.id='${reversalId}'`);
+      assert.equal(reversed, "true");
+    });
   });
 });
