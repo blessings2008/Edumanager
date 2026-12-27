@@ -266,6 +266,32 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
     finally { setPayChanguBusy(false); }
   }
 
+  async function checkPayChanguPaymentStatus() {
+    if (!payChanguCheckout || payChanguBusy) return;
+    setPayChanguBusy(true); setPayChanguError("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/payments/paychangu/school-fees/status/${encodeURIComponent(payChanguCheckout.txRef)}`, {
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+      });
+      const body: unknown = await response.json().catch(() => null);
+      const data = body && typeof body === "object" && "data" in body ? (body as {data?:unknown}).data : null;
+      const status = data && typeof data === "object" ? (data as {status?:string}).status : undefined;
+      if (status === "confirmed") {
+        setNotice("PayChangu payment confirmed. The student's fee balance has been updated.");
+        await loadAccounts();
+      } else if (status === "review_required") {
+        setPayChanguError("The payment needs finance review before it can be allocated to the student's balance.");
+        await loadPayChanguConnection();
+      } else if (status === "failed") {
+        setNotice("The PayChangu payment failed or was cancelled. No fee receipt was issued.");
+      } else {
+        setNotice("Payment is not confirmed yet. Check again after the payer completes checkout.");
+      }
+    } catch {
+      setNotice("Payment is not confirmed yet. Check again after the payer completes checkout.");
+    } finally { setPayChanguBusy(false); }
+  }
+
   async function createPayChanguPaymentLink() {
     if (!selectedAccount || !canWrite || !payChanguConnection.connected || payChanguBusy) return;
     const numericAmount = Number(amount);
@@ -380,6 +406,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
         <p className="mt-1 break-all text-xs text-slate-500">{payChanguCheckout.txRef}</p>
         <a href={payChanguCheckout.checkoutUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white">Open PayChangu checkout</a>
         <button type="button" onClick={() => { void navigator.clipboard?.writeText(payChanguCheckout.checkoutUrl); setNotice("Payment link copied."); }} className="ml-2 mt-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium">Copy link</button>
+        <button type="button" onClick={checkPayChanguPaymentStatus} disabled={payChanguBusy} className="ml-2 mt-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50">{payChanguBusy ? "Checking…" : "Check payment status"}</button>
       </div>}
     </div>}
     {canWrite && <div className="rounded-xl border border-slate-200 bg-white p-4">
