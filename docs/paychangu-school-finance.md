@@ -32,8 +32,8 @@ Do not put these values in browser-side environment variables or commit real sec
 
 ## School workflow
 
-1. A school finance user with `finance:write` opens Student Fee Accounts and chooses **Connect PayChangu**.
-2. The school owner/admin authorizes EduManager on PayChangu. The returned access token is verified against PayChangu and encrypted with AES-256-GCM before storage.
+1. A school owner/admin with `finance:write` opens Student Fee Accounts and chooses **Connect PayChangu**. Cashiers and ordinary finance operators cannot connect or disable the merchant account.
+2. The school owner/admin authorizes EduManager on PayChangu. The merchant account should belong to the school, not an individual staff member. The returned access token is verified against PayChangu and encrypted with AES-256-GCM before storage.
 3. A finance user selects a student account, enters an integer MWK amount not exceeding the outstanding balance, and generates a hosted checkout link.
 4. The parent/payer opens the hosted PayChangu checkout and pays the school directly.
 5. EduManager verifies the transaction server-side against the school's connected token, expected transaction reference, MWK currency, amount and mode.
@@ -44,6 +44,7 @@ Do not put these values in browser-side environment variables or commit real sec
 - Connect state is random, hashed in storage, short-lived and one-time.
 - Connected tokens are encrypted at rest; they are never returned to the browser.
 - The school is derived from the authenticated tenant context, not from client-supplied school metadata.
+- Only active `school_owner` and `school_admin` memberships can connect or disable the school's merchant account; this is checked in both the API and database.
 - A student/year balance lock and pending-intent reservation prevent multiple checkout links from oversubscribing the balance.
 - Provider webhook signatures are checked against the exact raw request body.
 - Webhooks and return-page status checks both verify with PayChangu; browser redirects alone never confirm a payment.
