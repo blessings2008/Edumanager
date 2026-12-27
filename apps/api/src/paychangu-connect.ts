@@ -61,7 +61,7 @@ export async function createPayChanguConnectLink(input: {
   });
   const response = await (input.fetcher ?? fetch)(`${API_ORIGIN}/connect/authorize-link?${query.toString()}`, {
     method: "POST",
-    headers: { Accept: "application/json", Authorization: `Bearer ${input.secretKey}` },
+    headers: { Accept: "application/json", "Content-Type": "application/json", Authorization: `Bearer ${input.secretKey}` },
     signal: AbortSignal.timeout(15_000),
   });
   const payload: unknown = await response.json().catch(() => null);
