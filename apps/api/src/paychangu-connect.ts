@@ -65,7 +65,10 @@ export async function createPayChanguConnectLink(input: {
   });
   const payload: unknown = await response.json().catch(() => null);
   const link = findPayChanguUrl(payload);
-  if (!response.ok || !link) throw new Error("PayChangu could not create a Connect authorization link.");
+  const providerStatus = isRecord(payload) && typeof payload.status === "string" ? payload.status.toLowerCase() : null;
+  if (!response.ok || (providerStatus !== null && providerStatus !== "success") || !link) {
+    throw new Error("PayChangu could not create a Connect authorization link.");
+  }
   return link;
 }
 
@@ -82,8 +85,12 @@ export async function verifyPayChanguConnectedAccount(input: {
     signal: AbortSignal.timeout(15_000),
   });
   const payload: unknown = await response.json().catch(() => null);
-  if (!response.ok || !isRecord(payload)) throw new Error("PayChangu could not verify the connected account.");
+  const providerStatus = isRecord(payload) && typeof payload.status === "string" ? payload.status.toLowerCase() : null;
+  if (!response.ok || !isRecord(payload) || (providerStatus !== null && providerStatus !== "success")) {
+    throw new Error("PayChangu could not verify the connected account.");
+  }
   const data = isRecord(payload.data) ? payload.data : payload;
+  if (Object.keys(data).length === 0) throw new Error("PayChangu returned an empty connected account profile.");
   const accountId = [data.id, data.account_id, data.merchant_id, data.user_id]
     .find(value => typeof value === "string" && value.trim());
   const accountName = [data.business_name, data.name, data.account_name]
