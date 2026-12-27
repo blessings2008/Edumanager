@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceManualJournalReverser, FinanceStatementReader, FinanceBudgetWorkspaceReader, FinanceBudgetCreator, FinanceExpenseWorkspaceReader, FinanceCostCentreReader, FinanceCostCentreCreator, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceIncomeReverser, FinanceReconciliationWorkspaceReader, FinanceReconciliationActions, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceManualJournalReverser, FinanceStatementReader, FinanceBudgetWorkspaceReader, FinanceBudgetCreator, FinanceExpenseWorkspaceReader, FinanceCostCentreReader, FinanceCostCentreCreator, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceExpenseReverser, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceIncomeReverser, FinanceReconciliationWorkspaceReader, FinanceReconciliationActions, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -123,6 +123,7 @@ export interface ApiDependencies {
   createFinanceExpense?: FinanceExpenseCreator;
   reviewFinanceExpense?: FinanceExpenseReviewer;
   payFinanceExpense?: FinanceExpensePayer;
+  reverseFinanceExpense?: FinanceExpenseReverser;
   readFinanceIncomeWorkspace?: FinanceIncomeWorkspaceReader;
   recordFinanceIncome?: FinanceIncomeRecorder;
   reverseFinanceIncome?: FinanceIncomeReverser;
@@ -2154,6 +2155,38 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Finance expense review failed");
       return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "The expense could not be reviewed." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/expenses/:expenseId/reverse", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    const params = request.params as { expenseId?: string };
+    const body = request.body;
+    if (!context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to reverse expenses." });
+    }
+    if (!params.expenseId || !financeUuid.test(params.expenseId) || !isRecord(body)
+      || !financeDate(body.reversalDate)
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 400) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid expense, reversal date and reason." });
+    }
+    const reverser = protectedDependencies.reverseFinanceExpense;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reverser || !accessToken) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "Expense reversals are not configured." });
+    }
+    try {
+      const data = await reverser({
+        schoolId: context.schoolId, expenseId: params.expenseId,
+        reversalDate: body.reversalDate, reason: body.reason.trim(), accessToken,
+      });
+      if (!isRecord(data)) throw new Error("Invalid expense reversal response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance expense reversal failed");
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "The expense could not be reversed." });
     }
   });
 
