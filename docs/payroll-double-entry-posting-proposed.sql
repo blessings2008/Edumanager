@@ -17,6 +17,19 @@ begin
     raise exception 'A valid school is required';
   end if;
 
+  if exists(
+    select 1 from public.school_chart_of_accounts a
+    where a.school_id=p_school_id
+      and a.account_code in ('2310','2320','5010')
+      and a.system_key not in (
+        'employee_deductions_payable',
+        'employer_contributions_payable',
+        'employer_contributions_expense'
+      )
+  ) then
+    raise exception 'A payroll control account code is already in use; resolve the chart-of-accounts conflict before seeding';
+  end if;
+
   insert into public.school_chart_of_accounts(
     school_id,account_code,account_name,account_type,normal_balance,system_key,allow_posting
   ) values
