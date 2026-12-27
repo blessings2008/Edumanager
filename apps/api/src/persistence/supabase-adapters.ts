@@ -1671,8 +1671,8 @@ export function createSupabaseFinanceReconciliationWorkspaceReader(config: Supab
     if (!isUuid(schoolId) || accessToken.length < 20 || (reconciliationId && !isUuid(reconciliationId))) return null;
     const school = new URLSearchParams({ school_id: `eq.${schoolId}` });
     const [accounts, periods, reconciliations] = await Promise.all([
-      api.requestAll<unknown>(`/rest/v1/school_chart_of_accounts?select=id,school_id,account_code,account_name,account_type,system_key,is_active&${school.toString()}&account_type=eq.asset&system_key=in.(cash_on_hand,bank_accounts,mobile_money_clearing)&is_active=eq.true&order=account_code.asc`, accessToken),
-      api.requestAll<unknown>(`/rest/v1/school_financial_periods?select=id,name,period_start,period_end,status&${school.toString()}&order=period_start.desc`, accessToken),
+      api.requestAll<unknown>(`/rest/v1/school_chart_of_accounts?select=id,school_id,account_code,account_name,account_type,system_key,is_active&${school.toString()}&account_type=eq.asset&system_key=in.(cash_on_hand,bank_accounts,mobile_money_clearing)&is_active=eq.true&order=account_code.asc,id.asc`, accessToken),
+      api.requestAll<unknown>(`/rest/v1/school_financial_periods?select=id,name,period_start,period_end,status&${school.toString()}&order=period_start.desc,id.asc`, accessToken),
       api.requestAll<unknown>(`/rest/v1/school_finance_reconciliations?select=id,account_id,financial_period_id,statement_start,statement_end,opening_balance,closing_balance,currency_code,source_type,source_name,status,created_at,completed_at&${school.toString()}&order=statement_end.desc,created_at.desc,id.asc`, accessToken),
     ]);
     if (!Array.isArray(accounts) || !Array.isArray(periods) || !Array.isArray(reconciliations)) return null;
