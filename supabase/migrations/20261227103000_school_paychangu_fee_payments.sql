@@ -160,15 +160,18 @@ returns jsonb
 language plpgsql security definer
 set search_path = public, private, auth, pg_temp
 as $$
-declare r public.school_paychangu_connections%rowtype;
+declare r public.school_paychangu_connections%rowtype; review_count integer;
 begin
   if auth.uid() is null or not private.has_school_permission(p_school_id,'finance:read') then
     raise exception 'Finance read permission required';
   end if;
+  select count(*)::integer into review_count from public.school_paychangu_fee_payment_intents
+    where school_id=p_school_id and status='review_required';
   select * into r from public.school_paychangu_connections where school_id=p_school_id;
-  if not found then return jsonb_build_object('connected',false); end if;
+  if not found then return jsonb_build_object('connected',false,'reviewRequiredCount',review_count); end if;
   return jsonb_build_object('connected',r.status='connected','mode',r.mode,
-    'providerAccountName',r.provider_account_name,'connectedAt',r.connected_at,'status',r.status);
+    'providerAccountName',r.provider_account_name,'connectedAt',r.connected_at,'status',r.status,
+    'reviewRequiredCount',review_count);
 end;
 $$;
 
