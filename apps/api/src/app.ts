@@ -51,6 +51,7 @@ export type SchoolPayChanguFeeIntentCreator = (input: { schoolId: string; studen
 export type SchoolPayChanguFeeIntentCheckoutAttacher = (input: { txRef: string; checkoutUrl: string }) => Promise<unknown>;
 export type SchoolPayChanguFeeIntentReader = (input: { txRef: string }) => Promise<unknown>;
 export type SchoolPayChanguFeePaymentConfirmer = (input: { txRef: string; providerReference: string; amount: number; currency: string; mode: string; channel?: string }) => Promise<unknown>;
+export type SchoolPayChanguFeePaymentFailureRecorder = (input: { txRef: string; providerStatus: string }) => Promise<unknown>;
 export type PlatformSubscriptionPlansReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
 export type PlatformSchoolSubscriptionsReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
 export type PlatformSubscriptionPlanCreator = (input: {
@@ -153,6 +154,7 @@ export interface ApiDependencies {
   attachSchoolPayChanguFeeCheckout?: SchoolPayChanguFeeIntentCheckoutAttacher;
   readSchoolPayChanguFeeIntent?: SchoolPayChanguFeeIntentReader;
   confirmSchoolPayChanguFeePayment?: SchoolPayChanguFeePaymentConfirmer;
+  failSchoolPayChanguFeePayment?: SchoolPayChanguFeePaymentFailureRecorder;
   createPayChanguCheckoutIntent?: PayChanguCheckoutIntentCreator;
   attachPayChanguCheckout?: PayChanguCheckoutAttacher;
   readPayChanguCheckoutIntent?: PayChanguCheckoutIntentReader;
@@ -1082,7 +1084,19 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
     const eventStatus = typeof payload.status === "string" ? payload.status
       : eventData && typeof eventData.status === "string" ? eventData.status : null;
-    if (eventStatus && eventStatus.toLowerCase() !== "success") return reply.code(200).send({ received: true });
+    if (eventStatus && eventStatus.toLowerCase() !== "success") {
+      const normalizedStatus = eventStatus.toLowerCase();
+      if (["failed","cancelled","canceled","error"].includes(normalizedStatus)) {
+        try {
+          const failureRecorder = protectedDependencies.failSchoolPayChanguFeePayment;
+          if (failureRecorder) await failureRecorder({ txRef, providerStatus: normalizedStatus });
+        } catch (error) {
+          request.log.error({ err: error, txRef }, "School PayChangu failed-payment update failed");
+          return reply.code(503).send({ error: "Service Unavailable", message: "Payment status update will be retried." });
+        }
+      }
+      return reply.code(200).send({ received: true });
+    }
     if (!config.paychanguSecretKey || !protectedDependencies.readPayChanguCheckoutIntent || !protectedDependencies.confirmPayChanguPayment) {
       return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu payment verification is not configured." });
     }
