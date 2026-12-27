@@ -17,9 +17,9 @@ Each school must already have its own PayChangu account. PayChangu Connect links
 
 Create a Connect app in the PayChangu dashboard and configure:
 
-- Redirect URL: `https://<API_PUBLIC_URL>/api/v1/payments/paychangu/connect/callback`
+- Redirect URL: `${API_PUBLIC_URL}/api/v1/payments/paychangu/connect/callback`
 - Requested scopes: `payments:write payments:read`
-- Webhook URL: `https://<API_PUBLIC_URL>/api/v1/payments/paychangu/school-fees/webhook`
+- Webhook URL: `${API_PUBLIC_URL}/api/v1/payments/paychangu/school-fees/webhook`
 
 Set these API environment variables on the Render API service:
 
