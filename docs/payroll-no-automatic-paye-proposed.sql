@@ -1,3 +1,9 @@
+-- STATUS UPDATE (2026-12-27): This proposal is superseded by the already-applied
+-- migration 20261209225814_disable_automatic_tax_withholding. Live DB inspection
+-- confirms the PAYE calculator and payroll_statutory_rules table are absent, and
+-- create_school_payroll_run stores zero in the legacy PAYE snapshot fields.
+-- Do NOT apply this archived proposal as a new migration. Keep historical PAYE
+-- columns/values for backward compatibility.
 -- PROPOSED ONLY: not an applied migration. Generate a new Supabase migration
 -- and test locally before applying. Retains legacy columns and historical run values.
 -- Assumes remove_tax_metadata_from_payroll_items has already been applied.
