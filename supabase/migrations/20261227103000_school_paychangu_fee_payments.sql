@@ -83,7 +83,7 @@ create or replace function public.create_school_paychangu_connect_request(
 ) returns jsonb
 language plpgsql security definer
 set search_path = public, private, auth, pg_temp
-as $$
+as $fn$
 begin
   if coalesce(auth.role(),'') <> 'service_role' then raise exception 'Service role required'; end if;
   if p_state_hash !~ '^[a-f0-9]{64}$' or p_mode not in ('test','live') then
@@ -98,13 +98,13 @@ begin
   values(p_state_hash,p_school_id,p_actor_user_id,p_mode,now()+interval '10 minutes');
   return jsonb_build_object('created',true,'expiresAt',now()+interval '10 minutes');
 end;
-$$;
+$fn$;
 
 create or replace function public.consume_school_paychangu_connect_request(p_state_hash text)
 returns jsonb
 language plpgsql security definer
 set search_path = public, private, auth, pg_temp
-as $$
+as $fn$
 declare r public.school_paychangu_connect_requests%rowtype;
 begin
   if coalesce(auth.role(),'') <> 'service_role' then raise exception 'Service role required'; end if;
@@ -115,7 +115,7 @@ begin
   end if;
   return jsonb_build_object('schoolId',r.school_id,'initiatedBy',r.initiated_by,'mode',r.mode);
 end;
-$$;
+$fn$;
 
 create or replace function public.complete_school_paychangu_connect(
   p_state_hash text, p_access_token_ciphertext text, p_access_token_iv text, p_access_token_tag text,
@@ -123,7 +123,7 @@ create or replace function public.complete_school_paychangu_connect(
 ) returns jsonb
 language plpgsql security definer
 set search_path = public, private, auth, pg_temp
-as $$
+as $fn$
 declare r public.school_paychangu_connect_requests%rowtype;
 begin
   if coalesce(auth.role(),'') <> 'service_role' then raise exception 'Service role required'; end if;
@@ -153,16 +153,19 @@ begin
     provider_account_name=excluded.provider_account_name,
     mode=excluded.mode,status='connected',connected_by=excluded.connected_by,
     connected_at=now(),revoked_at=null,updated_at=now();
+  insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
+  values(r.school_id,r.initiated_by,'finance.paychangu.connected','payment_provider_connection',r.school_id,
+    jsonb_build_object('mode',r.mode,'provider_account_id',p_provider_account_id));
   delete from public.school_paychangu_connect_requests where state_hash=p_state_hash;
   return jsonb_build_object('connected',true,'mode',r.mode,'providerAccountName',p_provider_account_name);
 end;
-$$;
+$fn$;
 
 create or replace function public.get_school_paychangu_connection_status(p_school_id uuid)
 returns jsonb
 language plpgsql security definer
 set search_path = public, private, auth, pg_temp
-as $$
+as $fn$
 declare r public.school_paychangu_connections%rowtype; review_count integer;
 begin
   if auth.uid() is null or not private.has_school_permission(p_school_id,'finance:read') then
@@ -176,14 +179,14 @@ begin
     'providerAccountName',r.provider_account_name,'connectedAt',r.connected_at,'status',r.status,
     'reviewRequiredCount',review_count);
 end;
-$$;
+$fn$;
 
 create or replace function public.disconnect_school_paychangu(p_school_id uuid)
 returns jsonb
 language plpgsql security definer
 set search_path = public, private, auth, pg_temp
-as $
-declare actor_user_id uuid;
+as $fn$
+declare actor_user_id uuid; changed_rows integer;
 begin
   if auth.uid() is null then raise exception 'Authentication is required'; end if;
   select u.id into actor_user_id from public.users u
@@ -199,15 +202,21 @@ begin
   update public.school_paychangu_connections
   set status='disconnected',revoked_at=now(),updated_at=now()
   where school_id=p_school_id and status='connected';
+  get diagnostics changed_rows = row_count;
+  if changed_rows > 0 then
+    insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
+    values(p_school_id,actor_user_id,'finance.paychangu.disabled','payment_provider_connection',p_school_id,
+      jsonb_build_object('pending_sessions_preserved',true));
+  end if;
   return jsonb_build_object('disconnected',true);
 end;
-$$;
+$fn$;
 
 create or replace function public.get_school_paychangu_connection_credentials(p_school_id uuid)
 returns jsonb
 language plpgsql security definer
 set search_path = public, private, auth, pg_temp
-as $$
+as $fn$
 declare r public.school_paychangu_connections%rowtype;
 begin
   if coalesce(auth.role(),'') <> 'service_role' then raise exception 'Service role required'; end if;
@@ -218,7 +227,7 @@ begin
     'accessTokenCiphertext',r.access_token_ciphertext,'accessTokenIv',r.access_token_iv,
     'accessTokenTag',r.access_token_tag,'providerAccountName',r.provider_account_name);
 end;
-$$;
+$fn$;
 
 create or replace function public.create_school_paychangu_fee_payment_intent(
   p_school_id uuid, p_student_id uuid, p_academic_year_id uuid, p_amount numeric,
@@ -226,7 +235,7 @@ create or replace function public.create_school_paychangu_fee_payment_intent(
 ) returns jsonb
 language plpgsql security definer
 set search_path = public, private, auth, pg_temp
-as $$
+as $fn$
 declare actor_user_id uuid; account_row record; intent_id uuid; reserved numeric(14,2); connection_mode text;
 begin
   if auth.uid() is null then raise exception 'Authentication is required'; end if;
@@ -265,13 +274,13 @@ begin
   ) returning id into intent_id;
   return jsonb_build_object('id',intent_id,'txRef',p_tx_ref,'amount',p_amount,'currency','MWK','status','pending');
 end;
-$$;
+$fn$;
 
 create or replace function public.attach_school_paychangu_fee_checkout(p_tx_ref text,p_checkout_url text)
 returns jsonb
 language plpgsql security definer
 set search_path = public, private, auth, pg_temp
-as $$
+as $fn$
 declare r public.school_paychangu_fee_payment_intents%rowtype;
 begin
   if coalesce(auth.role(),'') <> 'service_role' then raise exception 'Service role required'; end if;
@@ -285,13 +294,13 @@ begin
   if not found then raise exception 'The PayChangu payment intent is no longer available'; end if;
   return jsonb_build_object('txRef',r.tx_ref,'checkoutUrl',r.checkout_url,'status',r.status);
 end;
-$$;
+$fn$;
 
 create or replace function public.get_school_paychangu_fee_payment_intent(p_tx_ref text)
 returns jsonb
 language plpgsql security definer
 set search_path = public, private, auth, pg_temp
-as $$
+as $fn$
 declare r record;
 begin
   if coalesce(auth.role(),'') <> 'service_role' then raise exception 'Service role required'; end if;
@@ -307,14 +316,14 @@ begin
     'accessTokenCiphertext',r.access_token_ciphertext,'accessTokenIv',r.access_token_iv,
     'accessTokenTag',r.access_token_tag);
 end;
-$$;
+$fn$;
 
 create or replace function public.fail_school_paychangu_fee_payment(
   p_tx_ref text,p_provider_status text default 'failed'
 ) returns jsonb
 language plpgsql security definer
 set search_path = public, private, auth, pg_temp
-as $
+as $fn$
 declare r public.school_paychangu_fee_payment_intents%rowtype;
 begin
   if coalesce(auth.role(),'') <> 'service_role' then raise exception 'Service role required'; end if;
@@ -335,7 +344,7 @@ create or replace function public.confirm_school_paychangu_fee_payment(
 ) returns jsonb
 language plpgsql security definer
 set search_path = public, private, auth, pg_temp
-as $$
+as $fn$
 declare i public.school_paychangu_fee_payment_intents%rowtype; account_row record;
   payment_id uuid; receipt text; paid_total numeric(14,2); outstanding numeric(14,2);
 begin
@@ -406,7 +415,7 @@ begin
   return jsonb_build_object('status','confirmed','paymentId',payment_id,'receiptNumber',receipt,
     'amount',i.amount,'currency','MWK','outstandingBalance',outstanding);
 end;
-$$;
+$fn$;
 
 revoke all on function public.create_school_paychangu_connect_request(uuid,uuid,text,text) from public, anon, authenticated;
 revoke all on function public.consume_school_paychangu_connect_request(text) from public, anon, authenticated;
