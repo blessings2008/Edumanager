@@ -97,6 +97,17 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
     const {data,error:e}=await supabase.rpc("get_school_payroll_run_lines",{p_school_id:schoolId,p_run_id:run.id});
     setSaving(false);if(e){setError(e.message);return;}setSelectedRun(run);setLines((data??[]) as Line[]);
   };
+  const exportRunSummary=()=>{
+    if(!selectedRun)return;
+    const rows=[
+      ["Payroll period","Status","Employees","Gross pay (MWK)","Employee deductions (MWK)","Net pay (MWK)","Employer contributions (MWK)","Total employer cost (MWK)"],
+      [selectedRun.period_start.slice(0,7),selectedRun.status,selectedRun.employee_count,selectedRun.total_gross,selectedRun.total_employee_deductions,selectedRun.total_net,selectedRun.total_employer_contributions,Number(selectedRun.total_gross)+Number(selectedRun.total_employer_contributions)]
+    ];
+    const csv=rows.map(row=>row.map(value=>'"'+String(value).replaceAll('"','""')+'"').join(",")).join("\\r\\n");
+    const url=URL.createObjectURL(new Blob(["\\uFEFF",csv],{type:"text/csv;charset=utf-8"}));
+    const link=document.createElement("a");link.href=url;link.download="payroll-summary-"+selectedRun.period_start.slice(0,7)+".csv";link.click();
+    window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+  };
   const approve=async()=>{
     if(!supabase||!selectedRun||!canApprove)return;setSaving(true);setError("");
     const {error:e}=await supabase.rpc("approve_school_payroll_run",{p_school_id:schoolId,p_run_id:selectedRun.id});
@@ -138,7 +149,7 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
       <div className="payroll-totals"><div><small>Gross pay</small><strong>{money(selectedRun.total_gross)}</strong></div><div><small>Employee deductions</small><strong>{money(selectedRun.total_employee_deductions)}</strong></div><div><small>Net pay</small><strong>{money(selectedRun.total_net)}</strong></div><div><small>Employer contributions</small><strong>{money(selectedRun.total_employer_contributions)}</strong></div><div><small>Total employer cost</small><strong>{money(Number(selectedRun.total_gross)+Number(selectedRun.total_employer_contributions))}</strong></div></div>
       <div className="workspace-table-wrap"><table><thead><tr><th>EMPLOYEE</th><th>BASIC</th><th>ALLOWANCES</th><th>DEDUCTIONS</th><th>NET PAY</th></tr></thead><tbody>{lines.map(l=><tr key={l.membership_id}><td>{l.staff_name}</td><td>{money(l.basic_salary)}</td><td>{money(l.allowances)}</td><td>{money(l.employee_deductions)}</td><td><strong>{money(l.net_pay)}</strong></td></tr>)}</tbody></table></div>
       {lines.map(l=><article className="payroll-payslip" key={"slip-"+l.membership_id}><h3>{l.staff_name}</h3><small>{l.employee_number||"Staff member"} · {l.job_title||"Position not set"}</small><div className="payroll-slip-grid"><span>Basic salary</span><strong>{money(l.basic_salary)}</strong><span>Allowances</span><strong>{money(l.allowances)}</strong><span>Employee deductions</span><strong>− {money(l.employee_deductions)}</strong><span>Employer contributions</span><strong>{money(l.employer_contributions)}</strong><span>Net pay</span><strong>{money(l.net_pay)}</strong></div></article>)}
-      <div className="payroll-actions"><button className="workspace-secondary" onClick={()=>window.print()}>Print payslips</button>{selectedRun.status==="draft"&&canManage&&<button className="workspace-secondary" disabled={saving} onClick={()=>void voidDraft()}>Void draft</button>}{selectedRun.status==="draft"&&canApprove&&<button className="workspace-primary" disabled={saving} onClick={()=>void approve()}><Check size={14}/> Approve payroll</button>}{selectedRun.status==="approved"&&canManage&&<><input placeholder="Payment reference" value={reference} onChange={e=>setReference(e.target.value)}/><button className="workspace-primary" disabled={saving||!reference.trim()} onClick={()=>void markPaid()}>Record as paid</button></>}</div>
+      <div className="payroll-actions"><button className="workspace-secondary" onClick={exportRunSummary}>Export finance summary (CSV)</button><button className="workspace-secondary" onClick={()=>window.print()}>Print payslips</button>{selectedRun.status==="draft"&&canManage&&<button className="workspace-secondary" disabled={saving} onClick={()=>void voidDraft()}>Void draft</button>}{selectedRun.status==="draft"&&canApprove&&<button className="workspace-primary" disabled={saving} onClick={()=>void approve()}><Check size={14}/> Approve payroll</button>}{selectedRun.status==="approved"&&canManage&&<><input placeholder="Payment reference" value={reference} onChange={e=>setReference(e.target.value)}/><button className="workspace-primary" disabled={saving||!reference.trim()} onClick={()=>void markPaid()}>Record as paid</button></>}</div>
     </section></div>}
   </div>;
 }
