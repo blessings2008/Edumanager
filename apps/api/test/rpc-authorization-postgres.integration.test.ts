@@ -109,6 +109,88 @@ describe("RPC authorization test database safety", () => {
     });
   });
 
+  describe("other fee payment deposit posting (real PostgreSQL)", () => {
+    it("posts an 'other' receipt to an explicitly selected school deposit account", () => {
+      const studentId = uuid("f", 1);
+      const categoryId = uuid("f", 2);
+      const packageId = uuid("f", 3);
+      const itemId = uuid("f", 4);
+      const chargeId = uuid("f", 5);
+      const paymentId = uuid("f", 6);
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Other Fee Payment Test Period','2037-01-01'::date,'2037-12-31'::date)->>'id'
+      `));
+
+      runPsql(`
+        INSERT INTO public.students(id,school_id,admission_number,student_id_number,first_name,last_name,admission_date)
+        VALUES ('${studentId}','${S1}','FEE-OTHER-TEST-01','FEE-OTHER-TEST-01','Test','Student','2026-01-01');
+        INSERT INTO public.fee_categories(id,school_id,code,name,created_by)
+        VALUES ('${categoryId}','${S1}','OTHER-TEST','Other fee test','${appUser(people.admin)}');
+        INSERT INTO public.fee_packages(id,school_id,academic_year_id,academic_term_id,class_id,name,created_by)
+        VALUES ('${packageId}','${S1}','${year(1)}','${term(1)}','${klass(1)}','Other fee test package','${appUser(people.admin)}');
+        INSERT INTO public.fee_package_items(id,school_id,package_id,category_id,name,amount,is_mandatory,position)
+        VALUES ('${itemId}','${S1}','${packageId}','${categoryId}','Tuition test',10000,true,0);
+        INSERT INTO public.student_fee_charges(
+          id,school_id,student_id,academic_year_id,class_id,package_id,package_item_id,
+          category_id,description,amount,currency_code,created_by
+        ) VALUES (
+          '${chargeId}','${S1}','${studentId}','${year(1)}','${klass(1)}','${packageId}','${itemId}',
+          '${categoryId}','Tuition test',10000,'MWK','${appUser(people.admin)}'
+        );
+      `);
+
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.set_fee_category_income_account(
+          '${S1}','${categoryId}',
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='grants_donations')
+        )
+      `));
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.post_student_fee_charge('${S1}','${chargeId}'::uuid,'${periodId}'::uuid,'2037-01-10'::date)
+      `));
+
+      runPsql(`
+        INSERT INTO public.fee_payments(
+          id,school_id,receipt_number,amount,currency_code,payment_method,recorded_by,
+          account_student_id,account_academic_year_id,paid_at
+        ) VALUES (
+          '${paymentId}','${S1}','FEE-OTHER-TEST-RECEIPT',10000,'MWK','other',
+          '${appUser(people.admin)}','${studentId}','${year(1)}','2037-01-11T10:00:00Z'
+        );
+        INSERT INTO public.fee_payment_account_allocations(school_id,payment_id,student_id,academic_year_id,amount)
+        VALUES ('${S1}','${paymentId}','${studentId}','${year(1)}',10000);
+        INSERT INTO public.fee_payment_charge_allocations(school_id,payment_id,charge_id,amount,created_by)
+        VALUES ('${S1}','${paymentId}','${chargeId}',10000,'${appUser(people.admin)}');
+      `);
+
+      rejected({ person: "admin" }, `
+        public.post_allocated_fee_receipt(
+          '${S1}','${paymentId}'::uuid,'${periodId}'::uuid,
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
+          '2037-01-11'::date
+        )
+      `, /select an active school cash, bank or mobile-money deposit account/i);
+
+      const journalId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.post_allocated_fee_receipt(
+          '${S1}','${paymentId}'::uuid,'${periodId}'::uuid,
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'),
+          '2037-01-11'::date
+        )->>'id')
+      `));
+      const balanced = runPsql(`
+        SELECT (j.status='posted' AND j.total_debit=10000 AND j.total_credit=10000
+          AND count(*) FILTER (WHERE l.account_id=(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts') AND l.debit=10000)=1
+          AND count(*) FILTER (WHERE l.account_id=(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='student_fee_receivables') AND l.credit=10000)=1)::text
+        FROM public.school_finance_journal_entries j
+        JOIN public.school_finance_journal_lines l ON l.school_id=j.school_id AND l.journal_entry_id=j.id
+        WHERE j.school_id='${S1}' AND j.id='${journalId}'::uuid
+        GROUP BY j.id,j.status,j.total_debit,j.total_credit
+      `);
+      assert.equal(balanced,"true");
+    });
+  });
+
   describe("school expense ledger workflow (real PostgreSQL)", () => {
     it("records an expense, enforces separate approval, and posts both accrual and payment journals", () => {
       const periodId = runPsql(asCaller({ person: "admin" }, `
