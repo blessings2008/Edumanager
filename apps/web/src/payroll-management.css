@@ -48,3 +48,12 @@
 .payroll-payment-confirm{display:flex!important;align-items:flex-start;gap:9px!important;margin-top:12px;font-size:12px;line-height:1.5}
 .payroll-payment-confirm input{width:auto!important;min-height:0;margin-top:2px}
 .payroll-settlement-form .workspace-error{margin-top:10px}
+
+.payroll-liability-card{margin-top:16px}
+.payroll-liability-balances{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:14px 0}
+.payroll-liability-balances>div{display:grid;gap:5px;padding:14px;border:1px solid var(--border-color);border-radius:10px}
+.payroll-liability-balances small{color:var(--text-muted);font-size:12px}
+.payroll-liability-balances strong{color:var(--text-primary);font-size:18px}
+.payroll-liability-card .payroll-settlement-form{margin-top:12px}
+.payroll-liability-card .payroll-form-grid select,.payroll-liability-card .payroll-form-grid input{width:100%;min-height:40px;border:1px solid var(--border-color);border-radius:8px;background:var(--surface,#fff);color:var(--text-primary);padding:8px 10px}
+@media(max-width:720px){.payroll-liability-balances{grid-template-columns:1fr}}
