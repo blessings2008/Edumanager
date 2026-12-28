@@ -1738,10 +1738,12 @@ begin
   reversal_result:=private.reverse_school_finance_journal(
     p_school_id,p_journal_id,p_period_id,p_entry_date,reason_text
   );
-  insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
-  values(p_school_id,actor_user_id,'finance.manual_journal.reversed','school_finance_journal_entry',p_journal_id,
-    jsonb_build_object('reversal_journal_entry_id',reversal_result->>'id',
-      'reversal_date',p_entry_date,'reason',reason_text,'cash_effect_confirmed',true));
+  if coalesce((reversal_result->>'alreadyPosted')::boolean,false)=false then
+    insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
+    values(p_school_id,actor_user_id,'finance.manual_journal.reversed','school_finance_journal_entry',p_journal_id,
+      jsonb_build_object('reversal_journal_entry_id',reversal_result->>'id',
+        'reversal_date',p_entry_date,'reason',reason_text,'cash_effect_confirmed',true));
+  end if;
   return reversal_result||jsonb_build_object('cashEffectConfirmed',true);
 end;
 $function$;
