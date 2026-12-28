@@ -249,9 +249,14 @@ describe("RPC authorization test database safety", () => {
               'description','Cash payment','debit',0,'credit',2000)
           ))->>'id')
       `));
+      rejected({ person: "admin" },
+        `public.reverse_manual_finance_journal(
+          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-02-02'::date,'Missing confirmation',false
+        )`,
+        /confirm the opposite journal and any cash, bank or mobile-money movement are correct/i);
       const reversalId = runPsql(asCaller({ person: "admin" }, `
         SELECT (public.reverse_manual_finance_journal(
-          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-02-02'::date,'Integration reversal'
+          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-02-02'::date,'Integration reversal',true
         )->>'id')
       `));
       const preserved = runPsql(`SELECT (count(*)=1)::text
