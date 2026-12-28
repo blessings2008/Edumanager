@@ -107,3 +107,58 @@ $function$;
 
 revoke all on function private.reverse_school_finance_journal(uuid,uuid,uuid,date,text)
   from public,anon,authenticated;
+
+
+-- Retire the legacy manual journal reversal RPC and require cash-effect confirmation.
+drop function if exists public.reverse_manual_finance_journal(uuid,uuid,uuid,date,text);
+create or replace function public.reverse_manual_finance_journal(
+  p_school_id uuid,p_journal_id uuid,p_period_id uuid,p_entry_date date,
+  p_reason text,p_cash_effect_confirmed boolean
+) returns jsonb
+language plpgsql security definer
+set search_path=public,private,auth,pg_temp
+as $function$
+declare
+  actor_user_id uuid;
+  original public.school_finance_journal_entries%rowtype;
+  reversal_result jsonb;
+  reason_text text:=nullif(btrim(p_reason),'');
+begin
+  if auth.uid() is null then raise exception 'Authentication is required'; end if;
+  select u.id into actor_user_id from public.users u
+    where u.auth_user_id=auth.uid() and u.status='active';
+  if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:write') then
+    raise exception 'Finance write permission required';
+  end if;
+  if p_entry_date is null or reason_text is null or length(reason_text) not between 3 and 400 then
+    raise exception 'A valid reversal date and reason are required';
+  end if;
+  if p_cash_effect_confirmed is distinct from true then
+    raise exception 'Confirm that the opposite journal and any cash, bank or mobile-money movement are correct';
+  end if;
+  select * into original from public.school_finance_journal_entries
+    where school_id=p_school_id and id=p_journal_id for update;
+  if not found or original.source_type<>'manual' or original.status<>'posted' then
+    raise exception 'Only posted manual journals can be reversed here';
+  end if;
+  if p_entry_date<original.entry_date then
+    raise exception 'The reversal date cannot precede the original journal date';
+  end if;
+  reversal_result:=private.reverse_school_finance_journal(
+    p_school_id,p_journal_id,p_period_id,p_entry_date,reason_text
+  );
+  if not exists(select 1 from public.audit_events e
+    where e.school_id=p_school_id and e.action='finance.manual_journal.reversed'
+      and e.entity_type='school_finance_journal_entry' and e.entity_id=p_journal_id
+      and e.metadata->>'reversal_journal_entry_id'=reversal_result->>'id') then
+    insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
+    values(p_school_id,actor_user_id,'finance.manual_journal.reversed','school_finance_journal_entry',p_journal_id,
+      jsonb_build_object('reversal_journal_entry_id',reversal_result->>'id',
+        'reversal_date',p_entry_date,'reason',reason_text,'cash_effect_confirmed',true));
+  end if;
+  return reversal_result||jsonb_build_object('cashEffectConfirmed',true);
+end;
+$function$;
+
+revoke all on function public.reverse_manual_finance_journal(uuid,uuid,uuid,date,text,boolean) from public,anon;
+grant execute on function public.reverse_manual_finance_journal(uuid,uuid,uuid,date,text,boolean) to authenticated;
