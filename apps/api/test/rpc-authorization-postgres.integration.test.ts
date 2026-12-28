@@ -429,7 +429,7 @@ describe("RPC authorization test database safety", () => {
       assert.equal(reversalLinks, "true");
       const repeatedReversal = JSON.parse(runPsql(asCaller({ person: "owner" }, `
         SELECT public.reverse_school_payroll_run(
-          '${S1}','${runId}'::uuid,'2050-02-02'::date,'Retry reversal',true
+          '${S1}','${runId}'::uuid,'2050-02-02'::date,'Incorrect payroll payment',true
         )::text
       `))) as { alreadyReversed: boolean };
       assert.equal(repeatedReversal.alreadyReversed, true);
