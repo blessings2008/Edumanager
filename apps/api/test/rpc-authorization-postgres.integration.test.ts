@@ -303,6 +303,12 @@ describe("RPC authorization test database safety", () => {
         )
       `), true);
       assert.match(wrongAccount, /select an active school cash, bank or mobile-money ledger account/i);
+      const earlyPaymentDate = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.mark_school_payroll_run_paid(
+          '${S1}','${runId}'::uuid,'BANK-2050-EARLY','${bankAccountId}'::uuid,'2050-01-30'::date,true
+        )
+      `), true);
+      assert.match(earlyPaymentDate, /payment date cannot precede the end of the payroll month/i);
 
       runPsql(asCaller({ person: "admin" }, `
         SELECT public.mark_school_payroll_run_paid(
