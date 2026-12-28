@@ -425,8 +425,8 @@ begin
     'recordedBy', coalesce(recorded_by_name, 'School finance team'),
     'reversedAt', payment_row.reversed_at,
     'reversalReason', payment_row.reversal_reason,
-    'reversalEntryDate', payment_row.reversal_entry_date,
-    'reversalCashEffectConfirmed', payment_row.reversal_cash_effect_confirmed,
+    'reversalDate', payment_row.reversal_entry_date,
+    'cashEffectConfirmed', payment_row.reversal_cash_effect_confirmed,
     'allocations', allocations,
     'chargeAllocations', charge_allocations
   );
