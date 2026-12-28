@@ -11,8 +11,30 @@ create table if not exists public.school_paychangu_connect_requests (
   created_at timestamptz not null default now()
 );
 
+create table if not exists public.school_paychangu_connection_versions (
+  id uuid primary key default gen_random_uuid(),
+  school_id uuid not null references public.schools(id) on delete cascade,
+  access_token_ciphertext text not null,
+  access_token_iv text not null,
+  access_token_tag text not null,
+  provider_account_id text,
+  provider_account_name text,
+  mode text not null check (mode in ('test','live')),
+  connected_by uuid not null references public.users(id) on delete restrict,
+  connected_at timestamptz not null default now(),
+  constraint school_paychangu_connection_version_token_nonblank check (
+    length(access_token_ciphertext)>20 and length(access_token_iv)>8 and length(access_token_tag)>8
+  ),
+  unique(school_id,id)
+);
+
+alter table public.school_paychangu_connection_versions enable row level security;
+revoke all on public.school_paychangu_connection_versions from anon,authenticated;
+grant all on public.school_paychangu_connection_versions to service_role;
+
 create table if not exists public.school_paychangu_connections (
   school_id uuid primary key references public.schools(id) on delete cascade,
+  connection_version_id uuid not null references public.school_paychangu_connection_versions(id) on delete restrict,
   access_token_ciphertext text not null,
   access_token_iv text not null,
   access_token_tag text not null,
@@ -37,6 +59,7 @@ create table if not exists public.school_paychangu_fee_payment_intents (
   amount numeric(14,2) not null check (amount > 0),
   currency_code char(3) not null check (currency_code = 'MWK'),
   mode text not null check (mode in ('test','live')),
+  connection_version_id uuid references public.school_paychangu_connection_versions(id) on delete set null,
   payer_name text not null default '',
   payer_email text,
   tx_ref text not null unique check (tx_ref ~ '^edu_fee_[A-Za-z0-9_-]{12,100}$'),
@@ -66,6 +89,8 @@ create unique index if not exists school_paychangu_fee_intent_provider_reference
   where provider_reference is not null;
 create index if not exists school_paychangu_fee_intents_student_status_idx
   on public.school_paychangu_fee_payment_intents(school_id, student_id, academic_year_id, status, expires_at);
+create index if not exists school_paychangu_fee_intents_connection_version_idx
+  on public.school_paychangu_fee_payment_intents(school_id,connection_version_id,status);
 
 alter table public.school_paychangu_connect_requests enable row level security;
 alter table public.school_paychangu_connections enable row level security;
