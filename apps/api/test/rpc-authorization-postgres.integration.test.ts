@@ -377,7 +377,7 @@ describe("RPC authorization test database safety", () => {
         SELECT public.mark_school_payroll_run_paid(
           '${S1}','${runId}'::uuid,'BANK-2050-001','${bankAccountId}'::uuid,'2050-02-01'::date,true
         )
-      `, true);
+      `), true);
       assert.match(duplicatePayment, /only an approved payroll run can be marked as paid/i);
 
       const draftPeriodId = runPsql(asCaller({ person: "admin" }, `
