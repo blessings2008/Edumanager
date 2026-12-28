@@ -205,6 +205,155 @@ describe("RPC authorization test database safety", () => {
     });
   });
 
+  describe("payroll accounting integration (real PostgreSQL)", () => {
+    it("posts payroll accruals and full salary settlement, and protects period closure", () => {
+      const payrollPeriodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Payroll Accounting 2050','2050-01-01'::date,'2050-12-31'::date)->>'id'
+      `));
+
+      runPsql(`
+        INSERT INTO public.school_staff_profiles(
+          school_id,membership_id,employee_number,job_title,employment_status,start_date,created_by,updated_by
+        ) VALUES (
+          '${S1}','${membership(3)}','PAYROLL-INT-001','Teacher','active','2050-01-01'::date,
+          '${appUser(2)}','${appUser(2)}'
+        )
+      `);
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.save_school_staff_compensation(
+          '${S1}','${membership(3)}'::uuid,100000,'2050-01-01'::date,NULL
+        )
+      `));
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.save_school_staff_pay_item(
+          '${S1}','${membership(3)}'::uuid,NULL,'Meal allowance','allowance',10000,
+          '2050-01-01'::date,NULL,true
+        )
+      `));
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.save_school_staff_pay_item(
+          '${S1}','${membership(3)}'::uuid,NULL,'Staff loan repayment','employee_deduction',5000,
+          '2050-01-01'::date,NULL,true
+        )
+      `));
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.save_school_staff_pay_item(
+          '${S1}','${membership(3)}'::uuid,NULL,'Employer pension contribution','employer_contribution',8000,
+          '2050-01-01'::date,NULL,true
+        )
+      `));
+
+      const noPeriodError = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_payroll_run('${S1}','2052-01-01'::date)
+      `, true);
+      assert.match(noPeriodError, /open financial period covering the payroll month-end/i);
+
+      rejected({ person: "teacher1" },
+        `public.create_school_payroll_run('${S1}','2050-01-01'::date)`,
+        /do not have permission to create payroll runs/i);
+      const runId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_payroll_run('${S1}','2050-01-01'::date)::text
+      `));
+      const totals = runPsql(`
+        SELECT concat(total_gross,'|',total_employee_deductions,'|',total_net,'|',total_employer_contributions)
+        FROM public.school_payroll_runs WHERE school_id='${S1}' AND id='${runId}'::uuid
+      `);
+      assert.equal(totals, "110000.00|5000.00|105000.00|8000.00");
+
+      const selfApproval = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.approve_school_payroll_run('${S1}','${runId}'::uuid)
+      `, true);
+      assert.match(selfApproval, /different authorised user/i);
+      const unauthorisedApproval = runPsql(asCaller({ person: "teacher1" }, `
+        SELECT public.approve_school_payroll_run('${S1}','${runId}'::uuid)
+      `, true);
+      assert.match(unauthorisedApproval, /payroll approval and finance write permission/i);
+
+      runPsql(asCaller({ person: "owner" }, `
+        SELECT public.approve_school_payroll_run('${S1}','${runId}'::uuid)
+      `));
+      const accrual = runPsql(`
+        SELECT concat(j.status,'|',j.total_debit,'|',j.total_credit)
+        FROM public.school_finance_journal_entries j
+        WHERE j.school_id='${S1}' AND j.source_type='payroll'
+          AND j.source_id='${runId}'::uuid AND j.idempotency_key='payroll-accrual:'||'${runId}'
+      `);
+      assert.equal(accrual, "posted|118000.00|118000.00");
+
+      const paymentAccounts = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT coalesce(json_agg(json_build_object('id',id,'system_key',system_key)),'[]'::json)
+        FROM public.get_school_payroll_payment_accounts('${S1}')
+      `))) as { id: string; system_key: string }[];
+      const bankAccountId = paymentAccounts.find(account => account.system_key === "bank_accounts")?.id;
+      assert.ok(bankAccountId);
+      const foreignBankId = runPsql(`
+        SELECT id FROM public.school_chart_of_accounts
+        WHERE school_id='${S2}' AND system_key='bank_accounts'
+      `);
+      const wrongAccount = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.mark_school_payroll_run_paid(
+          '${S1}','${runId}'::uuid,'BANK-2050-001','${foreignBankId}'::uuid,'2050-02-01'::date
+        )
+      `, true);
+      assert.match(wrongAccount, /select an active school cash, bank or mobile-money ledger account/i);
+
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.mark_school_payroll_run_paid(
+          '${S1}','${runId}'::uuid,'BANK-2050-001','${bankAccountId}'::uuid,'2050-02-01'::date
+        )
+      `));
+      const payment = runPsql(`
+        SELECT concat(j.status,'|',j.total_debit,'|',j.total_credit)
+        FROM public.school_finance_journal_entries j
+        WHERE j.school_id='${S1}' AND j.source_type='payroll'
+          AND j.source_id='${runId}'::uuid AND j.idempotency_key='payroll-payment:'||'${runId}'
+      `);
+      assert.equal(payment, "posted|105000.00|105000.00");
+      assert.equal(runPsql(`
+        SELECT count(*)::text FROM public.school_finance_journal_entries
+        WHERE school_id='${S1}' AND source_type='payroll' AND source_id='${runId}'::uuid
+          AND status='posted'
+      `), "2");
+      assert.equal(runPsql(`
+        SELECT round(sum(jl.debit-jl.credit),2)::text
+        FROM public.school_finance_journal_lines jl
+        JOIN public.school_chart_of_accounts a ON a.school_id=jl.school_id AND a.id=jl.account_id
+        JOIN public.school_finance_journal_entries j ON j.school_id=jl.school_id AND j.id=jl.journal_entry_id
+        WHERE jl.school_id='${S1}' AND a.system_key='net_payroll_payable'
+          AND j.source_type='payroll' AND j.source_id='${runId}'::uuid
+      `), "0.00");
+      assert.equal(runPsql(`
+        SELECT concat(r.status,'|',r.payment_entry_date,'|',(r.accrual_journal_entry_id is not null)::text,
+          '|',(r.payment_journal_entry_id is not null)::text)
+        FROM public.school_payroll_runs r WHERE r.school_id='${S1}' AND r.id='${runId}'::uuid
+      `), "paid|2050-02-01|true|true");
+
+      const draftPeriodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Payroll Draft Close Guard','2051-01-01'::date,'2051-12-31'::date)->>'id'
+      `));
+      const draftRunId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_payroll_run('${S1}','2051-01-01'::date)::text
+      `));
+      const readiness = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.get_school_financial_period_close_readiness('${S1}','${draftPeriodId}'::uuid)::text
+      `))) as { pendingPayrollRuns: number; unpostedPayroll: number; ready: boolean };
+      assert.equal(readiness.pendingPayrollRuns, 1);
+      assert.equal(readiness.unpostedPayroll, 0);
+      assert.equal(readiness.ready, false);
+      const closeError = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.close_school_financial_period('${S1}','${draftPeriodId}'::uuid,true,true)
+      `, true);
+      assert.match(closeError, /approve or void all draft payroll runs/i);
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.void_school_payroll_run('${S1}','${draftRunId}'::uuid,'Test draft payroll void')
+      `));
+      assert.equal(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.close_school_financial_period('${S1}','${draftPeriodId}'::uuid,true,true)::text
+      `)), "true");
+      assert.equal(runPsql(`SELECT status FROM public.school_financial_periods WHERE id='${draftPeriodId}'::uuid`), "closed");
+    });
+  });
+
   describe("school expense ledger workflow (real PostgreSQL)", () => {
     it("records an expense, enforces separate approval, and posts both accrual and payment journals", () => {
       const periodId = runPsql(asCaller({ person: "admin" }, `
