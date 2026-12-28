@@ -37,11 +37,6 @@ begin
     raise exception 'A posted original journal is required';
   end if;
 
-  if exists(select 1 from public.school_finance_journal_entries
-    where school_id=p_school_id and reversal_of_id=p_journal_id) then
-    raise exception 'This journal has already been reversed';
-  end if;
-
   select * into period_row from public.school_financial_periods
     where school_id=p_school_id and id=p_period_id for update;
   if not found or period_row.status<>'open'
@@ -74,6 +69,10 @@ begin
     return jsonb_build_object('id',existing_reversal.id,
       'entryNumber',existing_reversal.entry_number,
       'status',existing_reversal.status,'alreadyPosted',true);
+  end if;
+  if exists(select 1 from public.school_finance_journal_entries
+    where school_id=p_school_id and reversal_of_id=p_journal_id) then
+    raise exception 'This journal has already been reversed with different reversal details';
   end if;
 
   reversal_id:=gen_random_uuid();
