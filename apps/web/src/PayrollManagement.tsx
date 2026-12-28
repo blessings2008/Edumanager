@@ -5,6 +5,7 @@ import { Check, Plus, RefreshCw, ShieldCheck, Wallet, X } from "lucide-react";
 import { supabase } from "./supabase";
 import "./payroll-management.css";
 import { Select } from "./SearchableSelect";
+import PayrollLiabilitySettlements from "./PayrollLiabilitySettlements";
 
 type Staff = { membership_id:string; full_name:string; employee_number:string|null; job_title:string|null; employment_status:string; monthly_basic_salary:number|null; compensation_effective_from:string|null };
 type PayItem = { id:string; item_name:string; item_type:string; amount:number; effective_from:string; effective_to:string|null; is_active:boolean };
@@ -163,6 +164,7 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
     </>:<section className="workspace-card payroll-card"><div className="workspace-card-heading"><div><h2>Monthly payroll runs</h2><p>Create a draft, review each payslip, approve it to post the salary accrual, then record the full net payment after it has actually been made. An open accounting period must cover the entire payroll month.</p></div></div>
       {canManage&&<div className="payroll-create"><label>Payroll month<input type="month" value={period.slice(0,7)} onChange={e=>setPeriod(e.target.value+"-01")}/></label><button className="workspace-primary" disabled={saving||!staff.length} onClick={()=>void createRun()}><Plus size={14}/> Create draft payroll</button></div>}
       {runs.length?<div className="workspace-table-wrap"><table><thead><tr><th>PERIOD</th><th>STAFF</th><th>GROSS</th><th>NET PAY</th><th>STATUS</th><th>LEDGER</th><th></th></tr></thead><tbody>{runs.map(r=><tr key={r.id}><td>{r.period_start.slice(0,7)}</td><td>{r.employee_count}</td><td>{money(r.total_gross)}</td><td><strong>{money(r.total_net)}</strong></td><td><span className={"record-status status-"+r.status}>{pretty(r.status)}</span></td><td><small>{r.accrual_journal_entry_id?"Accrual posted":r.status==="draft"?"Awaiting approval":r.status==="void"?"No posting · void":"Needs review"}</small>{r.payment_journal_entry_id&&<small> · Payment posted</small>}</td><td><button className="workspace-secondary compact" onClick={()=>void openRun(r)}>View payslips</button></td></tr>)}</tbody></table></div>:<div className="staff-empty"><Wallet size={20}/><strong>No payroll runs yet</strong><span>Configure compensation for all active staff, then create the first monthly draft.</span></div>}
+    <PayrollLiabilitySettlements schoolId={schoolId} canManage={canManage}/>
     </section>}
     <div className="payroll-note"><ShieldCheck size={16}/><span>EduManager does not calculate or withhold income tax. Any deductions must be entered and managed by the school as recurring employee deductions. Approval is separate from preparation. Recording payment does not initiate a bank or mobile-money transfer.</span></div>
     {selectedRun&&<div className="workspace-modal-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!saving){setSelectedRun(null);setPaymentConfirmed(false);setReference("");}}}><section className="workspace-modal payroll-modal" role="dialog" aria-modal="true" aria-labelledby="payroll-title">
