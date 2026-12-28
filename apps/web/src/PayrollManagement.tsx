@@ -95,7 +95,7 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
   };
   const openRun=async(run:Run)=>{
     if(!supabase)return;
-    setSaving(true);setError("");setPaymentAccounts([]);setPaymentAccountId("");setPaymentDate(today());setPaymentConfirmed(false);
+    setSaving(true);setError("");setPaymentAccounts([]);setPaymentAccountId("");setPaymentDate(today()>run.period_end?today():run.period_end);setPaymentConfirmed(false);
     const {data,error:e}=await supabase.rpc("get_school_payroll_run_lines",{p_school_id:schoolId,p_run_id:run.id});
     if(e){setSaving(false);setError(e.message);return;}
     if(run.status==="approved"&&canManage){
@@ -161,7 +161,7 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
         <h3>Record full net salary payment</h3>
         <p>First complete the transfer outside EduManager. This action records the settlement in the ledger; it does not send money.</p>
         <div className="payroll-form-grid">
-          <label>Payment date<input type="date" required value={paymentDate} onChange={e=>setPaymentDate(e.target.value)}/></label>
+          <label>Payment date<input type="date" required min={selectedRun.period_end} value={paymentDate} onChange={e=>setPaymentDate(e.target.value)}/></label>
           <label>Paid from<select value={paymentAccountId} onChange={e=>setPaymentAccountId(e.target.value)} required><option value="">Select cash, bank or mobile money</option>{paymentAccounts.map(a=><option key={a.id} value={a.id}>{a.account_code} · {a.account_name}</option>)}</select></label>
           <label>Payment reference<input required maxLength={120} value={reference} onChange={e=>setReference(e.target.value)} placeholder="Bank/mobile-money transaction reference"/></label>
         </div>
