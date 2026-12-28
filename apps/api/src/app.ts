@@ -2475,8 +2475,8 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         payerEmail: typeof body.payerEmail === "string" ? body.payerEmail.trim() : "", txRef, accessToken: principal.accessToken,
       });
       if (!isRecord(intentValue) || intentValue.txRef !== txRef || Number(intentValue.amount) !== body.amount
-        || intentValue.currency !== "MWK" || typeof intentValue.connectionVersionId !== "string"
-        || !financeUuid.test(intentValue.connectionVersionId)) {
+        || intentValue.currency !== "MWK" || (intentValue.mode !== "test" && intentValue.mode !== "live")
+        || typeof intentValue.connectionVersionId !== "string" || !financeUuid.test(intentValue.connectionVersionId)) {
         throw new Error("The PayChangu fee intent did not match the requested payment or credential version.");
       }
       createdTxRef = txRef;
@@ -2484,7 +2484,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         schoolId: context.schoolId, connectionVersionId: intentValue.connectionVersionId,
       });
       if (!isRecord(credentialsValue) || credentialsValue.connectionVersionId !== intentValue.connectionVersionId
-        || typeof credentialsValue.accessTokenCiphertext !== "string"
+        || credentialsValue.mode !== intentValue.mode || typeof credentialsValue.accessTokenCiphertext !== "string"
         || typeof credentialsValue.accessTokenIv !== "string" || typeof credentialsValue.accessTokenTag !== "string"
         || (credentialsValue.mode !== "test" && credentialsValue.mode !== "live")) {
         throw new Error("The school PayChangu connection credentials are incomplete.");
