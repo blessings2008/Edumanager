@@ -2512,15 +2512,16 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     const paymentId = (request.params as Record<string, unknown>).paymentId;
     const body = request.body;
     if (typeof paymentId !== "string" || !financeUuid.test(paymentId)
-      || !isRecord(body) || typeof body.reason !== "string"
+      || !isRecord(body) || !financeDate(body.reversalDate) || body.confirmCashEffect !== true
+      || typeof body.reason !== "string"
       || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
-      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid payment identifier and a reversal reason between 3 and 500 characters." });
+      return reply.code(400).send({ error: "Bad Request", message: "Confirm no funds were received or the funds were returned, then provide a valid payment identifier, reversal date and reason between 3 and 500 characters." });
     }
     const reverser = protectedDependencies.reverseFinancePayment;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!reverser || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Payment reversal is not configured." });
     try {
-      const result = await reverser({ schoolId: context.schoolId, paymentId, reason: body.reason.trim(), accessToken });
+      const result = await reverser({ schoolId: context.schoolId, paymentId, reversalDate: body.reversalDate, reason: body.reason.trim(), confirmCashEffect: body.confirmCashEffect, accessToken });
       if (!isRecord(result) || result.paymentId !== paymentId || result.status !== "reversed") {
         return reply.code(409).send({ error: "Conflict", message: "The payment could not be reversed. It may already have been reversed." });
       }
