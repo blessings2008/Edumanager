@@ -11,7 +11,7 @@ begin
     school_id,account_code,account_name,account_type,normal_balance,system_key,allow_posting
   ) values
     (p_school_id,'2110','Net Salaries Payable','liability','credit','net_payroll_payable',true),
-    (p_school_id,'2310','Employee Deductions Payable','liability','credit','employee_deductions_payable',true),
+    (p_school_id,'2310','Employee Deductions Clearing','liability','credit','employee_deductions_clearing',true),
     (p_school_id,'2320','Employer Contributions Payable','liability','credit','employer_contributions_payable',true),
     (p_school_id,'5700','Employer Contributions Expense','expense','debit','employer_contributions_expense',true)
   on conflict (school_id,system_key) do nothing;
@@ -250,7 +250,7 @@ declare
   salaries_account uuid;
   employer_expense_account uuid;
   net_payable_account uuid;
-  deductions_payable_account uuid;
+  deductions_clearing_account uuid;
   employer_payable_account uuid;
   journal_lines jsonb;
   journal_result jsonb;
@@ -302,7 +302,7 @@ begin
     (1,salaries_account,run_row.total_gross,0::numeric,'Gross salaries and allowances'),
     (2,employer_expense_account,run_row.total_employer_contributions,0::numeric,'Employer contributions expense'),
     (3,net_payable_account,0::numeric,run_row.total_net,'Net salaries payable'),
-    (4,deductions_payable_account,0::numeric,run_row.total_employee_deductions,'Employee deductions payable'),
+    (4,deductions_payable_account,0::numeric,run_row.total_employee_deductions,'Employee deductions clearing'),
     (5,employer_payable_account,0::numeric,run_row.total_employer_contributions,'Employer contributions payable')
   ) as lines(line_order,account_id,debit_amount,credit_amount,line_description)
   where debit_amount>0 or credit_amount>0;
@@ -685,6 +685,6 @@ revoke all on function public.close_school_financial_period(uuid,uuid,boolean,bo
 grant execute on function public.close_school_financial_period(uuid,uuid,boolean,boolean) to authenticated;
 
 comment on function public.approve_school_payroll_run(uuid,uuid) is
-  'Approves payroll and posts gross salary and employer contribution accruals, with net salaries, employee deductions and employer contributions as liabilities. No statutory tax is calculated.';
+  'Approves payroll and posts gross salary and employer contribution accruals, with net salaries, employee deductions in a clearing account pending classification and employer contributions as liabilities. No statutory tax is calculated.';
 comment on function public.mark_school_payroll_run_paid(uuid,uuid,text,uuid,date,boolean) is
   'Records an already completed full net payroll payment and posts settlement against the selected school cash, bank or mobile-money account. It does not initiate a transfer.';
