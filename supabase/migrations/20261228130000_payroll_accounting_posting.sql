@@ -133,6 +133,16 @@ begin
       foreign key (school_id,payment_account_id)
       references public.school_chart_of_accounts(school_id,id) on delete restrict;
   end if;
+  if not exists(select 1 from pg_constraint where conname='school_payroll_runs_accrual_reversal_journal_fk') then
+    alter table public.school_payroll_runs add constraint school_payroll_runs_accrual_reversal_journal_fk
+      foreign key (school_id,accrual_reversal_journal_entry_id)
+      references public.school_finance_journal_entries(school_id,id) on delete restrict;
+  end if;
+  if not exists(select 1 from pg_constraint where conname='school_payroll_runs_payment_reversal_journal_fk') then
+    alter table public.school_payroll_runs add constraint school_payroll_runs_payment_reversal_journal_fk
+      foreign key (school_id,payment_reversal_journal_entry_id)
+      references public.school_finance_journal_entries(school_id,id) on delete restrict;
+  end if;
 end;
 $constraints$;
 
@@ -142,6 +152,12 @@ create unique index if not exists school_payroll_runs_accrual_journal_unique
 create unique index if not exists school_payroll_runs_payment_journal_unique
   on public.school_payroll_runs(school_id,payment_journal_entry_id)
   where payment_journal_entry_id is not null;
+create unique index if not exists school_payroll_runs_accrual_reversal_journal_unique
+  on public.school_payroll_runs(school_id,accrual_reversal_journal_entry_id)
+  where accrual_reversal_journal_entry_id is not null;
+create unique index if not exists school_payroll_runs_payment_reversal_journal_unique
+  on public.school_payroll_runs(school_id,payment_reversal_journal_entry_id)
+  where payment_reversal_journal_entry_id is not null;
 
 create or replace function public.create_school_payroll_run(p_school_id uuid,p_period_start date)
 returns uuid
