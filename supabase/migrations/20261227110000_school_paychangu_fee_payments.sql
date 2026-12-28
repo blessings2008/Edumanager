@@ -183,18 +183,18 @@ begin
   if length(coalesce(p_access_token_ciphertext,'')) < 20 or length(coalesce(p_access_token_iv,'')) < 8
     or length(coalesce(p_access_token_tag,'')) < 8 then raise exception 'Encrypted PayChangu token is invalid'; end if;
   insert into public.school_paychangu_connection_versions(
-    school_id,connection_version_id,access_token_ciphertext,access_token_iv,access_token_tag,
+    school_id,access_token_ciphertext,access_token_iv,access_token_tag,
     provider_account_id,provider_account_name,mode,connected_by
   ) values (
-    r.school_id,version_id,p_access_token_ciphertext,p_access_token_iv,p_access_token_tag,
+    r.school_id,p_access_token_ciphertext,p_access_token_iv,p_access_token_tag,
     nullif(btrim(p_provider_account_id),''),nullif(btrim(p_provider_account_name),''),r.mode,r.initiated_by
   ) returning id into version_id;
   update public.school_paychangu_connect_requests set consumed_at=now() where state_hash=p_state_hash;
   insert into public.school_paychangu_connections(
-    school_id,access_token_ciphertext,access_token_iv,access_token_tag,
+    school_id,connection_version_id,access_token_ciphertext,access_token_iv,access_token_tag,
     provider_account_id,provider_account_name,mode,status,connected_by,connected_at,revoked_at,updated_at
   ) values (
-    r.school_id,p_access_token_ciphertext,p_access_token_iv,p_access_token_tag,
+    r.school_id,version_id,p_access_token_ciphertext,p_access_token_iv,p_access_token_tag,
     nullif(btrim(p_provider_account_id),''),nullif(btrim(p_provider_account_name),''),r.mode,'connected',r.initiated_by,now(),null,now()
   )
   on conflict(school_id) do update set
