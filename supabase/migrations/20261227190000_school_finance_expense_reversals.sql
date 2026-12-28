@@ -85,6 +85,14 @@ begin
   if expense_row.status='paid' and p_cash_effect_confirmed is distinct from true then
     raise exception 'Confirm that no payment was made for this expense or that the supplier returned the funds before reversing it';
   end if;
+  if p_reversal_date < greatest(
+    (select j.entry_date from public.school_finance_journal_entries j
+      where j.school_id=p_school_id and j.id=expense_row.journal_entry_id),
+    (select j.entry_date from public.school_finance_journal_entries j
+      where j.school_id=p_school_id and j.id=expense_row.payment_journal_entry_id)
+  ) then
+    raise exception 'The reversal date cannot precede the original expense or payment journal date';
+  end if;
 
   select * into period_row from public.school_financial_periods
     where school_id=p_school_id and status='open'
