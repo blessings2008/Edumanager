@@ -1738,7 +1738,10 @@ begin
   reversal_result:=private.reverse_school_finance_journal(
     p_school_id,p_journal_id,p_period_id,p_entry_date,reason_text
   );
-  if coalesce((reversal_result->>'alreadyPosted')::boolean,false)=false then
+  if not exists(select 1 from public.audit_events e
+    where e.school_id=p_school_id and e.action='finance.manual_journal.reversed'
+      and e.entity_type='school_finance_journal_entry' and e.entity_id=p_journal_id
+      and e.metadata->>'reversal_journal_entry_id'=reversal_result->>'id') then
     insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
     values(p_school_id,actor_user_id,'finance.manual_journal.reversed','school_finance_journal_entry',p_journal_id,
       jsonb_build_object('reversal_journal_entry_id',reversal_result->>'id',
