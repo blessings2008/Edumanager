@@ -5,7 +5,7 @@ const API = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-
 type Charge = { id: string; studentId: string; academicYearId: string; categoryId: string; amount: number; allocated: number; currencyCode: string; posted: boolean };
 type Payment = { id: string; studentId: string; academicYearId: string; amount: number; currencyCode: string; receiptNumber: string; paymentMethod: string; posted: boolean };
 type Period = { id: string; name: string; status: string };
-type Account = { id: string; account_code: string; account_name: string; account_type: string; allow_posting: boolean; is_active: boolean };
+type Account = { id: string; account_code: string; account_name: string; account_type: string; system_key: string | null; allow_posting: boolean; is_active: boolean };
 type Workspace = { charges: Charge[]; payments: Payment[] };
 const empty: Workspace = { charges: [], payments: [] };
 function isRecord(v: unknown): v is Record<string, unknown> { return typeof v === "object" && v !== null && !Array.isArray(v); }
@@ -40,7 +40,18 @@ export default function FinanceFeePosting({ schoolId, accessToken, canRead, canW
   const payment = data.payments.find(p => p.id === paymentId);
   const eligible = data.charges.filter(c => payment && c.studentId === payment.studentId && c.academicYearId === payment.academicYearId && c.currencyCode === payment.currencyCode && c.posted);
   const openPeriods = periods.filter(p => p.status === "open");
-  const postingAccounts = accounts.filter(a => a.is_active && a.allow_posting && a.account_type === "asset");
+  const requiredDepositKey = payment ? ({
+    cash: "cash_on_hand",
+    bank_transfer: "bank_accounts",
+    cheque: "bank_accounts",
+    airtel_money: "mobile_money_clearing",
+    mpamba: "mobile_money_clearing",
+    mobile_money: "mobile_money_clearing",
+    other: null,
+  } as Record<string, string | null>)[payment.paymentMethod] : null;
+  const postingAccounts = accounts.filter(a => a.is_active && a.allow_posting && a.account_type === "asset"
+    && ["cash_on_hand", "bank_accounts", "mobile_money_clearing"].includes(String(a.system_key))
+    && (requiredDepositKey === null || a.system_key === requiredDepositKey));
   async function submit(event: FormEvent, kind: "charge" | "payment") {
     event.preventDefault(); if (!canWrite || busy) return;
     const school = schoolId, token = accessToken;
