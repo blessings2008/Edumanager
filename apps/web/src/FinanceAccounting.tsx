@@ -47,6 +47,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const [entryAmount, setEntryAmount] = useState("");
   const [reverseJournalId, setReverseJournalId] = useState("");
   const [reverseReason, setReverseReason] = useState("");
+  const [reverseCashEffectConfirmed, setReverseCashEffectConfirmed] = useState(false);
   const [reversePeriod, setReversePeriod] = useState("");
   const [reverseDate, setReverseDate] = useState("");
   const [statementPeriod, setStatementPeriod] = useState("");
@@ -54,6 +55,9 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const [statementsLoading, setStatementsLoading] = useState(false);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [budgetsLoading, setBudgetsLoading] = useState(false);
+  const [budgetStatusAction, setBudgetStatusAction] = useState<{
+    budgetId: string; targetStatus: "active" | "archived"; reason: string;
+  } | null>(null);
   const [budgetName, setBudgetName] = useState("");
   const [budgetPeriod, setBudgetPeriod] = useState("");
   const [budgetLines, setBudgetLines] = useState([{ accountId: "", costCentreId: "", department: "", amount: "", notes: "" }]);
@@ -199,7 +203,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     finally { setBudgetsLoading(false); }
   }, [schoolId, accessToken, canRead]);
 
-  useEffect(() => { setBudgets([]); setCostCentres([]); void loadBudgets(); void loadCostCentres().catch(e=>setError(e instanceof Error?e.message:"Cost centres could not be loaded.")); }, [loadBudgets,loadCostCentres]);
+  useEffect(() => { setBudgets([]); setCostCentres([]); setBudgetStatusAction(null); void loadBudgets(); void loadCostCentres().catch(e=>setError(e instanceof Error?e.message:"Cost centres could not be loaded.")); }, [loadBudgets,loadCostCentres]);
 
   async function createBudget(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -222,6 +226,24 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     finally { setBusy(false); }
   }
 
+  async function submitBudgetStatus(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canWrite || busy || !budgetStatusAction || budgetStatusAction.reason.trim().length < 3) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/budgets/${encodeURIComponent(budgetStatusAction.budgetId)}/status`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ targetStatus: budgetStatusAction.targetStatus, reason: budgetStatusAction.reason.trim() }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Budget status could not be changed.");
+      setNotice(budgetStatusAction.targetStatus === "active" ? "Budget activated for this financial period." : "Budget archived.");
+      setBudgetStatusAction(null);
+      await loadBudgets();
+    } catch (e) { setError(e instanceof Error ? e.message : "Budget status could not be changed."); }
+    finally { setBusy(false); }
+  }
+
   async function loadStatements() {
     if (!canRead || !statementPeriod || statementsLoading) return;
     setStatementsLoading(true); setError("");
@@ -240,17 +262,17 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
 
   async function reverseJournal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canWrite || busy || !reverseJournalId || !reversePeriod || !reverseDate || reverseReason.trim().length < 3) return;
+    if (!canWrite || busy || !reverseJournalId || !reversePeriod || !reverseDate || !reverseCashEffectConfirmed || reverseReason.trim().length < 3) return;
     setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/journals/${encodeURIComponent(reverseJournalId)}/reverse`, {
         method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ periodId: reversePeriod, entryDate: reverseDate, reason: reverseReason.trim() }),
+        body: JSON.stringify({ periodId: reversePeriod, entryDate: reverseDate, reason: reverseReason.trim(), confirmCashEffect: reverseCashEffectConfirmed }),
       });
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Journal reversal failed.");
-      setReverseJournalId(""); setReverseReason(""); setReversePeriod(""); setReverseDate("");
-      setNotice("Opposite journal posted. The original entry remains in the audit trail."); await load();
+      setReverseJournalId(""); setReverseReason(""); setReverseCashEffectConfirmed(false); setReversePeriod(""); setReverseDate("");
+      setNotice("Opposite journal posted. The original entry remains in the audit trail; no physical cash transfer was initiated."); await load();
     } catch (e) { setError(e instanceof Error ? e.message : "Journal reversal failed."); }
     finally { setBusy(false); }
   }
@@ -415,6 +437,20 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
         </form>}
         {budgetsLoading ? <p className="fa-accounting-empty">Loading budgets…</p> : budgets.length ? budgets.map(budget=><div key={budget.id} className="fa-accounting-table-wrap">
           <h4>{budget.name} · {budget.periodName} <span>{budget.status}</span></h4>
+          {canWrite && budget.status !== "archived" && <div className="fa-expense-form-actions">
+            {budget.status === "draft" && <button type="button" disabled={busy} onClick={() => setBudgetStatusAction({ budgetId: budget.id, targetStatus: "active", reason: "" })}>Activate budget</button>}
+            <button type="button" disabled={busy} onClick={() => setBudgetStatusAction({ budgetId: budget.id, targetStatus: "archived", reason: "" })}>Archive budget</button>
+          </div>}
+          {budgetStatusAction?.budgetId === budget.id && <form className="fa-expense-form" onSubmit={submitBudgetStatus}>
+            <h4>{budgetStatusAction.targetStatus === "active" ? "Activate budget" : "Archive budget"}</h4>
+            <label>Reason<input required minLength={3} maxLength={400} value={budgetStatusAction.reason}
+              onChange={e => setBudgetStatusAction(current => current ? { ...current, reason: e.target.value } : current)}
+              placeholder="Record why this budget status is changing"/></label>
+            <div className="fa-expense-form-actions">
+              <button type="button" disabled={busy} onClick={() => setBudgetStatusAction(null)}>Cancel</button>
+              <button disabled={busy || budgetStatusAction.reason.trim().length < 3}>{busy ? "Saving…" : budgetStatusAction.targetStatus === "active" ? "Confirm activation" : "Confirm archive"}</button>
+            </div>
+          </form>}
           <table><thead><tr><th>COST CENTRE</th><th>EXPENSE ACCOUNT</th><th>BUDGET</th><th>ACTUAL</th><th>REMAINING</th><th>USED</th></tr></thead><tbody>
             {budget.lines.map(line=><tr key={line.id}><td>{line.costCentreCode} · {line.costCentreName}</td><td>{line.accountCode} · {line.accountName}</td><td>{money(Number(line.budgeted),currencyCode)}</td><td>{money(Number(line.actual),currencyCode)}</td><td>{money(Number(line.variance),currencyCode)}</td><td>{Number(line.utilizationPercent).toFixed(1)}%</td></tr>)}
           </tbody><tfoot><tr><th colSpan={2}>TOTAL</th><th>{money(budget.lines.reduce((n,l)=>n+Number(l.budgeted),0),currencyCode)}</th><th>{money(budget.lines.reduce((n,l)=>n+Number(l.actual),0),currencyCode)}</th><th>{money(budget.lines.reduce((n,l)=>n+Number(l.variance),0),currencyCode)}</th><th>—</th></tr></tfoot></table>
@@ -441,12 +477,14 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
           <label>Financial period<select required value={reversePeriod} onChange={e=>setReversePeriod(e.target.value)}><option value="">Choose an open period</option>{openPeriods.map(period=><option key={period.id} value={period.id}>{period.name}</option>)}</select></label>
           <label>Reversal date<input required type="date" value={reverseDate} onChange={e=>setReverseDate(e.target.value)}/></label>
           <label>Reason<input required minLength={3} maxLength={400} value={reverseReason} onChange={e=>setReverseReason(e.target.value)} placeholder="Why is this entry being reversed?"/></label>
-          <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length}>Confirm reversal</button> <button type="button" disabled={busy} onClick={()=>{setReverseJournalId("");setReverseReason("");}}>Cancel</button></div>
+          <p>Reversing this journal posts the exact opposite entries. Any cash, bank or mobile-money movement in the original will also be reversed; EduManager does not physically move or refund money.</p>
+          <label className="fa-reversal-confirm"><input type="checkbox" checked={reverseCashEffectConfirmed} onChange={e=>setReverseCashEffectConfirmed(e.target.checked)}/> I have checked the original journal and confirm that the opposite entries, including any cash/bank movement, are correct.</label>
+          <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length || !reverseCashEffectConfirmed || reverseReason.trim().length<3}>Confirm reversal</button> <button type="button" disabled={busy} onClick={()=>{setReverseJournalId("");setReverseReason("");setReverseCashEffectConfirmed(false);}}>Cancel</button></div>
         </form>
       </section>}
       <section className="fa-accounting-panel">
         <div className="fa-accounting-panel-heading"><div><h3>Recent journal entries</h3><p>Latest 100 school journal records.</p></div></div>
-        {workspace.journals.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>ENTRY</th><th>DATE</th><th>DESCRIPTION</th><th>SOURCE</th><th>DEBIT</th><th>CREDIT</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{workspace.journals.map(journal=><tr key={journal.id}><td>{journal.entry_number}</td><td>{journal.entry_date}</td><td>{journal.description}</td><td>{journal.source_type}</td><td>{money(Number(journal.total_debit),currencyCode)}</td><td>{money(Number(journal.total_credit),currencyCode)}</td><td>{journal.status}</td><td>{canWrite && journal.source_type === "manual" && journal.status === "posted" && <button type="button" disabled={busy} onClick={()=>{setReverseJournalId(journal.id);setReverseReason("");setReversePeriod("");setReverseDate("");}}>Reverse</button>}</td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No journal entries have been posted yet.</p>}
+        {workspace.journals.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>ENTRY</th><th>DATE</th><th>DESCRIPTION</th><th>SOURCE</th><th>DEBIT</th><th>CREDIT</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{workspace.journals.map(journal=><tr key={journal.id}><td>{journal.entry_number}</td><td>{journal.entry_date}</td><td>{journal.description}</td><td>{journal.source_type}</td><td>{money(Number(journal.total_debit),currencyCode)}</td><td>{money(Number(journal.total_credit),currencyCode)}</td><td>{journal.status}</td><td>{canWrite && journal.source_type === "manual" && journal.status === "posted" && <button type="button" disabled={busy} onClick={()=>{setReverseJournalId(journal.id);setReverseReason("");setReverseCashEffectConfirmed(false);setReversePeriod("");setReverseDate("");}}>Reverse</button>}</td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No journal entries have been posted yet.</p>}
       </section>
     </>}
   </div>;
