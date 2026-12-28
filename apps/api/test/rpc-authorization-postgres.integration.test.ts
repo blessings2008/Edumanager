@@ -316,9 +316,14 @@ describe("RPC authorization test database safety", () => {
               'description','Cash payment','debit',0,'credit',2000)
           ))->>'id')
       `));
+      rejected({ person: "admin" },
+        `public.reverse_manual_finance_journal(
+          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-02-02'::date,'Missing cash confirmation',false
+        )`,
+        /confirm the opposite journal and any cash, bank or mobile-money movement are correct/i);
       const reversalId = runPsql(asCaller({ person: "admin" }, `
         SELECT (public.reverse_manual_finance_journal(
-          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-02-02'::date,'Integration reversal'
+          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-02-02'::date,'Integration reversal',true
         )->>'id')
       `));
       const preserved = runPsql(`SELECT (count(*)=1)::text
@@ -331,6 +336,9 @@ describe("RPC authorization test database safety", () => {
       assert.equal(originalStatus, "posted");
       const linked = runPsql(`SELECT (reversal_of_id='${journalId}'::uuid)::text FROM public.school_finance_journal_entries WHERE school_id='${S1}' AND id='${reversalId}'`);
       assert.equal(linked, "true");
+      assert.equal(runPsql(`SELECT (metadata->>'cash_effect_confirmed')::boolean::text
+        FROM public.audit_events WHERE school_id='${S1}'
+          AND action='finance.manual_journal.reversed' AND entity_id='${journalId}'::uuid`), "true");
     });
 
     it("records non-fee income and posts a balanced cash/bank-to-income journal", () => {
