@@ -48,18 +48,72 @@ alter table public.school_payroll_runs
   add column if not exists payment_journal_entry_id uuid,
   add column if not exists payment_account_id uuid,
   add column if not exists payment_entry_date date,
-  add column if not exists payment_confirmed boolean not null default false;
+  add column if not exists payment_confirmed boolean not null default false,
+  add column if not exists reversed_at timestamptz,
+  add column if not exists reversed_by uuid references public.users(id) on delete restrict,
+  add column if not exists reversal_reason text,
+  add column if not exists reversal_entry_date date,
+  add column if not exists reversal_cash_effect_confirmed boolean not null default false,
+  add column if not exists accrual_reversal_journal_entry_id uuid,
+  add column if not exists payment_reversal_journal_entry_id uuid;
+
+alter table public.school_payroll_runs
+  drop constraint if exists school_payroll_runs_status_check;
+alter table public.school_payroll_runs
+  add constraint school_payroll_runs_status_check
+  check (status in ('draft','approved','paid','void','reversed'));
+
+alter table public.school_payroll_runs
+  drop constraint if exists school_payroll_runs_approval_state;
+alter table public.school_payroll_runs
+  add constraint school_payroll_runs_approval_state check (
+    (status in ('draft','void') and approved_by is null and approved_at is null
+      and paid_by is null and paid_at is null and reversed_by is null and reversed_at is null)
+    or (status='approved' and approved_by is not null and approved_at is not null
+      and paid_by is null and paid_at is null and reversed_by is null and reversed_at is null)
+    or (status='paid' and approved_by is not null and approved_at is not null
+      and paid_by is not null and paid_at is not null and reversed_by is null and reversed_at is null)
+    or (status='reversed' and approved_by is not null and approved_at is not null
+      and reversed_by is not null and reversed_at is not null
+      and ((payment_journal_entry_id is null and paid_by is null and paid_at is null)
+        or (payment_journal_entry_id is not null and paid_by is not null and paid_at is not null)))
+  );
+
+alter table public.school_payroll_runs
+  drop constraint if exists school_payroll_runs_reversal_metadata_check;
+alter table public.school_payroll_runs
+  add constraint school_payroll_runs_reversal_metadata_check check (
+    (reversed_at is null and reversed_by is null and reversal_reason is null
+      and reversal_entry_date is null and reversal_cash_effect_confirmed=false
+      and accrual_reversal_journal_entry_id is null and payment_reversal_journal_entry_id is null)
+    or (reversed_at is not null and reversed_by is not null
+      and reversal_reason is not null and char_length(btrim(reversal_reason)) between 3 and 400
+      and reversal_entry_date is not null and accrual_reversal_journal_entry_id is not null
+      and ((payment_journal_entry_id is null and payment_reversal_journal_entry_id is null
+          and reversal_cash_effect_confirmed=false)
+        or (payment_journal_entry_id is not null and payment_reversal_journal_entry_id is not null
+          and reversal_cash_effect_confirmed=true)))
+  );
 
 alter table public.school_payroll_runs
   drop constraint if exists school_payroll_runs_accounting_state_check;
 alter table public.school_payroll_runs
   add constraint school_payroll_runs_accounting_state_check check (
     (status in ('draft','void') and accrual_journal_entry_id is null
-      and payment_journal_entry_id is null and payment_account_id is null and payment_entry_date is null and payment_confirmed=false)
+      and payment_journal_entry_id is null and payment_account_id is null and payment_entry_date is null and payment_confirmed=false
+      and accrual_reversal_journal_entry_id is null and payment_reversal_journal_entry_id is null)
     or (status='approved' and accrual_journal_entry_id is not null
-      and payment_journal_entry_id is null and payment_account_id is null and payment_entry_date is null and payment_confirmed=false)
+      and payment_journal_entry_id is null and payment_account_id is null and payment_entry_date is null and payment_confirmed=false
+      and accrual_reversal_journal_entry_id is null and payment_reversal_journal_entry_id is null)
     or (status='paid' and accrual_journal_entry_id is not null
-      and payment_journal_entry_id is not null and payment_account_id is not null and payment_entry_date is not null and payment_confirmed=true)
+      and payment_journal_entry_id is not null and payment_account_id is not null and payment_entry_date is not null and payment_confirmed=true
+      and accrual_reversal_journal_entry_id is null and payment_reversal_journal_entry_id is null)
+    or (status='reversed' and accrual_journal_entry_id is not null
+      and accrual_reversal_journal_entry_id is not null
+      and ((payment_journal_entry_id is null and payment_reversal_journal_entry_id is null
+          and payment_account_id is null and payment_entry_date is null and payment_confirmed=false)
+        or (payment_journal_entry_id is not null and payment_reversal_journal_entry_id is not null
+          and payment_account_id is not null and payment_entry_date is not null and payment_confirmed=true)))
   ) not valid;
 
 do $constraints$
