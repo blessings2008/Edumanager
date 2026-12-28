@@ -246,7 +246,7 @@ describe("RPC authorization test database safety", () => {
       const noPeriodError = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_payroll_run('${S1}','2052-01-01'::date)
       `), true);
-      assert.match(noPeriodError, /open financial period covering the payroll month-end/i);
+      assert.match(noPeriodError, /open financial period covering the entire payroll month/i);
 
       rejected({ person: "teacher1" },
         `public.create_school_payroll_run('${S1}','2050-01-01'::date)`,
