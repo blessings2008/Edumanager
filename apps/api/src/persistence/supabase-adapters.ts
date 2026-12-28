@@ -446,7 +446,7 @@ export function createSupabaseFinancePaymentReverser(config: SupabaseAdapterConf
   return async ({ schoolId, paymentId, reversalDate, reason, confirmCashEffect, accessToken }) => {
     if (!isUuid(schoolId) || !isUuid(paymentId) || accessToken.length < 20
       || !/^\d{4}-\d{2}-\d{2}$/.test(reversalDate)
-      || reason.trim().length < 3 || reason.trim().length > 500) return null;
+      || confirmCashEffect !== true || reason.trim().length < 3 || reason.trim().length > 500) return null;
     return await api.request<unknown>("/rest/v1/rpc/reverse_fee_payment", accessToken, {
       method: "POST",
       body: JSON.stringify({ p_school_id: schoolId, p_payment_id: paymentId, p_reversal_date: reversalDate, p_reason: reason.trim(), p_cash_effect_confirmed: confirmCashEffect }),
