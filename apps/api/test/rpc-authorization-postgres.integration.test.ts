@@ -479,6 +479,92 @@ describe("RPC authorization test database safety", () => {
     });
   });
 
+  describe("payroll liability settlement workflow (real PostgreSQL)", () => {
+    it("settles employee deductions and employer contributions against school cash accounts", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Payroll Liability Settlement 2053','2053-01-01'::date,'2053-12-31'::date)->>'id'
+      `));
+      const accounts = JSON.parse(runPsql(`
+        SELECT json_agg(json_build_object('id',id,'system_key',system_key))
+        FROM public.school_chart_of_accounts WHERE school_id='${S1}'
+          AND system_key in ('staff_salaries','employee_deductions_clearing','employer_contributions_payable','bank_accounts')
+      `)) as {id:string;system_key:string}[];
+      const account = (key:string) => accounts.find(row=>row.system_key===key)?.id;
+      const salary = account("staff_salaries");
+      const employeeLiability = account("employee_deductions_clearing");
+      const employerLiability = account("employer_contributions_payable");
+      const bank = account("bank_accounts");
+      assert.ok(salary && employeeLiability && employerLiability && bank);
+      const foreignBank = runPsql(`
+        SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S2}' AND system_key='bank_accounts'
+      `);
+      const sourceId = uuid("d",61);
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.post_school_finance_journal(
+          '${S1}','${periodId}'::uuid,'2053-01-31'::date,'Payroll liability accrual test',
+          'manual_journal','${sourceId}'::uuid,'payroll-liability-accrual-61',
+          jsonb_build_array(
+            jsonb_build_object('accountId','${salary}'::uuid,'debit',15000,'credit',0,'description','Payroll expense'),
+            jsonb_build_object('accountId','${employeeLiability}'::uuid,'debit',0,'credit',6000,'description','Employee deductions'),
+            jsonb_build_object('accountId','${employerLiability}'::uuid,'debit',0,'credit',9000,'description','Employer contributions')
+          )
+        )
+      `));
+      const workspace = () => JSON.parse(runPsql(asCaller({person:"admin"},`
+        SELECT public.get_school_payroll_liability_workspace('${S1}')::text
+      `))) as {employeeDeductionsOutstanding:number;employerContributionsOutstanding:number};
+      assert.equal(workspace().employeeDeductionsOutstanding,6000);
+      assert.equal(workspace().employerContributionsOutstanding,9000);
+
+      const noConfirmation = runPsql(asCaller({person:"admin"},`
+        SELECT public.record_school_payroll_liability_payment(
+          '${S1}','employee_deductions',2500,'${bank}'::uuid,'2053-02-01'::date,'DED-2053-001',false
+        )
+      `),true);
+      assert.match(noConfirmation,/confirm that the liability payment has already been made/i);
+      const crossSchool = runPsql(asCaller({person:"admin"},`
+        SELECT public.record_school_payroll_liability_payment(
+          '${S1}','employee_deductions',2500,'${foreignBank}'::uuid,'2053-02-01'::date,'DED-2053-002',true
+        )
+      `),true);
+      assert.match(crossSchool,/select an active school cash, bank or mobile-money account/i);
+      const overpayment = runPsql(asCaller({person:"admin"},`
+        SELECT public.record_school_payroll_liability_payment(
+          '${S1}','employee_deductions',6001,'${bank}'::uuid,'2053-02-01'::date,'DED-2053-003',true
+        )
+      `),true);
+      assert.match(overpayment,/exceeds the outstanding payroll liability balance/i);
+
+      const employeePayment = JSON.parse(runPsql(asCaller({person:"admin"},`
+        SELECT public.record_school_payroll_liability_payment(
+          '${S1}','employee_deductions',2500,'${bank}'::uuid,'2053-02-01'::date,'DED-2053-004',true
+        )::text
+      `))) as {id:string;journalEntryId:string};
+      const employerPayment = JSON.parse(runPsql(asCaller({person:"admin"},`
+        SELECT public.record_school_payroll_liability_payment(
+          '${S1}','employer_contributions',9000,'${bank}'::uuid,'2053-02-02'::date,'EMP-2053-001',true
+        )::text
+      `))) as {id:string;journalEntryId:string};
+      assert.ok(employeePayment.journalEntryId && employerPayment.journalEntryId);
+      assert.equal(workspace().employeeDeductionsOutstanding,3500);
+      assert.equal(workspace().employerContributionsOutstanding,0);
+      assert.equal(runPsql(`
+        SELECT count(*)::text FROM public.school_payroll_liability_payments
+        WHERE school_id='${S1}' AND id in ('${employeePayment.id}'::uuid,'${employerPayment.id}'::uuid)
+          AND journal_entry_id is not null
+      `),"2");
+      assert.equal(runPsql(`
+        SELECT count(*)::text FROM public.school_finance_journal_entries
+        WHERE school_id='${S1}' AND id in ('${employeePayment.journalEntryId}'::uuid,'${employerPayment.journalEntryId}'::uuid)
+          AND status='posted' AND total_debit=total_credit
+      `),"2");
+      const closeReadiness = JSON.parse(runPsql(asCaller({person:"admin"},`
+        SELECT public.get_school_financial_period_close_readiness('${S1}','${periodId}'::uuid)::text
+      `))) as {unpostedPayroll:number};
+      assert.equal(closeReadiness.unpostedPayroll,0);
+    });
+  });
+
   describe("school expense ledger workflow (real PostgreSQL)", () => {
     it("records an expense, enforces separate approval, and posts both accrual and payment journals", () => {
       const periodId = runPsql(asCaller({ person: "admin" }, `
