@@ -362,7 +362,7 @@ begin
     p_tx_ref,actor_user_id
   ) returning id into intent_id;
   return jsonb_build_object('id',intent_id,'txRef',p_tx_ref,'amount',p_amount,'currency','MWK',
-    'connectionVersionId',connection_version_id,'status','pending');
+    'mode',connection_mode,'connectionVersionId',connection_version_id,'status','pending');
 end;
 $fn$;
 
