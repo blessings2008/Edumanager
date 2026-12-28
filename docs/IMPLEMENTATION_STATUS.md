@@ -299,3 +299,39 @@ This dated checkpoint supersedes earlier live-state figures in this document whe
 - The active web entry point lazy-loads AuthApp and ParentPortal; the school workspace is a real Supabase-backed route rather than the legacy local-preview component in App.tsx. The web package uses React 19, TypeScript, Vite 7, and Supabase JS 2.120.0.
 - The API server wires Supabase-backed school, parent, finance, academic, and subscription adapters. Finance approval governance is being developed in draft PR #231 and still needs CI validation and review before merge.
 - Highest-priority safe next work: prepare and test the two-function anonymous EXECUTE revocation in a repository migration; continue function-by-function review of authenticated SECURITY DEFINER findings; then verify Auth leaked-password protection and RLS policy performance changes in a disposable environment. Keep all production changes behind Founder review and approval.
+
+## Read-only live-state reconciliation — 2026-12-28
+
+This checkpoint supersedes the 2026-12-27 snapshot where newer observations differ. All production inspection below was read-only; no production rows, migrations, grants, RLS policies, Auth settings, secrets, Render configuration, or deployments were changed.
+
+### GitHub and application state
+
+- Default branch remains `main` at `df9d1045a380012ea82c7bb7638d3e31df98b13b`. The repository has 19 open draft PRs at this checkpoint; relevant current work includes finance/reconciliation PRs #235–#241, PayChangu Connect PR #233, and security PR #234.
+- PR #234 now has head commit `dc711304469ac1c0bbbfa55059af40410d298655`. It proposes revoking direct `EXECUTE` from `PUBLIC`, `anon`, and `authenticated` on two internal SECURITY DEFINER trigger functions. Its disposable PostgreSQL test now checks direct RPC denial for both API roles, confirms both triggers remain enabled, and confirms the school-insert trigger still seeds chart-of-accounts rows for the synthetic fixture schools after all migrations have run.
+- GitHub Actions run #52245334255 for PR #234 completed as failure before any job steps were reported. The job has no step details and its downloadable log is unavailable (GitHub returned BlobNotFound). Treat this as inconclusive runner/log infrastructure failure, not a code-test result. Do not mark PR #234 validated until a real runner executes the test, type-check, and build.
+- PR #144 remains open and draft, with `mergeable=false` against an older base SHA. Its diff removes public self-signup, but the current `main` version of `apps/web/src/AuthApp.tsx` still contains `supabase.auth.signUp`, signup state and the public account-creation form. The invitation-only change is therefore not live on main. Rebase/refresh PR #144 against current main and validate it before considering the authentication journey complete.
+- Frontend package scripts include build, typecheck and Node tests; API package scripts include build, typecheck and Node tests. No local install, test, type-check or build commands were executed during this checkpoint.
+
+### Supabase project — current read-only state
+
+- Project `rtcpeatxwuisefdymocp` remains `ACTIVE_HEALTHY`, PostgreSQL 17.11.
+- Migration history remains at 139 applied migrations; latest applied version is `20261226195044` (`financial_period_closure_audit`). The proposed PR #234 migration `20261227130000_revoke_public_trigger_function_execute` is not applied.
+- The public schema currently has 76 tables; every listed table has RLS enabled.
+- Aggregate counts still show populated production school data, including 2 schools, 5 memberships, 178 students and 179 guardians. Do not classify these as approved pilot or disposable data, and do not modify, clean up, provision, or invite anyone until the Founder resolves the environment/data discrepancy.
+- A read-only privilege query confirmed that both `public.assign_active_class_fee_packages_to_enrolment()` and `public.seed_school_chart_of_accounts_after_school_insert()` currently have `EXECUTE` available to `anon`, `authenticated`, and `service_role`. The two anonymous-executable warnings and 110 authenticated-executable SECURITY DEFINER warnings remain present. The PR #234 migration has not changed production.
+- Current advisor warnings also include 30 RLS auth-init-plan performance findings and disabled leaked-password protection. The performance advisor reports 145 unindexed foreign keys. These require targeted review; no blanket grants or policy changes were made.
+
+### Render deployment and request-log checks
+
+- The connected web service `edumanager-web-mvtd` and API service `edumanager-api-live` are configured to deploy from `main` and are not suspended.
+- The latest observed live deployment for both services is commit `df9d1045a380012ea82c7bb7638d3e31df98b13b` from 2026-12-26. No deployment was initiated.
+- The API service's Render `healthCheckPath` remains empty.
+- Filtered request-log queries for 2026-12-27 07:06 UTC through 2026-12-28 07:06 UTC returned no HTTP 5xx entries for either service. Filtered API application logs returned no error/warning-level entries. These are bounded queries, not proof of uninterrupted uptime or end-to-end workflow health.
+
+### Next dependency-aware work
+
+1. Obtain a functioning GitHub Actions runner and validate PR #234 before any production approval.
+2. Refresh PR #144 against current main; public signup remains present on main until that change is merged and deployed through the approved process.
+3. Review authenticated SECURITY DEFINER functions individually and address RLS performance findings with isolated tests.
+4. Configure API readiness monitoring only through a reviewed change and Founder-approved deployment.
+5. Keep first-school provisioning and production-data cleanup blocked pending Founder reconciliation.
