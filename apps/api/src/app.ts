@@ -2284,9 +2284,9 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to reverse income." });
     }
     if (!params.incomeId || !financeUuid.test(params.incomeId) || !isRecord(body)
-      || !financeDate(body.reversalDate)
+      || !financeDate(body.reversalDate) || body.confirmCashEffect !== true
       || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 400) {
-      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid receipt, reversal date and reason." });
+      return reply.code(400).send({ error: "Bad Request", message: "Confirm no funds were received or the funds were returned, then provide a valid receipt, reversal date and reason." });
     }
     const reverser = protectedDependencies.reverseFinanceIncome;
     const accessToken = request.authenticatedPrincipal?.accessToken;
@@ -2296,7 +2296,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     try {
       const data = await reverser({
         schoolId: context.schoolId, incomeId: params.incomeId,
-        reversalDate: body.reversalDate, reason: body.reason.trim(), accessToken,
+        reversalDate: body.reversalDate, reason: body.reason.trim(), confirmCashEffect: body.confirmCashEffect, accessToken,
       });
       if (!isRecord(data)) throw new Error("Invalid income reversal response");
       return { data };
