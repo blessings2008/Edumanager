@@ -202,7 +202,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     finally { setBudgetsLoading(false); }
   }, [schoolId, accessToken, canRead]);
 
-  useEffect(() => { setBudgets([]); setCostCentres([]); void loadBudgets(); void loadCostCentres().catch(e=>setError(e instanceof Error?e.message:"Cost centres could not be loaded.")); }, [loadBudgets,loadCostCentres]);
+  useEffect(() => { setBudgets([]); setCostCentres([]); setBudgetStatusAction(null); void loadBudgets(); void loadCostCentres().catch(e=>setError(e instanceof Error?e.message:"Cost centres could not be loaded.")); }, [loadBudgets,loadCostCentres]);
 
   async function createBudget(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
