@@ -66,6 +66,25 @@ begin
     raise exception 'The reversal date cannot precede the original journal date';
   end if;
 
+  request_fingerprint:=md5(jsonb_build_object(
+    'originalJournalId',p_journal_id,'periodId',p_period_id,
+    'entryDate',p_entry_date,'reason',btrim(p_reason)
+  )::text);
+  perform pg_advisory_xact_lock(hashtextextended(
+    p_school_id::text||':journal-reversal:'||p_journal_id::text,0
+  ));
+  select * into existing_reversal from public.school_finance_journal_entries
+    where school_id=p_school_id and idempotency_key='journal-reversal:'||p_journal_id::text;
+  if found then
+    if existing_reversal.reversal_of_id is distinct from p_journal_id
+      or existing_reversal.request_fingerprint<>request_fingerprint then
+      raise exception 'A conflicting reversal already exists for this journal';
+    end if;
+    return jsonb_build_object('id',existing_reversal.id,
+      'entryNumber',existing_reversal.entry_number,
+      'status',existing_reversal.status,'alreadyPosted',true);
+  end if;
+
   if exists(select 1 from public.school_finance_journal_entries
     where school_id=p_school_id and reversal_of_id=p_journal_id) then
     raise exception 'This journal has already been reversed';
@@ -84,25 +103,6 @@ begin
     where l.school_id=p_school_id and l.journal_entry_id=p_journal_id;
   if original_line_count<2 or reversal_debit<=0 or reversal_debit<>reversal_credit then
     raise exception 'The original journal lines are incomplete or unbalanced';
-  end if;
-
-  request_fingerprint:=md5(jsonb_build_object(
-    'originalJournalId',p_journal_id,'periodId',p_period_id,
-    'entryDate',p_entry_date,'reason',btrim(p_reason)
-  )::text);
-  perform pg_advisory_xact_lock(hashtextextended(
-    p_school_id::text||':journal-reversal:'||p_journal_id::text,0
-  ));
-  select * into existing_reversal from public.school_finance_journal_entries
-    where school_id=p_school_id and idempotency_key='journal-reversal:'||p_journal_id::text;
-  if found then
-    if existing_reversal.reversal_of_id is distinct from p_journal_id
-      or existing_reversal.request_fingerprint<>request_fingerprint then
-      raise exception 'A conflicting reversal already exists for this journal';
-    end if;
-    return jsonb_build_object('id',existing_reversal.id,
-      'entryNumber',existing_reversal.entry_number,
-      'status',existing_reversal.status,'alreadyPosted',true);
   end if;
 
   reversal_id:=gen_random_uuid();
