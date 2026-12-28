@@ -338,7 +338,8 @@ begin
   perform pg_advisory_xact_lock(hashtextextended(p_school_id::text||':'||p_student_id::text||':'||p_academic_year_id::text,0));
   select c.mode,c.connection_version_id into connection_mode,connection_version_id
   from public.school_paychangu_connections c
-  where c.school_id=p_school_id and c.status='connected';
+  where c.school_id=p_school_id and c.status='connected'
+  for share;
   if connection_mode is null then
     raise exception 'Connect this school PayChangu account before creating a checkout';
   end if;
