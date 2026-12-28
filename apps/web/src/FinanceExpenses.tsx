@@ -213,7 +213,7 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
         <td>{money(expense.amount,expense.currency_code)}</td><td><span className={"fa-status "+(expense.status==="paid"?"open":expense.status==="rejected"||expense.status==="void"?"closed":"pending")}>{expense.status.replaceAll("_"," ")}</span></td>
         <td><div className="fa-payment-actions">
           {canWrite && expense.status==="pending_approval" && <button type="button" onClick={()=>{setReviewExpense(expense);setReviewReason("");}}>Review</button>}
-          {canWrite && expense.status==="approved" && <button type="button" onClick={()=>{setPayExpense(expense);setPaymentDate(today());}}>Record payment</button>}{canWrite && (expense.status==="approved" || expense.status==="paid") && <button type="button" onClick={()=>{setReversingExpense(expense);setReversalDate(today());setReversalReason("");}}>Reverse</button>}
+          {canWrite && expense.status==="approved" && <button type="button" onClick={()=>{setPayExpense(expense);setPaymentDate(today());}}>Record payment</button>}{canWrite && (expense.status==="approved" || expense.status==="paid") && <button type="button" onClick={()=>{setReversingExpense(expense);setReversalDate(today());setReversalReason("");setConfirmCashEffect(false);}}>Reverse</button>}
         </div></td>
       </tr>)}
       {!workspace.expenses.length && <tr><td colSpan={8} className="fa-accounting-empty">No expenses have been recorded yet.</td></tr>}
