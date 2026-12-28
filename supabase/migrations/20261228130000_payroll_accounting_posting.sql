@@ -619,7 +619,9 @@ create or replace function public.get_school_payroll_runs(p_school_id uuid)
 returns table(id uuid,period_start date,period_end date,status text,employee_count integer,
   total_gross numeric,total_paye numeric,total_employee_deductions numeric,total_net numeric,
   total_employer_contributions numeric,created_at timestamptz,approved_at timestamptz,paid_at timestamptz,
-  accrual_journal_entry_id uuid,payment_journal_entry_id uuid,payment_account_id uuid,payment_entry_date date,payment_confirmed boolean)
+  accrual_journal_entry_id uuid,payment_journal_entry_id uuid,payment_account_id uuid,payment_entry_date date,payment_confirmed boolean,
+  reversed_at timestamptz,reversed_by uuid,reversal_reason text,reversal_entry_date date,
+  reversal_cash_effect_confirmed boolean,accrual_reversal_journal_entry_id uuid,payment_reversal_journal_entry_id uuid)
 language plpgsql stable security definer
 set search_path to public,private,pg_temp
 as $function$
@@ -629,7 +631,9 @@ begin
   end if;
   return query select r.id,r.period_start,r.period_end,r.status,r.employee_count,r.total_gross,r.total_paye,
     r.total_employee_deductions,r.total_net,r.total_employer_contributions,r.created_at,r.approved_at,r.paid_at,
-    r.accrual_journal_entry_id,r.payment_journal_entry_id,r.payment_account_id,r.payment_entry_date,r.payment_confirmed
+    r.accrual_journal_entry_id,r.payment_journal_entry_id,r.payment_account_id,r.payment_entry_date,r.payment_confirmed,
+    r.reversed_at,r.reversed_by,r.reversal_reason,r.reversal_entry_date,r.reversal_cash_effect_confirmed,
+    r.accrual_reversal_journal_entry_id,r.payment_reversal_journal_entry_id
   from public.school_payroll_runs r where r.school_id=p_school_id order by r.period_start desc;
 end;
 $function$;
@@ -723,6 +727,15 @@ begin
       and not exists(select 1 from public.school_finance_journal_entries j
         where j.school_id=r.school_id and j.id=r.payment_journal_entry_id
           and j.status='posted' and j.entry_date between period_row.period_start and period_row.period_end))
+    or (r.status='reversed' and r.reversal_entry_date between period_row.period_start and period_row.period_end
+      and (
+        not exists(select 1 from public.school_finance_journal_entries j
+          where j.school_id=r.school_id and j.id=r.accrual_reversal_journal_entry_id
+            and j.status='posted' and j.entry_date between period_row.period_start and period_row.period_end)
+        or (r.payment_journal_entry_id is not null and not exists(select 1 from public.school_finance_journal_entries j
+          where j.school_id=r.school_id and j.id=r.payment_reversal_journal_entry_id
+            and j.status='posted' and j.entry_date between period_row.period_start and period_row.period_end))
+      ))
   );
 
   return jsonb_build_object(
@@ -848,6 +861,15 @@ begin
       and not exists(select 1 from public.school_finance_journal_entries j
         where j.school_id=r.school_id and j.id=r.payment_journal_entry_id
           and j.status='posted' and j.entry_date between period_row.period_start and period_row.period_end))
+    or (r.status='reversed' and r.reversal_entry_date between period_row.period_start and period_row.period_end
+      and (
+        not exists(select 1 from public.school_finance_journal_entries j
+          where j.school_id=r.school_id and j.id=r.accrual_reversal_journal_entry_id
+            and j.status='posted' and j.entry_date between period_row.period_start and period_row.period_end)
+        or (r.payment_journal_entry_id is not null and not exists(select 1 from public.school_finance_journal_entries j
+          where j.school_id=r.school_id and j.id=r.payment_reversal_journal_entry_id
+            and j.status='posted' and j.entry_date between period_row.period_start and period_row.period_end))
+      ))
   );
   if unposted_payroll>0 then
     raise exception 'Resolve payroll runs with missing or out-of-period accounting journals before closing this period';
