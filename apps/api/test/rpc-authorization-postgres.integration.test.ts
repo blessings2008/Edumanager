@@ -135,6 +135,9 @@ describe("RPC authorization test database safety", () => {
       rejected({ person: "admin" },
         `public.reverse_fee_payment('${S1}','${paymentId}'::uuid,'2043-02-01'::date,'Outside open period')`,
         /open financial period covering the reversal date/i);
+      rejected({ person: "admin" },
+        `public.reverse_fee_payment('${S1}','${paymentId}'::uuid,'2041-01-09'::date,'Before original receipt')`,
+        /reversal date cannot precede the original journal date/i);
       assert.equal(runPsql(`SELECT status FROM public.fee_payments WHERE id='${paymentId}'`), "confirmed");
 
       const result = JSON.parse(runPsql(asCaller({ person: "admin" }, `
