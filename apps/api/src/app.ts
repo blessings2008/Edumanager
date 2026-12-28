@@ -1747,14 +1747,15 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     const { journalId } = request.params as { journalId: string };
     const body = request.body;
     if (!financeUuid.test(journalId) || !isRecord(body) || !financeUuid.test(String(body.periodId ?? ""))
-      || !financeDate(body.entryDate) || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 400) {
-      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid period, date and reversal reason." });
+      || !financeDate(body.entryDate) || body.confirmCashEffect !== true
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 400) {
+      return reply.code(400).send({ error: "Bad Request", message: "Confirm the opposite journal and any cash/bank movement, then provide a valid period, date and reversal reason." });
     }
     const reverse = protectedDependencies.reverseManualFinanceJournal;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!reverse || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
     try {
-      const data = await reverse({ schoolId: context.schoolId, journalId, periodId: String(body.periodId), entryDate: body.entryDate, reason: body.reason.trim(), accessToken });
+      const data = await reverse({ schoolId: context.schoolId, journalId, periodId: String(body.periodId), entryDate: body.entryDate, reason: body.reason.trim(), confirmCashEffect: body.confirmCashEffect, accessToken });
       return reply.code(201).send({ data });
     } catch (error) {
       request.log.error({ err: error }, "Manual journal reversal failed");
@@ -1762,7 +1763,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
   });
 
-  app.post("/api/v1/schools/:schoolId/finance/accounting/journals", {
+    app.post("/api/v1/schools/:schoolId/finance/accounting/journals", {
     preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     const context = request.tenantContext!;
