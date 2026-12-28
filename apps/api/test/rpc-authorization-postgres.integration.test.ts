@@ -245,7 +245,7 @@ describe("RPC authorization test database safety", () => {
 
       const noPeriodError = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_payroll_run('${S1}','2052-01-01'::date)
-      `, true);
+      `), true);
       assert.match(noPeriodError, /open financial period covering the payroll month-end/i);
 
       rejected({ person: "teacher1" },
@@ -262,7 +262,7 @@ describe("RPC authorization test database safety", () => {
 
       const selfApproval = runPsql(asCaller({ person: "admin" }, `
         SELECT public.approve_school_payroll_run('${S1}','${runId}'::uuid)
-      `, true);
+      `), true);
       assert.match(selfApproval, /different authorised user/i);
       const unauthorisedApproval = runPsql(asCaller({ person: "teacher1" }, `
         SELECT public.approve_school_payroll_run('${S1}','${runId}'::uuid)
@@ -294,13 +294,13 @@ describe("RPC authorization test database safety", () => {
         SELECT public.mark_school_payroll_run_paid(
           '${S1}','${runId}'::uuid,'BANK-2050-001','${bankAccountId}'::uuid,'2050-02-01'::date,false
         )
-      `, true);
+      `), true);
       assert.match(missingPaymentConfirmation, /confirm that the full net payroll amount has already been transferred/i);
       const wrongAccount = runPsql(asCaller({ person: "admin" }, `
         SELECT public.mark_school_payroll_run_paid(
           '${S1}','${runId}'::uuid,'BANK-2050-001','${foreignBankId}'::uuid,'2050-02-01'::date,true
         )
-      `, true);
+      `), true);
       assert.match(wrongAccount, /select an active school cash, bank or mobile-money ledger account/i);
 
       runPsql(asCaller({ person: "admin" }, `
@@ -348,7 +348,7 @@ describe("RPC authorization test database safety", () => {
       assert.equal(readiness.ready, false);
       const closeError = runPsql(asCaller({ person: "admin" }, `
         SELECT public.close_school_financial_period('${S1}','${draftPeriodId}'::uuid,true,true)
-      `, true);
+      `), true);
       assert.match(closeError, /approve or void all draft payroll runs/i);
       runPsql(asCaller({ person: "admin" }, `
         SELECT public.void_school_payroll_run('${S1}','${draftRunId}'::uuid,'Test draft payroll void')
