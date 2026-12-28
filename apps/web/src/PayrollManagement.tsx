@@ -9,7 +9,7 @@ import { Select } from "./SearchableSelect";
 type Staff = { membership_id:string; full_name:string; employee_number:string|null; job_title:string|null; employment_status:string; monthly_basic_salary:number|null; compensation_effective_from:string|null };
 type PayItem = { id:string; item_name:string; item_type:string; amount:number; effective_from:string; effective_to:string|null; is_active:boolean };
 type CompensationHistory = { id:string; monthly_basic_salary:number; effective_from:string; effective_to:string|null; is_active:boolean; created_at:string };
-type Run = { id:string; period_start:string; period_end:string; status:string; employee_count:number; total_gross:number; total_employee_deductions:number; total_net:number; total_employer_contributions:number; created_at:string; accrual_journal_entry_id:string|null; payment_journal_entry_id:string|null; payment_account_id:string|null; payment_entry_date:string|null; payment_confirmed:boolean };
+type Run = { id:string; period_start:string; period_end:string; status:string; employee_count:number; total_gross:number; total_employee_deductions:number; total_net:number; total_employer_contributions:number; created_at:string; accrual_journal_entry_id:string|null; payment_journal_entry_id:string|null; payment_account_id:string|null; payment_entry_date:string|null; payment_confirmed:boolean; reversed_at:string|null; reversed_by:string|null; reversal_reason:string|null; reversal_entry_date:string|null; reversal_cash_effect_confirmed:boolean; accrual_reversal_journal_entry_id:string|null; payment_reversal_journal_entry_id:string|null };
 type PaymentAccount = { id:string; account_code:string; account_name:string; system_key:string };
 type Line = { membership_id:string; staff_name:string; employee_number:string|null; job_title:string|null; basic_salary:number; allowances:number; employee_deductions:number; employer_contributions:number; gross_pay:number; net_pay:number };
 const money=(v:number)=>new Intl.NumberFormat("en-MW",{style:"currency",currency:"MWK",maximumFractionDigits:2}).format(Number(v||0));
@@ -33,6 +33,9 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
   const [paymentAccountId,setPaymentAccountId]=useState("");
   const [paymentDate,setPaymentDate]=useState(today());
   const [paymentConfirmed,setPaymentConfirmed]=useState(false);
+  const [reversalDate,setReversalDate]=useState(today());
+  const [reversalReason,setReversalReason]=useState("");
+  const [reversalCashEffectConfirmed,setReversalCashEffectConfirmed]=useState(false);
   const [tab,setTab]=useState<"compensation"|"runs">("compensation");
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
@@ -95,7 +98,7 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
   };
   const openRun=async(run:Run)=>{
     if(!supabase)return;
-    setSaving(true);setError("");setPaymentAccounts([]);setPaymentAccountId("");setPaymentDate(today()>run.period_end?today():run.period_end);setPaymentConfirmed(false);
+    setSaving(true);setError("");setPaymentAccounts([]);setPaymentAccountId("");setPaymentDate(today()>run.period_end?today():run.period_end);setPaymentConfirmed(false);setReversalDate(today()>run.period_end?today():run.period_end);setReversalReason("");setReversalCashEffectConfirmed(false);
     const {data,error:e}=await supabase.rpc("get_school_payroll_run_lines",{p_school_id:schoolId,p_run_id:run.id});
     if(e){setSaving(false);setError(e.message);return;}
     if(run.status==="approved"&&canManage){
@@ -123,6 +126,18 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
     setSaving(false);if(e){setError(e.message);return;}
     onNotify("Payroll settlement posted to the ledger. EduManager did not initiate the transfer.");
     setSelectedRun(null);setReference("");setPaymentConfirmed(false);await load();
+  };
+  const reversePayroll=async()=>{
+    if(!supabase||!selectedRun||!canApprove||!reversalDate||reversalReason.trim().length<3)return;
+    if(selectedRun.status==="paid"&&!reversalCashEffectConfirmed)return;
+    setSaving(true);setError("");
+    const {error:e}=await supabase.rpc("reverse_school_payroll_run",{
+      p_school_id:schoolId,p_run_id:selectedRun.id,p_reversal_date:reversalDate,
+      p_reason:reversalReason.trim(),p_cash_effect_confirmed:selectedRun.status==="paid"?reversalCashEffectConfirmed:false,
+    });
+    setSaving(false);if(e){setError(e.message);return;}
+    onNotify("Payroll reversed with linked opposite journals. EduManager did not move or refund money.");
+    setSelectedRun(null);setReversalReason("");setReversalCashEffectConfirmed(false);await load();
   };
   const voidDraft=async()=>{
     if(!supabase||!selectedRun||!canManage)return;const reason=window.prompt("Reason for voiding this draft payroll?");if(!reason)return;
@@ -153,10 +168,25 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
     {selectedRun&&<div className="workspace-modal-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!saving){setSelectedRun(null);setPaymentConfirmed(false);setReference("");}}}><section className="workspace-modal payroll-modal" role="dialog" aria-modal="true" aria-labelledby="payroll-title">
       <div className="workspace-modal-heading"><div><span className="workspace-eyebrow">CONFIDENTIAL PAYSLIPS</span><h2 id="payroll-title">{selectedRun.period_start.slice(0,7)} payroll</h2><p>{selectedRun.employee_count} employees · {pretty(selectedRun.status)}</p></div><button onClick={()=>{setSelectedRun(null);setPaymentConfirmed(false);setReference("");}} aria-label="Close"><X size={18}/></button></div>
       <div className="payroll-totals"><div><small>Gross pay</small><strong>{money(selectedRun.total_gross)}</strong></div><div><small>Net pay</small><strong>{money(selectedRun.total_net)}</strong></div><div><small>Employer contributions</small><strong>{money(selectedRun.total_employer_contributions)}</strong></div></div>
-      <div className="payroll-accounting-status"><span>Accrual journal: <strong>{selectedRun.accrual_journal_entry_id?"Posted":"Not posted"}</strong></span><span>Payment journal: <strong>{selectedRun.payment_journal_entry_id?"Posted":"Not yet posted"}</strong></span>{selectedRun.payment_entry_date&&<span>Payment date: <strong>{selectedRun.payment_entry_date}</strong></span>}</div>
+      <div className="payroll-accounting-status"><span>Accrual journal: <strong>{selectedRun.accrual_journal_entry_id?"Posted":"Not posted"}</strong></span><span>Payment journal: <strong>{selectedRun.payment_journal_entry_id?"Posted":"Not yet posted"}</strong></span>{selectedRun.payment_entry_date&&<span>Payment date: <strong>{selectedRun.payment_entry_date}</strong></span>}{selectedRun.reversal_entry_date&&<span>Reversal date: <strong>{selectedRun.reversal_entry_date}</strong></span>}</div>
       <div className="workspace-table-wrap"><table><thead><tr><th>EMPLOYEE</th><th>BASIC</th><th>ALLOWANCES</th><th>DEDUCTIONS</th><th>NET PAY</th></tr></thead><tbody>{lines.map(l=><tr key={l.membership_id}><td>{l.staff_name}</td><td>{money(l.basic_salary)}</td><td>{money(l.allowances)}</td><td>{money(l.employee_deductions)}</td><td><strong>{money(l.net_pay)}</strong></td></tr>)}</tbody></table></div>
       {lines.map(l=><article className="payroll-payslip" key={"slip-"+l.membership_id}><h3>{l.staff_name}</h3><small>{l.employee_number||"Staff member"} · {l.job_title||"Position not set"}</small><div className="payroll-slip-grid"><span>Basic salary</span><strong>{money(l.basic_salary)}</strong><span>Allowances</span><strong>{money(l.allowances)}</strong><span>Employee deductions</span><strong>− {money(l.employee_deductions)}</strong><span>Employer contributions</span><strong>{money(l.employer_contributions)}</strong><span>Net pay</span><strong>{money(l.net_pay)}</strong></div></article>)}
       <div className="payroll-actions"><button className="workspace-secondary" onClick={()=>window.print()}>Print payslips</button>{selectedRun.status==="draft"&&canManage&&<button className="workspace-secondary" disabled={saving} onClick={()=>void voidDraft()}>Void draft</button>}{selectedRun.status==="draft"&&canApprove&&<button className="workspace-primary" disabled={saving} onClick={()=>void approve()}><Check size={14}/> Approve & post accrual</button>}</div>
+      {selectedRun.status==="reversed"&&<div className="payroll-settlement-form">
+        <h3>Payroll reversal recorded</h3>
+        <p>Reversal date: {selectedRun.reversal_entry_date}. {selectedRun.reversal_reason}</p>
+        {selectedRun.reversal_cash_effect_confirmed&&<p>Cash-effect acknowledgement recorded. The original payment and its opposite journal remain in the audit history.</p>}
+      </div>}
+      {(selectedRun.status==="approved"||selectedRun.status==="paid")&&canApprove&&<div className="payroll-settlement-form">
+        <h3>Reverse payroll run</h3>
+        <p>{selectedRun.status==="paid" ? "This reverses both the original salary payment and payroll accrual. Only proceed if the payment was not actually made or the full funds were returned to the school. EduManager does not initiate a refund." : "This reverses the approved payroll accrual. No cash or bank balance is changed because the run has not been marked paid."}</p>
+        <div className="payroll-form-grid">
+          <label>Reversal date<input type="date" required min={selectedRun.period_end} value={reversalDate} onChange={e=>setReversalDate(e.target.value)}/></label>
+          <label>Reason<input required minLength={3} maxLength={400} value={reversalReason} onChange={e=>setReversalReason(e.target.value)} placeholder="Explain why this payroll run is being reversed"/></label>
+        </div>
+        {selectedRun.status==="paid"&&<label className="payroll-payment-confirm"><input type="checkbox" checked={reversalCashEffectConfirmed} onChange={e=>setReversalCashEffectConfirmed(e.target.checked)}/> I confirm the salary payment was not actually made, or the full funds were returned to the school, so reversing the cash/bank ledger is correct.</label>}
+        <button className="workspace-primary" disabled={saving||!reversalDate||reversalReason.trim().length<3||(selectedRun.status==="paid"&&!reversalCashEffectConfirmed)} onClick={()=>void reversePayroll()}>Post payroll reversal</button>
+      </div>}
       {selectedRun.status==="approved"&&canManage&&<div className="payroll-settlement-form">
         <h3>Record full net salary payment</h3>
         <p>First complete the transfer outside EduManager. This action records the settlement in the ledger; it does not send money.</p>
