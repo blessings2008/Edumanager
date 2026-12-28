@@ -387,6 +387,66 @@ describe("RPC authorization test database safety", () => {
       `), true);
       assert.match(duplicatePayment, /only an approved payroll run can be marked as paid/i);
 
+      const selfReversal = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.reverse_school_payroll_run(
+          '${S1}','${runId}'::uuid,'2050-02-02'::date,'Incorrect payroll payment',true
+        )
+      `), true);
+      assert.match(selfReversal, /someone other than the person who prepared the run/i);
+      const missingCashConfirmation = runPsql(asCaller({ person: "owner" }, `
+        SELECT public.reverse_school_payroll_run(
+          '${S1}','${runId}'::uuid,'2050-02-02'::date,'Incorrect payroll payment',false
+        )
+      `), true);
+      assert.match(missingCashConfirmation, /confirm that no salary payment was made or that the funds were returned/i);
+      const earlyReversal = runPsql(asCaller({ person: "owner" }, `
+        SELECT public.reverse_school_payroll_run(
+          '${S1}','${runId}'::uuid,'2050-01-31'::date,'Incorrect payroll payment',true
+        )
+      `), true);
+      assert.match(earlyReversal, /reversal date cannot precede the original payroll payment date/i);
+
+      const reversal = JSON.parse(runPsql(asCaller({ person: "owner" }, `
+        SELECT public.reverse_school_payroll_run(
+          '${S1}','${runId}'::uuid,'2050-02-02'::date,'Incorrect payroll payment',true
+        )::text
+      `))) as { status: string; alreadyReversed: boolean; cashEffectConfirmed: boolean; accrualReversalJournalEntryId: string; paymentReversalJournalEntryId: string };
+      assert.equal(reversal.status, "reversed");
+      assert.equal(reversal.alreadyReversed, false);
+      assert.equal(reversal.cashEffectConfirmed, true);
+      const reversalLinks = runPsql(`
+        SELECT (r.status='reversed' AND r.reversal_cash_effect_confirmed
+          AND accrual_reversal.reversal_of_id=r.accrual_journal_entry_id
+          AND payment_reversal.reversal_of_id=r.payment_journal_entry_id
+          AND accrual_reversal.status='posted' AND payment_reversal.status='posted')::text
+        FROM public.school_payroll_runs r
+        JOIN public.school_finance_journal_entries accrual_reversal
+          ON accrual_reversal.id=r.accrual_reversal_journal_entry_id AND accrual_reversal.school_id=r.school_id
+        JOIN public.school_finance_journal_entries payment_reversal
+          ON payment_reversal.id=r.payment_reversal_journal_entry_id AND payment_reversal.school_id=r.school_id
+        WHERE r.school_id='${S1}' AND r.id='${runId}'::uuid
+      `);
+      assert.equal(reversalLinks, "true");
+      const repeatedReversal = JSON.parse(runPsql(asCaller({ person: "owner" }, `
+        SELECT public.reverse_school_payroll_run(
+          '${S1}','${runId}'::uuid,'2050-02-02'::date,'Retry reversal',true
+        )::text
+      `))) as { alreadyReversed: boolean };
+      assert.equal(repeatedReversal.alreadyReversed, true);
+      const reversedStatements = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.get_school_financial_statements('${S1}','${payrollPeriodId}'::uuid)::text
+      `))) as { cashFlowStatement: { operating: { inflows: number; outflows: number; net: number }; closingCash: number; reconciles: boolean } };
+      assert.equal(reversedStatements.cashFlowStatement.operating.inflows, 105000);
+      assert.equal(reversedStatements.cashFlowStatement.operating.outflows, 105000);
+      assert.equal(reversedStatements.cashFlowStatement.operating.net, 0);
+      assert.equal(reversedStatements.cashFlowStatement.closingCash, 0);
+      assert.equal(reversedStatements.cashFlowStatement.reconciles, true);
+      const reversedCloseReadiness = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.get_school_financial_period_close_readiness('${S1}','${payrollPeriodId}'::uuid)::text
+      `))) as { pendingPayrollRuns: number; unpostedPayroll: number };
+      assert.equal(reversedCloseReadiness.pendingPayrollRuns, 0);
+      assert.equal(reversedCloseReadiness.unpostedPayroll, 0);
+
       const draftPeriodId = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Payroll Draft Close Guard','2051-01-01'::date,'2051-12-31'::date)->>'id'
       `));
