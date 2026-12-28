@@ -129,24 +129,28 @@ describe("RPC authorization test database safety", () => {
             jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='student_fee_receivables'),'debit',0,'credit',5000,'description','Clear receivable')
           ))->>'id')
       `));
-      const reverseCall = `public.reverse_fee_payment('${S1}','${paymentId}'::uuid,'2042-02-01'::date,'Duplicate receipt test')`;
+      const reverseCall = `public.reverse_fee_payment('${S1}','${paymentId}'::uuid,'2042-02-01'::date,'Duplicate receipt test',true)`;
       rejected({ unauthenticated: true }, reverseCall, /Authentication is required/i);
       rejected({ anonRole: true }, reverseCall, /permission denied for function/i);
       rejected({ person: "admin" },
-        `public.reverse_fee_payment('${S1}','${paymentId}'::uuid,'2043-02-01'::date,'Outside open period')`,
+        `public.reverse_fee_payment('${S1}','${paymentId}'::uuid,'2043-02-01'::date,'Outside open period',true)`,
         /open financial period covering the reversal date/i);
       rejected({ person: "admin" },
-        `public.reverse_fee_payment('${S1}','${paymentId}'::uuid,'2041-01-09'::date,'Before original receipt')`,
+        `public.reverse_fee_payment('${S1}','${paymentId}'::uuid,'2041-01-09'::date,'Before original receipt',true)`,
         /reversal date cannot precede the original journal date/i);
+      rejected({ person: "admin" },
+        `public.reverse_fee_payment('${S1}','${paymentId}'::uuid,'2042-02-01'::date,'Missing cash-effect confirmation',false)`,
+        /confirm that the receipt was recorded in error or the funds were returned/i);
       assert.equal(runPsql(`SELECT status FROM public.fee_payments WHERE id='${paymentId}'`), "confirmed");
 
       const result = JSON.parse(runPsql(asCaller({ person: "admin" }, `
-        SELECT public.reverse_fee_payment('${S1}','${paymentId}'::uuid,'2042-02-01'::date,'Duplicate receipt test')::text
-      `))) as { status: string; reversalDate: string };
+        SELECT public.reverse_fee_payment('${S1}','${paymentId}'::uuid,'2042-02-01'::date,'Duplicate receipt test',true)::text
+      `))) as { status: string; reversalDate: string; cashEffectConfirmed: boolean };
       assert.equal(result.status, "reversed");
       assert.equal(result.reversalDate, "2042-02-01");
+      assert.equal(result.cashEffectConfirmed, true);
       const audit = runPsql(`
-        SELECT (p.status='reversed' AND p.reversal_entry_date=DATE '2042-02-01'
+        SELECT (p.status='reversed' AND p.reversal_entry_date=DATE '2042-02-01' AND p.reversal_cash_effect_confirmed
           AND original.status='posted' AND reversal.status='posted'
           AND reversal.reversal_of_id=original.id
           AND reversal.financial_period_id='${reversalPeriodId}'::uuid
