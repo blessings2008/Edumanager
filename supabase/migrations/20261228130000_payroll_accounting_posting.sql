@@ -392,7 +392,7 @@ begin
     where j.school_id=p_school_id and j.id=run_row.accrual_journal_entry_id and j.status='posted'
   ) then raise exception 'Payroll accrual journal must be posted before recording payment'; end if;
   if run_row.total_net<=0 then raise exception 'This payroll run has no positive net salary balance to pay'; end if;
-  if p_payment_date<run_row.period_start then raise exception 'The payroll payment date cannot precede the payroll month'; end if;
+  if p_payment_date<run_row.period_end then raise exception 'The payroll payment date cannot precede the end of the payroll month'; end if;
   select * into account_row from public.school_chart_of_accounts a
   where a.school_id=p_school_id and a.id=p_payment_account_id
     and a.is_active and a.allow_posting and a.account_type='asset'
