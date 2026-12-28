@@ -436,7 +436,7 @@ create or replace function public.get_school_payroll_runs(p_school_id uuid)
 returns table(id uuid,period_start date,period_end date,status text,employee_count integer,
   total_gross numeric,total_paye numeric,total_employee_deductions numeric,total_net numeric,
   total_employer_contributions numeric,created_at timestamptz,approved_at timestamptz,paid_at timestamptz,
-  accrual_journal_entry_id uuid,payment_journal_entry_id uuid,payment_account_id uuid,payment_entry_date date)
+  accrual_journal_entry_id uuid,payment_journal_entry_id uuid,payment_account_id uuid,payment_entry_date date,payment_confirmed boolean)
 language plpgsql stable security definer
 set search_path to public,private,pg_temp
 as $function$
@@ -446,7 +446,7 @@ begin
   end if;
   return query select r.id,r.period_start,r.period_end,r.status,r.employee_count,r.total_gross,r.total_paye,
     r.total_employee_deductions,r.total_net,r.total_employer_contributions,r.created_at,r.approved_at,r.paid_at,
-    r.accrual_journal_entry_id,r.payment_journal_entry_id,r.payment_account_id,r.payment_entry_date
+    r.accrual_journal_entry_id,r.payment_journal_entry_id,r.payment_account_id,r.payment_entry_date,r.payment_confirmed
   from public.school_payroll_runs r where r.school_id=p_school_id order by r.period_start desc;
 end;
 $function$;
