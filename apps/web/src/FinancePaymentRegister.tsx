@@ -74,6 +74,7 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
             reversed_at: typeof row.reversed_at === "string" ? row.reversed_at : null }));
         if (rows.length !== body.data.length) throw new Error("EduManager received an invalid payment record.");
         all.push(...rows);
+        if (all.length > 10000) throw new Error("This school has more than 10,000 payment records. Narrow the register before continuing.");
         if (body.data.length < 100) { complete = true; break; }
       }
       if (!complete) throw new Error("This school has more than 10,000 payment records. Narrow the register before continuing.");
