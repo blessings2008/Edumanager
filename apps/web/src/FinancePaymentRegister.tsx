@@ -6,13 +6,13 @@ const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-
 type Payment = {
   id: string; receipt_number: string; amount: number; currency_code: string; payment_method: string;
   status: string; payer_name: string; reference: string; notes: string; paid_at: string; created_at: string;
-  reversal_reason?: string | null; reversed_at?: string | null; reversal_entry_date?: string | null;
+  reversal_reason?: string | null; reversed_at?: string | null; reversal_entry_date?: string | null; reversal_cash_effect_confirmed?: boolean | null;
 };
 type Allocation = { allocationType?: string; invoiceId?: string | null; invoiceNumber?: string | null; studentId: string; studentName: string; academicYearId?: string; amount: number };
 type ReceiptDetails = {
   id: string; receiptNumber: string; amount: number; currencyCode: string; paymentMethod: string; status: string;
   payerName: string; reference: string; notes: string; paidAt: string; recordedAt: string; recordedBy: string;
-  reversedAt: string | null; reversalDate: string | null; reversalReason: string; allocations: Allocation[];
+  reversedAt: string | null; reversalDate: string | null; reversalReason: string; cashEffectConfirmed: boolean; allocations: Allocation[];
 };
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
 function money(amount: number, currency: string) {
@@ -33,6 +33,7 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
   const [receiptLoading, setReceiptLoading] = useState("");
   const [reversing, setReversing] = useState<Payment | null>(null);
   const [reason, setReason] = useState("");
+  const [confirmCashEffect, setConfirmCashEffect] = useState(false);
   const [reversalDate, setReversalDate] = useState(() => new Intl.DateTimeFormat("en-CA", {
     timeZone: "Africa/Blantyre", year: "numeric", month: "2-digit", day: "2-digit",
   }).format(new Date()));
@@ -70,6 +71,7 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
             reference: typeof row.reference === "string" ? row.reference : "", notes: typeof row.notes === "string" ? row.notes : "",
             reversal_reason: typeof row.reversal_reason === "string" ? row.reversal_reason : "",
             reversal_entry_date: typeof row.reversal_entry_date === "string" ? row.reversal_entry_date : null,
+            reversal_cash_effect_confirmed: row.reversal_cash_effect_confirmed === true,
             reversed_at: typeof row.reversed_at === "string" ? row.reversed_at : null }));
         if (rows.length !== body.data.length) throw new Error("EduManager received an invalid payment record.");
         all.push(...rows);
@@ -114,6 +116,7 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
         reversedAt: typeof data.reversedAt === "string" ? data.reversedAt : null,
         reversalReason: typeof data.reversalReason === "string" ? data.reversalReason : "",
         reversalDate: typeof data.reversalDate === "string" ? data.reversalDate : payment.reversal_entry_date ?? null,
+        cashEffectConfirmed: data.cashEffectConfirmed === true || payment.reversal_cash_effect_confirmed === true,
         allocations: data.allocations.filter((item): item is Allocation => isRecord(item)
           && typeof item.studentId === "string" && typeof item.studentName === "string" && typeof item.amount === "number"),
       });
@@ -123,17 +126,17 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
 
   async function reversePayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!reversing || !canWrite || manualOnly || busy || !reversalDate || reason.trim().length < 3) return;
+    if (!reversing || !canWrite || manualOnly || busy || !reversalDate || !confirmCashEffect || reason.trim().length < 3) return;
     setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/payments/${encodeURIComponent(reversing.id)}/reverse`, {
         method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
-        body: JSON.stringify({ reversalDate, reason: reason.trim() }),
+        body: JSON.stringify({ reversalDate, reason: reason.trim(), confirmCashEffect }),
       });
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The payment could not be reversed.");
-      setNotice(`Receipt ${reversing.receipt_number} was reversed. This corrects the school ledger; it does not refund money.`);
-      setReversing(null); setReason(""); setReceipt(null); await load();
+      setNotice(`Receipt ${reversing.receipt_number} was reversed in the ledger. No money was physically refunded by EduManager.`);
+      setReversing(null); setReason(""); setConfirmCashEffect(false); setReceipt(null); await load();
     } catch (e) { setError(e instanceof Error ? e.message : "The payment could not be reversed."); }
     finally { setBusy(false); }
   }
@@ -148,7 +151,7 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
       <td>{new Date(payment.paid_at).toLocaleDateString("en-MW",{timeZone:"Africa/Blantyre"})}</td>
       <td>{payment.payer_name || "—"}</td><td>{payment.payment_method.replaceAll("_"," ")}</td><td>{payment.reference || "—"}</td>
       <td>{money(payment.amount,payment.currency_code)}</td><td><span className={"fa-status "+(payment.status === "reversed" ? "closed" : "open")}>{payment.status}</span>{payment.reversal_reason && <small className="fa-payment-note">{payment.reversal_reason}</small>}</td>
-      <td><div className="fa-payment-actions"><button type="button" onClick={()=>void viewReceipt(payment)} disabled={receiptLoading===payment.id}><Eye size={13}/> Receipt</button>{canWrite && !manualOnly && payment.status === "confirmed" && <button type="button" onClick={()=>{setReversing(payment);setReason("");setReversalDate(new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Blantyre",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()));}}><RotateCcw size={13}/> Reverse</button>}</div></td>
+      <td><div className="fa-payment-actions"><button type="button" onClick={()=>void viewReceipt(payment)} disabled={receiptLoading===payment.id}><Eye size={13}/> Receipt</button>{canWrite && !manualOnly && payment.status === "confirmed" && <button type="button" onClick={()=>{setReversing(payment);setReason("");setConfirmCashEffect(false);setReversalDate(new Intl.DateTimeFormat("en-CA",{timeZone:"Africa/Blantyre",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date()));}}><RotateCcw size={13}/> Reverse</button>}</div></td>
     </tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No payment receipts have been recorded yet.</p>}
     {receipt && <div className="fa-receipt-detail">
       <div className="fa-payment-heading"><div><span className="fa-receipt-kicker">PAYMENT RECEIPT</span><h3>{receipt.receiptNumber}</h3></div><button type="button" onClick={()=>setReceipt(null)} aria-label="Close receipt"><X size={15}/></button></div>
@@ -156,8 +159,9 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
       {receipt.allocations.length>0 && <div className="fa-receipt-allocations"><strong>Allocated to</strong>{receipt.allocations.map((item,index)=><div key={item.studentId+index}><span>{item.studentName}{item.invoiceNumber ? " · "+item.invoiceNumber : item.academicYearId ? " · student account" : ""}</span><b>{money(item.amount,receipt.currencyCode)}</b></div>)}</div>}
       {receipt.notes && <p className="fa-receipt-notes">{receipt.notes}</p>}
       {receipt.reversalDate && <p className="fa-receipt-notes">Accounting reversal date: {receipt.reversalDate}</p>}
+      {receipt.cashEffectConfirmed && <p className="fa-receipt-notes">Cash/bank ledger effect was explicitly confirmed when this receipt was reversed.</p>}
       {receipt.reversalReason && <p className="fa-receipt-notes">Reversal reason: {receipt.reversalReason}</p>}
     </div>}
-    {reversing && <div className="fa-reversal-panel"><div><strong>Reverse receipt {reversing.receipt_number}?</strong><p>This marks the payment as reversed in EduManager's records. It does not refund or move the money.</p></div><form onSubmit={reversePayment}><label>Accounting reversal date<input type="date" required value={reversalDate} onChange={e=>setReversalDate(e.target.value)}/></label><label>Reason for reversal<textarea required minLength={3} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Explain why this receipt must be reversed."/></label><div><button type="button" onClick={()=>setReversing(null)} disabled={busy}>Cancel</button><button type="submit" disabled={busy || !reversalDate || reason.trim().length<3}>{busy ? "Reversing…" : "Confirm reversal"}</button></div></form></div>}
+    {reversing && <div className="fa-reversal-panel"><div><strong>Reverse receipt {reversing.receipt_number}?</strong><p>This posts the opposite of the original receipt: it reduces the cash, bank or mobile-money ledger and restores the student receivable. EduManager does not physically refund money.</p><p>Only proceed if the receipt was recorded in error or the funds were actually returned. If the money was received and should be reallocated to another student or charge, do not reverse this receipt.</p></div><form onSubmit={reversePayment}><label>Accounting reversal date<input type="date" required value={reversalDate} onChange={e=>setReversalDate(e.target.value)}/></label><label>Reason for reversal<textarea required minLength={3} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Explain why this receipt must be reversed."/></label><label className="fa-reversal-confirm"><input type="checkbox" checked={confirmCashEffect} onChange={e=>setConfirmCashEffect(e.target.checked)}/> I confirm the receipt was recorded in error or the funds were returned, and the cash/bank ledger reduction is correct.</label><div><button type="button" onClick={()=>{setReversing(null);setConfirmCashEffect(false);}} disabled={busy}>Cancel</button><button type="submit" disabled={busy || !reversalDate || !confirmCashEffect || reason.trim().length<3}>{busy ? "Reversing…" : "Confirm reversal"}</button></div></form></div>}
   </section>;
 }
