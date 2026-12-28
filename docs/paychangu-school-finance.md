@@ -44,7 +44,7 @@ Do not put these values in browser-side environment variables or commit real sec
 ## Safeguards
 
 - Connect state is random, hashed in storage, short-lived and one-time.
-- Connected tokens are encrypted at rest; they are never returned to the browser.
+- Connected tokens are encrypted at rest; they are never returned to the browser. Each checkout snapshots the credential version it started with, so reconnecting or switching test/live mode cannot silently change the merchant token used to verify an existing checkout. Superseded versions are pruned after their pending intents settle.
 - The school is derived from the authenticated tenant context, not from client-supplied school metadata.
 - Only active `school_owner` and `school_admin` memberships can connect or disable the school's merchant account; this is checked in both the API and database.
 - A student/year balance lock and pending-intent reservation prevent multiple checkout links from oversubscribing the balance.
