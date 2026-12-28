@@ -1732,6 +1732,9 @@ begin
   if not found or original.source_type<>'manual' or original.status<>'posted' then
     raise exception 'Only posted manual journals can be reversed here';
   end if;
+  if p_entry_date<original.entry_date then
+    raise exception 'The reversal date cannot precede the original journal date';
+  end if;
   reversal_result:=private.reverse_school_finance_journal(
     p_school_id,p_journal_id,p_period_id,p_entry_date,reason_text
   );
