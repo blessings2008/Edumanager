@@ -118,7 +118,7 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
     setSaving(true);setError("");
     const {error:e}=await supabase.rpc("mark_school_payroll_run_paid",{
       p_school_id:schoolId,p_run_id:selectedRun.id,p_payment_reference:reference.trim(),
-      p_payment_account_id:paymentAccountId,p_payment_date:paymentDate,
+      p_payment_account_id:paymentAccountId,p_payment_date:paymentDate,p_payment_confirmed:paymentConfirmed,
     });
     setSaving(false);if(e){setError(e.message);return;}
     onNotify("Payroll settlement posted to the ledger. EduManager did not initiate the transfer.");
