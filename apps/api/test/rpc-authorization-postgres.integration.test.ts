@@ -266,7 +266,7 @@ describe("RPC authorization test database safety", () => {
       assert.match(selfApproval, /different authorised user/i);
       const unauthorisedApproval = runPsql(asCaller({ person: "teacher1" }, `
         SELECT public.approve_school_payroll_run('${S1}','${runId}'::uuid)
-      `, true);
+      `), true);
       assert.match(unauthorisedApproval, /payroll approval and finance write permission/i);
 
       runPsql(asCaller({ person: "owner" }, `
