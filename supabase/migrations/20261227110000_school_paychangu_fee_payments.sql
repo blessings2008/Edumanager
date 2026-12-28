@@ -301,7 +301,7 @@ create or replace function public.create_school_paychangu_fee_payment_intent(
 language plpgsql security definer
 set search_path = public, private, auth, pg_temp
 as $fn$
-declare actor_user_id uuid; account_row record; intent_id uuid; reserved numeric(14,2); connection_mode text;
+declare actor_user_id uuid; account_row record; intent_id uuid; reserved numeric(14,2); connection_mode text; connection_version_id uuid;
 begin
   if auth.uid() is null then raise exception 'Authentication is required'; end if;
   select u.id into actor_user_id from public.users u
@@ -314,7 +314,7 @@ begin
     raise exception 'A valid whole-MWK amount and transaction reference are required';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(p_school_id::text||':'||p_student_id::text||':'||p_academic_year_id::text,0));
-  select mode into connection_mode from public.school_paychangu_connections
+  select mode,connection_version_id into connection_mode,connection_version_id from public.school_paychangu_connections
     where school_id=p_school_id and status='connected';
   if connection_mode is null then
     raise exception 'Connect this school PayChangu account before creating a checkout';
@@ -331,9 +331,9 @@ begin
     raise exception 'Payment amount exceeds the unreserved outstanding fee balance';
   end if;
   insert into public.school_paychangu_fee_payment_intents(
-    school_id,student_id,academic_year_id,amount,currency_code,mode,payer_name,payer_email,tx_ref,created_by
+    school_id,student_id,academic_year_id,amount,currency_code,mode,connection_version_id,payer_name,payer_email,tx_ref,created_by
   ) values (
-    p_school_id,p_student_id,p_academic_year_id,p_amount,'MWK',connection_mode,
+    p_school_id,p_student_id,p_academic_year_id,p_amount,'MWK',connection_mode,connection_version_id,
     left(coalesce(btrim(p_payer_name),''),160),nullif(left(btrim(coalesce(p_payer_email,'')),254),''),
     p_tx_ref,actor_user_id
   ) returning id into intent_id;
@@ -369,11 +369,15 @@ as $fn$
 declare r record;
 begin
   if coalesce(auth.role(),'') <> 'service_role' then raise exception 'Service role required'; end if;
-  select i.*,c.access_token_ciphertext,c.access_token_iv,c.access_token_tag
+  select i.*,v.access_token_ciphertext,v.access_token_iv,v.access_token_tag
   into r from public.school_paychangu_fee_payment_intents i
-  join public.school_paychangu_connections c on c.school_id=i.school_id
+  left join public.school_paychangu_connection_versions v
+    on v.id=i.connection_version_id and v.school_id=i.school_id
   where i.tx_ref=p_tx_ref;
   if not found then raise exception 'PayChangu fee payment intent was not found'; end if;
+  if r.status in ('pending','checkout_created') and r.access_token_ciphertext is null then
+    raise exception 'The original PayChangu connection credential for this checkout is unavailable';
+  end if;
   return jsonb_build_object('id',r.id,'schoolId',r.school_id,'studentId',r.student_id,
     'academicYearId',r.academic_year_id,'amount',r.amount,'currency',r.currency_code,
     'payerName',r.payer_name,'payerEmail',r.payer_email,'txRef',r.tx_ref,'status',r.status,
