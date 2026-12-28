@@ -173,6 +173,25 @@ describe("RPC authorization test database safety", () => {
           (SELECT payment_journal_entry_id FROM public.school_finance_expenses WHERE id='${expenseId}')
         )`);
       assert.equal(totals, "true");
+      rejected({ person: "admin" },
+        `public.reverse_school_finance_expense('${S1}','${expenseId}'::uuid,'2026-12-27'::date,'Supplier refund',false)`,
+        /confirm that no payment was made for this expense or that the supplier returned the funds/i);
+      const reversed = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.reverse_school_finance_expense('${S1}','${expenseId}'::uuid,'2026-12-27'::date,'Supplier refund',true)::text
+      `))) as { status: string; cashEffectConfirmed: boolean };
+      assert.equal(reversed.status, "void");
+      assert.equal(reversed.cashEffectConfirmed, true);
+      assert.equal(runPsql(`SELECT (status='void' AND payment_reversal_cash_effect_confirmed)::text FROM public.school_finance_expenses WHERE id='${expenseId}'`), "true");
+      const reversalLinks = runPsql(`SELECT (payment_reversal.reversal_of_id=expense.payment_journal_entry_id
+        AND expense_reversal.reversal_of_id=expense.journal_entry_id
+        AND payment_reversal.status='posted' AND expense_reversal.status='posted')::text
+        FROM public.school_finance_expenses expense
+        JOIN public.school_finance_journal_entries payment_reversal
+          ON payment_reversal.id=expense.payment_reversal_journal_entry_id
+        JOIN public.school_finance_journal_entries expense_reversal
+          ON expense_reversal.id=expense.reversal_journal_entry_id
+        WHERE expense.id='${expenseId}'`);
+      assert.equal(reversalLinks, "true");
       const taggedExpense = runPsql(`SELECT (count(*)=1)::text
         FROM public.school_finance_expenses e
         JOIN public.school_finance_journal_lines jl
