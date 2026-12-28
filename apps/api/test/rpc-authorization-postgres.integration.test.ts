@@ -110,6 +110,18 @@ describe("RPC authorization test database safety", () => {
   });
 
   describe("financial period close readiness (real PostgreSQL)", () => {
+    it("enforces the school's base currency on receipts and prevents changing it after finance activity", () => {
+      const receiptId = uuid("d", 51);
+      const currencyError = runPsql(`
+        INSERT INTO public.fee_payments(id,school_id,receipt_number,amount,currency_code,payment_method,paid_at,recorded_by)
+        VALUES ('${receiptId}','${S1}','TEST-FOREIGN-CURRENCY-51',1000,'USD','cash','2049-01-10T12:00:00Z','${appUser(people.admin)}')
+      `, true);
+      assert.match(currencyError, /Currency must match the school accounting currency/i);
+      const changeError = runPsql(`UPDATE public.schools SET currency_code='USD' WHERE id='${S1}'`, true);
+      assert.match(changeError, /School accounting currency cannot be changed after finance activity exists/i);
+      assert.equal(runPsql(`SELECT currency_code FROM public.schools WHERE id='${S1}'`), "MWK");
+    });
+
     it("blocks closing a period while expenses still await approval", () => {
       const periodId = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Pending Expense Close Test','2046-01-01'::date,'2046-12-31'::date)->>'id'
