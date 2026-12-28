@@ -23,6 +23,8 @@ create table if not exists public.school_payroll_liability_payments (
 create unique index if not exists school_payroll_liability_payment_journal_unique
   on public.school_payroll_liability_payments(school_id,journal_entry_id)
   where journal_entry_id is not null;
+create unique index if not exists school_payroll_liability_payment_reference_unique
+  on public.school_payroll_liability_payments(school_id,payment_reference);
 create index if not exists school_payroll_liability_payment_history_idx
   on public.school_payroll_liability_payments(school_id,liability_type,payment_date desc,recorded_at desc);
 
