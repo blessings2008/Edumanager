@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceManualJournalReverser, FinanceStatementReader, FinanceBudgetWorkspaceReader, FinanceBudgetCreator, FinanceExpenseWorkspaceReader, FinanceCostCentreReader, FinanceCostCentreCreator, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceIncomeReverser, FinanceReconciliationWorkspaceReader, FinanceReconciliationActions, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinancePeriodCloseReadinessReader, FinanceJournalPoster, FinanceManualJournalReverser, FinanceStatementReader, FinanceBudgetWorkspaceReader, FinanceBudgetCreator, FinanceExpenseWorkspaceReader, FinanceCostCentreReader, FinanceCostCentreCreator, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceIncomeReverser, FinanceReconciliationWorkspaceReader, FinanceReconciliationActions, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -111,6 +111,7 @@ export interface ApiDependencies {
   readFinanceAccounting?: FinanceAccountingReader;
   createFinancePeriod?: FinancePeriodCreator;
   closeFinancePeriod?: FinancePeriodCloser;
+  readFinancePeriodCloseReadiness?: FinancePeriodCloseReadinessReader;
   postFinanceJournal?: FinanceJournalPoster;
   reverseManualFinanceJournal?: FinanceManualJournalReverser;
   readFinanceStatements?: FinanceStatementReader;
@@ -1691,6 +1692,28 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Financial period creation failed");
       return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The financial period could not be created." });
+    }
+  });
+
+  app.get("/api/v1/schools/:schoolId/finance/accounting/periods/:periodId/close-readiness", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:read")) return reply.code(403).send({ error: "Forbidden" });
+    const params = request.params as { periodId?: unknown };
+    if (typeof params.periodId !== "string" || !financeUuid.test(params.periodId)) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid financial period is required." });
+    }
+    const reader = protectedDependencies.readFinancePeriodCloseReadiness;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Financial period readiness is not configured." });
+    try {
+      const data = await reader({ schoolId: context.schoolId, periodId: params.periodId, accessToken });
+      if (!isRecord(data) || data.periodId !== params.periodId) throw new Error("Invalid period readiness response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Financial period close readiness failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Financial period readiness could not be checked." });
     }
   });
 
