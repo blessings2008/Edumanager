@@ -114,8 +114,14 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
         recordedBy: typeof data.recordedBy === "string" ? data.recordedBy : "School finance team",
         reversedAt: typeof data.reversedAt === "string" ? data.reversedAt : null,
         reversalReason: typeof data.reversalReason === "string" ? data.reversalReason : "",
+        reversalEntryDate: typeof data.reversalEntryDate === "string" ? data.reversalEntryDate : null,
+        reversalCashEffectConfirmed: data.reversalCashEffectConfirmed === true,
         allocations: data.allocations.filter((item): item is Allocation => isRecord(item)
-          && typeof item.studentId === "string" && typeof item.studentName === "string" && typeof item.amount === "number"),
+          && typeof item.studentId === "string" && typeof item.studentName === "string" && typeof item.amount === "number")
+          .map(item=>({...item,academicYearName:typeof item.academicYearName==="string"?item.academicYearName:null})),
+        chargeAllocations: Array.isArray(data.chargeAllocations) ? data.chargeAllocations.filter((item): item is ChargeAllocation => isRecord(item)
+          && typeof item.chargeId === "string" && typeof item.description === "string"
+          && typeof item.academicYearId === "string" && typeof item.amount === "number") : [],
       });
     } catch (e) { if (isCurrent()) setError(e instanceof Error ? e.message : "The receipt could not be opened."); }
     finally { if (isCurrent()) setReceiptLoading(""); }
