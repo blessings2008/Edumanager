@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   createSchoolPayChanguConnectRequestCreator,
   createSchoolPayChanguConnectionStatusReader,
+  createSchoolPayChanguConnectionCredentialsReader,
   createSchoolPayChanguFeeIntentCreator,
   createSchoolPayChanguFeeIntentReader,
   createSchoolPayChanguFeePaymentConfirmer,
@@ -39,6 +40,18 @@ test("school fee checkout intent uses the authenticated user's token and tenant-
     p_school_id: schoolId, p_student_id: studentId, p_academic_year_id: yearId,
     p_amount: 250000, p_payer_name: "Parent", p_payer_email: "parent@example.com",
     p_tx_ref: "edu_fee_12345678901234567890",
+  });
+});
+
+test("checkout credentials are read by the immutable connection version", async () => {
+  const calls: Array<{url: string; init: RequestInit}> = [];
+  const read = createSchoolPayChanguConnectionCredentialsReader(mockConfig(calls));
+  await read({ schoolId, connectionVersionId: "44444444-4444-4444-8444-444444444444" });
+  assert.equal(calls.length, 1);
+  assert.match(calls[0].url, /rpc\/get_school_paychangu_connection_version_credentials$/);
+  assert.deepEqual(JSON.parse(String(calls[0].init.body)), {
+    p_school_id: schoolId,
+    p_connection_version_id: "44444444-4444-4444-8444-444444444444",
   });
 });
 
