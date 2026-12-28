@@ -2,7 +2,8 @@
 -- The reversal is a new opposite journal; the original receipt and journal remain intact.
 
 alter table public.fee_payments
-  add column if not exists reversal_entry_date date;
+  add column if not exists reversal_entry_date date,
+  add column if not exists reversal_cash_effect_confirmed boolean not null default false;
 
 -- Preserve a useful accounting date for receipts reversed by the previous
 -- current_date-based workflow.
@@ -23,6 +24,17 @@ set reversal_entry_date = coalesce(
   (p.paid_at at time zone 'Africa/Blantyre')::date
 )
 where p.status='reversed' and p.reversal_entry_date is null;
+
+update public.fee_payments p
+set reversal_cash_effect_confirmed=true
+where p.status='reversed'
+  and exists(
+    select 1 from public.school_finance_journal_entries original
+    join public.school_finance_journal_entries reversal
+      on reversal.school_id=original.school_id and reversal.reversal_of_id=original.id
+    where original.school_id=p.school_id and original.source_type='fee_payment'
+      and original.source_id=p.id
+  );
 
 -- Use the explicit date for receipt reversals. This private implementation
 -- also permits reversing historical journals that contain accounts which
@@ -155,6 +167,9 @@ begin
     if new.reversal_entry_date is null then
       raise exception 'An explicit accounting reversal date is required';
     end if;
+    if new.reversal_cash_effect_confirmed is distinct from true then
+      raise exception 'Confirm that the receipt was recorded in error or the funds were returned before reversing it';
+    end if;
 
     select j.id into journal_id
     from public.school_finance_journal_entries j
@@ -246,7 +261,7 @@ $function$;
 drop function public.reverse_fee_payment(uuid,uuid,text);
 
 create function public.reverse_fee_payment(
-  p_school_id uuid,p_payment_id uuid,p_reversal_date date,p_reason text
+  p_school_id uuid,p_payment_id uuid,p_reversal_date date,p_reason text,p_cash_effect_confirmed boolean
 ) returns jsonb
 language plpgsql
 security definer
@@ -265,6 +280,9 @@ begin
     raise exception 'You do not have permission to reverse fee payments';
   end if;
   if p_reversal_date is null then raise exception 'A reversal accounting date is required'; end if;
+  if p_cash_effect_confirmed is distinct from true then
+    raise exception 'Confirm that the receipt was recorded in error or the funds were returned before reversing it';
+  end if;
   if reason_text is null or length(reason_text) not between 3 and 500 then
     raise exception 'Provide a reversal reason between 3 and 500 characters';
   end if;
@@ -276,17 +294,19 @@ begin
 
   update public.fee_payments
   set status='reversed',reversed_by=actor_user_id,reversed_at=reversal_time,
-      reversal_reason=reason_text,reversal_entry_date=p_reversal_date
+      reversal_reason=reason_text,reversal_entry_date=p_reversal_date,
+      reversal_cash_effect_confirmed=true
   where id=p_payment_id and school_id=p_school_id;
 
   insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
   values (p_school_id,actor_user_id,'finance.fee_payment.reversed','fee_payment',p_payment_id,
     jsonb_build_object('receipt_number',payment_row.receipt_number,'amount',payment_row.amount,
-      'currency_code',payment_row.currency_code,'reason',reason_text,'reversal_date',p_reversal_date));
+      'currency_code',payment_row.currency_code,'reason',reason_text,'reversal_date',p_reversal_date,
+      'cash_effect_confirmed',true));
 
   return jsonb_build_object('paymentId',p_payment_id,'receiptNumber',payment_row.receipt_number,
     'status','reversed','reversedAt',reversal_time,'reversalDate',p_reversal_date,
-    'reversalReason',reason_text);
+    'reversalReason',reason_text,'cashEffectConfirmed',true);
 end;
 $function$;
 
