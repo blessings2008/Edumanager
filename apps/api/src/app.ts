@@ -1725,14 +1725,19 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to close financial periods." });
     }
     const params = request.params as { periodId?: unknown };
-    if (typeof params.periodId !== "string" || !financeUuid.test(params.periodId)) {
-      return reply.code(400).send({ error: "Bad Request", message: "A valid financial period is required." });
+    const body = request.body;
+    if (typeof params.periodId !== "string" || !financeUuid.test(params.periodId)
+      || !isRecord(body) || body.reportsReviewed !== true || body.exceptionsReviewed !== true) {
+      return reply.code(400).send({ error: "Bad Request", message: "Confirm that the financial statements and outstanding exceptions have been reviewed." });
     }
     const closer = protectedDependencies.closeFinancePeriod;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!closer || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Financial period closing is not configured." });
     try {
-      const closed = await closer({ schoolId: context.schoolId, periodId: params.periodId, accessToken });
+      const closed = await closer({
+        schoolId: context.schoolId, periodId: params.periodId,
+        reportsReviewed: body.reportsReviewed, exceptionsReviewed: body.exceptionsReviewed, accessToken,
+      });
       if (!closed) return reply.code(409).send({ error: "Conflict", message: "This financial period is already closed or unavailable." });
       return { data: { periodId: params.periodId, status: "closed" } };
     } catch (error) {
