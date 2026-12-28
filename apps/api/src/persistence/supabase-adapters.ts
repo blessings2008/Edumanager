@@ -1597,6 +1597,22 @@ export function createSupabaseFinanceBudgetCreator(config: SupabaseAdapterConfig
   };
 }
 
+export type FinanceBudgetStatusUpdater = (input: {
+  schoolId: string; budgetId: string; targetStatus: "active" | "archived"; reason: string; accessToken: string;
+}) => Promise<unknown | null>;
+export function createSupabaseFinanceBudgetStatusUpdater(config: SupabaseAdapterConfig): FinanceBudgetStatusUpdater {
+  const api = createDataApi(config);
+  return async ({ schoolId, budgetId, targetStatus, reason, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(budgetId) || accessToken.length < 20
+      || !["active", "archived"].includes(targetStatus)
+      || reason.trim().length < 3 || reason.trim().length > 400) return null;
+    return api.request<unknown>("/rest/v1/rpc/transition_school_finance_budget", accessToken, {
+      method: "POST",
+      body: JSON.stringify({ p_school_id: schoolId, p_budget_id: budgetId, p_target_status: targetStatus, p_reason: reason.trim() }),
+    });
+  };
+}
+
 export type FinanceCostCentreCreator = (input: { schoolId: string; code: string; name: string; description: string; accessToken: string }) => Promise<unknown | null>;
 export function createSupabaseFinanceCostCentreCreator(config: SupabaseAdapterConfig): FinanceCostCentreCreator {
   const api = createDataApi(config);
