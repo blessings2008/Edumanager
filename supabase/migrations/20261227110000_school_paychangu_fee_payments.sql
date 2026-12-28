@@ -294,6 +294,28 @@ begin
 end;
 $fn$;
 
+create or replace function public.get_school_paychangu_connection_version_credentials(
+  p_school_id uuid,p_connection_version_id uuid
+) returns jsonb
+language plpgsql security definer
+set search_path=public,private,auth,pg_temp
+as $fn$
+declare r public.school_paychangu_connection_versions%rowtype;
+begin
+  if coalesce(auth.role(),'')<>'service_role' then raise exception 'Service role required'; end if;
+  select * into r from public.school_paychangu_connection_versions v
+    where v.school_id=p_school_id and v.id=p_connection_version_id;
+  if not found then raise exception 'The requested PayChangu connection credential version was not found'; end if;
+  return jsonb_build_object(
+    'connectionVersionId',r.id,'mode',r.mode,
+    'accessTokenCiphertext',r.access_token_ciphertext,
+    'accessTokenIv',r.access_token_iv,'accessTokenTag',r.access_token_tag
+  );
+end;
+$fn$;
+revoke all on function public.get_school_paychangu_connection_version_credentials(uuid,uuid) from public,anon,authenticated;
+grant execute on function public.get_school_paychangu_connection_version_credentials(uuid,uuid) to service_role;
+
 create or replace function public.create_school_paychangu_fee_payment_intent(
   p_school_id uuid, p_student_id uuid, p_academic_year_id uuid, p_amount numeric,
   p_payer_name text default '', p_payer_email text default '', p_tx_ref text default ''
@@ -338,7 +360,8 @@ begin
     left(coalesce(btrim(p_payer_name),''),160),nullif(left(btrim(coalesce(p_payer_email,'')),254),''),
     p_tx_ref,actor_user_id
   ) returning id into intent_id;
-  return jsonb_build_object('id',intent_id,'txRef',p_tx_ref,'amount',p_amount,'currency','MWK','status','pending');
+  return jsonb_build_object('id',intent_id,'txRef',p_tx_ref,'amount',p_amount,'currency','MWK',
+    'connectionVersionId',connection_version_id,'status','pending');
 end;
 $fn$;
 
