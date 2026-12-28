@@ -108,10 +108,10 @@ begin
   period_end:=(p_period_start+interval '1 month - 1 day')::date;
   select p.id into period_id from public.school_financial_periods p
   where p.school_id=p_school_id and p.status='open'
-    and period_end between p.period_start and p.period_end
+    and p_period_start>=p.period_start and period_end<=p.period_end
   order by p.period_start desc limit 1 for update;
   if period_id is null then
-    raise exception 'An open financial period covering the payroll month-end is required';
+    raise exception 'An open financial period covering the entire payroll month is required';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(p_school_id::text||':'||p_period_start::text||':payroll',0));
   if exists(select 1 from public.school_payroll_runs r where r.school_id=p_school_id and r.period_start=p_period_start and r.status<>'void') then
@@ -276,9 +276,9 @@ begin
   end if;
   select * into period_row from public.school_financial_periods p
   where p.school_id=p_school_id and p.status='open'
-    and run_row.period_end between p.period_start and p.period_end
+    and run_row.period_start>=p.period_start and run_row.period_end<=p.period_end
   order by p.period_start desc limit 1 for update;
-  if not found then raise exception 'An open financial period covering the payroll month-end is required'; end if;
+  if not found then raise exception 'An open financial period covering the entire payroll month is required'; end if;
 
   select id into salaries_account from public.school_chart_of_accounts
     where school_id=p_school_id and system_key='staff_salaries' and is_active and allow_posting;
