@@ -140,6 +140,9 @@ describe("RPC authorization test database safety", () => {
       const periodId = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Closed Period Write Guard Test','2048-01-01'::date,'2048-12-31'::date)->>'id'
       `));
+      rejected({ person: "admin" },
+        `public.close_school_financial_period('${S1}','${periodId}'::uuid,false,true)`,
+        /review the financial statements and outstanding exceptions before closing the period/i);
       assert.equal(runPsql(asCaller({ person: "admin" }, `
         SELECT public.close_school_financial_period('${S1}','${periodId}'::uuid,true,true)::text
       `)), "true");
