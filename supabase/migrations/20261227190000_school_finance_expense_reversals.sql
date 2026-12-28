@@ -6,7 +6,8 @@ alter table public.school_finance_expenses
   add column reversed_by uuid references public.users(id) on delete restrict,
   add column reversal_reason text,
   add column reversal_journal_entry_id uuid,
-  add column payment_reversal_journal_entry_id uuid;
+  add column payment_reversal_journal_entry_id uuid,
+  add column payment_reversal_cash_effect_confirmed boolean not null default false;
 
 alter table public.school_finance_expenses
   add constraint school_finance_expense_reversal_journal_fk
