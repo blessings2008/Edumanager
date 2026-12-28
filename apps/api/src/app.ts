@@ -46,7 +46,7 @@ export type SchoolPayChanguConnectRequestConsumer = (input: { stateHash: string 
 export type SchoolPayChanguConnectionCompleter = (input: { stateHash: string; ciphertext: string; iv: string; tag: string; providerAccountId?: string; providerAccountName?: string }) => Promise<unknown>;
 export type SchoolPayChanguConnectionStatusReader = (input: { schoolId: string; accessToken: string }) => Promise<unknown>;
 export type SchoolPayChanguConnectionDisconnector = (input: { schoolId: string; accessToken: string }) => Promise<unknown>;
-export type SchoolPayChanguConnectionCredentialsReader = (input: { schoolId: string }) => Promise<unknown>;
+export type SchoolPayChanguConnectionCredentialsReader = (input: { schoolId: string; connectionVersionId: string }) => Promise<unknown>;
 export type SchoolPayChanguFeeIntentCreator = (input: { schoolId: string; studentId: string; academicYearId: string; amount: number; payerName: string; payerEmail: string; txRef: string; accessToken: string }) => Promise<unknown>;
 export type SchoolPayChanguFeeIntentCheckoutAttacher = (input: { txRef: string; checkoutUrl: string }) => Promise<unknown>;
 export type SchoolPayChanguFeeIntentReader = (input: { txRef: string }) => Promise<unknown>;
@@ -2474,12 +2474,17 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         amount: body.amount, payerName: typeof body.payerName === "string" ? body.payerName.trim() : "",
         payerEmail: typeof body.payerEmail === "string" ? body.payerEmail.trim() : "", txRef, accessToken: principal.accessToken,
       });
-      if (!isRecord(intentValue) || intentValue.txRef !== txRef || Number(intentValue.amount) !== body.amount || intentValue.currency !== "MWK") {
-        throw new Error("The PayChangu fee intent did not match the requested payment.");
+      if (!isRecord(intentValue) || intentValue.txRef !== txRef || Number(intentValue.amount) !== body.amount
+        || intentValue.currency !== "MWK" || typeof intentValue.connectionVersionId !== "string"
+        || !financeUuid.test(intentValue.connectionVersionId)) {
+        throw new Error("The PayChangu fee intent did not match the requested payment or credential version.");
       }
       createdTxRef = txRef;
-      const credentialsValue = await protectedDependencies.readSchoolPayChanguConnectionCredentials({ schoolId: context.schoolId });
-      if (!isRecord(credentialsValue) || typeof credentialsValue.accessTokenCiphertext !== "string"
+      const credentialsValue = await protectedDependencies.readSchoolPayChanguConnectionCredentials({
+        schoolId: context.schoolId, connectionVersionId: intentValue.connectionVersionId,
+      });
+      if (!isRecord(credentialsValue) || credentialsValue.connectionVersionId !== intentValue.connectionVersionId
+        || typeof credentialsValue.accessTokenCiphertext !== "string"
         || typeof credentialsValue.accessTokenIv !== "string" || typeof credentialsValue.accessTokenTag !== "string"
         || (credentialsValue.mode !== "test" && credentialsValue.mode !== "live")) {
         throw new Error("The school PayChangu connection credentials are incomplete.");
@@ -2510,9 +2515,8 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
 
   const confirmSchoolPayChanguFeePayment = async (txRef: string): Promise<unknown> => {
     const reader = protectedDependencies.readSchoolPayChanguFeeIntent;
-    const credentialsReader = protectedDependencies.readSchoolPayChanguConnectionCredentials;
     const confirmer = protectedDependencies.confirmSchoolPayChanguFeePayment;
-    if (!reader || !credentialsReader || !confirmer || !config.paychanguTokenEncryptionKey) {
+    if (!reader || !confirmer || !config.paychanguTokenEncryptionKey) {
       throw new Error("School PayChangu payment verification is not configured.");
     }
     const intent = await reader({ txRef });
