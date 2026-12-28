@@ -178,7 +178,8 @@ $function$;
 -- closed, and serialize creation with period closure.
 create or replace function public.create_school_finance_expense(
   p_school_id uuid,p_supplier_id uuid,p_description text,p_expense_date date,p_due_date date,
-  p_amount numeric,p_currency_code text,p_expense_account_id uuid,p_reference text default null,p_notes text default null
+  p_amount numeric,p_currency_code text,p_expense_account_id uuid,p_reference text default null,
+  p_notes text default null,p_cost_centre_id uuid default null
 ) returns jsonb
 language plpgsql security definer
 set search_path=public,private,auth,pg_temp
@@ -186,6 +187,7 @@ as $function$
 declare
   actor_user_id uuid;
   account_row public.school_chart_of_accounts%rowtype;
+  cost_centre_row public.school_finance_cost_centres%rowtype;
   supplier_row public.school_finance_suppliers%rowtype;
   school_currency_code text;
   period_id uuid;
@@ -212,6 +214,9 @@ begin
     where a.id=p_expense_account_id and a.school_id=p_school_id and a.account_type='expense'
       and a.is_active and a.allow_posting;
   if not found then raise exception 'Choose an active expense account'; end if;
+  select * into cost_centre_row from public.school_finance_cost_centres
+    where school_id=p_school_id and id=p_cost_centre_id and is_active;
+  if not found then raise exception 'Choose an active cost centre'; end if;
   if p_supplier_id is not null then
     select * into supplier_row from public.school_finance_suppliers s
       where s.id=p_supplier_id and s.school_id=p_school_id and s.status='active';
@@ -222,14 +227,17 @@ begin
   expense_number:='EXP-'||to_char(p_expense_date,'YYYYMMDD')||'-'||upper(substr(replace(expense_id::text,'-',''),1,8));
   insert into public.school_finance_expenses(
     id,school_id,expense_number,supplier_id,description,expense_date,due_date,amount,currency_code,
-    expense_account_id,reference,notes,requested_by
+    expense_account_id,cost_centre_id,reference,notes,requested_by
   ) values (
     expense_id,p_school_id,expense_number,p_supplier_id,btrim(p_description),p_expense_date,p_due_date,
-    p_amount,p_currency_code,p_expense_account_id,nullif(btrim(p_reference),''),nullif(btrim(p_notes),''),actor_user_id
+    p_amount,p_currency_code,p_expense_account_id,p_cost_centre_id,
+    nullif(btrim(p_reference),''),nullif(btrim(p_notes),''),actor_user_id
   );
   return jsonb_build_object('id',expense_id,'expenseNumber',expense_number,'status','pending_approval');
 end;
 $function$;
+
+drop function if exists public.create_school_finance_expense(uuid,uuid,text,date,date,numeric,text,uuid,text,text);
 
 -- Serialize receipt creation with period closure. The receipt can only be
 -- recorded against an open period covering its Malawi-local paid date.
