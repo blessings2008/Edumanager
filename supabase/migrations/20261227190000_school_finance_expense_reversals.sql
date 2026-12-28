@@ -69,7 +69,8 @@ begin
       'id',expense_row.id,'expenseNumber',expense_row.expense_number,
       'status','void','alreadyReversed',true,
       'reversalJournalEntryId',expense_row.reversal_journal_entry_id,
-      'paymentReversalJournalEntryId',expense_row.payment_reversal_journal_entry_id
+      'paymentReversalJournalEntryId',expense_row.payment_reversal_journal_entry_id,
+      'cashEffectConfirmed',expense_row.payment_reversal_cash_effect_confirmed
     );
   end if;
   if expense_row.status not in ('approved','paid') then
