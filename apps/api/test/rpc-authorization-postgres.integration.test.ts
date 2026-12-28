@@ -433,6 +433,12 @@ describe("RPC authorization test database safety", () => {
         )::text
       `))) as { alreadyReversed: boolean };
       assert.equal(repeatedReversal.alreadyReversed, true);
+      const conflictingReversal = runPsql(asCaller({ person: "owner" }, `
+        SELECT public.reverse_school_payroll_run(
+          '${S1}','${runId}'::uuid,'2050-02-02'::date,'Different reason',true
+        )
+      `), true);
+      assert.match(conflictingReversal, /already been reversed with different reversal details/i);
       const reversedStatements = JSON.parse(runPsql(asCaller({ person: "admin" }, `
         SELECT public.get_school_financial_statements('${S1}','${payrollPeriodId}'::uuid)::text
       `))) as { cashFlowStatement: { operating: { inflows: number; outflows: number; net: number }; closingCash: number; reconciles: boolean } };
