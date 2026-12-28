@@ -170,7 +170,8 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/periods/${encodeURIComponent(period.id)}/close`, {
-        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ reportsReviewed: periodReportsReviewed, exceptionsReviewed: periodExceptionsReviewed }),
       });
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The financial period could not be closed.");
