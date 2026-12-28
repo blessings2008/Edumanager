@@ -137,7 +137,7 @@ describe("RPC authorization test database safety", () => {
         /open financial period covering the reversal date/i);
       rejected({ person: "admin" },
         `public.reverse_fee_payment('${S1}','${paymentId}'::uuid,'2041-01-09'::date,'Before original receipt',true)`,
-        /reversal date cannot precede the original journal date/i);
+        /reversal date cannot precede the original receipt date/i);
       rejected({ person: "admin" },
         `public.reverse_fee_payment('${S1}','${paymentId}'::uuid,'2042-02-01'::date,'Missing cash-effect confirmation',false)`,
         /confirm that no funds were received for this receipt or that the funds were returned/i);
