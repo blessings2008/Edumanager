@@ -321,6 +321,11 @@ describe("RPC authorization test database safety", () => {
           '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-02-02'::date,'Missing cash confirmation',false
         )`,
         /confirm the opposite journal and any cash, bank or mobile-money movement are correct/i);
+      rejected({ person: "admin" },
+        `public.reverse_manual_finance_journal(
+          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-01-31'::date,'Before original journal',true
+        )`,
+        /reversal date cannot precede the original journal date/i);
       const reversalId = runPsql(asCaller({ person: "admin" }, `
         SELECT (public.reverse_manual_finance_journal(
           '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-02-02'::date,'Integration reversal',true
