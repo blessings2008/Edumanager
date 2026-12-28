@@ -2515,7 +2515,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       || !isRecord(body) || !financeDate(body.reversalDate) || body.confirmCashEffect !== true
       || typeof body.reason !== "string"
       || body.reason.trim().length < 3 || body.reason.trim().length > 500) {
-      return reply.code(400).send({ error: "Bad Request", message: "Confirm the receipt cash effect and provide a valid payment identifier, reversal date and reason between 3 and 500 characters." });
+      return reply.code(400).send({ error: "Bad Request", message: "Confirm no funds were received or the funds were returned, then provide a valid payment identifier, reversal date and reason between 3 and 500 characters." });
     }
     const reverser = protectedDependencies.reverseFinancePayment;
     const accessToken = request.authenticatedPrincipal?.accessToken;
