@@ -501,6 +501,119 @@ revoke all on function public.mark_school_payroll_run_paid(uuid,uuid,text,uuid,d
 grant execute on function public.mark_school_payroll_run_paid(uuid,uuid,text,uuid,date,boolean) to authenticated;
 
 
+create or replace function public.reverse_school_payroll_run(
+  p_school_id uuid,p_run_id uuid,p_reversal_date date,p_reason text,p_cash_effect_confirmed boolean
+) returns jsonb
+language plpgsql security definer
+set search_path=public,private,auth,pg_temp
+as $function$
+declare
+  actor_id uuid;
+  run_row public.school_payroll_runs%rowtype;
+  period_row public.school_financial_periods%rowtype;
+  accrual_entry public.school_finance_journal_entries%rowtype;
+  payment_entry public.school_finance_journal_entries%rowtype;
+  accrual_reversal jsonb;
+  payment_reversal jsonb;
+  reason_text text:=nullif(btrim(p_reason),'');
+begin
+  if auth.uid() is null
+    or not private.has_school_permission(p_school_id,'staff:payroll:approve')
+    or not private.has_school_permission(p_school_id,'finance:write') then
+    raise exception 'Payroll approval and finance write permission are required to reverse payroll';
+  end if;
+  select u.id into actor_id from public.users u
+    where u.auth_user_id=auth.uid() and u.status='active';
+  if actor_id is null then raise exception 'An active school user is required'; end if;
+  if p_reversal_date is null or reason_text is null or length(reason_text) not between 3 and 400 then
+    raise exception 'A valid reversal date and reason are required';
+  end if;
+
+  select * into run_row from public.school_payroll_runs r
+  where r.school_id=p_school_id and r.id=p_run_id for update;
+  if not found then raise exception 'Payroll run was not found'; end if;
+  if run_row.status='reversed' then
+    return jsonb_build_object('id',run_row.id,'status','reversed','alreadyReversed',true,
+      'reversalEntryDate',run_row.reversal_entry_date,'reversalReason',run_row.reversal_reason,
+      'accrualReversalJournalEntryId',run_row.accrual_reversal_journal_entry_id,
+      'paymentReversalJournalEntryId',run_row.payment_reversal_journal_entry_id,
+      'cashEffectConfirmed',run_row.reversal_cash_effect_confirmed);
+  end if;
+  if run_row.status not in ('approved','paid') then
+    raise exception 'Only approved or paid payroll runs can be reversed';
+  end if;
+  if run_row.created_by=actor_id then
+    raise exception 'Payroll reversal must be performed by someone other than the person who prepared the run';
+  end if;
+  if run_row.status='paid' and p_cash_effect_confirmed is distinct from true then
+    raise exception 'Confirm that no salary payment was made or that the funds were returned before reversing paid payroll';
+  end if;
+  if run_row.status='approved' and p_cash_effect_confirmed is distinct from false then
+    raise exception 'An unpaid payroll reversal must not claim a cash refund';
+  end if;
+
+  select * into accrual_entry from public.school_finance_journal_entries j
+  where j.school_id=p_school_id and j.id=run_row.accrual_journal_entry_id
+    and j.source_type='payroll' and j.source_id=p_run_id and j.status='posted';
+  if not found then raise exception 'The original payroll accrual journal is missing or not posted'; end if;
+
+  if run_row.status='paid' then
+    select * into payment_entry from public.school_finance_journal_entries j
+    where j.school_id=p_school_id and j.id=run_row.payment_journal_entry_id
+      and j.source_type='payroll' and j.source_id=p_run_id and j.status='posted';
+    if not found then raise exception 'The original payroll payment journal is missing or not posted'; end if;
+    if p_reversal_date<payment_entry.entry_date then
+      raise exception 'The reversal date cannot precede the original payroll payment date';
+    end if;
+  end if;
+  if p_reversal_date<accrual_entry.entry_date then
+    raise exception 'The reversal date cannot precede the original payroll accrual date';
+  end if;
+
+  select * into period_row from public.school_financial_periods p
+  where p.school_id=p_school_id and p.status='open'
+    and p_reversal_date between p.period_start and p.period_end
+  order by p.period_start desc limit 1 for update;
+  if not found then raise exception 'An open financial period covering the payroll reversal date is required'; end if;
+
+  if run_row.status='paid' then
+    payment_reversal:=private.reverse_school_finance_journal(
+      p_school_id,run_row.payment_journal_entry_id,period_row.id,p_reversal_date,
+      'Payroll '||to_char(run_row.period_start,'YYYY-MM')||' payment reversal: '||reason_text
+    );
+  end if;
+  accrual_reversal:=private.reverse_school_finance_journal(
+    p_school_id,run_row.accrual_journal_entry_id,period_row.id,p_reversal_date,
+    'Payroll '||to_char(run_row.period_start,'YYYY-MM')||' accrual reversal: '||reason_text
+  );
+
+  update public.school_payroll_runs
+  set status='reversed',reversed_at=now(),reversed_by=actor_id,
+      reversal_reason=reason_text,reversal_entry_date=p_reversal_date,
+      reversal_cash_effect_confirmed=(run_row.status='paid'),
+      payment_reversal_journal_entry_id=case when run_row.status='paid' then (payment_reversal->>'id')::uuid else null end,
+      accrual_reversal_journal_entry_id=(accrual_reversal->>'id')::uuid
+  where school_id=p_school_id and id=p_run_id;
+
+  insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
+  values(p_school_id,actor_id,'school.payroll.run.reversed','school_payroll_run',p_run_id,
+    jsonb_build_object('reversal_date',p_reversal_date,'reason',reason_text,
+      'cash_effect_confirmed',(run_row.status='paid'),
+      'accrual_journal_entry_id',run_row.accrual_journal_entry_id,
+      'accrual_reversal_journal_entry_id',accrual_reversal->>'id',
+      'payment_journal_entry_id',run_row.payment_journal_entry_id,
+      'payment_reversal_journal_entry_id',payment_reversal->>'id'));
+
+  return jsonb_build_object('id',p_run_id,'status','reversed','alreadyReversed',false,
+    'reversalEntryDate',p_reversal_date,'reversalReason',reason_text,
+    'accrualReversalJournalEntryId',accrual_reversal->>'id',
+    'paymentReversalJournalEntryId',payment_reversal->>'id',
+    'cashEffectConfirmed',(run_row.status='paid'));
+end;
+$function$;
+revoke all on function public.reverse_school_payroll_run(uuid,uuid,date,text,boolean) from public,anon;
+grant execute on function public.reverse_school_payroll_run(uuid,uuid,date,text,boolean) to authenticated;
+
 drop function if exists public.get_school_payroll_runs(uuid);
 create or replace function public.get_school_payroll_runs(p_school_id uuid)
 returns table(id uuid,period_start date,period_end date,status text,employee_count integer,
