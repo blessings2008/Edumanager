@@ -404,6 +404,7 @@ begin
     select * into r from public.school_paychangu_fee_payment_intents where tx_ref=p_tx_ref;
     if not found then raise exception 'PayChangu fee payment intent was not found'; end if;
   end if;
+  perform private.prune_school_paychangu_connection_versions(r.school_id);
   return jsonb_build_object('status',r.status,'txRef',r.tx_ref);
 end;
 $fn$;
@@ -433,6 +434,7 @@ begin
       provider_channel=left(coalesce(p_provider_channel,''),80),reviewed_at=now(),
       review_reason='Provider payment details did not match the expected school connection, currency or reference.'
     where id=i.id;
+    perform private.prune_school_paychangu_connection_versions(i.school_id);
     return jsonb_build_object('status','review_required');
   end if;
   if p_paid_amount is null or p_paid_amount<>i.amount then
@@ -441,6 +443,7 @@ begin
       provider_channel=left(coalesce(p_provider_channel,''),80),reviewed_at=now(),
       review_reason='The verified provider amount differs from the expected fee payment amount.'
     where id=i.id;
+    perform private.prune_school_paychangu_connection_versions(i.school_id);
     return jsonb_build_object('status','review_required');
   end if;
   perform pg_advisory_xact_lock(hashtextextended(i.school_id::text||':'||i.student_id::text||':'||i.academic_year_id::text,0));
@@ -452,6 +455,7 @@ begin
       provider_channel=left(coalesce(p_provider_channel,''),80),reviewed_at=now(),
       review_reason='The student balance changed after checkout creation; manual review or refund is required.'
     where id=i.id;
+    perform private.prune_school_paychangu_connection_versions(i.school_id);
     return jsonb_build_object('status','review_required');
   end if;
   loop
@@ -471,6 +475,7 @@ begin
     provider_reference=p_provider_reference,provider_paid_amount=p_paid_amount,
     provider_channel=left(coalesce(p_provider_channel,''),80),fee_payment_id=payment_id,confirmed_at=now()
   where id=i.id;
+  perform private.prune_school_paychangu_connection_versions(i.school_id);
   insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
   values(i.school_id,i.created_by,'finance.paychangu_fee_payment.confirmed','fee_payment',payment_id,
     jsonb_build_object('intent_id',i.id,'tx_ref',i.tx_ref,'provider_reference',p_provider_reference,
