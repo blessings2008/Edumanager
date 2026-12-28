@@ -98,7 +98,7 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
   };
   const openRun=async(run:Run)=>{
     if(!supabase)return;
-    setSaving(true);setError("");setPaymentAccounts([]);setPaymentAccountId("");setPaymentDate(today()>run.period_end?today():run.period_end);setPaymentConfirmed(false);setReversalDate(today()>run.period_end?today():run.period_end);setReversalReason("");setReversalCashEffectConfirmed(false);
+    setSaving(true);setError("");setPaymentAccounts([]);setPaymentAccountId("");setPaymentDate(today()>run.period_end?today():run.period_end);setPaymentConfirmed(false);setReversalDate(today()>(run.payment_entry_date||run.period_end)?today():(run.payment_entry_date||run.period_end));setReversalReason("");setReversalCashEffectConfirmed(false);
     const {data,error:e}=await supabase.rpc("get_school_payroll_run_lines",{p_school_id:schoolId,p_run_id:run.id});
     if(e){setSaving(false);setError(e.message);return;}
     if(run.status==="approved"&&canManage){
@@ -181,7 +181,7 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
         <h3>Reverse payroll run</h3>
         <p>{selectedRun.status==="paid" ? "This reverses both the original salary payment and payroll accrual. Only proceed if the payment was not actually made or the full funds were returned to the school. EduManager does not initiate a refund." : "This reverses the approved payroll accrual. No cash or bank balance is changed because the run has not been marked paid."}</p>
         <div className="payroll-form-grid">
-          <label>Reversal date<input type="date" required min={selectedRun.period_end} value={reversalDate} onChange={e=>setReversalDate(e.target.value)}/></label>
+          <label>Reversal date<input type="date" required min={selectedRun.payment_entry_date||selectedRun.period_end} value={reversalDate} onChange={e=>setReversalDate(e.target.value)}/></label>
           <label>Reason<input required minLength={3} maxLength={400} value={reversalReason} onChange={e=>setReversalReason(e.target.value)} placeholder="Explain why this payroll run is being reversed"/></label>
         </div>
         {selectedRun.status==="paid"&&<label className="payroll-payment-confirm"><input type="checkbox" checked={reversalCashEffectConfirmed} onChange={e=>setReversalCashEffectConfirmed(e.target.checked)}/> I confirm the salary payment was not actually made, or the full funds were returned to the school, so reversing the cash/bank ledger is correct.</label>}
