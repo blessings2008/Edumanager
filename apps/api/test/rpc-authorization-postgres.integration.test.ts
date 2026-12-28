@@ -120,6 +120,15 @@ describe("RPC authorization test database safety", () => {
       const costCentreId = runPsql(asCaller({ person: "admin" }, `
         SELECT (public.create_school_finance_cost_centre('${S1}','ADMIN','Administration','Integration test')->>'id')
       `));
+      rejected({ person: "admin" }, `
+        SELECT public.create_school_finance_expense(
+          '${S1}','${supplierId}'::uuid,'Foreign currency expense','2026-12-26'::date,NULL,
+          12500.50,'USD',
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
+          'USD-TEST','Must match school currency','${costCentreId}'::uuid
+        )
+      `, /must match the school accounting currency/i);
+
       const expenseId = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_finance_expense(
           '${S1}','${supplierId}'::uuid,'December electricity bill','2026-12-26'::date,NULL,
@@ -164,6 +173,28 @@ describe("RPC authorization test database safety", () => {
           (SELECT payment_journal_entry_id FROM public.school_finance_expenses WHERE id='${expenseId}')
         )`);
       assert.equal(totals, "true");
+      rejected({ person: "admin" },
+        `public.reverse_school_finance_expense('${S1}','${expenseId}'::uuid,'2026-12-25'::date,'Before original expense',true)`,
+        /reversal date cannot precede the original expense or payment journal date/i);
+      rejected({ person: "admin" },
+        `public.reverse_school_finance_expense('${S1}','${expenseId}'::uuid,'2026-12-27'::date,'Supplier refund',false)`,
+        /confirm that no payment was made for this expense or that the supplier returned the funds/i);
+      const reversed = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.reverse_school_finance_expense('${S1}','${expenseId}'::uuid,'2026-12-27'::date,'Supplier refund',true)::text
+      `))) as { status: string; cashEffectConfirmed: boolean };
+      assert.equal(reversed.status, "void");
+      assert.equal(reversed.cashEffectConfirmed, true);
+      assert.equal(runPsql(`SELECT (status='void' AND payment_reversal_cash_effect_confirmed)::text FROM public.school_finance_expenses WHERE id='${expenseId}'`), "true");
+      const reversalLinks = runPsql(`SELECT (payment_reversal.reversal_of_id=expense.payment_journal_entry_id
+        AND expense_reversal.reversal_of_id=expense.journal_entry_id
+        AND payment_reversal.status='posted' AND expense_reversal.status='posted')::text
+        FROM public.school_finance_expenses expense
+        JOIN public.school_finance_journal_entries payment_reversal
+          ON payment_reversal.id=expense.payment_reversal_journal_entry_id
+        JOIN public.school_finance_journal_entries expense_reversal
+          ON expense_reversal.id=expense.reversal_journal_entry_id
+        WHERE expense.id='${expenseId}'`);
+      assert.equal(reversalLinks, "true");
       const taggedExpense = runPsql(`SELECT (count(*)=1)::text
         FROM public.school_finance_expenses e
         JOIN public.school_finance_journal_lines jl
@@ -792,6 +823,61 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       rejected({ person: "narrowedTeacher" }, `public.get_my_staff_leave_requests('${S1}')`, /permission/);
       rejected({ person: "narrowedTeacher" }, `public.get_school_staff_leave_requests('${S1}')`, /permission/);
       rejected({ person: "narrowedTeacher" }, `public.get_school_payroll_runs('${S1}')`, /permission/);
+    });
+    it("reverses a posted journal after one of its accounts has been deactivated", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Inactive Account Reversal','2030-01-01'::date,'2030-12-31'::date)->>'id'
+      `));
+      const accountId = runPsql(`SELECT id FROM public.school_chart_of_accounts
+        WHERE school_id='${S1}' AND system_key='utilities'`);
+      const journalId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.post_school_finance_journal(
+          '${S1}','${periodId}'::uuid,'2030-02-01'::date,'Inactive account reversal test','manual',NULL,
+          'inactive-account-reversal-test',
+          jsonb_build_array(
+            jsonb_build_object('accountId','${accountId}','description','Utilities','debit',1500,'credit',0),
+            jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='cash_on_hand'),
+              'description','Cash payment','debit',0,'credit',1500)
+          ))->>'id')
+      `));
+      runPsql(`UPDATE public.school_chart_of_accounts SET is_active=false
+        WHERE school_id='${S1}' AND id='${accountId}'`);
+      rejected({ person: "admin" },
+        `public.reverse_manual_finance_journal(
+          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2030-02-02'::date,'Missing cash confirmation',false
+        )`,
+        /confirm the opposite journal and any cash, bank or mobile-money movement are correct/i);
+      assert.equal(runPsql(`SELECT (to_regprocedure('public.reverse_manual_finance_journal(uuid,uuid,uuid,date,text)') IS NULL)::text`), "true");
+      const reversalId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.reverse_manual_finance_journal(
+          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2030-02-02'::date,'Account retired after posting',true
+        )->>'id')
+      `));
+      const retryReversalId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.reverse_manual_finance_journal(
+          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2030-02-02'::date,'Account retired after posting',true
+        )->>'id')
+      `));
+      assert.equal(retryReversalId, reversalId);
+      assert.equal(runPsql(`
+        SELECT count(*)::text FROM public.school_finance_journal_entries
+        WHERE school_id='${S1}' AND reversal_of_id='${journalId}'::uuid
+      `), "1");
+      const reversed = runPsql(`SELECT (
+        reversal.reversal_of_id=original.id
+        AND original.status='posted' AND reversal.status='posted'
+        AND EXISTS (
+          SELECT 1 FROM public.school_finance_journal_lines l
+          WHERE l.school_id='${S1}' AND l.journal_entry_id=reversal.id
+            AND l.account_id='${accountId}'::uuid AND l.credit=1500 AND l.debit=0
+        )
+      )::text
+      FROM public.school_finance_journal_entries original
+      JOIN public.school_finance_journal_entries reversal
+        ON reversal.school_id=original.school_id
+      WHERE original.school_id='${S1}' AND original.id='${journalId}'
+        AND reversal.id='${reversalId}'`);
+      assert.equal(reversed, "true");
     });
   });
 });
