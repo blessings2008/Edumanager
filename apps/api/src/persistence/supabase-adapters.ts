@@ -1763,8 +1763,13 @@ export function createSchoolPayChanguConnectionDisconnector(config: SupabaseAdap
 }
 
 export function createSchoolPayChanguConnectionCredentialsReader(config: SupabaseAdapterConfig) {
-  const rpc = createPayChanguServiceRpc(config, "get_school_paychangu_connection_credentials");
-  return (input: { schoolId: string }) => rpc({ p_school_id: input.schoolId });
+  const rpc = createPayChanguServiceRpc(config, "get_school_paychangu_connection_version_credentials");
+  return (input: { schoolId: string; connectionVersionId: string }) => {
+    if (!isUuid(input.schoolId) || !isUuid(input.connectionVersionId)) {
+      throw new Error("Invalid PayChangu connection credential version.");
+    }
+    return rpc({ p_school_id: input.schoolId, p_connection_version_id: input.connectionVersionId });
+  };
 }
 
 export function createSchoolPayChanguFeeIntentCreator(config: SupabaseAdapterConfig) {
