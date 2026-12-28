@@ -30,6 +30,19 @@ test("creates a PayChangu Connect authorization link with the requested scopes a
   assert.equal(link, "https://paychangu.com/connect/authorize/abc");
 });
 
+test("accepts PayChangu Connect subdomains", async () => {
+  const link = await createPayChanguConnectLink({
+    clientId: "client-123", secretKey: "platform-secret-123456789",
+    redirectUri: "https://api.example.com/callback",
+    webhookUrl: "https://api.example.com/webhook", webhookSecret: "connect-webhook-secret-123456789",
+    mode: "test",
+    fetcher: async () => new Response(JSON.stringify({
+      status: "success", data: { authorization_url: "https://connect.paychangu.com/authorize/abc" },
+    }), { status: 200 }),
+  });
+  assert.equal(link, "https://connect.paychangu.com/authorize/abc");
+});
+
 test("rejects a Connect URL outside PayChangu", async () => {
   await assert.rejects(() => createPayChanguConnectLink({
     clientId: "client-123", secretKey: "platform-secret-123456789",
