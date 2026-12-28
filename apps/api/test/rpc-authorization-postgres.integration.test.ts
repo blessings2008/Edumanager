@@ -842,14 +842,20 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       `));
       runPsql(`UPDATE public.school_chart_of_accounts SET is_active=false
         WHERE school_id='${S1}' AND id='${accountId}'`);
+      rejected({ person: "admin" },
+        `public.reverse_manual_finance_journal(
+          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2030-02-02'::date,'Missing cash confirmation',false
+        )`,
+        /confirm the opposite journal and any cash, bank or mobile-money movement are correct/i);
+      assert.equal(runPsql(`SELECT (to_regprocedure('public.reverse_manual_finance_journal(uuid,uuid,uuid,date,text)') IS NULL)::text`), "true");
       const reversalId = runPsql(asCaller({ person: "admin" }, `
         SELECT (public.reverse_manual_finance_journal(
-          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2030-02-02'::date,'Account retired after posting'
+          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2030-02-02'::date,'Account retired after posting',true
         )->>'id')
       `));
       const retryReversalId = runPsql(asCaller({ person: "admin" }, `
         SELECT (public.reverse_manual_finance_journal(
-          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2030-02-02'::date,'Account retired after posting'
+          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2030-02-02'::date,'Account retired after posting',true
         )->>'id')
       `));
       assert.equal(retryReversalId, reversalId);
