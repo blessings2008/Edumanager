@@ -8,11 +8,13 @@ type Payment = {
   status: string; payer_name: string; reference: string; notes: string; paid_at: string; created_at: string;
   reversal_reason?: string | null; reversed_at?: string | null;
 };
-type Allocation = { allocationType?: string; invoiceId?: string | null; invoiceNumber?: string | null; studentId: string; studentName: string; academicYearId?: string; amount: number };
+type Allocation = { allocationType?: string; invoiceId?: string | null; invoiceNumber?: string | null; studentId: string; studentName: string; academicYearId?: string; academicYearName?: string | null; amount: number };
+type ChargeAllocation = { chargeId: string; description: string; academicYearId: string; amount: number };
 type ReceiptDetails = {
   id: string; receiptNumber: string; amount: number; currencyCode: string; paymentMethod: string; status: string;
   payerName: string; reference: string; notes: string; paidAt: string; recordedAt: string; recordedBy: string;
-  reversedAt: string | null; reversalReason: string; allocations: Allocation[];
+  reversedAt: string | null; reversalReason: string; reversalEntryDate?: string | null; reversalCashEffectConfirmed?: boolean;
+  allocations: Allocation[]; chargeAllocations?: ChargeAllocation[];
 };
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
 function paymentMethodLabel(method: string, notes?: string | null) {
@@ -151,9 +153,12 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
     {receipt && <div className="fa-receipt-detail">
       <div className="fa-payment-heading"><div><span className="fa-receipt-kicker">PAYMENT RECEIPT</span><h3>{receipt.receiptNumber}</h3></div><button type="button" onClick={()=>setReceipt(null)} aria-label="Close receipt"><X size={15}/></button></div>
       <div className="fa-receipt-grid"><div><span>Amount received</span><strong>{money(receipt.amount,receipt.currencyCode)}</strong></div><div><span>Paid by</span><strong>{receipt.payerName || "—"}</strong></div><div><span>Payment method</span><strong>{paymentMethodLabel(receipt.paymentMethod,receipt.notes)}</strong></div><div><span>Recorded by</span><strong>{receipt.recordedBy}</strong></div><div><span>Payment date</span><strong>{new Date(receipt.paidAt).toLocaleString("en-MW",{timeZone:"Africa/Blantyre"})}</strong></div><div><span>Transaction reference</span><strong>{receipt.reference || "—"}</strong></div></div>
-      {receipt.allocations.length>0 && <div className="fa-receipt-allocations"><strong>Allocated to</strong>{receipt.allocations.map((item,index)=><div key={item.studentId+index}><span>{item.studentName}{item.invoiceNumber ? " · "+item.invoiceNumber : item.academicYearId ? " · student account" : ""}</span><b>{money(item.amount,receipt.currencyCode)}</b></div>)}</div>}
+      {receipt.allocations.length>0 && <div className="fa-receipt-allocations"><strong>Allocated to</strong>{receipt.allocations.map((item,index)=><div key={item.studentId+index}><span>{item.studentName}{item.invoiceNumber ? " · "+item.invoiceNumber : item.academicYearName ? " · "+item.academicYearName+" student account" : item.academicYearId ? " · student account" : ""}</span><b>{money(item.amount,receipt.currencyCode)}</b></div>)}</div>}
+      {receipt.chargeAllocations?.length ? <div className="fa-receipt-allocations"><strong>Applied to fee charges</strong>{receipt.chargeAllocations.map(item=><div key={item.chargeId}><span>{item.description}</span><b>{money(item.amount,receipt.currencyCode)}</b></div>)}</div> : null}
       {receipt.notes && <p className="fa-receipt-notes">{receipt.notes}</p>}
       {receipt.reversalReason && <p className="fa-receipt-notes">Reversal reason: {receipt.reversalReason}</p>}
+      {receipt.reversalEntryDate && <p className="fa-receipt-notes">Accounting reversal date: {receipt.reversalEntryDate}</p>}
+      {receipt.reversalCashEffectConfirmed && <p className="fa-receipt-notes">Cash-effect acknowledgement recorded.</p>}
     </div>}
     {reversing && <div className="fa-reversal-panel"><div><strong>Reverse receipt {reversing.receipt_number}?</strong><p>This marks the payment as reversed in EduManager's records. It does not refund or move the money.</p></div><form onSubmit={reversePayment}><label>Reason for reversal<textarea required minLength={3} maxLength={500} value={reason} onChange={e=>setReason(e.target.value)} placeholder="Explain why this receipt must be reversed."/></label><div><button type="button" onClick={()=>setReversing(null)} disabled={busy}>Cancel</button><button type="submit" disabled={busy || reason.trim().length<3}>{busy ? "Reversing…" : "Confirm reversal"}</button></div></form></div>}
   </section>;
