@@ -47,7 +47,8 @@ alter table public.school_payroll_runs
   add column if not exists accrual_journal_entry_id uuid,
   add column if not exists payment_journal_entry_id uuid,
   add column if not exists payment_account_id uuid,
-  add column if not exists payment_entry_date date;
+  add column if not exists payment_entry_date date,
+  add column if not exists payment_confirmed boolean not null default false;
 
 alter table public.school_payroll_runs
   drop constraint if exists school_payroll_runs_accounting_state_check;
@@ -56,9 +57,9 @@ alter table public.school_payroll_runs
     (status in ('draft','void') and accrual_journal_entry_id is null
       and payment_journal_entry_id is null and payment_account_id is null and payment_entry_date is null)
     or (status='approved' and accrual_journal_entry_id is not null
-      and payment_journal_entry_id is null and payment_account_id is null and payment_entry_date is null)
+      and payment_journal_entry_id is null and payment_account_id is null and payment_entry_date is null and payment_confirmed=false)
     or (status='paid' and accrual_journal_entry_id is not null
-      and payment_journal_entry_id is not null and payment_account_id is not null and payment_entry_date is not null)
+      and payment_journal_entry_id is not null and payment_account_id is not null and payment_entry_date is not null and payment_confirmed=true)
   ) not valid;
 
 do $constraints$
@@ -351,7 +352,8 @@ revoke all on function public.get_school_payroll_payment_accounts(uuid) from pub
 grant execute on function public.get_school_payroll_payment_accounts(uuid) to authenticated;
 
 create or replace function public.mark_school_payroll_run_paid(
-  p_school_id uuid,p_run_id uuid,p_payment_reference text,p_payment_account_id uuid,p_payment_date date
+  p_school_id uuid,p_run_id uuid,p_payment_reference text,p_payment_account_id uuid,p_payment_date date,
+  p_payment_confirmed boolean
 )
 returns void language plpgsql security definer
 set search_path=public,private,auth,pg_temp
@@ -373,6 +375,9 @@ begin
   select u.id into actor_id from public.users u
     where u.auth_user_id=auth.uid() and u.status='active';
   if actor_id is null then raise exception 'An active school user is required'; end if;
+  if p_payment_confirmed is distinct from true then
+    raise exception 'Confirm that the full net payroll amount has already been transferred to employees before recording payment';
+  end if;
   if clean_reference is null or length(clean_reference) not between 3 and 120
     or p_payment_account_id is null or p_payment_date is null then
     raise exception 'Enter a payment reference, payment account and payment date';
@@ -412,15 +417,15 @@ begin
   update public.school_payroll_runs
   set status='paid',paid_by=actor_id,paid_at=now(),payment_reference=clean_reference,
       payment_journal_entry_id=(journal_result->>'id')::uuid,
-      payment_account_id=p_payment_account_id,payment_entry_date=p_payment_date
+      payment_account_id=p_payment_account_id,payment_entry_date=p_payment_date,payment_confirmed=true
   where school_id=p_school_id and id=p_run_id;
   insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
   values(p_school_id,actor_id,'school.payroll.run.paid','school_payroll_run',p_run_id,
     jsonb_build_object('payment_reference',clean_reference,'payment_date',p_payment_date,
-      'payment_account_id',p_payment_account_id,'payment_journal_entry_id',journal_result->>'id'));
+      'payment_account_id',p_payment_account_id,'payment_journal_entry_id',journal_result->>'id','payment_confirmed',true));
 end;
 $function$;
-revoke all on function public.mark_school_payroll_run_paid(uuid,uuid,text,uuid,date) from public,anon;
+revoke all on function public.mark_school_payroll_run_paid(uuid,uuid,text,uuid,date,boolean) from public,anon;
 grant execute on function public.mark_school_payroll_run_paid(uuid,uuid,text,uuid,date) to authenticated;
 
 
@@ -679,5 +684,5 @@ grant execute on function public.close_school_financial_period(uuid,uuid,boolean
 
 comment on function public.approve_school_payroll_run(uuid,uuid) is
   'Approves payroll and posts gross salary and employer contribution accruals, with net salaries, employee deductions and employer contributions as liabilities. No statutory tax is calculated.';
-comment on function public.mark_school_payroll_run_paid(uuid,uuid,text,uuid,date) is
+comment on function public.mark_school_payroll_run_paid(uuid,uuid,text,uuid,date,boolean) is
   'Records an already completed full net payroll payment and posts settlement against the selected school cash, bank or mobile-money account. It does not initiate a transfer.';
