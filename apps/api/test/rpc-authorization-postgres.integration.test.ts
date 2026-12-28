@@ -391,10 +391,13 @@ CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, email_confirmed_at tim
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE
 AS $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE
-AS $$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;
-GRANT USAGE ON SCHEMA auth TO authenticated;
+AS $ SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $;
+CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE
+AS $ SELECT NULLIF(current_setting('request.jwt.claim.role', true), '') $;
+GRANT USAGE ON SCHEMA auth TO authenticated,service_role;
 GRANT EXECUTE ON FUNCTION auth.uid() TO authenticated;
 GRANT EXECUTE ON FUNCTION auth.jwt() TO authenticated;
+GRANT EXECUTE ON FUNCTION auth.role() TO authenticated,service_role;
 `;
 
 const FOUNDER_SEED = `
@@ -492,6 +495,10 @@ function asCaller(caller: Caller, statement: string): string {
   if ("anonRole" in caller) return `BEGIN; SET LOCAL ROLE anon; ${statement}; ROLLBACK;`;
   if ("unauthenticated" in caller) return `BEGIN; SET LOCAL ROLE authenticated; ${statement}; ROLLBACK;`;   // valid role, no JWT subject
   return `BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub = '${sub(caller.person)}'; ${statement}; ROLLBACK;`;
+}
+
+function asServiceRole(statement: string): string {
+  return `BEGIN; SET LOCAL ROLE service_role; SET LOCAL request.jwt.claim.role = 'service_role'; ${statement}; ROLLBACK;`;
 }
 
 /** Returns the sorted, comma-joined values of `column` produced by the RPC for this caller. */
