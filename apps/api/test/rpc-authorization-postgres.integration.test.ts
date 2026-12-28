@@ -479,6 +479,37 @@ describe("RPC authorization test database safety", () => {
     });
   });
 
+  describe("school finance document currency integrity (real PostgreSQL)", () => {
+    it("rejects income and reconciliation documents outside the configured school currency", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Currency Integrity Test','2055-01-01'::date,'2055-12-31'::date)->>'id'
+      `));
+      const incomeAccount = runPsql(`
+        SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND account_type='income' AND is_active AND allow_posting ORDER BY account_code LIMIT 1
+      `);
+      const bankAccount = runPsql(`
+        SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts' AND is_active AND allow_posting LIMIT 1
+      `);
+      assert.ok(incomeAccount);
+      assert.ok(bankAccount);
+
+      rejected({person:"admin"}, `public.record_school_finance_income(
+        '${S1}','donation','Currency mismatch test','2055-02-01'::date,1000,'USD',
+        '${incomeAccount}'::uuid,'${bankAccount}'::uuid,'bank_transfer','CUR-TEST',NULL
+      )`, /school finance documents must use the configured school currency/i);
+
+      rejected({person:"admin"}, `public.create_school_finance_reconciliation(
+        '${S1}','${bankAccount}'::uuid,'${periodId}'::uuid,
+        '2055-02-01'::date,'2055-02-28'::date,0,1000,'USD','manual','Foreign currency statement'
+      )`, /school finance documents must use the configured school currency/i);
+
+      const incomeCount = runPsql(`SELECT count(*) FROM public.school_finance_income_records WHERE school_id='${S1}' AND currency_code='USD'`);
+      const reconciliationCount = runPsql(`SELECT count(*) FROM public.school_finance_reconciliations WHERE school_id='${S1}' AND currency_code='USD'`);
+      assert.equal(incomeCount,"0");
+      assert.equal(reconciliationCount,"0");
+    });
+  });
+
   describe("school expense ledger workflow (real PostgreSQL)", () => {
     it("records an expense, enforces separate approval, and posts both accrual and payment journals", () => {
       const periodId = runPsql(asCaller({ person: "admin" }, `
