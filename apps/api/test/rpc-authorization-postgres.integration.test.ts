@@ -255,10 +255,10 @@ describe("RPC authorization test database safety", () => {
         SELECT public.create_school_payroll_run('${S1}','2050-01-01'::date)::text
       `));
       const totals = runPsql(`
-        SELECT concat(total_gross,'|',total_employee_deductions,'|',total_net,'|',total_employer_contributions)
+        SELECT concat(total_gross,'|',total_paye,'|',total_employee_deductions,'|',total_net,'|',total_employer_contributions)
         FROM public.school_payroll_runs WHERE school_id='${S1}' AND id='${runId}'::uuid
       `);
-      assert.equal(totals, "110000.00|5000.00|105000.00|8000.00");
+      assert.equal(totals, "110000.00|0.00|5000.00|105000.00|8000.00");
 
       const selfApproval = runPsql(asCaller({ person: "admin" }, `
         SELECT public.approve_school_payroll_run('${S1}','${runId}'::uuid)
@@ -364,6 +364,21 @@ describe("RPC authorization test database safety", () => {
           '|',(r.payment_journal_entry_id is not null)::text)
         FROM public.school_payroll_runs r WHERE r.school_id='${S1}' AND r.id='${runId}'::uuid
       `), "paid|2050-02-01|true|true");
+      assert.equal(runPsql(`
+        SELECT payment_confirmed::text FROM public.school_payroll_runs
+        WHERE school_id='${S1}' AND id='${runId}'::uuid
+      `), "true");
+      const closedPeriodReadiness = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.get_school_financial_period_close_readiness('${S1}','${payrollPeriodId}'::uuid)::text
+      `))) as { pendingPayrollRuns: number; unpostedPayroll: number };
+      assert.equal(closedPeriodReadiness.pendingPayrollRuns, 0);
+      assert.equal(closedPeriodReadiness.unpostedPayroll, 0);
+      const duplicatePayment = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.mark_school_payroll_run_paid(
+          '${S1}','${runId}'::uuid,'BANK-2050-001','${bankAccountId}'::uuid,'2050-02-01'::date,true
+        )
+      `, true);
+      assert.match(duplicatePayment, /only an approved payroll run can be marked as paid/i);
 
       const draftPeriodId = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Payroll Draft Close Guard','2051-01-01'::date,'2051-12-31'::date)->>'id'
