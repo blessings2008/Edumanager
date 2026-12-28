@@ -286,12 +286,12 @@ begin
     where school_id=p_school_id and system_key='employer_contributions_expense' and is_active and allow_posting;
   select id into net_payable_account from public.school_chart_of_accounts
     where school_id=p_school_id and system_key='net_payroll_payable' and is_active and allow_posting;
-  select id into deductions_payable_account from public.school_chart_of_accounts
-    where school_id=p_school_id and system_key='employee_deductions_payable' and is_active and allow_posting;
+  select id into deductions_clearing_account from public.school_chart_of_accounts
+    where school_id=p_school_id and system_key='employee_deductions_clearing' and is_active and allow_posting;
   select id into employer_payable_account from public.school_chart_of_accounts
     where school_id=p_school_id and system_key='employer_contributions_payable' and is_active and allow_posting;
   if salaries_account is null or employer_expense_account is null or net_payable_account is null
-    or deductions_payable_account is null or employer_payable_account is null then
+    or deductions_clearing_account is null or employer_payable_account is null then
     raise exception 'Required payroll ledger accounts are missing or inactive; restore the payroll system accounts before approving';
   end if;
 
@@ -302,7 +302,7 @@ begin
     (1,salaries_account,run_row.total_gross,0::numeric,'Gross salaries and allowances'),
     (2,employer_expense_account,run_row.total_employer_contributions,0::numeric,'Employer contributions expense'),
     (3,net_payable_account,0::numeric,run_row.total_net,'Net salaries payable'),
-    (4,deductions_payable_account,0::numeric,run_row.total_employee_deductions,'Employee deductions clearing'),
+    (4,deductions_clearing_account,0::numeric,run_row.total_employee_deductions,'Employee deductions clearing'),
     (5,employer_payable_account,0::numeric,run_row.total_employer_contributions,'Employer contributions payable')
   ) as lines(line_order,account_id,debit_amount,credit_amount,line_description)
   where debit_amount>0 or credit_amount>0;
