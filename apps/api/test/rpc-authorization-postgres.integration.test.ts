@@ -194,6 +194,36 @@ describe("RPC authorization test database safety", () => {
       assert.equal(Number(result.totalBudget), 250000);
       const lines = runPsql(`SELECT count(*) FROM public.school_finance_budget_lines WHERE school_id='${S1}' AND budget_id='${result.budgetId}'`);
       assert.equal(lines, "2");
+
+      const secondBudget = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_finance_budget('${S1}','${periodId}'::uuid,'Alternative Operating Budget',
+          jsonb_build_array(jsonb_build_object(
+            'accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
+            'costCentreId','${adminCentre}','department','Budget Administration','amount',80000
+          )))::text
+      `))) as { budgetId: string };
+      const transition = (budgetId: string, status: "active" | "archived", reason: string) =>
+        `public.transition_school_finance_budget('${S1}','${budgetId}'::uuid,'${status}','${reason}')`;
+      rejected({ unauthenticated: true }, transition(result.budgetId, "active", "Approve annual budget"), /Authentication is required/i);
+      rejected({ anonRole: true }, transition(result.budgetId, "active", "Approve annual budget"), /permission denied for function/i);
+      rejected({ person: "teacher1" }, transition(result.budgetId, "active", "Approve annual budget"), /Finance write permission required/i);
+
+      assert.equal(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.transition_school_finance_budget('${S1}','${result.budgetId}'::uuid,'active','Approved operating plan')->>'status'
+      `)), "active");
+      rejected({ person: "admin" }, transition(secondBudget.budgetId, "active", "Replace approved plan"),
+        /active budget already exists for this financial period/i);
+      assert.equal(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.transition_school_finance_budget('${S1}','${result.budgetId}'::uuid,'archived','Superseded by revised plan')->>'status'
+      `)), "archived");
+      assert.equal(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.transition_school_finance_budget('${S1}','${secondBudget.budgetId}'::uuid,'active','Approved revised plan')->>'status'
+      `)), "active");
+      rejected({ person: "admin" }, transition(result.budgetId, "active", "Reactivate archived plan"),
+        /Only draft budgets can be activated/i);
+      assert.equal(runPsql(`SELECT count(*) FROM public.audit_events WHERE school_id='${S1}'
+        AND entity_type='school_finance_budget'
+        AND action IN ('finance.budget.activated','finance.budget.archived')`), "3");
     });
 
     it("preserves cost-centre attribution when reversing a manual journal", () => {
