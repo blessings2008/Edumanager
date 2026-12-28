@@ -1485,7 +1485,7 @@ export type FinanceIncomeRecorder = (input: {
   currencyCode: string; incomeAccountId: string; depositAccountId: string; paymentMethod: string;
   reference: string; notes: string; accessToken: string;
 }) => Promise<unknown | null>;
-export type FinanceIncomeReverser = (input: { schoolId: string; incomeId: string; reversalDate: string; reason: string; accessToken: string }) => Promise<unknown | null>;
+export type FinanceIncomeReverser = (input: { schoolId: string; incomeId: string; reversalDate: string; reason: string; confirmCashEffect: boolean; accessToken: string }) => Promise<unknown | null>;
 
 export function createSupabaseFinanceIncomeWorkspaceReader(config: SupabaseAdapterConfig): FinanceIncomeWorkspaceReader {
   const api = createDataApi(config);
@@ -1493,7 +1493,7 @@ export function createSupabaseFinanceIncomeWorkspaceReader(config: SupabaseAdapt
     if (!isUuid(schoolId) || accessToken.length < 20) return null;
     const scope = new URLSearchParams({ school_id: `eq.${schoolId}` });
     const [incomeRecords, accounts] = await Promise.all([
-      api.request<unknown>(`/rest/v1/school_finance_income_records?select=id,income_number,income_source,description,income_date,amount,currency_code,income_account_id,deposit_account_id,payment_method,reference,notes,journal_entry_id,recorded_by,created_at,reversed_at,reversed_by,reversal_journal_entry_id,reversal_reason&${scope.toString()}&order=income_date.desc,created_at.desc&limit=500`, accessToken),
+      api.request<unknown>(`/rest/v1/school_finance_income_records?select=id,income_number,income_source,description,income_date,amount,currency_code,income_account_id,deposit_account_id,payment_method,reference,notes,journal_entry_id,recorded_by,created_at,reversed_at,reversed_by,reversal_journal_entry_id,reversal_reason,reversal_cash_effect_confirmed&${scope.toString()}&order=income_date.desc,created_at.desc&limit=500`, accessToken),
       api.request<unknown>(`/rest/v1/school_chart_of_accounts?select=id,account_code,account_name,account_type,system_key,is_active,allow_posting&${scope.toString()}&is_active=eq.true&allow_posting=eq.true&order=account_code.asc`, accessToken),
     ]);
     if (!Array.isArray(incomeRecords) || !Array.isArray(accounts)) return null;
@@ -1524,12 +1524,12 @@ export function createSupabaseFinanceIncomeRecorder(config: SupabaseAdapterConfi
 
 export function createSupabaseFinanceIncomeReverser(config: SupabaseAdapterConfig): FinanceIncomeReverser {
   const api = createDataApi(config);
-  return async ({ schoolId, incomeId, reversalDate, reason, accessToken }) => {
+  return async ({ schoolId, incomeId, reversalDate, reason, confirmCashEffect, accessToken }) => {
     if (!isUuid(schoolId) || !isUuid(incomeId) || accessToken.length < 20
-      || !/^\d{4}-\d{2}-\d{2}$/.test(reversalDate) || reason.trim().length < 3) return null;
+      || !/^\d{4}-\d{2}-\d{2}$/.test(reversalDate) || confirmCashEffect !== true || reason.trim().length < 3) return null;
     return api.request<unknown>("/rest/v1/rpc/reverse_school_finance_income", accessToken, {
       method: "POST", body: JSON.stringify({
-        p_school_id: schoolId, p_income_id: incomeId, p_reversal_date: reversalDate, p_reason: reason.trim(),
+        p_school_id: schoolId, p_income_id: incomeId, p_reversal_date: reversalDate, p_reason: reason.trim(), p_cash_effect_confirmed: confirmCashEffect,
       }),
     });
   };
