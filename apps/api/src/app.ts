@@ -1699,7 +1699,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
     const context = request.tenantContext!;
-    if (!context.permissions?.includes("finance:read")) return reply.code(403).send({ error: "Forbidden" });
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
     const params = request.params as { periodId?: unknown };
     if (typeof params.periodId !== "string" || !financeUuid.test(params.periodId)) {
       return reply.code(400).send({ error: "Bad Request", message: "A valid financial period is required." });
