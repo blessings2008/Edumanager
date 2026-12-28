@@ -1702,7 +1702,7 @@ grant execute on function public.reverse_school_finance_income(uuid,uuid,date,te
 -- Manual journal reversals can affect cash, bank or mobile-money balances.
 -- Require an explicit acknowledgement before posting the opposite journal.
 drop function if exists public.reverse_manual_finance_journal(uuid,uuid,uuid,date,text);
-create function public.reverse_manual_finance_journal(
+create or replace function public.reverse_manual_finance_journal(
   p_school_id uuid,p_journal_id uuid,p_period_id uuid,p_entry_date date,
   p_reason text,p_cash_effect_confirmed boolean
 ) returns jsonb
