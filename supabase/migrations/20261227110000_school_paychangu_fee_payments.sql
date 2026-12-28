@@ -144,6 +144,23 @@ begin
 end;
 $fn$;
 
+create or replace function private.prune_school_paychangu_connection_versions(p_school_id uuid)
+returns void
+language plpgsql security definer
+set search_path=public,private,pg_temp
+as $fn$
+begin
+  delete from public.school_paychangu_connection_versions v
+  where v.school_id=p_school_id
+    and not exists(select 1 from public.school_paychangu_connections c
+      where c.school_id=v.school_id and c.connection_version_id=v.id)
+    and not exists(select 1 from public.school_paychangu_fee_payment_intents i
+      where i.school_id=v.school_id and i.connection_version_id=v.id
+        and i.status in ('pending','checkout_created'));
+end;
+$fn$;
+revoke all on function private.prune_school_paychangu_connection_versions(uuid) from public,anon,authenticated,service_role;
+
 create or replace function public.complete_school_paychangu_connect(
   p_state_hash text, p_access_token_ciphertext text, p_access_token_iv text, p_access_token_tag text,
   p_provider_account_id text default null, p_provider_account_name text default null
@@ -151,7 +168,7 @@ create or replace function public.complete_school_paychangu_connect(
 language plpgsql security definer
 set search_path = public, private, auth, pg_temp
 as $fn$
-declare r public.school_paychangu_connect_requests%rowtype;
+declare r public.school_paychangu_connect_requests%rowtype; version_id uuid;
 begin
   if coalesce(auth.role(),'') <> 'service_role' then raise exception 'Service role required'; end if;
   select * into r from public.school_paychangu_connect_requests
@@ -165,6 +182,13 @@ begin
   end if;
   if length(coalesce(p_access_token_ciphertext,'')) < 20 or length(coalesce(p_access_token_iv,'')) < 8
     or length(coalesce(p_access_token_tag,'')) < 8 then raise exception 'Encrypted PayChangu token is invalid'; end if;
+  insert into public.school_paychangu_connection_versions(
+    school_id,connection_version_id,access_token_ciphertext,access_token_iv,access_token_tag,
+    provider_account_id,provider_account_name,mode,connected_by
+  ) values (
+    r.school_id,version_id,p_access_token_ciphertext,p_access_token_iv,p_access_token_tag,
+    nullif(btrim(p_provider_account_id),''),nullif(btrim(p_provider_account_name),''),r.mode,r.initiated_by
+  ) returning id into version_id;
   update public.school_paychangu_connect_requests set consumed_at=now() where state_hash=p_state_hash;
   insert into public.school_paychangu_connections(
     school_id,access_token_ciphertext,access_token_iv,access_token_tag,
@@ -174,6 +198,7 @@ begin
     nullif(btrim(p_provider_account_id),''),nullif(btrim(p_provider_account_name),''),r.mode,'connected',r.initiated_by,now(),null,now()
   )
   on conflict(school_id) do update set
+    connection_version_id=excluded.connection_version_id,
     access_token_ciphertext=excluded.access_token_ciphertext,
     access_token_iv=excluded.access_token_iv,
     access_token_tag=excluded.access_token_tag,
@@ -181,6 +206,7 @@ begin
     provider_account_name=excluded.provider_account_name,
     mode=excluded.mode,status='connected',connected_by=excluded.connected_by,
     connected_at=now(),revoked_at=null,updated_at=now();
+  perform private.prune_school_paychangu_connection_versions(r.school_id);
   insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
   values(r.school_id,r.initiated_by,'finance.paychangu.connected','payment_provider_connection',r.school_id,
     jsonb_build_object('mode',r.mode,'provider_account_id',p_provider_account_id));
