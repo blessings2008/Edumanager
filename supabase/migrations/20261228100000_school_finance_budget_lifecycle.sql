@@ -131,7 +131,7 @@ begin
       where school_id=p_school_id and id=(line->>'costCentreId')::uuid and is_active;
     if not found then raise exception 'Choose an active cost centre for every budget allocation'; end if;
     insert into public.school_finance_budget_lines(school_id,budget_id,account_id,cost_centre_id,department,budgeted_amount,notes)
-    values(p_school_id,budget_id,account_row.id,cost_centre_row.id,cost_centre_row.cost_centre_name,(line->>'amount')::numeric,
+    values(p_school_id,budget_id,account_row.id,cost_centre_row.id,btrim(line->>'department'),(line->>'amount')::numeric,
       left(coalesce(line->>'notes',''),500));
     line_count:=line_count+1;
     total_budget:=total_budget+(line->>'amount')::numeric;
