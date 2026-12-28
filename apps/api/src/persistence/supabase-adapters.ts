@@ -630,6 +630,16 @@ export type FinancePeriodCreator = (input: {
   schoolId: string; name: string; periodStart: string; periodEnd: string; accessToken: string;
 }) => Promise<unknown | null>;
 export type FinancePeriodCloser = (input: { schoolId: string; periodId: string; accessToken: string }) => Promise<boolean>;
+export type FinancePeriodCloseReadinessReader = (input: { schoolId: string; periodId: string; accessToken: string }) => Promise<unknown | null>;
+export function createSupabaseFinancePeriodCloseReadinessReader(config: SupabaseAdapterConfig): FinancePeriodCloseReadinessReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, periodId, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(periodId) || accessToken.length < 20) return null;
+    return api.request<unknown>("/rest/v1/rpc/get_school_financial_period_close_readiness", accessToken, {
+      method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_financial_period_id: periodId }),
+    });
+  };
+}
 
 export function createSupabaseFinancePeriodCloser(config: SupabaseAdapterConfig): FinancePeriodCloser {
   const api = createDataApi(config);
