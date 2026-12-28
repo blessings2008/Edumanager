@@ -290,16 +290,22 @@ describe("RPC authorization test database safety", () => {
         SELECT id FROM public.school_chart_of_accounts
         WHERE school_id='${S2}' AND system_key='bank_accounts'
       `);
+      const missingPaymentConfirmation = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.mark_school_payroll_run_paid(
+          '${S1}','${runId}'::uuid,'BANK-2050-001','${bankAccountId}'::uuid,'2050-02-01'::date,false
+        )
+      `, true);
+      assert.match(missingPaymentConfirmation, /confirm that the full net payroll amount has already been transferred/i);
       const wrongAccount = runPsql(asCaller({ person: "admin" }, `
         SELECT public.mark_school_payroll_run_paid(
-          '${S1}','${runId}'::uuid,'BANK-2050-001','${foreignBankId}'::uuid,'2050-02-01'::date
+          '${S1}','${runId}'::uuid,'BANK-2050-001','${foreignBankId}'::uuid,'2050-02-01'::date,true
         )
       `, true);
       assert.match(wrongAccount, /select an active school cash, bank or mobile-money ledger account/i);
 
       runPsql(asCaller({ person: "admin" }, `
         SELECT public.mark_school_payroll_run_paid(
-          '${S1}','${runId}'::uuid,'BANK-2050-001','${bankAccountId}'::uuid,'2050-02-01'::date
+          '${S1}','${runId}'::uuid,'BANK-2050-001','${bankAccountId}'::uuid,'2050-02-01'::date,true
         )
       `));
       const payment = runPsql(`
