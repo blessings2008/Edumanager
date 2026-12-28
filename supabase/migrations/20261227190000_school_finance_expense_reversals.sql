@@ -17,13 +17,15 @@ alter table public.school_finance_expenses
     references public.school_finance_journal_entries(school_id,id) on delete restrict,
   add constraint school_finance_expense_reversal_metadata_check check (
     (reversed_at is null and reversed_by is null and reversal_reason is null
-      and reversal_journal_entry_id is null and payment_reversal_journal_entry_id is null)
+      and reversal_journal_entry_id is null and payment_reversal_journal_entry_id is null
+      and payment_reversal_cash_effect_confirmed=false)
     or
     (reversed_at is not null and reversed_by is not null
       and char_length(btrim(coalesce(reversal_reason,''))) between 3 and 400
       and reversal_journal_entry_id is not null
       and ((payment_journal_entry_id is null and payment_reversal_journal_entry_id is null)
-        or (payment_journal_entry_id is not null and payment_reversal_journal_entry_id is not null)))
+        or (payment_journal_entry_id is not null and payment_reversal_journal_entry_id is not null
+          and payment_reversal_cash_effect_confirmed=true)))
   );
 
 create unique index school_finance_expense_one_reversal
@@ -34,7 +36,8 @@ create or replace function public.reverse_school_finance_expense(
   p_school_id uuid,
   p_expense_id uuid,
   p_reversal_date date,
-  p_reason text
+  p_reason text,
+  p_cash_effect_confirmed boolean
 ) returns jsonb
 language plpgsql security definer
 set search_path=public,private,auth,pg_temp
@@ -77,6 +80,9 @@ begin
   if expense_row.status='paid' and expense_row.payment_journal_entry_id is null then
     raise exception 'The expense payment journal is missing; reversal is blocked';
   end if;
+  if expense_row.status='paid' and p_cash_effect_confirmed is distinct from true then
+    raise exception 'Confirm that no payment was made for this expense or that the supplier returned the funds before reversing it';
+  end if;
 
   select * into period_row from public.school_financial_periods
     where school_id=p_school_id and status='open'
@@ -110,17 +116,26 @@ begin
         when payment_reversal is null then null
         else (payment_reversal->>'id')::uuid
       end,
+      payment_reversal_cash_effect_confirmed=(expense_row.status='paid'),
       updated_at=now()
     where school_id=p_school_id and id=p_expense_id;
+
+  insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
+  values(p_school_id,actor_user_id,'finance.expense.reversed','school_finance_expense',p_expense_id,
+    jsonb_build_object('expense_number',expense_row.expense_number,'reason',btrim(p_reason),
+      'reversal_date',p_reversal_date,'previous_status',expense_row.status,
+      'cash_effect_confirmed',(expense_row.status='paid'),
+      'payment_reversal_journal_entry_id',payment_reversal->>'id'));
 
   return jsonb_build_object(
     'id',expense_row.id,'expenseNumber',expense_row.expense_number,
     'status','void','alreadyReversed',false,
     'reversalJournalEntryId',expense_reversal->>'id',
-    'paymentReversalJournalEntryId',payment_reversal->>'id'
+    'paymentReversalJournalEntryId',payment_reversal->>'id',
+    'cashEffectConfirmed',(expense_row.status='paid')
   );
 end;
 $function$;
 
-revoke all on function public.reverse_school_finance_expense(uuid,uuid,date,text) from public,anon;
-grant execute on function public.reverse_school_finance_expense(uuid,uuid,date,text) to authenticated;
+revoke all on function public.reverse_school_finance_expense(uuid,uuid,date,text,boolean) from public,anon;
+grant execute on function public.reverse_school_finance_expense(uuid,uuid,date,text,boolean) to authenticated;
