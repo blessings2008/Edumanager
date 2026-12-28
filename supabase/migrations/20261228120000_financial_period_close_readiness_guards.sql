@@ -383,6 +383,204 @@ declare
   actor_user_id uuid;
   period_row public.school_financial_periods%rowtype;
   account_row public.school_chart_of_accounts%rowtype;
+  school_currency_code text;
+  reconciliation_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication is required'; end if;
+  select u.id into actor_user_id from public.users u
+    where u.auth_user_id=auth.uid() and u.status='active';
+  if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:write') then
+    raise exception 'You do not have permission to manage reconciliations';
+  end if;
+  if p_statement_start is null or p_statement_end is null or p_statement_end<p_statement_start
+    or p_opening_balance is null or p_closing_balance is null
+    or round(p_opening_balance,2)<>p_opening_balance or round(p_closing_balance,2)<>p_closing_balance
+    or coalesce(p_currency_code,'') !~ '^[A-Z]{3} from public.school_financial_periods p
+    where p.id=p_financial_period_id and p.school_id=p_school_id
+      and p.period_start<=p_statement_start and p.period_end>=p_statement_end
+      and p.status='open'
+    for share;
+  if not found then raise exception 'The statement date range must fit inside an open financial period'; end if;
+
+  select * into account_row from public.school_chart_of_accounts a
+    where a.id=p_account_id and a.school_id=p_school_id
+      and a.account_type='asset' and a.is_active and a.allow_posting
+      and a.system_key in ('cash_on_hand','bank_accounts','mobile_money_clearing')
+    for update;
+  if not found then raise exception 'Choose an active cash, bank or mobile-money ledger account'; end if;
+  if exists(select 1 from public.school_finance_reconciliations r
+    where r.school_id=p_school_id and r.account_id=p_account_id
+      and r.status='in_progress'
+      and r.statement_start<=p_statement_end and r.statement_end>=p_statement_start) then
+    raise exception 'An open reconciliation already overlaps this account and statement date range';
+  end if;
+
+  insert into public.school_finance_reconciliations(
+    school_id,account_id,financial_period_id,statement_start,statement_end,
+    opening_balance,closing_balance,currency_code,source_type,source_name,created_by
+  ) values(p_school_id,p_account_id,p_financial_period_id,p_statement_start,p_statement_end,
+    p_opening_balance,p_closing_balance,p_currency_code,p_source_type,
+    nullif(btrim(coalesce(p_source_name,'')),''),actor_user_id)
+  returning id into reconciliation_id;
+
+  insert into public.school_finance_reconciliation_events(
+    school_id,reconciliation_id,actor_user_id,event_type,details
+  ) values(p_school_id,reconciliation_id,actor_user_id,'created',
+    jsonb_build_object('accountId',p_account_id,'statementStart',p_statement_start,'statementEnd',p_statement_end));
+
+  return jsonb_build_object('id',reconciliation_id,'status','in_progress');
+end;
+$function$;
+
+revoke all on function public.get_school_financial_period_close_readiness(uuid,uuid) from public,anon;
+grant execute on function public.get_school_financial_period_close_readiness(uuid,uuid) to authenticated;
+ then
+    raise exception 'Provide a valid expense description, date, amount and currency';
+  end if;
+  select s.currency_code into school_currency_code from public.schools s where s.id=p_school_id;
+  if school_currency_code is null then raise exception 'School not found'; end if;
+  if p_currency_code<>btrim(school_currency_code) then
+    raise exception 'Expense currency must match the school accounting currency';
+  end if;
+
+  select p.id into period_id from public.school_financial_periods p
+    where p.school_id=p_school_id and p.status='open'
+      and p_expense_date between p.period_start and p.period_end
+    order by p.period_start desc limit 1 for share;
+  if period_id is null then
+    raise exception 'Create an open financial period covering the expense date before recording it';
+  end if;
+
+  select * into account_row from public.school_chart_of_accounts a
+    where a.id=p_expense_account_id and a.school_id=p_school_id and a.account_type='expense'
+      and a.is_active and a.allow_posting;
+  if not found then raise exception 'Choose an active expense account'; end if;
+  if p_supplier_id is not null then
+    select * into supplier_row from public.school_finance_suppliers s
+      where s.id=p_supplier_id and s.school_id=p_school_id and s.status='active';
+    if not found then raise exception 'The selected supplier is unavailable'; end if;
+  end if;
+
+  expense_id:=gen_random_uuid();
+  expense_number:='EXP-'||to_char(p_expense_date,'YYYYMMDD')||'-'||upper(substr(replace(expense_id::text,'-',''),1,8));
+  insert into public.school_finance_expenses(
+    id,school_id,expense_number,supplier_id,description,expense_date,due_date,amount,currency_code,
+    expense_account_id,reference,notes,requested_by
+  ) values (
+    expense_id,p_school_id,expense_number,p_supplier_id,btrim(p_description),p_expense_date,p_due_date,
+    p_amount,p_currency_code,p_expense_account_id,nullif(btrim(p_reference),''),nullif(btrim(p_notes),''),actor_user_id
+  );
+  return jsonb_build_object('id',expense_id,'expenseNumber',expense_number,'status','pending_approval');
+end;
+$function$;
+
+-- Serialize receipt creation with period closure. The receipt can only be
+-- recorded against an open period covering its Malawi-local paid date.
+create or replace function public.record_fee_account_payment(
+  p_school_id uuid,p_student_id uuid,p_academic_year_id uuid,p_amount numeric,
+  p_payment_method text,p_reference text default '',p_payer_name text default '',
+  p_paid_at timestamptz default now(),p_notes text default ''
+) returns jsonb
+language plpgsql security definer
+set search_path=public,private,auth,pg_temp
+as $function$
+declare
+  actor_user_id uuid;
+  account_row record;
+  outstanding numeric(14,2);
+  payment_id uuid;
+  receipt text;
+  paid_at_value timestamptz:=coalesce(p_paid_at,now());
+  period_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication is required'; end if;
+  select u.id into actor_user_id from public.users u
+    where u.auth_user_id=auth.uid() and u.status='active';
+  if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:write') then
+    raise exception 'You do not have permission to record fee payments';
+  end if;
+  if p_amount is null or p_amount<=0 or p_amount<>round(p_amount,2) then
+    raise exception 'Enter a valid payment amount with no more than two decimal places';
+  end if;
+  if p_payment_method not in ('cash','bank_transfer','mobile_money','airtel_money','mpamba','cheque','other') then
+    raise exception 'Select a supported payment method';
+  end if;
+
+  select p.id into period_id from public.school_financial_periods p
+    where p.school_id=p_school_id and p.status='open'
+      and (paid_at_value at time zone 'Africa/Blantyre')::date between p.period_start and p.period_end
+    order by p.period_start desc limit 1 for share;
+  if period_id is null then
+    raise exception 'Create an open financial period covering the payment date before recording it';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_school_id::text||':'||p_student_id::text||':'||p_academic_year_id::text,0));
+  select c.school_id,c.student_id,c.academic_year_id,c.currency_code,
+    coalesce(sum(c.amount),0)::numeric(14,2) as charged_total
+  into account_row
+  from public.student_fee_charges c
+  where c.school_id=p_school_id and c.student_id=p_student_id
+    and c.academic_year_id=p_academic_year_id
+  group by c.school_id,c.student_id,c.academic_year_id,c.currency_code;
+  if account_row.student_id is null then
+    raise exception 'No fee balance exists for this student and academic year';
+  end if;
+  select account_row.charged_total-coalesce(sum(a.amount),0) into outstanding
+  from public.fee_payment_account_allocations a
+  join public.fee_payments p on p.id=a.payment_id and p.school_id=a.school_id
+  where a.school_id=p_school_id and a.student_id=p_student_id
+    and a.academic_year_id=p_academic_year_id and p.status='confirmed';
+  outstanding:=coalesce(outstanding,account_row.charged_total);
+  if outstanding<=0 or p_amount>outstanding then
+    raise exception 'Payment exceeds the student''s outstanding fee balance';
+  end if;
+
+  loop
+    receipt:='EDU-'||to_char(paid_at_value at time zone 'Africa/Blantyre','YYYY')||'-'||private.random_numeric_code(8);
+    exit when not exists(select 1 from public.fee_payments p
+      where p.school_id=p_school_id and p.receipt_number=receipt);
+  end loop;
+
+  insert into public.fee_payments(
+    school_id,receipt_number,amount,currency_code,payment_method,payer_name,
+    reference,notes,paid_at,recorded_by,account_student_id,account_academic_year_id
+  ) values (
+    p_school_id,receipt,p_amount,account_row.currency_code,p_payment_method,
+    coalesce(nullif(btrim(p_payer_name),''),''),coalesce(nullif(btrim(p_reference),''),''),
+    coalesce(nullif(btrim(p_notes),''),''),paid_at_value,actor_user_id,
+    p_student_id,p_academic_year_id
+  ) returning id into payment_id;
+
+  insert into public.fee_payment_account_allocations(
+    school_id,payment_id,student_id,academic_year_id,amount
+  ) values(p_school_id,payment_id,p_student_id,p_academic_year_id,p_amount);
+
+  insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
+  values(p_school_id,actor_user_id,'finance.fee_payment.recorded','fee_payment',payment_id,
+    jsonb_build_object('student_id',p_student_id,'academic_year_id',p_academic_year_id,
+      'amount',p_amount,'currency_code',account_row.currency_code,
+      'payment_method',p_payment_method,'receipt_number',receipt));
+
+  return jsonb_build_object('payment_id',payment_id,'receipt_number',receipt,
+    'amount',p_amount,'currency_code',account_row.currency_code,
+    'outstanding_balance',outstanding-p_amount);
+end;
+$function$;
+
+-- Reconciliation creation must serialize with closure and must not open a
+-- session against a closed financial period.
+create or replace function public.create_school_finance_reconciliation(
+  p_school_id uuid,p_account_id uuid,p_financial_period_id uuid,
+  p_statement_start date,p_statement_end date,p_opening_balance numeric,p_closing_balance numeric,
+  p_currency_code text default 'MWK',p_source_type text default 'manual',p_source_name text default null
+) returns jsonb
+language plpgsql security definer
+set search_path=public,private,auth,pg_temp
+as $function$
+declare
+  actor_user_id uuid;
+  period_row public.school_financial_periods%rowtype;
+  account_row public.school_chart_of_accounts%rowtype;
   reconciliation_id uuid;
 begin
   if auth.uid() is null then raise exception 'Authentication is required'; end if;
@@ -398,6 +596,379 @@ begin
     or coalesce(p_source_type,'') not in ('manual','csv_import')
     or length(btrim(coalesce(p_source_name,'')))>160 then
     raise exception 'Enter valid statement dates, balances, currency and source details';
+  end if;
+  select * into period_row from public.school_financial_periods p
+    where p.id=p_financial_period_id and p.school_id=p_school_id
+      and p.period_start<=p_statement_start and p.period_end>=p_statement_end
+      and p.status='open'
+    for share;
+  if not found then raise exception 'The statement date range must fit inside an open financial period'; end if;
+
+  select * into account_row from public.school_chart_of_accounts a
+    where a.id=p_account_id and a.school_id=p_school_id
+      and a.account_type='asset' and a.is_active and a.allow_posting
+      and a.system_key in ('cash_on_hand','bank_accounts','mobile_money_clearing')
+    for update;
+  if not found then raise exception 'Choose an active cash, bank or mobile-money ledger account'; end if;
+  if exists(select 1 from public.school_finance_reconciliations r
+    where r.school_id=p_school_id and r.account_id=p_account_id
+      and r.status='in_progress'
+      and r.statement_start<=p_statement_end and r.statement_end>=p_statement_start) then
+    raise exception 'An open reconciliation already overlaps this account and statement date range';
+  end if;
+
+  insert into public.school_finance_reconciliations(
+    school_id,account_id,financial_period_id,statement_start,statement_end,
+    opening_balance,closing_balance,currency_code,source_type,source_name,created_by
+  ) values(p_school_id,p_account_id,p_financial_period_id,p_statement_start,p_statement_end,
+    p_opening_balance,p_closing_balance,p_currency_code,p_source_type,
+    nullif(btrim(coalesce(p_source_name,'')),''),actor_user_id)
+  returning id into reconciliation_id;
+
+  insert into public.school_finance_reconciliation_events(
+    school_id,reconciliation_id,actor_user_id,event_type,details
+  ) values(p_school_id,reconciliation_id,actor_user_id,'created',
+    jsonb_build_object('accountId',p_account_id,'statementStart',p_statement_start,'statementEnd',p_statement_end));
+
+  return jsonb_build_object('id',reconciliation_id,'status','in_progress');
+end;
+$function$;
+
+revoke all on function public.get_school_financial_period_close_readiness(uuid,uuid) from public,anon;
+grant execute on function public.get_school_financial_period_close_readiness(uuid,uuid) to authenticated;
+
+    or p_payment_method is null or p_payment_method not in ('cash','bank_transfer','airtel_money','mpamba','cheque','other') then
+    raise exception 'Provide a valid income source, description, date, amount, currency and payment method';
+  end if;
+  select s.currency_code into school_currency_code from public.schools s where s.id=p_school_id;
+  if school_currency_code is null then raise exception 'School not found'; end if;
+  if p_currency_code<>btrim(school_currency_code) then
+    raise exception 'Income currency must match the school accounting currency';
+  end if;
+
+  select * into income_account from public.school_chart_of_accounts a
+    where a.id=p_income_account_id and a.school_id=p_school_id and a.account_type='income'
+      and a.is_active and a.allow_posting;
+  if not found then raise exception 'Choose an active income account'; end if;
+  select * into deposit_account from public.school_chart_of_accounts a
+    where a.id=p_deposit_account_id and a.school_id=p_school_id and a.account_type='asset'
+      and a.system_key in ('cash_on_hand','bank_accounts','mobile_money_clearing')
+      and a.is_active and a.allow_posting;
+  if not found then raise exception 'Choose an active cash, bank or mobile-money account'; end if;
+  if (p_payment_method='cash' and deposit_account.system_key<>'cash_on_hand')
+    or (p_payment_method in ('bank_transfer','cheque') and deposit_account.system_key<>'bank_accounts')
+    or (p_payment_method in ('airtel_money','mpamba') and deposit_account.system_key<>'mobile_money_clearing') then
+    raise exception 'The selected payment method does not match the cash, bank or mobile-money account';
+  end if;
+  select * into period_row from public.school_financial_periods p
+    where p.school_id=p_school_id and p.status='open'
+      and p_income_date between p.period_start and p.period_end
+    order by p.period_start desc limit 1;
+  if not found then raise exception 'Create an open financial period covering the income date'; end if;
+
+  income_id:=gen_random_uuid();
+  income_number:='INC-'||to_char(p_income_date,'YYYYMMDD')||'-'||upper(substr(replace(income_id::text,'-',''),1,8));
+  journal_result:=public.post_school_finance_journal(
+    p_school_id,period_row.id,p_income_date,'Income received: '||income_number,
+    'other',null,'income-record-'||income_id::text,
+    jsonb_build_array(
+      jsonb_build_object('accountId',deposit_account.id,'description',btrim(p_description),'debit',p_amount,'credit',0),
+      jsonb_build_object('accountId',income_account.id,'description',btrim(p_description),'debit',0,'credit',p_amount)
+    )
+  );
+  insert into public.school_finance_income_records(
+    id,school_id,income_number,income_source,description,income_date,amount,currency_code,
+    income_account_id,deposit_account_id,payment_method,reference,notes,journal_entry_id,recorded_by
+  ) values (
+    income_id,p_school_id,income_number,p_income_source,btrim(p_description),p_income_date,p_amount,p_currency_code,
+    p_income_account_id,p_deposit_account_id,p_payment_method,nullif(btrim(p_reference),''),nullif(btrim(p_notes),''),
+    (journal_result->>'id')::uuid,actor_user_id
+  );
+  return jsonb_build_object('id',income_id,'incomeNumber',income_number,'status','posted',
+    'journalEntryId',journal_result->>'id');
+end;
+$function$;
+
+-- Reconciliation creation must serialize with closure and must not open a
+-- session against a closed financial period.
+create or replace function public.create_school_finance_reconciliation(
+  p_school_id uuid,p_account_id uuid,p_financial_period_id uuid,
+  p_statement_start date,p_statement_end date,p_opening_balance numeric,p_closing_balance numeric,
+  p_currency_code text default 'MWK',p_source_type text default 'manual',p_source_name text default null
+) returns jsonb
+language plpgsql security definer
+set search_path=public,private,auth,pg_temp
+as $function$
+declare
+  actor_user_id uuid;
+  period_row public.school_financial_periods%rowtype;
+  account_row public.school_chart_of_accounts%rowtype;
+  reconciliation_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication is required'; end if;
+  select u.id into actor_user_id from public.users u
+    where u.auth_user_id=auth.uid() and u.status='active';
+  if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:write') then
+    raise exception 'You do not have permission to manage reconciliations';
+  end if;
+  if p_statement_start is null or p_statement_end is null or p_statement_end<p_statement_start
+    or p_opening_balance is null or p_closing_balance is null
+    or round(p_opening_balance,2)<>p_opening_balance or round(p_closing_balance,2)<>p_closing_balance
+    or coalesce(p_currency_code,'') !~ '^[A-Z]{3}$'
+    or coalesce(p_source_type,'') not in ('manual','csv_import')
+    or length(btrim(coalesce(p_source_name,'')))>160 then
+    raise exception 'Enter valid statement dates, balances, currency and source details';
+  end if;
+  select * into period_row from public.school_financial_periods p
+    where p.id=p_financial_period_id and p.school_id=p_school_id
+      and p.period_start<=p_statement_start and p.period_end>=p_statement_end
+      and p.status='open'
+    for share;
+  if not found then raise exception 'The statement date range must fit inside an open financial period'; end if;
+
+  select * into account_row from public.school_chart_of_accounts a
+    where a.id=p_account_id and a.school_id=p_school_id
+      and a.account_type='asset' and a.is_active and a.allow_posting
+      and a.system_key in ('cash_on_hand','bank_accounts','mobile_money_clearing')
+    for update;
+  if not found then raise exception 'Choose an active cash, bank or mobile-money ledger account'; end if;
+  if exists(select 1 from public.school_finance_reconciliations r
+    where r.school_id=p_school_id and r.account_id=p_account_id
+      and r.status='in_progress'
+      and r.statement_start<=p_statement_end and r.statement_end>=p_statement_start) then
+    raise exception 'An open reconciliation already overlaps this account and statement date range';
+  end if;
+
+  insert into public.school_finance_reconciliations(
+    school_id,account_id,financial_period_id,statement_start,statement_end,
+    opening_balance,closing_balance,currency_code,source_type,source_name,created_by
+  ) values(p_school_id,p_account_id,p_financial_period_id,p_statement_start,p_statement_end,
+    p_opening_balance,p_closing_balance,p_currency_code,p_source_type,
+    nullif(btrim(coalesce(p_source_name,'')),''),actor_user_id)
+  returning id into reconciliation_id;
+
+  insert into public.school_finance_reconciliation_events(
+    school_id,reconciliation_id,actor_user_id,event_type,details
+  ) values(p_school_id,reconciliation_id,actor_user_id,'created',
+    jsonb_build_object('accountId',p_account_id,'statementStart',p_statement_start,'statementEnd',p_statement_end));
+
+  return jsonb_build_object('id',reconciliation_id,'status','in_progress');
+end;
+$function$;
+
+revoke all on function public.get_school_financial_period_close_readiness(uuid,uuid) from public,anon;
+grant execute on function public.get_school_financial_period_close_readiness(uuid,uuid) to authenticated;
+ then
+    raise exception 'Provide a valid expense description, date, amount and currency';
+  end if;
+  select s.currency_code into school_currency_code from public.schools s where s.id=p_school_id;
+  if school_currency_code is null then raise exception 'School not found'; end if;
+  if p_currency_code<>btrim(school_currency_code) then
+    raise exception 'Expense currency must match the school accounting currency';
+  end if;
+
+  select p.id into period_id from public.school_financial_periods p
+    where p.school_id=p_school_id and p.status='open'
+      and p_expense_date between p.period_start and p.period_end
+    order by p.period_start desc limit 1 for share;
+  if period_id is null then
+    raise exception 'Create an open financial period covering the expense date before recording it';
+  end if;
+
+  select * into account_row from public.school_chart_of_accounts a
+    where a.id=p_expense_account_id and a.school_id=p_school_id and a.account_type='expense'
+      and a.is_active and a.allow_posting;
+  if not found then raise exception 'Choose an active expense account'; end if;
+  if p_supplier_id is not null then
+    select * into supplier_row from public.school_finance_suppliers s
+      where s.id=p_supplier_id and s.school_id=p_school_id and s.status='active';
+    if not found then raise exception 'The selected supplier is unavailable'; end if;
+  end if;
+
+  expense_id:=gen_random_uuid();
+  expense_number:='EXP-'||to_char(p_expense_date,'YYYYMMDD')||'-'||upper(substr(replace(expense_id::text,'-',''),1,8));
+  insert into public.school_finance_expenses(
+    id,school_id,expense_number,supplier_id,description,expense_date,due_date,amount,currency_code,
+    expense_account_id,reference,notes,requested_by
+  ) values (
+    expense_id,p_school_id,expense_number,p_supplier_id,btrim(p_description),p_expense_date,p_due_date,
+    p_amount,p_currency_code,p_expense_account_id,nullif(btrim(p_reference),''),nullif(btrim(p_notes),''),actor_user_id
+  );
+  return jsonb_build_object('id',expense_id,'expenseNumber',expense_number,'status','pending_approval');
+end;
+$function$;
+
+-- Serialize receipt creation with period closure. The receipt can only be
+-- recorded against an open period covering its Malawi-local paid date.
+create or replace function public.record_fee_account_payment(
+  p_school_id uuid,p_student_id uuid,p_academic_year_id uuid,p_amount numeric,
+  p_payment_method text,p_reference text default '',p_payer_name text default '',
+  p_paid_at timestamptz default now(),p_notes text default ''
+) returns jsonb
+language plpgsql security definer
+set search_path=public,private,auth,pg_temp
+as $function$
+declare
+  actor_user_id uuid;
+  account_row record;
+  outstanding numeric(14,2);
+  payment_id uuid;
+  receipt text;
+  paid_at_value timestamptz:=coalesce(p_paid_at,now());
+  period_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication is required'; end if;
+  select u.id into actor_user_id from public.users u
+    where u.auth_user_id=auth.uid() and u.status='active';
+  if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:write') then
+    raise exception 'You do not have permission to record fee payments';
+  end if;
+  if p_amount is null or p_amount<=0 or p_amount<>round(p_amount,2) then
+    raise exception 'Enter a valid payment amount with no more than two decimal places';
+  end if;
+  if p_payment_method not in ('cash','bank_transfer','mobile_money','airtel_money','mpamba','cheque','other') then
+    raise exception 'Select a supported payment method';
+  end if;
+
+  select p.id into period_id from public.school_financial_periods p
+    where p.school_id=p_school_id and p.status='open'
+      and (paid_at_value at time zone 'Africa/Blantyre')::date between p.period_start and p.period_end
+    order by p.period_start desc limit 1 for share;
+  if period_id is null then
+    raise exception 'Create an open financial period covering the payment date before recording it';
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(p_school_id::text||':'||p_student_id::text||':'||p_academic_year_id::text,0));
+  select c.school_id,c.student_id,c.academic_year_id,c.currency_code,
+    coalesce(sum(c.amount),0)::numeric(14,2) as charged_total
+  into account_row
+  from public.student_fee_charges c
+  where c.school_id=p_school_id and c.student_id=p_student_id
+    and c.academic_year_id=p_academic_year_id
+  group by c.school_id,c.student_id,c.academic_year_id,c.currency_code;
+  if account_row.student_id is null then
+    raise exception 'No fee balance exists for this student and academic year';
+  end if;
+  select account_row.charged_total-coalesce(sum(a.amount),0) into outstanding
+  from public.fee_payment_account_allocations a
+  join public.fee_payments p on p.id=a.payment_id and p.school_id=a.school_id
+  where a.school_id=p_school_id and a.student_id=p_student_id
+    and a.academic_year_id=p_academic_year_id and p.status='confirmed';
+  outstanding:=coalesce(outstanding,account_row.charged_total);
+  if outstanding<=0 or p_amount>outstanding then
+    raise exception 'Payment exceeds the student''s outstanding fee balance';
+  end if;
+
+  loop
+    receipt:='EDU-'||to_char(paid_at_value at time zone 'Africa/Blantyre','YYYY')||'-'||private.random_numeric_code(8);
+    exit when not exists(select 1 from public.fee_payments p
+      where p.school_id=p_school_id and p.receipt_number=receipt);
+  end loop;
+
+  insert into public.fee_payments(
+    school_id,receipt_number,amount,currency_code,payment_method,payer_name,
+    reference,notes,paid_at,recorded_by,account_student_id,account_academic_year_id
+  ) values (
+    p_school_id,receipt,p_amount,account_row.currency_code,p_payment_method,
+    coalesce(nullif(btrim(p_payer_name),''),''),coalesce(nullif(btrim(p_reference),''),''),
+    coalesce(nullif(btrim(p_notes),''),''),paid_at_value,actor_user_id,
+    p_student_id,p_academic_year_id
+  ) returning id into payment_id;
+
+  insert into public.fee_payment_account_allocations(
+    school_id,payment_id,student_id,academic_year_id,amount
+  ) values(p_school_id,payment_id,p_student_id,p_academic_year_id,p_amount);
+
+  insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
+  values(p_school_id,actor_user_id,'finance.fee_payment.recorded','fee_payment',payment_id,
+    jsonb_build_object('student_id',p_student_id,'academic_year_id',p_academic_year_id,
+      'amount',p_amount,'currency_code',account_row.currency_code,
+      'payment_method',p_payment_method,'receipt_number',receipt));
+
+  return jsonb_build_object('payment_id',payment_id,'receipt_number',receipt,
+    'amount',p_amount,'currency_code',account_row.currency_code,
+    'outstanding_balance',outstanding-p_amount);
+end;
+$function$;
+
+-- Reconciliation creation must serialize with closure and must not open a
+-- session against a closed financial period.
+create or replace function public.create_school_finance_reconciliation(
+  p_school_id uuid,p_account_id uuid,p_financial_period_id uuid,
+  p_statement_start date,p_statement_end date,p_opening_balance numeric,p_closing_balance numeric,
+  p_currency_code text default 'MWK',p_source_type text default 'manual',p_source_name text default null
+) returns jsonb
+language plpgsql security definer
+set search_path=public,private,auth,pg_temp
+as $function$
+declare
+  actor_user_id uuid;
+  period_row public.school_financial_periods%rowtype;
+  account_row public.school_chart_of_accounts%rowtype;
+  reconciliation_id uuid;
+begin
+  if auth.uid() is null then raise exception 'Authentication is required'; end if;
+  select u.id into actor_user_id from public.users u
+    where u.auth_user_id=auth.uid() and u.status='active';
+  if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:write') then
+    raise exception 'You do not have permission to manage reconciliations';
+  end if;
+  if p_statement_start is null or p_statement_end is null or p_statement_end<p_statement_start
+    or p_opening_balance is null or p_closing_balance is null
+    or round(p_opening_balance,2)<>p_opening_balance or round(p_closing_balance,2)<>p_closing_balance
+    or coalesce(p_currency_code,'') !~ '^[A-Z]{3}$'
+    or coalesce(p_source_type,'') not in ('manual','csv_import')
+    or length(btrim(coalesce(p_source_name,'')))>160 then
+    raise exception 'Enter valid statement dates, balances, currency and source details';
+  end if;
+  select * into period_row from public.school_financial_periods p
+    where p.id=p_financial_period_id and p.school_id=p_school_id
+      and p.period_start<=p_statement_start and p.period_end>=p_statement_end
+      and p.status='open'
+    for share;
+  if not found then raise exception 'The statement date range must fit inside an open financial period'; end if;
+
+  select * into account_row from public.school_chart_of_accounts a
+    where a.id=p_account_id and a.school_id=p_school_id
+      and a.account_type='asset' and a.is_active and a.allow_posting
+      and a.system_key in ('cash_on_hand','bank_accounts','mobile_money_clearing')
+    for update;
+  if not found then raise exception 'Choose an active cash, bank or mobile-money ledger account'; end if;
+  if exists(select 1 from public.school_finance_reconciliations r
+    where r.school_id=p_school_id and r.account_id=p_account_id
+      and r.status='in_progress'
+      and r.statement_start<=p_statement_end and r.statement_end>=p_statement_start) then
+    raise exception 'An open reconciliation already overlaps this account and statement date range';
+  end if;
+
+  insert into public.school_finance_reconciliations(
+    school_id,account_id,financial_period_id,statement_start,statement_end,
+    opening_balance,closing_balance,currency_code,source_type,source_name,created_by
+  ) values(p_school_id,p_account_id,p_financial_period_id,p_statement_start,p_statement_end,
+    p_opening_balance,p_closing_balance,p_currency_code,p_source_type,
+    nullif(btrim(coalesce(p_source_name,'')),''),actor_user_id)
+  returning id into reconciliation_id;
+
+  insert into public.school_finance_reconciliation_events(
+    school_id,reconciliation_id,actor_user_id,event_type,details
+  ) values(p_school_id,reconciliation_id,actor_user_id,'created',
+    jsonb_build_object('accountId',p_account_id,'statementStart',p_statement_start,'statementEnd',p_statement_end));
+
+  return jsonb_build_object('id',reconciliation_id,'status','in_progress');
+end;
+$function$;
+
+revoke all on function public.get_school_financial_period_close_readiness(uuid,uuid) from public,anon;
+grant execute on function public.get_school_financial_period_close_readiness(uuid,uuid) to authenticated;
+
+    or coalesce(p_source_type,'') not in ('manual','csv_import')
+    or length(btrim(coalesce(p_source_name,'')))>160 then
+    raise exception 'Enter valid statement dates, balances, currency and source details';
+  end if;
+  select s.currency_code into school_currency_code from public.schools s where s.id=p_school_id;
+  if school_currency_code is null then raise exception 'School not found'; end if;
+  if p_currency_code<>btrim(school_currency_code) then
+    raise exception 'Reconciliation currency must match the school accounting currency';
   end if;
   select * into period_row from public.school_financial_periods p
     where p.id=p_financial_period_id and p.school_id=p_school_id
