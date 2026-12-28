@@ -187,8 +187,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function buildApp(config: ApiConfig, logger: boolean | object = true, dependencies: ApiDependencies = {}): FastifyInstance {
   const protectedDependencies = withCircuitBreakers(dependencies);
+  // PayChangu Connect returns an access token in the callback query string.
+  // Never allow request URLs or authentication/webhook secrets into request logs.
+  const safeLogger = logger === true
+    ? { redact: ["req.url", "req.headers.authorization", "req.headers.cookie", "req.headers.signature"] }
+    : logger;
   const app = Fastify({
-    logger,
+    logger: safeLogger,
     trustProxy: config.trustedProxies.length > 0 ? config.trustedProxies : false,
     requestIdHeader: "x-request-id",
     requestIdLogLabel: "requestId",
