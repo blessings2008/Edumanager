@@ -1535,3 +1535,66 @@ $function$;
 
 revoke all on function public.get_school_financial_period_close_readiness(uuid,uuid) from public,anon;
 grant execute on function public.get_school_financial_period_close_readiness(uuid,uuid) to authenticated;
+
+-- Enforce a single school base currency across fee charges and receipts.
+create or replace function private.guard_school_base_currency()
+returns trigger
+language plpgsql
+security definer
+set search_path=public,private,pg_temp
+as $function$
+declare
+  school_currency_code text;
+begin
+  select s.currency_code into school_currency_code
+  from public.schools s where s.id=new.school_id;
+  if school_currency_code is null then raise exception 'School not found'; end if;
+  if new.currency_code is null or btrim(new.currency_code)<>btrim(school_currency_code) then
+    raise exception 'Currency must match the school accounting currency';
+  end if;
+  return new;
+end;
+$function$;
+
+drop trigger if exists fee_payments_school_base_currency on public.fee_payments;
+create trigger fee_payments_school_base_currency
+before insert or update of school_id,currency_code on public.fee_payments
+for each row execute function private.guard_school_base_currency();
+
+drop trigger if exists student_fee_charges_school_base_currency on public.student_fee_charges;
+create trigger student_fee_charges_school_base_currency
+before insert or update of school_id,currency_code on public.student_fee_charges
+for each row execute function private.guard_school_base_currency();
+
+revoke all on function private.guard_school_base_currency() from public,anon,authenticated;
+
+-- Once accounting activity exists, changing the school's base currency would
+-- reinterpret historical ledger balances without an FX conversion.
+create or replace function private.guard_school_currency_change()
+returns trigger
+language plpgsql
+security definer
+set search_path=public,private,pg_temp
+as $function$
+begin
+  if old.currency_code is distinct from new.currency_code then
+    if exists(select 1 from public.school_finance_journal_entries where school_id=old.id)
+      or exists(select 1 from public.fee_payments where school_id=old.id)
+      or exists(select 1 from public.student_fee_charges where school_id=old.id)
+      or exists(select 1 from public.school_finance_expenses where school_id=old.id)
+      or exists(select 1 from public.school_finance_income_records where school_id=old.id)
+      or exists(select 1 from public.school_finance_budgets where school_id=old.id)
+      or exists(select 1 from public.school_finance_reconciliations where school_id=old.id) then
+      raise exception 'School accounting currency cannot be changed after finance activity exists; use an approved currency-conversion process';
+    end if;
+  end if;
+  return new;
+end;
+$function$;
+
+drop trigger if exists schools_guard_accounting_currency_change on public.schools;
+create trigger schools_guard_accounting_currency_change
+before update of currency_code on public.schools
+for each row execute function private.guard_school_currency_change();
+
+revoke all on function private.guard_school_currency_change() from public,anon,authenticated;
