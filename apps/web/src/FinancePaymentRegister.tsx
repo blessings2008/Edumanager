@@ -135,7 +135,7 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
       });
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The payment could not be reversed.");
-      setNotice(`Receipt ${reversing.receipt_number} was reversed in the ledger. No money was physically refunded by EduManager.`);
+      setNotice(`Receipt ${reversing.receipt_number} was marked reversed. Any linked ledger entry was reversed; EduManager did not physically refund money.`);
       setReversing(null); setReason(""); setConfirmCashEffect(false); setReceipt(null); await load();
     } catch (e) { setError(e instanceof Error ? e.message : "The payment could not be reversed."); }
     finally { setBusy(false); }
