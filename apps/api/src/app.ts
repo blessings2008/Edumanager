@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceManualJournalReverser, FinanceStatementReader, FinanceBudgetWorkspaceReader, FinanceBudgetCreator, FinanceExpenseWorkspaceReader, FinanceCostCentreReader, FinanceCostCentreCreator, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceIncomeReverser, FinanceReconciliationWorkspaceReader, FinanceReconciliationActions, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceManualJournalReverser, FinanceStatementReader, FinanceBudgetWorkspaceReader, FinanceBudgetCreator, FinanceBudgetStatusUpdater, FinanceExpenseWorkspaceReader, FinanceCostCentreReader, FinanceCostCentreCreator, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceIncomeReverser, FinanceReconciliationWorkspaceReader, FinanceReconciliationActions, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -116,6 +116,7 @@ export interface ApiDependencies {
   readFinanceStatements?: FinanceStatementReader;
   readFinanceBudgetWorkspace?: FinanceBudgetWorkspaceReader;
   createFinanceBudget?: FinanceBudgetCreator;
+  transitionFinanceBudget?: FinanceBudgetStatusUpdater;
   readFinanceExpenseWorkspace?: FinanceExpenseWorkspaceReader;
   readFinanceCostCentres?: FinanceCostCentreReader;
   createFinanceCostCentre?: FinanceCostCentreCreator;
@@ -2807,6 +2808,36 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Finance budget creation failed");
       return reply.code(400).send({ error: "Bad Request", message: error instanceof Error ? error.message : "The budget could not be created." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/accounting/budgets/:budgetId/status", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const { budgetId } = request.params as { budgetId: string };
+    const body = request.body;
+    if (!financeUuid.test(budgetId) || !isRecord(body)
+      || (body.targetStatus !== "active" && body.targetStatus !== "archived")
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 400) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid budget status and a reason between 3 and 400 characters." });
+    }
+    const updater = protectedDependencies.transitionFinanceBudget;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!updater || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Budget status changes are not configured." });
+    try {
+      const data = await updater({
+        schoolId: context.schoolId, budgetId, targetStatus: body.targetStatus,
+        reason: body.reason.trim(), accessToken,
+      });
+      if (!isRecord(data) || data.budgetId !== budgetId || data.status !== body.targetStatus) {
+        throw new Error("Invalid budget status response");
+      }
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Finance budget status change failed");
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "The budget status could not be changed." });
     }
   });
 
