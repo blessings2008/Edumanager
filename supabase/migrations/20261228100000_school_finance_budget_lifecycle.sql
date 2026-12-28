@@ -23,7 +23,7 @@ begin
   if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:write') then
     raise exception 'Finance write permission required';
   end if;
-  if p_target_status not in ('active','archived') then
+  if p_target_status is null or p_target_status not in ('active','archived') then
     raise exception 'Choose active or archived as the target budget status';
   end if;
   if reason_text is null or length(reason_text) not between 3 and 400 then
