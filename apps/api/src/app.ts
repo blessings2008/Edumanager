@@ -2168,9 +2168,9 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to reverse expenses." });
     }
     if (!params.expenseId || !financeUuid.test(params.expenseId) || !isRecord(body)
-      || !financeDate(body.reversalDate)
+      || !financeDate(body.reversalDate) || typeof body.confirmCashEffect !== "boolean"
       || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 400) {
-      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid expense, reversal date and reason." });
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid expense, reversal date, cash-effect confirmation and reason." });
     }
     const reverser = protectedDependencies.reverseFinanceExpense;
     const accessToken = request.authenticatedPrincipal?.accessToken;
@@ -2180,7 +2180,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     try {
       const data = await reverser({
         schoolId: context.schoolId, expenseId: params.expenseId,
-        reversalDate: body.reversalDate, reason: body.reason.trim(), accessToken,
+        reversalDate: body.reversalDate, reason: body.reason.trim(), confirmCashEffect: body.confirmCashEffect, accessToken,
       });
       if (!isRecord(data)) throw new Error("Invalid expense reversal response");
       return { data };
