@@ -173,6 +173,9 @@ begin
     if new.reversal_entry_date is null then
       raise exception 'An explicit accounting reversal date is required';
     end if;
+    if new.reversal_entry_date < (coalesce(old.paid_at,old.created_at) at time zone 'Africa/Blantyre')::date then
+      raise exception 'The reversal date cannot precede the original receipt date';
+    end if;
     if new.reversal_cash_effect_confirmed is distinct from true then
       raise exception 'Confirm that no funds were received for this receipt or that the funds were returned before reversing it';
     end if;
@@ -297,6 +300,9 @@ begin
   where p.id=p_payment_id and p.school_id=p_school_id for update;
   if payment_row.id is null then raise exception 'Payment was not found in this school'; end if;
   if payment_row.status<>'confirmed' then raise exception 'Only confirmed fee payments can be reversed'; end if;
+  if p_reversal_date < (coalesce(payment_row.paid_at,payment_row.created_at) at time zone 'Africa/Blantyre')::date then
+    raise exception 'The reversal date cannot precede the original receipt date';
+  end if;
 
   update public.fee_payments
   set status='reversed',reversed_by=actor_user_id,reversed_at=reversal_time,
