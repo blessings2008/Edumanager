@@ -194,6 +194,11 @@ describe("RPC authorization test database safety", () => {
       assert.equal(Number(result.totalBudget), 250000);
       const lines = runPsql(`SELECT count(*) FROM public.school_finance_budget_lines WHERE school_id='${S1}' AND budget_id='${result.budgetId}'`);
       assert.equal(lines, "2");
+      assert.equal(runPsql(`
+        SELECT string_agg(department,'|' ORDER BY department)
+        FROM public.school_finance_budget_lines
+        WHERE school_id='${S1}' AND budget_id='${result.budgetId}'
+      `), "Budget Administration|Budget Teaching");
 
       const secondBudget = JSON.parse(runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_finance_budget('${S1}','${periodId}'::uuid,'Alternative Operating Budget',
