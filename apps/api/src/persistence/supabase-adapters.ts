@@ -1569,12 +1569,12 @@ export function createSupabaseFinanceFeeMapping(config: SupabaseAdapterConfig): 
     });
 }
 
-export type FinanceManualJournalReverser = (input: { schoolId: string; journalId: string; periodId: string; entryDate: string; reason: string; accessToken: string }) => Promise<unknown>;
+export type FinanceManualJournalReverser = (input: { schoolId: string; journalId: string; periodId: string; entryDate: string; reason: string; confirmCashEffect: boolean; accessToken: string }) => Promise<unknown>;
 export function createSupabaseFinanceManualJournalReverser(config: SupabaseAdapterConfig): FinanceManualJournalReverser {
   const api = createDataApi(config);
-  return async ({ schoolId, journalId, periodId, entryDate, reason, accessToken }) =>
+  return async ({ schoolId, journalId, periodId, entryDate, reason, confirmCashEffect, accessToken }) =>
     api.request<unknown>("/rest/v1/rpc/reverse_manual_finance_journal", accessToken, {
-      method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_journal_id: journalId, p_period_id: periodId, p_entry_date: entryDate, p_reason: reason }),
+      method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_journal_id: journalId, p_period_id: periodId, p_entry_date: entryDate, p_reason: reason, p_cash_effect_confirmed: confirmCashEffect }),
     });
 }
 
