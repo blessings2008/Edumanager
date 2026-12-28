@@ -200,6 +200,12 @@ describe("RPC authorization test database safety", () => {
       const costCentreId = runPsql(asCaller({ person: "admin" }, `
         SELECT (public.create_school_finance_cost_centre('${S1}','ADMIN','Administration','Integration test')->>'id')
       `));
+      rejected({ person: "admin" }, `public.create_school_finance_expense(
+        '${S1}','${supplierId}'::uuid,'Foreign currency expense','2026-12-26'::date,NULL,
+        12500.50,'USD',
+        (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
+        'ESCOM-USD','Currency guard test','${costCentreId}'::uuid)`,
+        /expense currency must match the school accounting currency/i);
       const expenseId = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_finance_expense(
           '${S1}','${supplierId}'::uuid,'December electricity bill','2026-12-26'::date,NULL,
