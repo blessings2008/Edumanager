@@ -62,6 +62,9 @@ begin
     or original.reversal_of_id is not null then
     raise exception 'A posted original journal is required';
   end if;
+  if p_entry_date < original.entry_date then
+    raise exception 'The reversal date cannot precede the original journal date';
+  end if;
 
   if exists(select 1 from public.school_finance_journal_entries
     where school_id=p_school_id and reversal_of_id=p_journal_id) then
