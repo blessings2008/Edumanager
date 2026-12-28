@@ -54,7 +54,7 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
     try {
       const all: Payment[] = [];
       let complete = false;
-      for (let offset = 0; offset < 10000; offset += 100) {
+      for (let offset = 0; offset <= 10000; offset += 100) {
         const query = new URLSearchParams({ limit: "100", offset: String(offset) });
         if (requestStudentId) query.set("studentId", requestStudentId);
         const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(requestSchoolId)}/finance/payments?${query.toString()}`, {
