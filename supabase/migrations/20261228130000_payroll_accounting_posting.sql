@@ -579,12 +579,12 @@ begin
   if run_row.status='paid' then
     payment_reversal:=private.reverse_school_finance_journal(
       p_school_id,run_row.payment_journal_entry_id,period_row.id,p_reversal_date,
-      'Payroll '||to_char(run_row.period_start,'YYYY-MM')||' payment reversal: '||reason_text
+      left('Payroll '||to_char(run_row.period_start,'YYYY-MM')||' payment reversal: '||reason_text,400)
     );
   end if;
   accrual_reversal:=private.reverse_school_finance_journal(
     p_school_id,run_row.accrual_journal_entry_id,period_row.id,p_reversal_date,
-    'Payroll '||to_char(run_row.period_start,'YYYY-MM')||' accrual reversal: '||reason_text
+    left('Payroll '||to_char(run_row.period_start,'YYYY-MM')||' accrual reversal: '||reason_text,400)
   );
 
   update public.school_payroll_runs
