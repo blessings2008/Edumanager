@@ -12,7 +12,7 @@ type Allocation = { allocationType?: string; invoiceId?: string | null; invoiceN
 type ReceiptDetails = {
   id: string; receiptNumber: string; amount: number; currencyCode: string; paymentMethod: string; status: string;
   payerName: string; reference: string; notes: string; paidAt: string; recordedAt: string; recordedBy: string;
-  reversedAt: string | null; reversalDate: string | null; reversalReason: string; cashEffectConfirmed: boolean; allocations: Allocation[];
+  reversedAt: string | null; reversalDate: string | null; reversalReason: string; cashEffectConfirmed: boolean; allocations: Allocation[]; chargeAllocations?: ChargeAllocation[];
 };
 function isRecord(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
 function money(amount: number, currency: string) {
@@ -118,7 +118,11 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
         reversalDate: typeof data.reversalDate === "string" ? data.reversalDate : payment.reversal_entry_date ?? null,
         cashEffectConfirmed: data.cashEffectConfirmed === true || payment.reversal_cash_effect_confirmed === true,
         allocations: data.allocations.filter((item): item is Allocation => isRecord(item)
-          && typeof item.studentId === "string" && typeof item.studentName === "string" && typeof item.amount === "number"),
+          && typeof item.studentId === "string" && typeof item.studentName === "string" && typeof item.amount === "number")
+          .map(item=>({...item,academicYearName:typeof item.academicYearName==="string"?item.academicYearName:null})),
+        chargeAllocations: Array.isArray(data.chargeAllocations) ? data.chargeAllocations.filter((item): item is ChargeAllocation => isRecord(item)
+          && typeof item.chargeId === "string" && typeof item.description === "string"
+          && typeof item.academicYearId === "string" && typeof item.amount === "number") : [],
       });
     } catch (e) { if (isCurrent()) setError(e instanceof Error ? e.message : "The receipt could not be opened."); }
     finally { if (isCurrent()) setReceiptLoading(""); }
@@ -156,7 +160,8 @@ export default function FinancePaymentRegister({ schoolId, accessToken, canRead,
     {receipt && <div className="fa-receipt-detail">
       <div className="fa-payment-heading"><div><span className="fa-receipt-kicker">PAYMENT RECEIPT</span><h3>{receipt.receiptNumber}</h3></div><button type="button" onClick={()=>setReceipt(null)} aria-label="Close receipt"><X size={15}/></button></div>
       <div className="fa-receipt-grid"><div><span>Amount received</span><strong>{money(receipt.amount,receipt.currencyCode)}</strong></div><div><span>Paid by</span><strong>{receipt.payerName || "—"}</strong></div><div><span>Payment method</span><strong>{receipt.paymentMethod.replaceAll("_"," ")}</strong></div><div><span>Recorded by</span><strong>{receipt.recordedBy}</strong></div><div><span>Payment date</span><strong>{new Date(receipt.paidAt).toLocaleString("en-MW",{timeZone:"Africa/Blantyre"})}</strong></div><div><span>Transaction reference</span><strong>{receipt.reference || "—"}</strong></div></div>
-      {receipt.allocations.length>0 && <div className="fa-receipt-allocations"><strong>Allocated to</strong>{receipt.allocations.map((item,index)=><div key={item.studentId+index}><span>{item.studentName}{item.invoiceNumber ? " · "+item.invoiceNumber : item.academicYearId ? " · student account" : ""}</span><b>{money(item.amount,receipt.currencyCode)}</b></div>)}</div>}
+      {receipt.allocations.length>0 && <div className="fa-receipt-allocations"><strong>Allocated to</strong>{receipt.allocations.map((item,index)=><div key={item.studentId+index}><span>{item.studentName}{item.invoiceNumber ? " · "+item.invoiceNumber : item.academicYearName ? " · "+item.academicYearName+" student account" : item.academicYearId ? " · student account" : ""}</span><b>{money(item.amount,receipt.currencyCode)}</b></div>)}</div>}
+      {receipt.chargeAllocations?.length ? <div className="fa-receipt-allocations"><strong>Applied to fee charges</strong>{receipt.chargeAllocations.map(item=><div key={item.chargeId}><span>{item.description}</span><b>{money(item.amount,receipt.currencyCode)}</b></div>)}</div> : null}
       {receipt.notes && <p className="fa-receipt-notes">{receipt.notes}</p>}
       {receipt.reversalDate && <p className="fa-receipt-notes">Accounting reversal date: {receipt.reversalDate}</p>}
       {receipt.cashEffectConfirmed && <p className="fa-receipt-notes">Cash-effect acknowledgement was recorded when this receipt was reversed.</p>}
