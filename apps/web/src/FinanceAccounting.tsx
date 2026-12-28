@@ -51,6 +51,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const [entryAmount, setEntryAmount] = useState("");
   const [reverseJournalId, setReverseJournalId] = useState("");
   const [reverseReason, setReverseReason] = useState("");
+  const [reverseCashEffectConfirmed, setReverseCashEffectConfirmed] = useState(false);
   const [reversePeriod, setReversePeriod] = useState("");
   const [reverseDate, setReverseDate] = useState("");
   const [statementPeriod, setStatementPeriod] = useState("");
@@ -95,7 +96,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     } finally { if (isCurrent()) setLoading(false); }
   }, [schoolId, accessToken, canRead]);
 
-  useEffect(() => { setWorkspace({ accounts: [], periods: [], journals: [], trialBalance: [] }); setEntryPeriod(""); setJournalCostCentre(""); setReverseJournalId(""); setReverseReason(""); setReversePeriod(""); setReverseDate(""); setStatementPeriod(""); setStatements(null); void load(); }, [load]);
+  useEffect(() => { setWorkspace({ accounts: [], periods: [], journals: [], trialBalance: [] }); setEntryPeriod(""); setJournalCostCentre(""); setReverseJournalId(""); setReverseReason(""); setReverseCashEffectConfirmed(false); setReversePeriod(""); setReverseDate(""); setStatementPeriod(""); setStatements(null); void load(); }, [load]);
 
   const postingAccounts = useMemo(() => workspace.accounts.filter(account => account.is_active && account.allow_posting), [workspace.accounts]);
   const openPeriods = workspace.periods.filter(period => period.status === "open");
@@ -250,12 +251,12 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
 
   async function reverseJournal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canWrite || busy || !reverseJournalId || !reversePeriod || !reverseDate || reverseReason.trim().length < 3) return;
+    if (!canWrite || busy || !reverseJournalId || !reversePeriod || !reverseDate || !reverseCashEffectConfirmed || reverseReason.trim().length < 3) return;
     setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/journals/${encodeURIComponent(reverseJournalId)}/reverse`, {
         method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ periodId: reversePeriod, entryDate: reverseDate, reason: reverseReason.trim() }),
+        body: JSON.stringify({ periodId: reversePeriod, entryDate: reverseDate, reason: reverseReason.trim(), confirmCashEffect: reverseCashEffectConfirmed }),
       });
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Journal reversal failed.");
@@ -461,12 +462,14 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
           <label>Financial period<select required value={reversePeriod} onChange={e=>setReversePeriod(e.target.value)}><option value="">Choose an open period</option>{openPeriods.map(period=><option key={period.id} value={period.id}>{period.name}</option>)}</select></label>
           <label>Reversal date<input required type="date" value={reverseDate} onChange={e=>setReverseDate(e.target.value)}/></label>
           <label>Reason<input required minLength={3} maxLength={400} value={reverseReason} onChange={e=>setReverseReason(e.target.value)} placeholder="Why is this entry being reversed?"/></label>
-          <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length}>Confirm reversal</button> <button type="button" disabled={busy} onClick={()=>{setReverseJournalId("");setReverseReason("");}}>Cancel</button></div>
+          <p>Reversing this journal posts the exact opposite entries. Any cash, bank or mobile-money movement in the original will also be reversed; EduManager does not physically move or refund money.</p>
+          <label className="fa-reversal-confirm"><input type="checkbox" checked={reverseCashEffectConfirmed} onChange={e=>setReverseCashEffectConfirmed(e.target.checked)}/> I have checked the original journal and confirm that the opposite entries, including any cash/bank movement, are correct.</label>
+          <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length || !reverseCashEffectConfirmed || reverseReason.trim().length<3}>Confirm reversal</button> <button type="button" disabled={busy} onClick={()=>{setReverseJournalId("");setReverseReason("");setReverseCashEffectConfirmed(false);}}>Cancel</button></div>
         </form>
       </section>}
       <section className="fa-accounting-panel">
         <div className="fa-accounting-panel-heading"><div><h3>Recent journal entries</h3><p>Latest 100 school journal records.</p></div></div>
-        {workspace.journals.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>ENTRY</th><th>DATE</th><th>DESCRIPTION</th><th>SOURCE</th><th>DEBIT</th><th>CREDIT</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{workspace.journals.map(journal=><tr key={journal.id}><td>{journal.entry_number}</td><td>{journal.entry_date}</td><td>{journal.description}</td><td>{journal.source_type}</td><td>{money(Number(journal.total_debit),currencyCode)}</td><td>{money(Number(journal.total_credit),currencyCode)}</td><td>{journal.status}</td><td>{canWrite && journal.source_type === "manual" && journal.status === "posted" && <button type="button" disabled={busy} onClick={()=>{setReverseJournalId(journal.id);setReverseReason("");setReversePeriod("");setReverseDate("");}}>Reverse</button>}</td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No journal entries have been posted yet.</p>}
+        {workspace.journals.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>ENTRY</th><th>DATE</th><th>DESCRIPTION</th><th>SOURCE</th><th>DEBIT</th><th>CREDIT</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{workspace.journals.map(journal=><tr key={journal.id}><td>{journal.entry_number}</td><td>{journal.entry_date}</td><td>{journal.description}</td><td>{journal.source_type}</td><td>{money(Number(journal.total_debit),currencyCode)}</td><td>{money(Number(journal.total_credit),currencyCode)}</td><td>{journal.status}</td><td>{canWrite && journal.source_type === "manual" && journal.status === "posted" && <button type="button" disabled={busy} onClick={()=>{setReverseJournalId(journal.id);setReverseReason("");setReverseCashEffectConfirmed(false);setReversePeriod("");setReverseDate("");}}>Reverse</button>}</td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No journal entries have been posted yet.</p>}
       </section>
     </>}
   </div>;
