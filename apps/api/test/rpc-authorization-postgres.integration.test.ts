@@ -372,15 +372,22 @@ describe("RPC authorization test database safety", () => {
       assert.equal(cashFlow.netChange, 50000);
       assert.equal(cashFlow.reconciles, true);
 
+      rejected({ person: "admin" },
+        `public.reverse_school_finance_income('${S1}','${incomeId}'::uuid,'2027-02-02'::date,'Missing cash confirmation',false)`,
+        /confirm that no funds were received for this income or that the funds were returned/i);
+      rejected({ person: "admin" },
+        `public.reverse_school_finance_income('${S1}','${incomeId}'::uuid,'2027-01-31'::date,'Before original income',true)`,
+        /reversal date cannot precede the original income journal date/i);
       const reversal = JSON.parse(runPsql(asCaller({ person: "admin" }, `
         SELECT public.reverse_school_finance_income(
-          '${S1}','${incomeId}'::uuid,'2027-02-02'::date,'Duplicate grant receipt'
+          '${S1}','${incomeId}'::uuid,'2027-02-02'::date,'Duplicate grant receipt',true
         )::text
-      `))) as { status: string; reversalJournalEntryId: string; alreadyReversed: boolean };
+      `))) as { status: string; reversalJournalEntryId: string; alreadyReversed: boolean; cashEffectConfirmed: boolean };
       assert.equal(reversal.status, "reversed");
+      assert.equal(reversal.cashEffectConfirmed, true);
       assert.equal(reversal.alreadyReversed, false);
       const audit = runPsql(`SELECT (i.reversed_at IS NOT NULL AND i.reversed_by IS NOT NULL
-        AND i.reversal_reason='Duplicate grant receipt'
+        AND i.reversal_reason='Duplicate grant receipt' AND i.reversal_cash_effect_confirmed
         AND original.status='posted' AND reversal.status='posted'
         AND reversal.reversal_of_id=original.id)::text
         FROM public.school_finance_income_records i
@@ -392,7 +399,7 @@ describe("RPC authorization test database safety", () => {
       assert.equal(audit, "true");
       const repeated = JSON.parse(runPsql(asCaller({ person: "admin" }, `
         SELECT public.reverse_school_finance_income(
-          '${S1}','${incomeId}'::uuid,'2027-02-03'::date,'Retry duplicate reversal'
+          '${S1}','${incomeId}'::uuid,'2027-02-03'::date,'Retry duplicate reversal',true
         )::text
       `))) as { reversalJournalEntryId: string; alreadyReversed: boolean };
       assert.equal(repeated.alreadyReversed, true);
