@@ -315,6 +315,12 @@ describe("RPC authorization test database safety", () => {
       const periodId = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Income Test Period','2027-01-01'::date,'2027-12-31'::date)->>'id'
       `));
+      rejected({ person: "admin" }, `public.record_school_finance_income(
+        '${S1}','grant','Foreign currency grant','2027-02-01'::date,50000,'USD',
+        (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='grants_donations'),
+        (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'),
+        'bank_transfer','GRANT-USD','Income currency guard test')`,
+        /income currency must match the school accounting currency/i);
       const incomeId = runPsql(asCaller({ person: "admin" }, `
         SELECT (public.record_school_finance_income(
           '${S1}','grant','Community education grant','2027-02-01'::date,50000,'MWK',
