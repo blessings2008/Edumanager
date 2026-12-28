@@ -24,7 +24,8 @@ alter table public.school_finance_expenses
     (reversed_at is not null and reversed_by is not null
       and char_length(btrim(coalesce(reversal_reason,''))) between 3 and 400
       and reversal_journal_entry_id is not null
-      and ((payment_journal_entry_id is null and payment_reversal_journal_entry_id is null)
+      and ((payment_journal_entry_id is null and payment_reversal_journal_entry_id is null
+          and payment_reversal_cash_effect_confirmed=false)
         or (payment_journal_entry_id is not null and payment_reversal_journal_entry_id is not null
           and payment_reversal_cash_effect_confirmed=true)))
   );
