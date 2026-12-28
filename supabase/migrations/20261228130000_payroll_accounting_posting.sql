@@ -533,6 +533,11 @@ begin
   where r.school_id=p_school_id and r.id=p_run_id for update;
   if not found then raise exception 'Payroll run was not found'; end if;
   if run_row.status='reversed' then
+    if run_row.reversal_entry_date is distinct from p_reversal_date
+      or run_row.reversal_reason is distinct from reason_text
+      or run_row.reversal_cash_effect_confirmed is distinct from p_cash_effect_confirmed then
+      raise exception 'This payroll run has already been reversed with different reversal details';
+    end if;
     return jsonb_build_object('id',run_row.id,'status','reversed','alreadyReversed',true,
       'reversalEntryDate',run_row.reversal_entry_date,'reversalReason',run_row.reversal_reason,
       'accrualReversalJournalEntryId',run_row.accrual_reversal_journal_entry_id,
