@@ -55,7 +55,7 @@ alter table public.school_payroll_runs
 alter table public.school_payroll_runs
   add constraint school_payroll_runs_accounting_state_check check (
     (status in ('draft','void') and accrual_journal_entry_id is null
-      and payment_journal_entry_id is null and payment_account_id is null and payment_entry_date is null)
+      and payment_journal_entry_id is null and payment_account_id is null and payment_entry_date is null and payment_confirmed=false)
     or (status='approved' and accrual_journal_entry_id is not null
       and payment_journal_entry_id is null and payment_account_id is null and payment_entry_date is null and payment_confirmed=false)
     or (status='paid' and accrual_journal_entry_id is not null
@@ -351,6 +351,8 @@ $function$;
 revoke all on function public.get_school_payroll_payment_accounts(uuid) from public,anon;
 grant execute on function public.get_school_payroll_payment_accounts(uuid) to authenticated;
 
+drop function if exists public.mark_school_payroll_run_paid(uuid,uuid,text);
+
 create or replace function public.mark_school_payroll_run_paid(
   p_school_id uuid,p_run_id uuid,p_payment_reference text,p_payment_account_id uuid,p_payment_date date,
   p_payment_confirmed boolean
@@ -426,7 +428,7 @@ begin
 end;
 $function$;
 revoke all on function public.mark_school_payroll_run_paid(uuid,uuid,text,uuid,date,boolean) from public,anon;
-grant execute on function public.mark_school_payroll_run_paid(uuid,uuid,text,uuid,date) to authenticated;
+grant execute on function public.mark_school_payroll_run_paid(uuid,uuid,text,uuid,date,boolean) to authenticated;
 
 
 drop function if exists public.get_school_payroll_runs(uuid);
