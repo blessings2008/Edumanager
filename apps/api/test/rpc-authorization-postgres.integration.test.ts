@@ -391,10 +391,13 @@ CREATE TABLE auth.users (id uuid PRIMARY KEY, email text, email_confirmed_at tim
 CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql STABLE
 AS $$ SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
 CREATE FUNCTION auth.jwt() RETURNS jsonb LANGUAGE sql STABLE
-AS $$ SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $$;
-GRANT USAGE ON SCHEMA auth TO authenticated;
+AS $ SELECT COALESCE(NULLIF(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) $;
+CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql STABLE
+AS $ SELECT NULLIF(current_setting('request.jwt.claim.role', true), '') $;
+GRANT USAGE ON SCHEMA auth TO authenticated,service_role;
 GRANT EXECUTE ON FUNCTION auth.uid() TO authenticated;
 GRANT EXECUTE ON FUNCTION auth.jwt() TO authenticated;
+GRANT EXECUTE ON FUNCTION auth.role() TO authenticated,service_role;
 `;
 
 const FOUNDER_SEED = `
@@ -492,6 +495,10 @@ function asCaller(caller: Caller, statement: string): string {
   if ("anonRole" in caller) return `BEGIN; SET LOCAL ROLE anon; ${statement}; ROLLBACK;`;
   if ("unauthenticated" in caller) return `BEGIN; SET LOCAL ROLE authenticated; ${statement}; ROLLBACK;`;   // valid role, no JWT subject
   return `BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub = '${sub(caller.person)}'; ${statement}; ROLLBACK;`;
+}
+
+function asServiceRole(statement: string): string {
+  return `BEGIN; SET LOCAL ROLE service_role; SET LOCAL request.jwt.claim.role = 'service_role'; ${statement}; ROLLBACK;`;
 }
 
 /** Returns the sorted, comma-joined values of `column` produced by the RPC for this caller. */
@@ -794,4 +801,88 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       rejected({ person: "narrowedTeacher" }, `public.get_school_payroll_runs('${S1}')`, /permission/);
     });
   });
+
+  describe("PayChangu connection credential versioning", () => {
+    it("keeps the original merchant credential available to in-flight fee checkouts after reconnect", () => {
+      const testStudentId = uuid("d", 1);
+      runPsql(`
+        INSERT INTO public.students(id,school_id,admission_number,first_name,last_name,student_id_number)
+        VALUES ('${testStudentId}','${S1}','PAYCHANGU-001','PayChangu','Test','PAYCHANGU-001')
+      `);
+
+      const stateOne = "a".repeat(64);
+      runPsql(asServiceRole(`
+        SELECT public.create_school_paychangu_connect_request('${S1}','${appUser(2)}'::uuid,'${stateOne}','test')
+      `));
+      runPsql(asServiceRole(`
+        SELECT public.complete_school_paychangu_connect(
+          '${stateOne}','encrypted-test-token-version-one-000000','iv-version-one-0000','tag-version-one-0000',
+          'merchant-test-one','Test Merchant One'
+        )
+      `));
+      const originalVersion = runPsql(`
+        SELECT connection_version_id::text FROM public.school_paychangu_connections WHERE school_id='${S1}'
+      `);
+      runPsql(`
+        INSERT INTO public.school_paychangu_fee_payment_intents(
+          school_id,student_id,academic_year_id,amount,currency_code,mode,connection_version_id,
+          payer_name,tx_ref,created_by,expires_at
+        ) VALUES (
+          '${S1}','${testStudentId}','${year(1)}',1000,'MWK','test','${originalVersion}'::uuid,
+          'Test Payer','edu_fee_version_test_0001','${appUser(2)}',now()+interval '2 hours'
+        )
+      `);
+
+      const stateTwo = "b".repeat(64);
+      runPsql(asServiceRole(`
+        SELECT public.create_school_paychangu_connect_request('${S1}','${appUser(2)}'::uuid,'${stateTwo}','live')
+      `));
+      runPsql(asServiceRole(`
+        SELECT public.complete_school_paychangu_connect(
+          '${stateTwo}','encrypted-live-token-version-two-000000','iv-version-two-0000','tag-version-two-0000',
+          'merchant-live-two','Live Merchant Two'
+        )
+      `));
+
+      const current = runPsql(`
+        SELECT concat(mode,'|',(connection_version_id<>'${originalVersion}'::uuid)::text)
+        FROM public.school_paychangu_connections WHERE school_id='${S1}'
+      `);
+      assert.equal(current, "live|true");
+      assert.equal(runPsql(`
+        SELECT access_token_ciphertext FROM public.school_paychangu_connection_versions
+        WHERE id='${originalVersion}'::uuid AND school_id='${S1}'
+      `), "encrypted-test-token-version-one-000000");
+
+      const intent = JSON.parse(runPsql(asServiceRole(`
+        SELECT public.get_school_paychangu_fee_payment_intent('edu_fee_version_test_0001')::text
+      `))) as { mode: string; accessTokenCiphertext: string };
+      assert.equal(intent.mode, "test");
+      assert.equal(intent.accessTokenCiphertext, "encrypted-test-token-version-one-000000");
+      const originalCredentials = JSON.parse(runPsql(asServiceRole(`
+        SELECT public.get_school_paychangu_connection_version_credentials(
+          '${S1}','${originalVersion}'::uuid
+        )::text
+      `))) as { mode: string; accessTokenCiphertext: string };
+      assert.equal(originalCredentials.mode, "test");
+      assert.equal(originalCredentials.accessTokenCiphertext, "encrypted-test-token-version-one-000000");
+
+      runPsql(`
+        UPDATE public.school_paychangu_fee_payment_intents
+        SET status='failed',failure_reason='Versioning regression test complete'
+        WHERE tx_ref='edu_fee_version_test_0001'
+      `);
+      runPsql(`SELECT private.prune_school_paychangu_connection_versions('${S1}')`);
+      assert.equal(runPsql(`
+        SELECT count(*)::text FROM public.school_paychangu_connection_versions
+        WHERE id='${originalVersion}'::uuid
+      `), "0");
+      assert.equal(runPsql(`
+        SELECT (connection_version_id IS NULL)::text
+        FROM public.school_paychangu_fee_payment_intents
+        WHERE tx_ref='edu_fee_version_test_0001'
+      `), "true");
+    });
+  });
+
 });

@@ -5,6 +5,7 @@ import type { ApiConfig } from "./config.js";
 import type { FounderSchoolProvisioner } from "./domain/founder-school-provisioning.js";
 import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
 import { createPayChanguCheckout, verifyPayChanguPayment, verifyPayChanguWebhookSignature } from "./paychangu.js";
+import { createPayChanguConnectLink, decryptPayChanguAccessToken, encryptPayChanguAccessToken, verifyPayChanguConnectedAccount } from "./paychangu-connect.js";
 import { parseAuthenticatedPrincipal, type AuthenticationAdapter } from "./domain/authentication.js";
 import { parseTenantRequestContext, type TenantContextResolver } from "./domain/tenant-authorization.js";
 import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } from "./domain/school-profile.js";
@@ -40,6 +41,17 @@ export type PayChanguCheckoutAttacher = (input: { txRef: string; checkoutUrl: st
 export type PayChanguCheckoutIntentReader = (input: { txRef: string }) => Promise<unknown>;
 export type PayChanguPaymentConfirmer = (input: { txRef: string; providerReference: string; amount: number; currency: string; mode: string }) => Promise<unknown>;
 export type SchoolPayChanguCheckoutOptionsReader = () => Promise<unknown>;
+export type SchoolPayChanguConnectRequestCreator = (input: { schoolId: string; actorUserId: string; stateHash: string; mode: "test" | "live" }) => Promise<unknown>;
+export type SchoolPayChanguConnectRequestConsumer = (input: { stateHash: string }) => Promise<unknown>;
+export type SchoolPayChanguConnectionCompleter = (input: { stateHash: string; ciphertext: string; iv: string; tag: string; providerAccountId?: string; providerAccountName?: string }) => Promise<unknown>;
+export type SchoolPayChanguConnectionStatusReader = (input: { schoolId: string; accessToken: string }) => Promise<unknown>;
+export type SchoolPayChanguConnectionDisconnector = (input: { schoolId: string; accessToken: string }) => Promise<unknown>;
+export type SchoolPayChanguConnectionCredentialsReader = (input: { schoolId: string; connectionVersionId: string }) => Promise<unknown>;
+export type SchoolPayChanguFeeIntentCreator = (input: { schoolId: string; studentId: string; academicYearId: string; amount: number; payerName: string; payerEmail: string; txRef: string; accessToken: string }) => Promise<unknown>;
+export type SchoolPayChanguFeeIntentCheckoutAttacher = (input: { txRef: string; checkoutUrl: string }) => Promise<unknown>;
+export type SchoolPayChanguFeeIntentReader = (input: { txRef: string }) => Promise<unknown>;
+export type SchoolPayChanguFeePaymentConfirmer = (input: { txRef: string; providerReference: string; amount: number; currency: string; mode: string; channel?: string }) => Promise<unknown>;
+export type SchoolPayChanguFeePaymentFailureRecorder = (input: { txRef: string; providerStatus: string }) => Promise<unknown>;
 export type PlatformSubscriptionPlansReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
 export type PlatformSchoolSubscriptionsReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
 export type PlatformSubscriptionPlanCreator = (input: {
@@ -132,6 +144,17 @@ export interface ApiDependencies {
   readPlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsReader;
   updatePlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsUpdater;
   readSchoolPayChanguCheckoutOptions?: SchoolPayChanguCheckoutOptionsReader;
+  createSchoolPayChanguConnectRequest?: SchoolPayChanguConnectRequestCreator;
+  consumeSchoolPayChanguConnectRequest?: SchoolPayChanguConnectRequestConsumer;
+  completeSchoolPayChanguConnect?: SchoolPayChanguConnectionCompleter;
+  readSchoolPayChanguConnectionStatus?: SchoolPayChanguConnectionStatusReader;
+  disconnectSchoolPayChangu?: SchoolPayChanguConnectionDisconnector;
+  readSchoolPayChanguConnectionCredentials?: SchoolPayChanguConnectionCredentialsReader;
+  createSchoolPayChanguFeeIntent?: SchoolPayChanguFeeIntentCreator;
+  attachSchoolPayChanguFeeCheckout?: SchoolPayChanguFeeIntentCheckoutAttacher;
+  readSchoolPayChanguFeeIntent?: SchoolPayChanguFeeIntentReader;
+  confirmSchoolPayChanguFeePayment?: SchoolPayChanguFeePaymentConfirmer;
+  failSchoolPayChanguFeePayment?: SchoolPayChanguFeePaymentFailureRecorder;
   createPayChanguCheckoutIntent?: PayChanguCheckoutIntentCreator;
   attachPayChanguCheckout?: PayChanguCheckoutAttacher;
   readPayChanguCheckoutIntent?: PayChanguCheckoutIntentReader;
@@ -164,8 +187,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function buildApp(config: ApiConfig, logger: boolean | object = true, dependencies: ApiDependencies = {}): FastifyInstance {
   const protectedDependencies = withCircuitBreakers(dependencies);
+  // PayChangu Connect returns an access token in the callback query string.
+  // Never allow request URLs or authentication/webhook secrets into request logs.
+  const safeLogger = logger === true
+    ? { redact: ["req.url", "req.headers.authorization", "req.headers.cookie", "req.headers.signature"] }
+    : logger;
   const app = Fastify({
-    logger,
+    logger: safeLogger,
     trustProxy: config.trustedProxies.length > 0 ? config.trustedProxies : false,
     requestIdHeader: "x-request-id",
     requestIdLogLabel: "requestId",
@@ -2345,6 +2373,277 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     } catch (error) {
       request.log.error({ err: error }, "Student account payment recording failed");
       return reply.code(503).send({ error: "Service Unavailable", message: "The payment could not be recorded. Check the student's balance and payment details." });
+    }
+  });
+
+
+  app.get("/api/v1/schools/:schoolId/finance/paychangu/connection", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:read")) return reply.code(403).send({ error: "Forbidden", message: "Finance read permission required." });
+    const reader = protectedDependencies.readSchoolPayChanguConnectionStatus;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu connection status is not configured." });
+    try { return { data: await reader({ schoolId: context.schoolId, accessToken }) }; }
+    catch (error) {
+      request.log.error({ err: error, schoolId: context.schoolId }, "School PayChangu connection status failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu connection status is temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/paychangu/connect", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance_manual_recording")],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const context = request.tenantContext!;
+    if (!principal?.userId || !context.permissions?.includes("finance:write")
+      || !["school_owner","school_admin"].includes(context.role)) {
+      return reply.code(403).send({ error: "Forbidden", message: "Only a school owner or admin with finance write permission can connect the school's PayChangu account." });
+    }
+    if (!config.paychanguConnectClientId || !config.paychanguSecretKey || !config.paychanguConnectWebhookSecret
+      || !config.paychanguTokenEncryptionKey || !config.apiPublicUrl
+      || !protectedDependencies.createSchoolPayChanguConnectRequest) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu Connect is not configured yet." });
+    }
+    try {
+      const state = randomUUID().replace(/-/g, "") + randomUUID().replace(/-/g, "");
+      const stateHash = createHash("sha256").update(state, "utf8").digest("hex");
+      await protectedDependencies.createSchoolPayChanguConnectRequest({
+        schoolId: context.schoolId, actorUserId: principal.userId, stateHash,
+        mode: config.paychanguMode ?? "test",
+      });
+      const authorizationUrl = await createPayChanguConnectLink({
+        clientId: config.paychanguConnectClientId, secretKey: config.paychanguSecretKey,
+        redirectUri: `${config.apiPublicUrl}/api/v1/payments/paychangu/connect/callback`,
+        webhookUrl: `${config.apiPublicUrl}/api/v1/payments/paychangu/school-fees/webhook`,
+        webhookSecret: config.paychanguConnectWebhookSecret, mode: config.paychanguMode ?? "test",
+      });
+      const link = new URL(authorizationUrl);
+      link.searchParams.set("state", state);
+      return reply.code(201).send({ data: { authorizationUrl: link.toString(), mode: config.paychanguMode ?? "test" } });
+    } catch (error) {
+      request.log.error({ err: error, schoolId: context.schoolId }, "School PayChangu Connect link creation failed");
+      return reply.code(422).send({ error: "Unprocessable Entity", message: "PayChangu could not start the school account connection. Check the integration settings and try again." });
+    }
+  });
+
+  app.delete("/api/v1/schools/:schoolId/finance/paychangu/connection", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write") || !["school_owner","school_admin"].includes(context.role)) {
+      return reply.code(403).send({ error: "Forbidden", message: "Only a school owner or admin with finance write permission can disable PayChangu." });
+    }
+    const disconnector = protectedDependencies.disconnectSchoolPayChangu;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!disconnector || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu disconnection is not configured." });
+    try { return { data: await disconnector({ schoolId: context.schoolId, accessToken }) }; }
+    catch (error) {
+      request.log.error({ err: error, schoolId: context.schoolId }, "School PayChangu disconnection failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu could not be disconnected." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/paychangu/checkout", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance_manual_recording")],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const context = request.tenantContext!;
+    const body = request.body;
+    if (!principal?.accessToken || !context.permissions?.includes("finance:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "Finance write permission required." });
+    }
+    if (!isRecord(body) || !financeUuid.test(String(body.studentId ?? ""))
+      || !financeUuid.test(String(body.academicYearId ?? ""))
+      || typeof body.amount !== "number" || !Number.isSafeInteger(body.amount) || body.amount <= 0 || body.amount > 2147483647
+      || (body.payerName !== undefined && (typeof body.payerName !== "string" || body.payerName.length > 160))
+      || (body.payerEmail !== undefined && (typeof body.payerEmail !== "string" || body.payerEmail.length > 254))) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid student, academic year, amount and optional payer details." });
+    }
+    if (!config.paychanguTokenEncryptionKey || !config.apiPublicUrl
+      || !protectedDependencies.createSchoolPayChanguFeeIntent
+      || !protectedDependencies.readSchoolPayChanguConnectionCredentials
+      || !protectedDependencies.attachSchoolPayChanguFeeCheckout) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "School PayChangu checkout is not configured." });
+    }
+    let createdTxRef: string | null = null;
+    try {
+      const txRef = `edu_fee_${randomUUID().replace(/-/g, "")}`;
+      const intentValue = await protectedDependencies.createSchoolPayChanguFeeIntent({
+        schoolId: context.schoolId, studentId: body.studentId as string, academicYearId: body.academicYearId as string,
+        amount: body.amount, payerName: typeof body.payerName === "string" ? body.payerName.trim() : "",
+        payerEmail: typeof body.payerEmail === "string" ? body.payerEmail.trim() : "", txRef, accessToken: principal.accessToken,
+      });
+      if (!isRecord(intentValue) || intentValue.txRef !== txRef || Number(intentValue.amount) !== body.amount
+        || intentValue.currency !== "MWK" || (intentValue.mode !== "test" && intentValue.mode !== "live")
+        || typeof intentValue.connectionVersionId !== "string" || !financeUuid.test(intentValue.connectionVersionId)) {
+        throw new Error("The PayChangu fee intent did not match the requested payment or credential version.");
+      }
+      createdTxRef = txRef;
+      const credentialsValue = await protectedDependencies.readSchoolPayChanguConnectionCredentials({
+        schoolId: context.schoolId, connectionVersionId: intentValue.connectionVersionId,
+      });
+      if (!isRecord(credentialsValue) || credentialsValue.connectionVersionId !== intentValue.connectionVersionId
+        || credentialsValue.mode !== intentValue.mode || typeof credentialsValue.accessTokenCiphertext !== "string"
+        || typeof credentialsValue.accessTokenIv !== "string" || typeof credentialsValue.accessTokenTag !== "string"
+        || (credentialsValue.mode !== "test" && credentialsValue.mode !== "live")) {
+        throw new Error("The school PayChangu connection credentials are incomplete.");
+      }
+      const connectedToken = decryptPayChanguAccessToken({
+        ciphertext: credentialsValue.accessTokenCiphertext, iv: credentialsValue.accessTokenIv,
+        tag: credentialsValue.accessTokenTag, key: config.paychanguTokenEncryptionKey,
+      });
+      const session = await createPayChanguCheckout({
+        secretKey: connectedToken, amount: body.amount, currency: "MWK",
+        expectedMode: credentialsValue.mode, txRef,
+        callbackUrl: `${config.apiPublicUrl}/api/v1/payments/paychangu/school-fees/callback`,
+        returnUrl: `${config.webOrigins[0]}/?page=Finance&payment=paychangu&tx_ref=${encodeURIComponent(txRef)}`,
+        email: typeof body.payerEmail === "string" ? body.payerEmail.trim() : undefined,
+        title: "School fee payment", description: "EduManager student fee account payment",
+      });
+      await protectedDependencies.attachSchoolPayChanguFeeCheckout({ txRef, checkoutUrl: session.checkoutUrl });
+      return reply.code(201).send({ data: { status: "checkout_created", txRef, amount: body.amount, currency: "MWK", checkoutUrl: session.checkoutUrl } });
+    } catch (error) {
+      if (createdTxRef && protectedDependencies.failSchoolPayChanguFeePayment) {
+        try { await protectedDependencies.failSchoolPayChanguFeePayment({ txRef: createdTxRef, providerStatus: "checkout_creation_failed" }); }
+        catch (releaseError) { request.log.error({ err: releaseError, txRef: createdTxRef }, "Failed to release incomplete PayChangu checkout reservation"); }
+      }
+      request.log.error({ err: error, schoolId: context.schoolId }, "School PayChangu fee checkout creation failed");
+      return reply.code(422).send({ error: "Unprocessable Entity", message: error instanceof Error ? error.message : "The online fee payment link could not be created." });
+    }
+  });
+
+  const confirmSchoolPayChanguFeePayment = async (txRef: string): Promise<unknown> => {
+    const reader = protectedDependencies.readSchoolPayChanguFeeIntent;
+    const confirmer = protectedDependencies.confirmSchoolPayChanguFeePayment;
+    if (!reader || !confirmer || !config.paychanguTokenEncryptionKey) {
+      throw new Error("School PayChangu payment verification is not configured.");
+    }
+    const intent = await reader({ txRef });
+    if (!isRecord(intent) || typeof intent.schoolId !== "string" || typeof intent.amount !== "number"
+      || intent.currency !== "MWK" || typeof intent.mode !== "string") {
+      throw new Error("The PayChangu fee payment intent was not found.");
+    }
+    if (intent.status === "confirmed") return { status: "confirmed", alreadyConfirmed: true };
+    if (intent.status !== "pending" && intent.status !== "checkout_created") return { status: intent.status };
+    const token = decryptPayChanguAccessToken({
+      ciphertext: String(intent.accessTokenCiphertext), iv: String(intent.accessTokenIv),
+      tag: String(intent.accessTokenTag), key: config.paychanguTokenEncryptionKey,
+    });
+    const verified = await verifyPayChanguPayment({
+      secretKey: token, txRef, expectedAmount: intent.amount, expectedCurrency: "MWK",
+      expectedMode: intent.mode === "live" ? "live" : "test",
+    });
+    return confirmer({
+      txRef, providerReference: verified.providerReference, amount: verified.amount,
+      currency: verified.currency,
+      mode: String(verified.mode ?? intent.mode).toLowerCase() === "live" ? "live" : "test",
+      ...(verified.channel ? { channel: verified.channel } : {}),
+    });
+  };
+
+  app.get("/api/v1/payments/paychangu/connect/callback", { logLevel: "silent" }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    reply.header("Referrer-Policy", "no-referrer");
+    const query = request.query as { access_token?: unknown; state?: unknown; error?: unknown };
+    const accessToken = typeof query.access_token === "string" ? query.access_token : "";
+    const state = typeof query.state === "string" ? query.state : "";
+    const failureUrl = `${config.webOrigins[0]}/?page=Finance&paychangu=connection_error`;
+    if (!accessToken || !state || state.length < 32 || state.length > 256
+      || !protectedDependencies.consumeSchoolPayChanguConnectRequest || !protectedDependencies.completeSchoolPayChanguConnect
+      || !config.paychanguTokenEncryptionKey) return reply.redirect(failureUrl, 303);
+    try {
+      const stateHash = createHash("sha256").update(state, "utf8").digest("hex");
+      const requestValue = await protectedDependencies.consumeSchoolPayChanguConnectRequest({ stateHash });
+      if (!isRecord(requestValue) || (requestValue.mode !== "test" && requestValue.mode !== "live")) throw new Error("Invalid Connect state.");
+      const account = await verifyPayChanguConnectedAccount({ accessToken });
+      const encrypted = encryptPayChanguAccessToken(accessToken, config.paychanguTokenEncryptionKey);
+      await protectedDependencies.completeSchoolPayChanguConnect({
+        stateHash, ciphertext: encrypted.ciphertext, iv: encrypted.iv, tag: encrypted.tag,
+        ...(account.accountId ? { providerAccountId: account.accountId } : {}),
+        ...(account.accountName ? { providerAccountName: account.accountName } : {}),
+      });
+      return reply.redirect(`${config.webOrigins[0]}/?page=Finance&paychangu=connected`, 303);
+    } catch (error) {
+      request.log.error({ err: error }, "PayChangu Connect callback failed");
+      return reply.redirect(failureUrl, 303);
+    }
+  });
+
+  app.get("/api/v1/payments/paychangu/school-fees/callback", { logLevel: "silent" }, async (request, reply) => {
+    const query = request.query as { tx_ref?: unknown };
+    const txRef = typeof query.tx_ref === "string" && /^[A-Za-z0-9_-]{12,100}$/.test(query.tx_ref) ? query.tx_ref : "";
+    return reply.redirect(txRef ? `${config.webOrigins[0]}/?page=Finance&payment=paychangu&tx_ref=${encodeURIComponent(txRef)}`
+      : `${config.webOrigins[0]}/?page=Finance&payment=paychangu`, 303);
+  });
+
+  app.get("/api/v1/payments/paychangu/school-fees/status/:txRef", {
+    preHandler: [requireAuthentication],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const { txRef } = request.params as { txRef?: string };
+    if (!principal?.userId || !txRef || !/^[A-Za-z0-9_-]{12,100}$/.test(txRef)) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid payment reference is required." });
+    }
+    const reader = protectedDependencies.readSchoolPayChanguFeeIntent;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "School fee payment status is not configured." });
+    try {
+      const intent = await reader({ txRef });
+      if (!isRecord(intent) || typeof intent.schoolId !== "string") return reply.code(404).send({ error: "Not Found", message: "Payment reference not found." });
+      const resolver = protectedDependencies.resolveTenantContext;
+      if (!resolver) return reply.code(503).send({ error: "Service Unavailable", message: "School access is not configured." });
+      const resolved = await resolver({ authenticatedUserId: principal.userId, requestedSchoolId: intent.schoolId,
+        ...(principal.accessToken ? { accessToken: principal.accessToken } : {}) });
+      const context = parseTenantRequestContext(resolved, principal.userId, intent.schoolId);
+      if (!context || !context.permissions?.includes("finance:read")) return reply.code(404).send({ error: "Not Found", message: "Payment reference not found." });
+      if (intent.status === "confirmed") return { data: { status: "confirmed", txRef } };
+      return { data: await confirmSchoolPayChanguFeePayment(txRef) };
+    } catch (error) {
+      request.log.error({ err: error, txRef }, "School PayChangu fee payment status check failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Payment is not yet confirmed. Check again shortly." });
+    }
+  });
+
+  app.post("/api/v1/payments/paychangu/school-fees/webhook", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const rawBody = request.rawBody;
+    const signatureHeader = request.headers.signature;
+    const signature = Array.isArray(signatureHeader) ? signatureHeader[0] : signatureHeader;
+    if (!config.paychanguConnectWebhookSecret || !rawBody) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu Connect webhook verification is not configured." });
+    }
+    if (!verifyPayChanguWebhookSignature(rawBody, signature, config.paychanguConnectWebhookSecret)) {
+      return reply.code(401).send({ error: "Unauthorized", message: "Invalid PayChangu Connect webhook signature." });
+    }
+    let payload: unknown;
+    try { payload = JSON.parse(rawBody.toString("utf8")); } catch {
+      return reply.code(400).send({ error: "Bad Request", message: "Invalid webhook payload." });
+    }
+    if (!isRecord(payload)) return reply.code(400).send({ error: "Bad Request", message: "Invalid webhook payload." });
+    const data = isRecord(payload.data) ? payload.data : null;
+    const nested = data && isRecord(data.data) ? data.data : null;
+    const txRef = typeof payload.tx_ref === "string" ? payload.tx_ref
+      : data && typeof data.tx_ref === "string" ? data.tx_ref
+      : nested && typeof nested.tx_ref === "string" ? nested.tx_ref : "";
+    if (!/^[A-Za-z0-9_-]{12,100}$/.test(txRef)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Webhook transaction reference is missing." });
+    }
+    const eventStatus = typeof payload.status === "string" ? payload.status
+      : data && typeof data.status === "string" ? data.status
+      : nested && typeof nested.status === "string" ? nested.status : null;
+    if (eventStatus && eventStatus.toLowerCase() !== "success") return reply.code(200).send({ received: true });
+    try {
+      const result = await confirmSchoolPayChanguFeePayment(txRef);
+      return reply.code(200).send({ received: true, result });
+    } catch (error) {
+      request.log.error({ err: error, txRef }, "School PayChangu fee webhook processing failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Payment confirmation will be retried." });
     }
   });
 

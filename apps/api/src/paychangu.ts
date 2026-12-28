@@ -25,6 +25,7 @@ export type PayChanguVerifiedPayment = {
   amount: number;
   providerReference: string;
   mode?: string;
+  channel?: string;
 };
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -109,10 +110,15 @@ export async function verifyPayChanguPayment(input: {
     || input.expectedMode === "live" && String(data.mode ?? "").toLowerCase() !== "live") {
     throw new Error("PayChangu payment has not been verified against the expected reference, amount and currency.");
   }
+  const authorization = isRecord(data.authorization) ? data.authorization : null;
+  const mobileMoney = isRecord(data.mobile_money) ? data.mobile_money : null;
+  const channel = authorization && typeof authorization.channel === "string" ? authorization.channel
+    : mobileMoney && typeof mobileMoney.provider === "string" ? mobileMoney.provider : undefined;
   return {
     txRef: input.txRef, status: "success", currency: input.expectedCurrency,
     amount: Number(data.amount), providerReference: data.reference,
     ...(typeof data.mode === "string" ? { mode: data.mode } : {}),
+    ...(channel ? { channel: channel.slice(0, 80) } : {}),
   };
 }
 

@@ -1721,3 +1721,91 @@ export function createSupabaseFinanceReconciliationActions(config: SupabaseAdapt
     },
   };
 }
+
+/** School-owned PayChangu Connect credentials and student-fee checkout persistence. */
+export function createSchoolPayChanguConnectRequestCreator(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "create_school_paychangu_connect_request");
+  return (input: { schoolId: string; actorUserId: string; stateHash: string; mode: "test" | "live" }) =>
+    rpc({ p_school_id: input.schoolId, p_actor_user_id: input.actorUserId, p_state_hash: input.stateHash, p_mode: input.mode });
+}
+
+export function createSchoolPayChanguConnectRequestConsumer(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "consume_school_paychangu_connect_request");
+  return (input: { stateHash: string }) => rpc({ p_state_hash: input.stateHash });
+}
+
+export function createSchoolPayChanguConnectionCompleter(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "complete_school_paychangu_connect");
+  return (input: { stateHash: string; ciphertext: string; iv: string; tag: string; providerAccountId?: string; providerAccountName?: string }) =>
+    rpc({ p_state_hash: input.stateHash, p_access_token_ciphertext: input.ciphertext, p_access_token_iv: input.iv,
+      p_access_token_tag: input.tag, p_provider_account_id: input.providerAccountId ?? null,
+      p_provider_account_name: input.providerAccountName ?? null });
+}
+
+export function createSchoolPayChanguConnectionStatusReader(config: SupabaseAdapterConfig) {
+  const api = createDataApi(config);
+  return (input: { schoolId: string; accessToken: string }) => {
+    if (!isUuid(input.schoolId) || input.accessToken.length < 20) throw new Error("A valid school context is required.");
+    return api.request<unknown>("/rest/v1/rpc/get_school_paychangu_connection_status", input.accessToken, {
+      method: "POST", body: JSON.stringify({ p_school_id: input.schoolId }),
+    });
+  };
+}
+
+export function createSchoolPayChanguConnectionDisconnector(config: SupabaseAdapterConfig) {
+  const api = createDataApi(config);
+  return (input: { schoolId: string; accessToken: string }) => {
+    if (!isUuid(input.schoolId) || input.accessToken.length < 20) throw new Error("A valid school context is required.");
+    return api.request<unknown>("/rest/v1/rpc/disconnect_school_paychangu", input.accessToken, {
+      method: "POST", body: JSON.stringify({ p_school_id: input.schoolId }),
+    });
+  };
+}
+
+export function createSchoolPayChanguConnectionCredentialsReader(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "get_school_paychangu_connection_version_credentials");
+  return (input: { schoolId: string; connectionVersionId: string }) => {
+    if (!isUuid(input.schoolId) || !isUuid(input.connectionVersionId)) {
+      throw new Error("Invalid PayChangu connection credential version.");
+    }
+    return rpc({ p_school_id: input.schoolId, p_connection_version_id: input.connectionVersionId });
+  };
+}
+
+export function createSchoolPayChanguFeeIntentCreator(config: SupabaseAdapterConfig) {
+  const api = createDataApi(config);
+  return (input: { schoolId: string; studentId: string; academicYearId: string; amount: number;
+    payerName: string; payerEmail: string; txRef: string; accessToken: string }) => {
+    if (![input.schoolId,input.studentId,input.academicYearId].every(isUuid) || input.accessToken.length < 20
+      || !Number.isFinite(input.amount) || input.amount <= 0) throw new Error("Invalid PayChangu fee payment intent.");
+    return api.request<unknown>("/rest/v1/rpc/create_school_paychangu_fee_payment_intent", input.accessToken, {
+      method: "POST", body: JSON.stringify({
+        p_school_id: input.schoolId, p_student_id: input.studentId, p_academic_year_id: input.academicYearId,
+        p_amount: input.amount, p_payer_name: input.payerName, p_payer_email: input.payerEmail, p_tx_ref: input.txRef,
+      }),
+    });
+  };
+}
+
+export function createSchoolPayChanguFeeIntentCheckoutAttacher(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "attach_school_paychangu_fee_checkout");
+  return (input: { txRef: string; checkoutUrl: string }) => rpc({ p_tx_ref: input.txRef, p_checkout_url: input.checkoutUrl });
+}
+
+export function createSchoolPayChanguFeeIntentReader(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "get_school_paychangu_fee_payment_intent");
+  return (input: { txRef: string }) => rpc({ p_tx_ref: input.txRef });
+}
+
+export function createSchoolPayChanguFeePaymentConfirmer(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "confirm_school_paychangu_fee_payment");
+  return (input: { txRef: string; providerReference: string; amount: number; currency: string; mode: string; channel?: string }) =>
+    rpc({ p_tx_ref: input.txRef, p_provider_reference: input.providerReference, p_paid_amount: input.amount,
+      p_currency: input.currency, p_mode: input.mode, p_provider_channel: input.channel ?? "" });
+}
+
+export function createSchoolPayChanguFeePaymentFailureRecorder(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "fail_school_paychangu_fee_payment");
+  return (input: { txRef: string; providerStatus: string }) =>
+    rpc({ p_tx_ref: input.txRef, p_provider_status: input.providerStatus });
+}

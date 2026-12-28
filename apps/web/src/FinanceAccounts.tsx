@@ -16,6 +16,9 @@ type EnrolmentOption = { id: string; student_id: string; class_id: string; acade
 type Account = { school_id: string; student_id: string; academic_year_id: string; currency_code: string; due_date: string | null; charged_total: number; paid_total: number; outstanding_balance: number };
 type Receipt = { payment_id: string; receipt_number: string; amount: number; currency_code: string; outstanding_balance: number };
 type Category = { id: string; code: string; name: string; is_active: boolean };
+type PayChanguReview = { txRef: string; studentId: string; expectedAmount: number; receivedAmount: number | null; providerReference: string | null; reason: string | null; createdAt: string };
+type PayChanguConnection = { connected: boolean; mode?: string; providerAccountName?: string | null; status?: string; reviewRequiredCount?: number; reviewRequired?: PayChanguReview[] };
+type PayChanguCheckout = { txRef: string; checkoutUrl: string; amount: number; currency: string };
 
 function money(value: number, currency: string) {
   try { return new Intl.NumberFormat("en-MW", { style: "currency", currency, maximumFractionDigits: 2 }).format(value); }
@@ -25,8 +28,8 @@ function nameOf(student?: StudentOption) {
   return student ? [student.first_name, student.other_names, student.last_name].filter(Boolean).join(" ") : "Student";
 }
 
-export default function FinanceAccounts({ schoolId, accessToken, canRead, canWrite, manualOnly = false, studentScopeId, students, years, classes }: {
-  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; manualOnly?: boolean; studentScopeId?: string;
+export default function FinanceAccounts({ schoolId, accessToken, canRead, canWrite, canManagePaymentProviders = false, manualOnly = false, studentScopeId, students, years, classes }: {
+  schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; canManagePaymentProviders?: boolean; manualOnly?: boolean; studentScopeId?: string;
   students: StudentOption[]; years: YearOption[]; classes: ClassOption[]; enrolments: EnrolmentOption[];
 }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
@@ -52,6 +55,10 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   const [packageDueDate, setPackageDueDate] = useState("");
   const [packageBusy, setPackageBusy] = useState(false);
   const [showPackageSetup, setShowPackageSetup] = useState(false);
+  const [payChanguConnection, setPayChanguConnection] = useState<PayChanguConnection>({ connected: false });
+  const [payChanguBusy, setPayChanguBusy] = useState(false);
+  const [payChanguError, setPayChanguError] = useState("");
+  const [payChanguCheckout, setPayChanguCheckout] = useState<PayChanguCheckout | null>(null);
 
   const loadAccounts = useCallback(async () => {
     const requestSchoolId = schoolId;
@@ -93,6 +100,73 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   }, [schoolId, accessToken, canRead]);
 
   useEffect(() => { void loadAccounts(); }, [loadAccounts]);
+
+  const loadPayChanguConnection = useCallback(async () => {
+    if (!canRead) { setPayChanguConnection({ connected: false }); return; }
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/paychangu/connection`, {
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+      });
+      if (!response.ok) throw new Error("PayChangu connection status could not be loaded.");
+      const body: unknown = await response.json();
+      const data = body && typeof body === "object" && "data" in body ? (body as {data?:unknown}).data : null;
+      if (!data || typeof data !== "object" || typeof (data as PayChanguConnection).connected !== "boolean") {
+        throw new Error("PayChangu connection response was incomplete.");
+      }
+      setPayChanguConnection(data as PayChanguConnection);
+    } catch (e) {
+      setPayChanguError(e instanceof Error ? e.message : "PayChangu connection status could not be loaded.");
+    }
+  }, [schoolId, accessToken, canRead]);
+
+  useEffect(() => { void loadPayChanguConnection(); }, [loadPayChanguConnection]);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("paychangu") === "connected") {
+      setNotice("This school's PayChangu account is connected.");
+      void loadPayChanguConnection();
+      params.delete("paychangu");
+    } else if (params.get("paychangu") === "connection_error") {
+      setPayChanguError("PayChangu connection was not completed. Try again, or check the school's PayChangu account.");
+      params.delete("paychangu");
+    }
+    const cleanedQuery = params.toString();
+    if (window.location.search !== (cleanedQuery ? `?${cleanedQuery}` : "")) {
+      window.history.replaceState({}, "", `${window.location.pathname}${cleanedQuery ? `?${cleanedQuery}` : ""}${window.location.hash}`);
+    }
+    const txRef = params.get("tx_ref");
+    if (params.get("payment") === "paychangu" && txRef && params.get("status") === "failed") {
+      setNotice("The PayChangu payment attempt failed or was cancelled. No receipt was issued; the hosted checkout may still allow another attempt.");
+      params.delete("payment"); params.delete("tx_ref"); params.delete("status");
+      const query = params.toString();
+      window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+    } else if (params.get("payment") === "paychangu" && txRef) {
+      void (async () => {
+        try {
+          const response = await fetch(`${API_URL}/api/v1/payments/paychangu/school-fees/status/${encodeURIComponent(txRef)}`, {
+            headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+          });
+          const body: unknown = await response.json().catch(() => null);
+          if (response.ok) {
+            const data = body && typeof body === "object" && "data" in body ? (body as {data?:unknown}).data : null;
+            if (data && typeof data === "object" && (data as {status?:string}).status === "confirmed") {
+              setNotice("PayChangu payment confirmed. The student's fee balance has been updated.");
+              await loadAccounts();
+            } else if (data && typeof data === "object" && (data as {status?:string}).status === "review_required") {
+              setNotice("PayChangu confirmed a payment that needs finance review before it can be allocated to the student's balance.");
+              await loadPayChanguConnection();
+            } else if (data && typeof data === "object" && (data as {status?:string}).status === "failed") {
+              setNotice("The PayChangu payment failed or was cancelled. No fee receipt was issued.");
+            } else setNotice("PayChangu returned you to EduManager. The payment is still being verified.");
+          } else setNotice("Your payment is not yet confirmed. Refresh the account shortly.");
+        } catch { setNotice("Your payment is not yet confirmed. Refresh the account shortly."); }
+        params.delete("payment"); params.delete("tx_ref");
+        const query = params.toString();
+        window.history.replaceState({}, "", `${window.location.pathname}${query ? `?${query}` : ""}${window.location.hash}`);
+      })();
+    }
+  }, [accessToken, loadAccounts, loadPayChanguConnection]);
   useEffect(() => {
     setAccounts([]);
     setCategories([]);
@@ -162,6 +236,96 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
     finally { setBusy(false); }
   }
 
+  async function connectPayChangu() {
+    if (!canManagePaymentProviders || !canWrite || payChanguBusy) return;
+    setPayChanguBusy(true); setPayChanguError("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/paychangu/connect`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+      });
+      const body: unknown = await response.json().catch(() => null);
+      const data = body && typeof body === "object" && "data" in body ? (body as {data?:unknown}).data : null;
+      if (!response.ok || !data || typeof data !== "object" || typeof (data as {authorizationUrl?:unknown}).authorizationUrl !== "string") {
+        const message = body && typeof body === "object" && "message" in body && typeof (body as {message?:unknown}).message === "string"
+          ? (body as {message:string}).message : "PayChangu connection could not be started.";
+        throw new Error(message);
+      }
+      window.location.assign((data as {authorizationUrl:string}).authorizationUrl);
+    } catch (e) {
+      setPayChanguError(e instanceof Error ? e.message : "PayChangu connection could not be started.");
+      setPayChanguBusy(false);
+    }
+  }
+
+  async function disconnectPayChangu() {
+    if (!canWrite || payChanguBusy) return;
+    setPayChanguBusy(true); setPayChanguError("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/paychangu/connection`, {
+        method: "DELETE", headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+      });
+      if (!response.ok) throw new Error("PayChangu could not be disconnected.");
+      setPayChanguConnection({ connected: false, status: "disconnected" });
+      setPayChanguCheckout(null);
+      setNotice("New PayChangu checkouts are disabled in EduManager. Existing payment sessions can still finish verification. To revoke access completely, remove EduManager from PayChangu's Connected Apps.");
+    } catch (e) { setPayChanguError(e instanceof Error ? e.message : "PayChangu could not be disconnected."); }
+    finally { setPayChanguBusy(false); }
+  }
+
+  async function checkPayChanguPaymentStatus() {
+    if (!payChanguCheckout || payChanguBusy) return;
+    setPayChanguBusy(true); setPayChanguError("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/payments/paychangu/school-fees/status/${encodeURIComponent(payChanguCheckout.txRef)}`, {
+        headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
+      });
+      const body: unknown = await response.json().catch(() => null);
+      const data = body && typeof body === "object" && "data" in body ? (body as {data?:unknown}).data : null;
+      const status = data && typeof data === "object" ? (data as {status?:string}).status : undefined;
+      if (status === "confirmed") {
+        setNotice("PayChangu payment confirmed. The student's fee balance has been updated.");
+        await loadAccounts();
+      } else if (status === "review_required") {
+        setPayChanguError("The payment needs finance review before it can be allocated to the student's balance.");
+        await loadPayChanguConnection();
+      } else if (status === "failed") {
+        setNotice("The PayChangu payment failed or was cancelled. No fee receipt was issued.");
+      } else {
+        setNotice("Payment is not confirmed yet. Check again after the payer completes checkout.");
+      }
+    } catch {
+      setNotice("Payment is not confirmed yet. Check again after the payer completes checkout.");
+    } finally { setPayChanguBusy(false); }
+  }
+
+  async function createPayChanguPaymentLink() {
+    if (!selectedAccount || !canWrite || !payChanguConnection.connected || payChanguBusy) return;
+    const numericAmount = Number(amount);
+    if (!Number.isSafeInteger(numericAmount) || numericAmount <= 0 || numericAmount > 2147483647
+      || numericAmount > selectedAccount.outstanding_balance) {
+      setPayChanguError("Enter a valid amount within the student's outstanding balance."); return;
+    }
+    setPayChanguBusy(true); setPayChanguError(""); setPayChanguCheckout(null);
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/paychangu/checkout`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ studentId: selectedAccount.student_id, academicYearId: selectedAccount.academic_year_id,
+          amount: numericAmount, payerName: payer.trim() }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      const data = body && typeof body === "object" && "data" in body ? (body as {data?:unknown}).data : null;
+      if (!response.ok || !data || typeof data !== "object" || typeof (data as {checkoutUrl?:unknown}).checkoutUrl !== "string"
+        || typeof (data as {txRef?:unknown}).txRef !== "string") {
+        const message = body && typeof body === "object" && "message" in body && typeof (body as {message?:unknown}).message === "string"
+          ? (body as {message:string}).message : "PayChangu payment link could not be created.";
+        throw new Error(message);
+      }
+      setPayChanguCheckout(data as PayChanguCheckout);
+      setNotice("PayChangu payment link created. Share it with the payer; the student balance updates after provider verification.");
+    } catch (e) { setPayChanguError(e instanceof Error ? e.message : "PayChangu payment link could not be created."); }
+    finally { setPayChanguBusy(false); }
+  }
+
   async function createPackage(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canWrite || packageBusy || !selectedYear || !packageClass) return;
@@ -228,6 +392,43 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
     </div>
     {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"><AlertCircle className="mr-2 inline h-4 w-4"/>{error}</div>}
     {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700"><CheckCircle2 className="mr-2 inline h-4 w-4"/>{notice}</div>}
+    {canRead && <div className="rounded-xl border border-slate-200 bg-white p-4">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div><h3 className="font-semibold text-slate-800">PayChangu online collections</h3>
+          <p className="mt-1 text-sm text-slate-500">Connect this school's own PayChangu merchant account. Customer payments go directly to the school.</p>
+          {payChanguConnection.connected
+            ? <p className="mt-2 text-sm text-emerald-700">Connected{payChanguConnection.providerAccountName ? ` · ${payChanguConnection.providerAccountName}` : ""} · {payChanguConnection.mode === "live" ? "Live" : "Test"} mode</p>
+            : <p className="mt-2 text-sm text-slate-500">{payChanguConnection.status === "disconnected" ? "PayChangu is disabled in EduManager. Reconnect to accept new payments." : "No PayChangu account connected."}</p>}
+        </div>
+        {canManagePaymentProviders && canWrite && (payChanguConnection.connected
+          ? <button type="button" onClick={disconnectPayChangu} disabled={payChanguBusy} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50">{payChanguBusy ? "Please wait…" : "Disable PayChangu"}</button>
+          : <button type="button" onClick={connectPayChangu} disabled={payChanguBusy} className="rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white disabled:opacity-50">{payChanguBusy ? "Connecting…" : payChanguConnection.status === "disconnected" ? "Reconnect PayChangu" : "Connect PayChangu"}</button>)}
+      </div>
+      {typeof payChanguConnection.reviewRequiredCount === "number" && payChanguConnection.reviewRequiredCount > 0
+        && <p role="alert" className="mt-3 text-sm text-amber-800">{payChanguConnection.reviewRequiredCount} PayChangu payment(s) need finance review because the provider amount or student balance did not match the checkout.</p>}
+      {payChanguConnection.reviewRequired && payChanguConnection.reviewRequired.length > 0 && <div className="mt-3 rounded-lg border border-amber-200 bg-amber-50 p-3">
+        <p className="text-sm font-semibold text-amber-900">Payments requiring manual review</p>
+        <p className="mt-1 text-xs text-amber-800">Check the school's PayChangu dashboard before recording a separate receipt or arranging a refund.</p>
+        <div className="mt-2 space-y-2">
+          {payChanguConnection.reviewRequired.map(item => <div key={item.txRef} className="rounded-md border border-amber-200 bg-white p-2 text-sm">
+            <div className="flex flex-wrap justify-between gap-2"><span className="font-medium text-slate-800">{money(item.expectedAmount,"MWK")} expected</span>
+              <span className="text-slate-600">Received: {item.receivedAmount === null ? "Not available" : money(item.receivedAmount,"MWK")}</span></div>
+            <p className="mt-1 break-all text-xs text-slate-500">Student: {item.studentId} · Reference: {item.providerReference || item.txRef}</p>
+            {item.reason && <p className="mt-1 text-xs text-amber-800">{item.reason}</p>}
+          </div>)}
+        </div>
+        {typeof payChanguConnection.reviewRequiredCount === "number" && payChanguConnection.reviewRequiredCount > payChanguConnection.reviewRequired.length
+          && <p className="mt-2 text-xs text-amber-800">Showing the 10 most recent of {payChanguConnection.reviewRequiredCount} items.</p>}
+      </div>}
+      {payChanguError && <p role="alert" className="mt-3 text-sm text-rose-700">{payChanguError}</p>}
+      {payChanguCheckout && <div className="mt-4 rounded-lg border border-slate-200 bg-slate-50 p-3">
+        <p className="text-sm font-semibold text-slate-800">Payment link ready · {money(payChanguCheckout.amount,payChanguCheckout.currency)}</p>
+        <p className="mt-1 break-all text-xs text-slate-500">{payChanguCheckout.txRef}</p>
+        <a href={payChanguCheckout.checkoutUrl} target="_blank" rel="noreferrer" className="mt-2 inline-flex rounded-lg bg-slate-900 px-3 py-2 text-sm font-semibold text-white">Open PayChangu checkout</a>
+        <button type="button" onClick={() => { void navigator.clipboard?.writeText(payChanguCheckout.checkoutUrl); setNotice("Payment link copied."); }} className="ml-2 mt-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium">Copy link</button>
+        <button type="button" onClick={checkPayChanguPaymentStatus} disabled={payChanguBusy} className="ml-2 mt-2 rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium disabled:opacity-50">{payChanguBusy ? "Checking…" : "Check payment status"}</button>
+      </div>}
+    </div>}
     {canWrite && <div className="rounded-xl border border-slate-200 bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h3 className="font-semibold text-slate-800">Class fee setup</h3><p className="text-sm text-slate-500">Assign fee components to active students in a class.</p></div>
@@ -271,6 +472,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
       </div>
       <label className="mt-3 block text-sm font-medium">Notes<textarea value={notes} onChange={e=>setNotes(e.target.value)} rows={2} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2"/></label>
       <button disabled={busy || !amount || Number(amount)>selectedAccount.outstanding_balance} className="mt-4 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Recording…" : "Record payment and issue receipt"}</button>
+      {payChanguConnection.connected && <button type="button" onClick={createPayChanguPaymentLink} disabled={payChanguBusy || !amount || Number(amount)>selectedAccount.outstanding_balance} className="ml-2 mt-4 rounded-lg border border-slate-300 px-4 py-2.5 text-sm font-semibold text-slate-800 disabled:opacity-50">{payChanguBusy ? "Creating link…" : "Generate PayChangu payment link"}</button>}
     </form>}
     {receipt && <div className="rounded-xl border border-emerald-200 bg-white p-5"><div className="flex items-center gap-2 font-semibold text-emerald-700"><CheckCircle2 className="h-5 w-5"/>Payment receipt issued</div><div className="mt-3 grid gap-2 text-sm sm:grid-cols-3"><div><div className="text-slate-500">Receipt number</div><div className="font-semibold">{receipt.receipt_number}</div></div><div><div className="text-slate-500">Amount received</div><div className="font-semibold">{money(receipt.amount,receipt.currency_code)}</div></div><div><div className="text-slate-500">Remaining balance</div><div className="font-semibold">{money(receipt.outstanding_balance,receipt.currency_code)}</div></div></div></div>}
     <FinancePaymentRegister schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} manualOnly={manualOnly} studentId={selectedStudent || studentScopeId}/>

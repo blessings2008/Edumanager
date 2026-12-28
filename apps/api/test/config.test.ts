@@ -117,3 +117,34 @@ test("readConfig rejects invalid PayChangu mode and malformed credentials", () =
   assert.throws(() => readConfig({ PAYCHANGU_WEBHOOK_SECRET: "replace_with_your_paychangu_webhook_secret_at_least_24_chars" }), /PAYCHANGU_WEBHOOK_SECRET/);
   assert.throws(() => readConfig({ API_PUBLIC_URL: "http://api.example.com" }), /API_PUBLIC_URL/);
 });
+
+test("readConfig validates the complete PayChangu Connect server configuration", () => {
+  const env = {
+    API_PUBLIC_URL: "https://api.example.com",
+    PAYCHANGU_SECRET_KEY: "sec-test-example-secret-key-123456",
+    PAYCHANGU_CONNECT_CLIENT_ID: "connect-client-123",
+    PAYCHANGU_CONNECT_WEBHOOK_SECRET: "connect-webhook-secret-12345678901234567890",
+    PAYCHANGU_TOKEN_ENCRYPTION_KEY: "a".repeat(64),
+    PAYCHANGU_MODE: "test",
+  };
+  const config = readConfig(env);
+  assert.equal(config.paychanguConnectClientId, "connect-client-123");
+  assert.equal(config.paychanguConnectWebhookSecret, env.PAYCHANGU_CONNECT_WEBHOOK_SECRET);
+  assert.equal(config.paychanguTokenEncryptionKey, env.PAYCHANGU_TOKEN_ENCRYPTION_KEY);
+  assert.equal(config.apiPublicUrl, "https://api.example.com");
+});
+
+test("readConfig rejects incomplete or malformed PayChangu Connect settings", () => {
+  assert.throws(() => readConfig({
+    PAYCHANGU_CONNECT_CLIENT_ID: "connect-client-123",
+    PAYCHANGU_SECRET_KEY: "sec-test-example-secret-key-123456",
+    API_PUBLIC_URL: "https://api.example.com",
+  }), /PayChangu Connect requires/);
+  assert.throws(() => readConfig({
+    PAYCHANGU_CONNECT_CLIENT_ID: "connect-client-123",
+    PAYCHANGU_SECRET_KEY: "sec-test-example-secret-key-123456",
+    PAYCHANGU_CONNECT_WEBHOOK_SECRET: "connect-webhook-secret-12345678901234567890",
+    PAYCHANGU_TOKEN_ENCRYPTION_KEY: "bad-key",
+    API_PUBLIC_URL: "https://api.example.com",
+  }), /64 hexadecimal/);
+});
