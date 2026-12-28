@@ -459,7 +459,7 @@ export function createSupabaseFinancePaymentReader(config: SupabaseAdapterConfig
   return async ({ schoolId, limit, offset, accessToken, studentId }) => {
     if (!isUuid(schoolId) || (studentId !== undefined && !isUuid(studentId)) || accessToken.length < 20) return null;
     const base = {
-      select: "id,receipt_number,amount,currency_code,payment_method,status,payer_name,reference,notes,paid_at,created_at,reversal_reason,reversed_at",
+      select: "id,receipt_number,amount,currency_code,payment_method,status,payer_name,reference,notes,paid_at,created_at,reversal_reason,reversed_at,reversal_entry_date",
       school_id: `eq.${schoolId}`,
       order: "paid_at.desc,created_at.desc",
     };
