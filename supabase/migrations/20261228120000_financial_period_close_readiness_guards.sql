@@ -20,8 +20,8 @@ begin
   if auth.uid() is null then raise exception 'Authentication is required'; end if;
   select u.id into actor_user_id from public.users u
     where u.auth_user_id=auth.uid() and u.status='active';
-  if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:read') then
-    raise exception 'Finance read permission required';
+  if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:write') then
+    raise exception 'Finance write permission required';
   end if;
   select * into period_row from public.school_financial_periods p
     where p.school_id=p_school_id and p.id=p_financial_period_id;
