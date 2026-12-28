@@ -351,8 +351,7 @@ revoke all on function public.close_school_financial_period(uuid,uuid,boolean,bo
 grant execute on function public.close_school_financial_period(uuid,uuid,boolean,boolean) to authenticated;
 revoke all on function public.create_school_finance_expense(uuid,uuid,text,date,date,numeric,text,uuid,text,text,uuid) from public,anon;
 grant execute on function public.create_school_finance_expense(uuid,uuid,text,date,date,numeric,text,uuid,text,text,uuid) to authenticated;
-revoke all on function public.record_school_finance_income(uuid,text,text,date,numeric,text,uuid,uuid,text,text,text) from public,anon;
-grant execute on function public.record_school_finance_income(uuid,text,text,date,numeric,text,uuid,uuid,text,text,text) to authenticated;
+
 revoke all on function public.create_school_finance_reconciliation(uuid,uuid,uuid,date,date,numeric,numeric,text,text,text) from public,anon;
 grant execute on function public.create_school_finance_reconciliation(uuid,uuid,uuid,date,date,numeric,numeric,text,text,text) to authenticated;
 
@@ -395,6 +394,8 @@ begin
  values(income_id,p_school_id,income_number,p_income_source,btrim(p_description),p_income_date,p_amount,p_currency_code,p_income_account_id,p_deposit_account_id,p_payment_method,nullif(btrim(p_reference),''),nullif(btrim(p_notes),''),(journal_result->>'id')::uuid,actor_user_id);
  return jsonb_build_object('id',income_id,'incomeNumber',income_number,'status','posted','journalEntryId',journal_result->>'id');
 end;$function$;
+revoke all on function public.record_school_finance_income(uuid,text,text,date,numeric,text,uuid,uuid,text,text,text) from public,anon;
+grant execute on function public.record_school_finance_income(uuid,text,text,date,numeric,text,uuid,uuid,text,text,text) to authenticated;
 create or replace function private.guard_school_base_currency()
 returns trigger
 language plpgsql
