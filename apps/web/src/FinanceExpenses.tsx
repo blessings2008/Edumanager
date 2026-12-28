@@ -11,6 +11,7 @@ type Expense = {
   due_date: string | null; amount: number; currency_code: string; expense_account_id: string; cost_centre_id: string; status: string;
   reference: string | null; notes: string | null; rejection_reason: string | null; payment_method: string | null;
   payment_reference: string | null; paid_at: string | null; reversal_reason?: string | null; reversed_at?: string | null;
+  payment_reversal_cash_effect_confirmed?: boolean | null;
 };
 type Workspace = { suppliers: Supplier[]; expenses: Expense[]; expenseAccounts: Account[]; paymentAccounts: Account[]; costCentres: CostCentre[] };
 function record(value: unknown): value is Record<string, unknown> { return typeof value === "object" && value !== null && !Array.isArray(value); }
@@ -56,6 +57,7 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
   const [reversingExpense, setReversingExpense] = useState<Expense | null>(null);
   const [reversalReason, setReversalReason] = useState("");
   const [reversalDate, setReversalDate] = useState(today());
+  const [confirmCashEffect, setConfirmCashEffect] = useState(false);
   const scope = useRef({ schoolId, accessToken, canRead });
   scope.current = { schoolId, accessToken, canRead };
 
@@ -90,7 +92,7 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
 
   useEffect(() => {
     setWorkspace({ suppliers: [], expenses: [], expenseAccounts: [], paymentAccounts: [], costCentres: [] });
-    setReviewExpense(null); setPayExpense(null); setError(""); setNotice("");
+    setReviewExpense(null); setPayExpense(null); setReversingExpense(null); setConfirmCashEffect(false); setError(""); setNotice("");
     void load();
   }, [load]);
 
@@ -142,11 +144,12 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
     if (ok) { setPayExpense(null); setPaymentReference(""); }
   }
   async function reverseExpenseNow() {
-    if (!reversingExpense) return;
+    if (!reversingExpense || (reversingExpense.status === "paid" && !confirmCashEffect)) return;
     const ok = await submit("expenses/" + encodeURIComponent(reversingExpense.id) + "/reverse", {
       reversalDate, reason: reversalReason.trim(),
+      confirmCashEffect: reversingExpense.status === "paid" ? confirmCashEffect : false,
     }, "Expense reversed. The original ledger entries remain in the audit history.");
-    if (ok) { setReversingExpense(null); setReversalReason(""); }
+    if (ok) { setReversingExpense(null); setReversalReason(""); setConfirmCashEffect(false); }
   }
 
   if (!canRead) return null;
@@ -223,12 +226,13 @@ export default function FinanceExpenses({ schoolId, accessToken, canRead, canWri
     {reversingExpense && <div className="fa-expense-dialog" role="dialog" aria-modal="true" aria-labelledby="expense-reversal-title">
       <h3 id="expense-reversal-title">Reverse {reversingExpense.expense_number}</h3>
       <p>{reversingExpense.description} · {money(reversingExpense.amount,reversingExpense.currency_code)}</p>
-      <p>This creates new opposite ledger entries in an open financial period. The original entries are preserved. {reversingExpense.status==="paid" ? "Because this expense was paid, both the payment and expense recognition will be reversed." : "The expense recognition entry will be reversed."}</p>
+      <p>This creates new opposite ledger entries in an open financial period. The original entries are preserved. {reversingExpense.status==="paid" ? "Because this expense was paid, the reversal also increases the cash/bank ledger by reversing the original payment. Only proceed if no payment was actually made or the supplier returned the funds; this does not physically transfer money." : "The expense recognition entry will be reversed; no cash or bank balance is changed."}</p>
       <div className="fa-expense-form-grid">
         <label>Reversal date<input type="date" value={reversalDate} onChange={e=>setReversalDate(e.target.value)} required/></label>
         <label>Reason<textarea value={reversalReason} onChange={e=>setReversalReason(e.target.value)} minLength={3} maxLength={400} required placeholder="Explain why this expense is being reversed."/></label>
       </div>
-      <div><button type="button" onClick={()=>setReversingExpense(null)} disabled={busy}>Cancel</button><button type="button" onClick={()=>void reverseExpenseNow()} disabled={busy||!reversalDate||reversalReason.trim().length<3}>{busy?"Reversing…":"Confirm reversal"}</button></div>
+      {reversingExpense.status==="paid" && <label className="fa-reversal-confirm"><input type="checkbox" checked={confirmCashEffect} onChange={e=>setConfirmCashEffect(e.target.checked)}/> I confirm no payment was made for this expense, or the supplier returned the funds, so reversing the cash/bank ledger is correct.</label>}
+      <div><button type="button" onClick={()=>{setReversingExpense(null);setConfirmCashEffect(false);}} disabled={busy}>Cancel</button><button type="button" onClick={()=>void reverseExpenseNow()} disabled={busy||!reversalDate||reversalReason.trim().length<3||(reversingExpense.status==="paid"&&!confirmCashEffect)}>{busy?"Reversing…":"Confirm reversal"}</button></div>
     </div>}
     {payExpense && <div className="fa-expense-dialog"><h3>Pay {payExpense.expense_number}</h3><p>{payExpense.description} · {money(payExpense.amount,payExpense.currency_code)}</p><div className="fa-expense-form-grid">
       <label>Pay from<select value={paymentAccount} onChange={e=>setPaymentAccount(e.target.value)}>{workspace.paymentAccounts.map(a=><option key={a.id} value={a.id}>{a.account_code} · {a.account_name}</option>)}</select></label>
