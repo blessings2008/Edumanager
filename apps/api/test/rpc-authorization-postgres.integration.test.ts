@@ -109,6 +109,56 @@ describe("RPC authorization test database safety", () => {
     });
   });
 
+  describe("financial period close readiness (real PostgreSQL)", () => {
+    it("blocks closing a period while expenses still await approval", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Pending Expense Close Test','2046-01-01'::date,'2046-12-31'::date)->>'id'
+      `));
+      const costCentreId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_finance_cost_centre('${S1}','CLOSE-EXP','Close Test Expenses','')->>'id'
+      `));
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_finance_expense(
+          '${S1}',NULL,'Pending approval test expense','2046-03-01'::date,NULL,
+          1500,'MWK',
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
+          NULL,'Period close test','${costCentreId}'::uuid
+        )
+      `));
+      const readiness = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.get_school_financial_period_close_readiness('${S1}','${periodId}'::uuid)::text
+      `))) as { pendingExpenses: number; ready: boolean };
+      assert.equal(readiness.pendingExpenses, 1);
+      assert.equal(readiness.ready, false);
+      rejected({ person: "admin" },
+        `public.close_school_financial_period('${S1}','${periodId}'::uuid)`,
+        /approve or reject all pending expenses dated in this period/i);
+      assert.equal(runPsql(`SELECT status FROM public.school_financial_periods WHERE id='${periodId}'`), "open");
+    });
+
+    it("blocks closing a period while a bank reconciliation is still in progress", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Open Reconciliation Close Test','2047-01-01'::date,'2047-12-31'::date)->>'id'
+      `));
+      const bankAccountId = runPsql(`SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'`);
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_finance_reconciliation(
+          '${S1}','${bankAccountId}'::uuid,'${periodId}'::uuid,
+          '2047-01-01'::date,'2047-03-31'::date,1000,1000,'MWK','manual','Period close readiness test'
+        )
+      `));
+      const readiness = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.get_school_financial_period_close_readiness('${S1}','${periodId}'::uuid)::text
+      `))) as { openReconciliations: number; ready: boolean };
+      assert.equal(readiness.openReconciliations, 1);
+      assert.equal(readiness.ready, false);
+      rejected({ person: "admin" },
+        `public.close_school_financial_period('${S1}','${periodId}'::uuid)`,
+        /complete or cancel all in-progress reconciliations before closing this period/i);
+      assert.equal(runPsql(`SELECT status FROM public.school_financial_periods WHERE id='${periodId}'`), "open");
+    });
+  });
+
   describe("school expense ledger workflow (real PostgreSQL)", () => {
     it("records an expense, enforces separate approval, and posts both accrual and payment journals", () => {
       const periodId = runPsql(asCaller({ person: "admin" }, `
