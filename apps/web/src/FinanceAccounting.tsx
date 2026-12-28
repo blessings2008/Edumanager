@@ -54,6 +54,9 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const [statementsLoading, setStatementsLoading] = useState(false);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [budgetsLoading, setBudgetsLoading] = useState(false);
+  const [budgetStatusAction, setBudgetStatusAction] = useState<{
+    budgetId: string; targetStatus: "active" | "archived"; reason: string;
+  } | null>(null);
   const [budgetName, setBudgetName] = useState("");
   const [budgetPeriod, setBudgetPeriod] = useState("");
   const [budgetLines, setBudgetLines] = useState([{ accountId: "", costCentreId: "", department: "", amount: "", notes: "" }]);
@@ -219,6 +222,24 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
       setBudgetName(""); setBudgetLines([{ accountId: "", costCentreId: "", department: "", amount: "", notes: "" }]);
       setNotice("Budget allocation saved as a draft."); await loadBudgets();
     } catch (e) { setError(e instanceof Error ? e.message : "Budget could not be created."); }
+    finally { setBusy(false); }
+  }
+
+  async function submitBudgetStatus(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!canWrite || busy || !budgetStatusAction || budgetStatusAction.reason.trim().length < 3) return;
+    setBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/budgets/${encodeURIComponent(budgetStatusAction.budgetId)}/status`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ targetStatus: budgetStatusAction.targetStatus, reason: budgetStatusAction.reason.trim() }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Budget status could not be changed.");
+      setNotice(budgetStatusAction.targetStatus === "active" ? "Budget activated for this financial period." : "Budget archived.");
+      setBudgetStatusAction(null);
+      await loadBudgets();
+    } catch (e) { setError(e instanceof Error ? e.message : "Budget status could not be changed."); }
     finally { setBusy(false); }
   }
 
@@ -415,6 +436,20 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
         </form>}
         {budgetsLoading ? <p className="fa-accounting-empty">Loading budgets…</p> : budgets.length ? budgets.map(budget=><div key={budget.id} className="fa-accounting-table-wrap">
           <h4>{budget.name} · {budget.periodName} <span>{budget.status}</span></h4>
+          {canWrite && budget.status !== "archived" && <div className="fa-expense-form-actions">
+            {budget.status === "draft" && <button type="button" disabled={busy} onClick={() => setBudgetStatusAction({ budgetId: budget.id, targetStatus: "active", reason: "" })}>Activate budget</button>}
+            <button type="button" disabled={busy} onClick={() => setBudgetStatusAction({ budgetId: budget.id, targetStatus: "archived", reason: "" })}>Archive budget</button>
+          </div>}
+          {budgetStatusAction?.budgetId === budget.id && <form className="fa-expense-form" onSubmit={submitBudgetStatus}>
+            <h4>{budgetStatusAction.targetStatus === "active" ? "Activate budget" : "Archive budget"}</h4>
+            <label>Reason<input required minLength={3} maxLength={400} value={budgetStatusAction.reason}
+              onChange={e => setBudgetStatusAction(current => current ? { ...current, reason: e.target.value } : current)}
+              placeholder="Record why this budget status is changing"/></label>
+            <div className="fa-expense-form-actions">
+              <button type="button" disabled={busy} onClick={() => setBudgetStatusAction(null)}>Cancel</button>
+              <button disabled={busy || budgetStatusAction.reason.trim().length < 3}>{busy ? "Saving…" : budgetStatusAction.targetStatus === "active" ? "Confirm activation" : "Confirm archive"}</button>
+            </div>
+          </form>}
           <table><thead><tr><th>COST CENTRE</th><th>EXPENSE ACCOUNT</th><th>BUDGET</th><th>ACTUAL</th><th>REMAINING</th><th>USED</th></tr></thead><tbody>
             {budget.lines.map(line=><tr key={line.id}><td>{line.costCentreCode} · {line.costCentreName}</td><td>{line.accountCode} · {line.accountName}</td><td>{money(Number(line.budgeted),currencyCode)}</td><td>{money(Number(line.actual),currencyCode)}</td><td>{money(Number(line.variance),currencyCode)}</td><td>{Number(line.utilizationPercent).toFixed(1)}%</td></tr>)}
           </tbody><tfoot><tr><th colSpan={2}>TOTAL</th><th>{money(budget.lines.reduce((n,l)=>n+Number(l.budgeted),0),currencyCode)}</th><th>{money(budget.lines.reduce((n,l)=>n+Number(l.actual),0),currencyCode)}</th><th>{money(budget.lines.reduce((n,l)=>n+Number(l.variance),0),currencyCode)}</th><th>—</th></tr></tfoot></table>
