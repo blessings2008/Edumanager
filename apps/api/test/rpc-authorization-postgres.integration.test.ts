@@ -859,6 +859,13 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       `))) as { mode: string; accessTokenCiphertext: string };
       assert.equal(intent.mode, "test");
       assert.equal(intent.accessTokenCiphertext, "encrypted-test-token-version-one-000000");
+      const originalCredentials = JSON.parse(runPsql(asServiceRole(`
+        SELECT public.get_school_paychangu_connection_version_credentials(
+          '${S1}','${originalVersion}'::uuid
+        )::text
+      `))) as { mode: string; accessTokenCiphertext: string };
+      assert.equal(originalCredentials.mode, "test");
+      assert.equal(originalCredentials.accessTokenCiphertext, "encrypted-test-token-version-one-000000");
 
       runPsql(`
         UPDATE public.school_paychangu_fee_payment_intents
