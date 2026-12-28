@@ -131,7 +131,7 @@ describe("RPC authorization test database safety", () => {
       assert.equal(readiness.pendingExpenses, 1);
       assert.equal(readiness.ready, false);
       rejected({ person: "admin" },
-        `public.close_school_financial_period('${S1}','${periodId}'::uuid)`,
+        `public.close_school_financial_period('${S1}','${periodId}'::uuid,true,true)`,
         /approve or reject all pending expenses dated in this period/i);
       assert.equal(runPsql(`SELECT status FROM public.school_financial_periods WHERE id='${periodId}'`), "open");
     });
@@ -141,7 +141,7 @@ describe("RPC authorization test database safety", () => {
         SELECT public.create_school_financial_period('${S1}','Closed Period Write Guard Test','2048-01-01'::date,'2048-12-31'::date)->>'id'
       `));
       assert.equal(runPsql(asCaller({ person: "admin" }, `
-        SELECT public.close_school_financial_period('${S1}','${periodId}'::uuid)::text
+        SELECT public.close_school_financial_period('${S1}','${periodId}'::uuid,true,true)::text
       `)), "true");
       const costCentreId = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_finance_cost_centre('${S1}','CLOSED-WRITE','Closed Period Test','')->>'id'
@@ -180,7 +180,7 @@ describe("RPC authorization test database safety", () => {
       assert.equal(readiness.openReconciliations, 1);
       assert.equal(readiness.ready, false);
       rejected({ person: "admin" },
-        `public.close_school_financial_period('${S1}','${periodId}'::uuid)`,
+        `public.close_school_financial_period('${S1}','${periodId}'::uuid,true,true)`,
         /complete or cancel all in-progress reconciliations before closing this period/i);
       assert.equal(runPsql(`SELECT status FROM public.school_financial_periods WHERE id='${periodId}'`), "open");
     });
