@@ -315,6 +315,13 @@ describe("RPC authorization test database safety", () => {
           AND j.source_id='${runId}'::uuid AND j.idempotency_key='payroll-payment:'||'${runId}'
       `);
       assert.equal(payment, "posted|105000.00|105000.00");
+      const statements = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.get_school_financial_statements('${S1}','${payrollPeriodId}'::uuid)::text
+      `))) as { cashFlowStatement: { operating: { outflows: number; net: number }; closingCash: number; reconciles: boolean } };
+      assert.equal(statements.cashFlowStatement.operating.outflows, 105000);
+      assert.equal(statements.cashFlowStatement.operating.net, -105000);
+      assert.equal(statements.cashFlowStatement.closingCash, -105000);
+      assert.equal(statements.cashFlowStatement.reconciles, true);
       assert.equal(runPsql(`
         SELECT count(*)::text FROM public.school_finance_journal_entries
         WHERE school_id='${S1}' AND source_type='payroll' AND source_id='${runId}'::uuid
