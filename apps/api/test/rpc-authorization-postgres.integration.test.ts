@@ -815,6 +815,20 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
           AND t.tgname IN ('class_enrolments_assign_fee_packages','schools_seed_chart_of_accounts')
       `);
       assert.equal(triggers, "class_enrolments_assign_fee_packages:O,schools_seed_chart_of_accounts:O");
+
+      // Trigger functions are not RPCs. API-facing roles must not invoke them directly.
+      rejected({ anonRole: true }, "public.assign_active_class_fee_packages_to_enrolment()", /permission denied for function/i);
+      rejected({ person: "admin" }, "public.assign_active_class_fee_packages_to_enrolment()", /permission denied for function/i);
+      rejected({ anonRole: true }, "public.seed_school_chart_of_accounts_after_school_insert()", /permission denied for function/i);
+      rejected({ person: "admin" }, "public.seed_school_chart_of_accounts_after_school_insert()", /permission denied for function/i);
+
+      // The school fixture rows were inserted after all migrations (including this ACL
+      // migration). Their seeded chart of accounts prove the registered school trigger
+      // still ran even though direct API-role EXECUTE was removed.
+      for (const schoolId of [S1, S2]) {
+        const seededAccounts = runPsql(`SELECT count(*)::text FROM public.school_chart_of_accounts WHERE school_id='${schoolId}'`);
+        assert.ok(Number(seededAccounts) > 0, `expected the school-insert trigger to seed accounts for ${schoolId}`);
+      }
     });
   });
 });
