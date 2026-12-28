@@ -281,7 +281,7 @@ begin
   end if;
   if p_reversal_date is null then raise exception 'A reversal accounting date is required'; end if;
   if p_cash_effect_confirmed is distinct from true then
-    raise exception 'Confirm that the receipt was recorded in error or the funds were returned before reversing it';
+    raise exception 'Confirm that no funds were received for this receipt or that the funds were returned before reversing it';
   end if;
   if reason_text is null or length(reason_text) not between 3 and 500 then
     raise exception 'Provide a reversal reason between 3 and 500 characters';
