@@ -311,6 +311,6 @@ end;
 $function$;
 
 revoke all on function public.get_fee_payment_receipt(uuid,uuid) from public,anon;
-revoke all on function public.reverse_fee_payment(uuid,uuid,date,text) from public,anon;
+revoke all on function public.reverse_fee_payment(uuid,uuid,date,text,boolean) from public,anon;
 grant execute on function public.get_fee_payment_receipt(uuid,uuid) to authenticated;
-grant execute on function public.reverse_fee_payment(uuid,uuid,date,text) to authenticated;
+grant execute on function public.reverse_fee_payment(uuid,uuid,date,text,boolean) to authenticated;
