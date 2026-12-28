@@ -100,9 +100,11 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
     if(e){setSaving(false);setError(e.message);return;}
     if(run.status==="approved"&&canManage){
       const accounts=await supabase.rpc("get_school_payroll_payment_accounts",{p_school_id:schoolId});
-      if(accounts.error){setSaving(false);setError(accounts.error.message);return;}
-      const choices=(accounts.data??[]) as PaymentAccount[];
-      setPaymentAccounts(choices);setPaymentAccountId(choices[0]?.id??"");
+      if(accounts.error){setError("Payment account options are unavailable: "+accounts.error.message);setPaymentAccounts([]);}
+      else {
+        const choices=(accounts.data??[]) as PaymentAccount[];
+        setPaymentAccounts(choices);setPaymentAccountId(choices[0]?.id??"");
+      }
     }
     setSaving(false);setSelectedRun(run);setLines((data??[]) as Line[]);
   };
