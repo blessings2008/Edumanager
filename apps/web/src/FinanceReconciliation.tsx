@@ -112,6 +112,8 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [showCancelForm, setShowCancelForm] = useState(false);
+  const [cancelReason, setCancelReason] = useState("");
   const [accountId, setAccountId] = useState("");
   const [periodId, setPeriodId] = useState("");
   const [startDate, setStartDate] = useState("");
@@ -155,7 +157,7 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
 
   useEffect(() => {
     setWorkspace({ accounts: [], periods: [], reconciliations: [], lines: [], ledgerEntries: [], ledgerLines: [], matchedLedgerLineIds: [], events: [] });
-    setActiveId(""); setSelectedLines({}); setReasons({}); setCsvPreview(null); void load();
+    setActiveId(""); setSelectedLines({}); setReasons({}); setCsvPreview(null); setShowCancelForm(false); setCancelReason(""); void load();
   }, [schoolId, accessToken, canRead, load]);
 
   useEffect(() => { if (activeId) void load(activeId); }, [activeId, load]);
@@ -256,6 +258,14 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
     await post(`reconciliations/${encodeURIComponent(active.id)}/complete`, {}, "Reconciliation completed. Check the ledger-to-statement variance before relying on the closing balance.");
   }
 
+  async function cancelSession(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!active || active.status !== "in_progress" || cancelReason.trim().length < 3) return;
+    const ok = await post(`reconciliations/${encodeURIComponent(active.id)}/cancel`, { reason: cancelReason.trim() },
+      "Reconciliation session cancelled. Its statement lines and audit history have been preserved.");
+    if (ok) { setShowCancelForm(false); setCancelReason(""); }
+  }
+
   if (!canRead) return null;
   return <section className="fa-accounting-panel fa-reconciliation">
     <div className="fa-accounting-panel-heading"><div><h3>Bank & mobile-money reconciliation</h3><p>Match statement movements to posted cash, bank and mobile-money ledger entries without changing the ledger.</p></div><button type="button" onClick={() => void load(activeId || undefined)} disabled={loading}><RefreshCwIcon/> Refresh</button></div>
@@ -345,6 +355,18 @@ export default function FinanceReconciliation({ schoolId, accessToken, canRead, 
         {!workspace.lines.length && <tr><td colSpan={5} className="fa-accounting-empty">No statement lines have been entered for this session.</td></tr>}
       </tbody></table></div>
       {active.status === "in_progress" && canWrite && <div className="fa-expense-form-actions"><button type="button" disabled={busy || unresolvedCount>0 || workspace.lines.length===0} onClick={()=>void complete()}>{busy ? "Completing…" : "Complete reconciliation"}</button><span className="fa-payment-note">All lines must be matched or explicitly ignored, and statement opening + movements must equal the closing balance.</span></div>}
+      {active.status === "in_progress" && canWrite && <>
+        {!showCancelForm && <div className="fa-expense-form-actions"><button type="button" disabled={busy} onClick={() => setShowCancelForm(true)}>Cancel session</button></div>}
+        {showCancelForm && <form className="fa-expense-form" onSubmit={cancelSession}>
+          <h4>Cancel reconciliation session</h4>
+          <p>The session will be closed without changing posted ledger entries. Its statement lines and audit history will remain available.</p>
+          <label>Reason for cancellation<input required minLength={3} maxLength={400} value={cancelReason} onChange={e=>setCancelReason(e.target.value)} placeholder="Explain why this session is being cancelled"/></label>
+          <div className="fa-expense-form-actions">
+            <button type="button" disabled={busy} onClick={() => { setShowCancelForm(false); setCancelReason(""); }}>Keep session open</button>
+            <button disabled={busy || cancelReason.trim().length<3}>{busy ? "Cancelling…" : "Confirm cancellation"}</button>
+          </div>
+        </form>}
+      </>}
       {active.status === "completed" && <>
         <p className="fa-payment-note">This reconciliation is complete and locked. Original statement lines and match history remain available for audit.</p>
         {completionDetails && <div className="fa-finance-overview">
