@@ -625,6 +625,10 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       `));
       const bankAccountId = runPsql(`SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'`);
       const incomeAccountId = runPsql(`SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='other_income'`);
+      rejected({ person: "admin" }, `public.create_school_finance_reconciliation(
+        '${S1}','${bankAccountId}'::uuid,'${periodId}'::uuid,
+        '2040-01-01'::date,'2040-12-31'::date,1000,1000,'USD','manual','Foreign currency statement')`,
+        /reconciliation currency must match the school accounting currency/i);
       const openingBalance = Number(runPsql(`
         SELECT coalesce(sum(jl.debit-jl.credit),0)::numeric(16,2)
         FROM public.school_finance_journal_lines jl
