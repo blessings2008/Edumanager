@@ -933,3 +933,9 @@ end;
 $function$;
 revoke all on function public.get_school_financial_statements(uuid,uuid) from public,anon;
 grant execute on function public.get_school_financial_statements(uuid,uuid) to authenticated;
+
+
+-- PAYE calculation was explicitly removed from the payroll workflow. The new
+-- payroll run function stores zero in the legacy compatibility columns and
+-- does not call this obsolete statutory calculator.
+drop function if exists private.calculate_malawi_monthly_paye(numeric,date);
