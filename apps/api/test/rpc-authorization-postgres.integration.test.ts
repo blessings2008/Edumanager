@@ -259,6 +259,7 @@ describe("RPC authorization test database safety", () => {
         FROM public.school_payroll_runs WHERE school_id='${S1}' AND id='${runId}'::uuid
       `);
       assert.equal(totals, "110000.00|0.00|5000.00|105000.00|8000.00");
+      assert.equal(runPsql(`SELECT (to_regprocedure('private.calculate_malawi_monthly_paye(numeric,date)') IS NULL)::text`), "true");
 
       const selfApproval = runPsql(asCaller({ person: "admin" }, `
         SELECT public.approve_school_payroll_run('${S1}','${runId}'::uuid)
