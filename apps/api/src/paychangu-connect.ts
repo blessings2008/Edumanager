@@ -12,7 +12,7 @@ function findPayChanguUrl(value: unknown, depth = 0): string | null {
     try {
       const url = new URL(value);
       return url.protocol === "https:" && !url.username && !url.password && !url.hash
-        && /(^|\\.)paychangu\\.com$/i.test(url.hostname) ? url.toString() : null;
+        && /(^|\.)paychangu\.com$/i.test(url.hostname) ? url.toString() : null;
     } catch { return null; }
   }
   if (Array.isArray(value)) {
