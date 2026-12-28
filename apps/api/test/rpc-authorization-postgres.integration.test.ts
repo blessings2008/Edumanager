@@ -107,6 +107,58 @@ describe("RPC authorization test database safety", () => {
     it("does not post a nonexistent receipt", () => {
       rejected({ person: "admin" }, post, /confirmed student-account payment is required/i);
     });
+
+    it("reverses a posted fee receipt in an explicitly selected later open period", () => {
+      const paymentId = uuid("d", 41);
+      const originalPeriodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Receipt Original Period','2041-01-01'::date,'2041-12-31'::date)->>'id'
+      `));
+      const reversalPeriodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Receipt Reversal Period','2042-01-01'::date,'2042-12-31'::date)->>'id'
+      `));
+      runPsql(`
+        INSERT INTO public.fee_payments(id,school_id,receipt_number,amount,currency_code,payment_method,paid_at,recorded_by)
+        VALUES ('${paymentId}','${S1}','TEST-RECEIPT-REVERSAL-41',5000,'MWK','cash','2041-01-10T12:00:00Z','${appUser(people.admin)}')
+      `);
+      const originalJournalId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.post_school_finance_journal(
+          '${S1}','${originalPeriodId}'::uuid,'2041-01-10'::date,'Fee receipt reversal test','fee_payment','${paymentId}'::uuid,
+          'fee-receipt-reversal-original-41',
+          jsonb_build_array(
+            jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='cash_on_hand'),'debit',5000,'credit',0,'description','Receipt deposit'),
+            jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='student_fee_receivables'),'debit',0,'credit',5000,'description','Clear receivable')
+          ))->>'id')
+      `));
+      const reverseCall = `public.reverse_fee_payment('${S1}','${paymentId}'::uuid,'2042-02-01'::date,'Duplicate receipt test')`;
+      rejected({ unauthenticated: true }, reverseCall, /Authentication is required/i);
+      rejected({ anonRole: true }, reverseCall, /permission denied for function/i);
+      rejected({ person: "admin" },
+        `public.reverse_fee_payment('${S1}','${paymentId}'::uuid,'2043-02-01'::date,'Outside open period')`,
+        /open financial period covering the reversal date/i);
+      assert.equal(runPsql(`SELECT status FROM public.fee_payments WHERE id='${paymentId}'`), "confirmed");
+
+      const result = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.reverse_fee_payment('${S1}','${paymentId}'::uuid,'2042-02-01'::date,'Duplicate receipt test')::text
+      `))) as { status: string; reversalDate: string };
+      assert.equal(result.status, "reversed");
+      assert.equal(result.reversalDate, "2042-02-01");
+      const audit = runPsql(`
+        SELECT (p.status='reversed' AND p.reversal_entry_date=DATE '2042-02-01'
+          AND original.status='posted' AND reversal.status='posted'
+          AND reversal.reversal_of_id=original.id
+          AND reversal.financial_period_id='${reversalPeriodId}'::uuid
+          AND reversal.entry_date=DATE '2042-02-01'
+          AND reversal.total_debit=original.total_credit
+          AND reversal.total_credit=original.total_debit)::text
+        FROM public.fee_payments p
+        JOIN public.school_finance_journal_entries original
+          ON original.school_id=p.school_id AND original.source_type='fee_payment' AND original.source_id=p.id
+        JOIN public.school_finance_journal_entries reversal
+          ON reversal.school_id=original.school_id AND reversal.reversal_of_id=original.id
+        WHERE p.id='${paymentId}' AND original.id='${originalJournalId}'
+      `);
+      assert.equal(audit, "true");
+    });
   });
 
   describe("school expense ledger workflow (real PostgreSQL)", () => {
