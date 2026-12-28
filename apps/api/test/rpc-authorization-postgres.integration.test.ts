@@ -178,10 +178,10 @@ describe("RPC authorization test database safety", () => {
         SELECT public.create_school_financial_period('${S1}','Budget Test Period','2028-01-01'::date,'2028-12-31'::date)->>'id'
       `));
       const adminCentre = runPsql(asCaller({ person: "admin" }, `
-        SELECT public.create_school_finance_cost_centre('${S1}','BUD-ADMIN','Budget Administration','')->>'id'
+        SELECT public.create_school_finance_cost_centre('${S1}','BUD-ADMIN','Administration Cost Centre','')->>'id'
       `));
       const teachingCentre = runPsql(asCaller({ person: "admin" }, `
-        SELECT public.create_school_finance_cost_centre('${S1}','BUD-TEACH','Budget Teaching','')->>'id'
+        SELECT public.create_school_finance_cost_centre('${S1}','BUD-TEACH','Teaching Cost Centre','')->>'id'
       `));
       const result = JSON.parse(runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_finance_budget('${S1}','${periodId}'::uuid,'2028 Operating Budget',
