@@ -2095,6 +2095,35 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
   });
 
+  app.post("/api/v1/schools/:schoolId/finance/reconciliations/:reconciliationId/cancel", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const params = request.params as { reconciliationId?: unknown };
+    const body = request.body;
+    if (typeof params.reconciliationId !== "string" || !financeUuid.test(params.reconciliationId)
+      || !isRecord(body) || typeof body.reason !== "string"
+      || body.reason.trim().length < 3 || body.reason.trim().length > 400) {
+      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid reconciliation and a reason between 3 and 400 characters." });
+    }
+    const actions = protectedDependencies.financeReconciliationActions;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!actions || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
+    try {
+      const data = await actions.cancel({
+        schoolId: context.schoolId, reconciliationId: params.reconciliationId,
+        reason: body.reason.trim(), accessToken,
+      });
+      if (!isRecord(data) || data.id !== params.reconciliationId || data.status !== "cancelled") {
+        throw new Error("Invalid reconciliation cancellation response");
+      }
+      return { data };
+    } catch (error) {
+      return reply.code(409).send({ error: "Conflict", message: error instanceof Error ? error.message : "Reconciliation could not be cancelled." });
+    }
+  });
+
   app.post("/api/v1/schools/:schoolId/finance/expenses", {
     preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
