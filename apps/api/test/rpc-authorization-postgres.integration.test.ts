@@ -259,6 +259,8 @@ describe("RPC authorization test database safety", () => {
           '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-02-02'::date,'Integration reversal',true
         )->>'id')
       `));
+      assert.equal(runPsql(`SELECT to_regprocedure('public.reverse_manual_finance_journal(uuid,uuid,uuid,date,text)') IS NULL`), "true");
+      assert.ok(runPsql(`SELECT to_regprocedure('public.reverse_manual_finance_journal(uuid,uuid,uuid,date,text,boolean)') IS NOT NULL`)==="true");
       const preserved = runPsql(`SELECT (count(*)=1)::text
         FROM public.school_finance_journal_lines
         WHERE school_id='${S1}' AND journal_entry_id='${reversalId}'
