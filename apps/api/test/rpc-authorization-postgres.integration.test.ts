@@ -117,6 +117,10 @@ describe("RPC authorization test database safety", () => {
         VALUES ('${receiptId}','${S1}','TEST-FOREIGN-CURRENCY-51',1000,'USD','cash','2049-01-10T12:00:00Z','${appUser(people.admin)}')
       `, true);
       assert.match(currencyError, /Currency must match the school accounting currency/i);
+      runPsql(`
+        INSERT INTO public.fee_payments(school_id,receipt_number,amount,currency_code,payment_method,paid_at,recorded_by)
+        VALUES ('${S1}','TEST-BASE-CURRENCY-51',1000,'MWK','cash','2049-01-10T12:00:00Z','${appUser(people.admin)}')
+      `);
       const changeError = runPsql(`UPDATE public.schools SET currency_code='USD' WHERE id='${S1}'`, true);
       assert.match(changeError, /School accounting currency cannot be changed after finance activity exists/i);
       assert.equal(runPsql(`SELECT currency_code FROM public.schools WHERE id='${S1}'`), "MWK");
