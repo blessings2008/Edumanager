@@ -329,6 +329,30 @@ describe("RPC authorization test database safety", () => {
           AND j.source_type='payroll' AND j.source_id='${runId}'::uuid
       `), "0.00");
       assert.equal(runPsql(`
+        SELECT concat(round(sum(jl.debit),2),'|',round(sum(jl.credit),2))
+        FROM public.school_finance_journal_lines jl
+        JOIN public.school_chart_of_accounts a ON a.school_id=jl.school_id AND a.id=jl.account_id
+        JOIN public.school_finance_journal_entries j ON j.school_id=jl.school_id AND j.id=jl.journal_entry_id
+        WHERE jl.school_id='${S1}' AND a.system_key='employee_deductions_clearing'
+          AND j.source_type='payroll' AND j.source_id='${runId}'::uuid
+      `), "0.00|5000.00");
+      assert.equal(runPsql(`
+        SELECT concat(round(sum(jl.debit),2),'|',round(sum(jl.credit),2))
+        FROM public.school_finance_journal_lines jl
+        JOIN public.school_chart_of_accounts a ON a.school_id=jl.school_id AND a.id=jl.account_id
+        JOIN public.school_finance_journal_entries j ON j.school_id=jl.school_id AND j.id=jl.journal_entry_id
+        WHERE jl.school_id='${S1}' AND a.system_key='employer_contributions_payable'
+          AND j.source_type='payroll' AND j.source_id='${runId}'::uuid
+      `), "0.00|8000.00");
+      assert.equal(runPsql(`
+        SELECT concat(round(sum(jl.debit),2),'|',round(sum(jl.credit),2))
+        FROM public.school_finance_journal_lines jl
+        JOIN public.school_chart_of_accounts a ON a.school_id=jl.school_id AND a.id=jl.account_id
+        JOIN public.school_finance_journal_entries j ON j.school_id=jl.school_id AND j.id=jl.journal_entry_id
+        WHERE jl.school_id='${S1}' AND a.system_key='staff_salaries'
+          AND j.source_type='payroll' AND j.source_id='${runId}'::uuid
+      `), "110000.00|0.00");
+      assert.equal(runPsql(`
         SELECT concat(r.status,'|',r.payment_entry_date,'|',(r.accrual_journal_entry_id is not null)::text,
           '|',(r.payment_journal_entry_id is not null)::text)
         FROM public.school_payroll_runs r WHERE r.school_id='${S1}' AND r.id='${runId}'::uuid
