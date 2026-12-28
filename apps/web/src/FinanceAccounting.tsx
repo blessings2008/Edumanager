@@ -36,6 +36,10 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const [closeChecklistLoading, setCloseChecklistLoading] = useState(false);
   const [closeChecklistError, setCloseChecklistError] = useState("");
   const [openReconciliationCount, setOpenReconciliationCount] = useState<number | null>(null);
+  const [pendingExpenseCount, setPendingExpenseCount] = useState<number | null>(null);
+  const [unpostedExpenseCount, setUnpostedExpenseCount] = useState<number | null>(null);
+  const [unpostedFeeReceiptCount, setUnpostedFeeReceiptCount] = useState<number | null>(null);
+  const [unpostedIncomeCount, setUnpostedIncomeCount] = useState<number | null>(null);
   const [periodReportsReviewed, setPeriodReportsReviewed] = useState(false);
   const [periodExceptionsReviewed, setPeriodExceptionsReviewed] = useState(false);
   const [entryPeriod, setEntryPeriod] = useState("");
@@ -135,22 +139,27 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     setCloseChecklistLoading(true);
     setCloseChecklistError("");
     setOpenReconciliationCount(null);
+    setPendingExpenseCount(null); setUnpostedExpenseCount(null);
+    setUnpostedFeeReceiptCount(null); setUnpostedIncomeCount(null);
     setPeriodReportsReviewed(false);
     setPeriodExceptionsReviewed(false);
     try {
-      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/reconciliations`, {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/periods/${encodeURIComponent(period.id)}/close-readiness`, {
         headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
       });
       const body: unknown = await response.json().catch(() => null);
       const data = isRecord(body) && isRecord(body.data) ? body.data : null;
-      if (!response.ok || !data || !Array.isArray(data.reconciliations)) {
-        throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Reconciliation readiness could not be checked.");
+      const counts = ["openReconciliations","pendingExpenses","unpostedExpenses","unpostedFeeReceipts","unpostedIncome"];
+      if (!response.ok || !data || !counts.every(key => typeof data[key] === "number" && Number.isInteger(data[key]) && data[key] >= 0)) {
+        throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Financial period readiness could not be checked.");
       }
-      const activeCount = (data.reconciliations as Record<string, unknown>[])
-        .filter(row => row.financial_period_id === period.id && row.status === "in_progress").length;
-      setOpenReconciliationCount(activeCount);
+      setOpenReconciliationCount(data.openReconciliations as number);
+      setPendingExpenseCount(data.pendingExpenses as number);
+      setUnpostedExpenseCount(data.unpostedExpenses as number);
+      setUnpostedFeeReceiptCount(data.unpostedFeeReceipts as number);
+      setUnpostedIncomeCount(data.unpostedIncome as number);
     } catch (e) {
-      setCloseChecklistError(e instanceof Error ? e.message : "Reconciliation readiness could not be checked.");
+      setCloseChecklistError(e instanceof Error ? e.message : "Financial period readiness could not be checked.");
     } finally {
       setCloseChecklistLoading(false);
     }
@@ -318,19 +327,29 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
           if (!period) return null;
           const trialBalanceReady=Math.abs(totalDebits-totalCredits)<0.01;
           const reconciliationReady=openReconciliationCount===0;
-          const checklistReady=!closeChecklistLoading && !closeChecklistError && reconciliationReady && trialBalanceReady && periodReportsReviewed && periodExceptionsReviewed;
+          const pendingExpensesReady=pendingExpenseCount===0;
+          const unpostedExpensesReady=unpostedExpenseCount===0;
+          const feeReceiptsReady=unpostedFeeReceiptCount===0;
+          const incomeReady=unpostedIncomeCount===0;
+          const checklistReady=!closeChecklistLoading && !closeChecklistError && reconciliationReady
+            && pendingExpensesReady && unpostedExpensesReady && feeReceiptsReady && incomeReady
+            && trialBalanceReady && periodReportsReviewed && periodExceptionsReviewed;
           return <div className="fa-accounting-alert" role="group" aria-label="Financial period closure checklist">
             <h4>Pre-closure review · {period.name}</h4>
             <p>Review these controls before permanently closing this period. Closing blocks new postings and reconciliation changes.</p>
-            {closeChecklistLoading ? <p>Checking outstanding reconciliations…</p> : closeChecklistError ? <p role="alert">{closeChecklistError}</p> : <>
-              <p>{reconciliationReady ? "✓ No unfinished bank or mobile-money reconciliations for this period." : `⚠ ${openReconciliationCount} reconciliation session(s) still in progress. Complete them before closing.`}</p>
+            {closeChecklistLoading ? <p>Checking outstanding finance work…</p> : closeChecklistError ? <p role="alert">{closeChecklistError}</p> : <>
+              <p>{reconciliationReady ? "✓ No unfinished bank or mobile-money reconciliations for this period." : `⚠ ${openReconciliationCount} reconciliation session(s) still in progress. Complete or cancel them before closing.`}</p>
+              <p>{pendingExpensesReady ? "✓ No expenses are awaiting approval in this period." : `⚠ ${pendingExpenseCount} expense(s) still need approval or rejection.`}</p>
+              <p>{unpostedExpensesReady ? "✓ Approved expenses have their required ledger postings." : `⚠ ${unpostedExpenseCount} approved expense(s) have missing or out-of-period ledger postings.`}</p>
+              <p>{feeReceiptsReady ? "✓ Student-account fee receipts are posted." : `⚠ ${unpostedFeeReceiptCount} confirmed fee receipt(s) need posting in this period.`}</p>
+              <p>{incomeReady ? "✓ Non-fee income records have their ledger postings." : `⚠ ${unpostedIncomeCount} income record(s) have missing or out-of-period ledger postings.`}</p>
               <p>{trialBalanceReady ? "✓ Current ledger trial balance debits and credits agree." : "⚠ Current ledger trial balance does not balance. Investigate before closing."}</p>
               <label><input type="checkbox" checked={periodReportsReviewed} onChange={e=>setPeriodReportsReviewed(e.target.checked)}/> I have reviewed this period’s financial statements and balances.</label>
               <label><input type="checkbox" checked={periodExceptionsReviewed} onChange={e=>setPeriodExceptionsReviewed(e.target.checked)}/> I have reviewed outstanding items, adjustments and supporting records.</label>
             </>}
             <div className="fa-period-confirm">
               <button type="button" disabled={!checklistReady || busy} onClick={()=>void closePeriod(period)}>{busy ? "Closing…" : "Confirm period closure"}</button>
-              <button type="button" disabled={busy} onClick={()=>{setConfirmClosePeriod("");setOpenReconciliationCount(null);setCloseChecklistError("");}}>Cancel</button>
+              <button type="button" disabled={busy} onClick={()=>{setConfirmClosePeriod("");setOpenReconciliationCount(null);setPendingExpenseCount(null);setUnpostedExpenseCount(null);setUnpostedFeeReceiptCount(null);setUnpostedIncomeCount(null);setCloseChecklistError("");}}>Cancel</button>
             </div>
           </div>;
         })()}
