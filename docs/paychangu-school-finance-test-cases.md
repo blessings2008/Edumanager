@@ -22,7 +22,7 @@ These checks must pass in a disposable database and PayChangu test mode before p
 | Payment register | Verified payment is confirmed | Receipt appears as PayChangu in the register and student account balance decreases |
 | Accounting | Cashier allocates receipt to posted fee charges and posts it | Balanced journal debits mobile-money clearing and credits student fee receivables |
 | Disconnect | School disables PayChangu with a pending checkout | New links stop; the pending session can still be verified |
-| Reconnect | School reconnects in a different mode | New intents snapshot the new mode; old intents retain their original mode |
+| Reconnect | School reconnects in a different mode while an older checkout is pending | New intents use the new mode and credential version; the older checkout continues to verify with its original mode and credential snapshot |
 
 ## Manual sandbox acceptance
 
@@ -30,7 +30,7 @@ These checks must pass in a disposable database and PayChangu test mode before p
 2. Create a payment link for a student with a known outstanding balance.
 3. Complete a successful test payment and verify the receipt, payment register and student balance.
 4. Replay the webhook and confirm no duplicate receipt is created.
-5. Test a failed payment and confirm the reserved amount is released.
+5. Test a checkout-creation failure or let a local reservation expire; confirm the reservation is released. A failed payment-attempt webhook must remain retryable until success or expiry.
 6. Disconnect the school and confirm new checkouts are blocked.
 7. Reconnect and test a second school to verify tenant isolation.
 8. Allocate and post a PayChangu receipt through the existing Finance Fee Accounting workspace.
