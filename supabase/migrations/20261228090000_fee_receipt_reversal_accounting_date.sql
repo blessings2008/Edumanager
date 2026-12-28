@@ -326,3 +326,109 @@ revoke all on function public.get_fee_payment_receipt(uuid,uuid) from public,ano
 revoke all on function public.reverse_fee_payment(uuid,uuid,date,text,boolean) from public,anon;
 grant execute on function public.get_fee_payment_receipt(uuid,uuid) to authenticated;
 grant execute on function public.reverse_fee_payment(uuid,uuid,date,text,boolean) to authenticated;
+
+
+-- Receipts can now originate from legacy invoice allocations or the newer
+-- student-account workflow. Return both without double-counting charge detail.
+create or replace function public.get_fee_payment_receipt(
+  p_school_id uuid,
+  p_payment_id uuid
+)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = public, private, auth, pg_temp
+as $function$
+declare
+  actor_user_id uuid;
+  payment_row public.fee_payments%rowtype;
+  recorded_by_name text;
+  allocations jsonb;
+  charge_allocations jsonb;
+begin
+  if auth.uid() is null then raise exception 'Authentication is required'; end if;
+  select u.id into actor_user_id
+  from public.users u
+  where u.auth_user_id = auth.uid() and u.status = 'active';
+  if actor_user_id is null or not private.has_school_permission(p_school_id, 'finance:read') then
+    raise exception 'You do not have permission to view fee receipts';
+  end if;
+
+  select * into payment_row
+  from public.fee_payments p
+  where p.id = p_payment_id and p.school_id = p_school_id;
+  if payment_row.id is null then
+    raise exception 'Payment receipt was not found in this school';
+  end if;
+
+  select u.full_name into recorded_by_name
+  from public.users u
+  where u.id = payment_row.recorded_by;
+
+  select coalesce(jsonb_agg(x.item order by x.sort_order,x.sort_key), '[]'::jsonb)
+  into allocations
+  from (
+    select jsonb_build_object(
+      'allocationType','invoice',
+      'invoiceId',i.id,
+      'invoiceNumber',i.invoice_number,
+      'studentId',i.student_id,
+      'studentName',concat_ws(' ',s.first_name,nullif(s.other_names,''),s.last_name),
+      'amount',a.amount
+    ) as item,0 as sort_order,i.invoice_number as sort_key
+    from public.fee_payment_allocations a
+    join public.student_invoices i on i.id=a.invoice_id and i.school_id=a.school_id
+    join public.students s on s.id=i.student_id and s.school_id=i.school_id
+    where a.school_id=p_school_id and a.payment_id=p_payment_id
+
+    union all
+
+    select jsonb_build_object(
+      'allocationType','student_account',
+      'studentId',a.student_id,
+      'studentName',concat_ws(' ',s.first_name,nullif(s.other_names,''),s.last_name),
+      'academicYearId',a.academic_year_id,
+      'academicYearName',y.name,
+      'amount',a.amount
+    ) as item,1 as sort_order,y.name as sort_key
+    from public.fee_payment_account_allocations a
+    join public.students s on s.id=a.student_id and s.school_id=a.school_id
+    join public.academic_years y on y.id=a.academic_year_id and y.school_id=a.school_id
+    where a.school_id=p_school_id and a.payment_id=p_payment_id
+  ) x;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'chargeId',c.id,
+    'description',c.description,
+    'academicYearId',c.academic_year_id,
+    'amount',a.amount
+  ) order by c.due_date,c.description), '[]'::jsonb)
+  into charge_allocations
+  from public.fee_payment_charge_allocations a
+  join public.student_fee_charges c
+    on c.id=a.charge_id and c.school_id=a.school_id
+  where a.school_id=p_school_id and a.payment_id=p_payment_id;
+
+  return jsonb_build_object(
+    'id', payment_row.id,
+    'receiptNumber', payment_row.receipt_number,
+    'amount', payment_row.amount,
+    'currencyCode', payment_row.currency_code,
+    'paymentMethod', payment_row.payment_method,
+    'status', payment_row.status,
+    'payerName', payment_row.payer_name,
+    'reference', payment_row.reference,
+    'notes', payment_row.notes,
+    'paidAt', payment_row.paid_at,
+    'recordedAt', payment_row.created_at,
+    'recordedBy', coalesce(recorded_by_name, 'School finance team'),
+    'reversedAt', payment_row.reversed_at,
+    'reversalReason', payment_row.reversal_reason,
+    'reversalEntryDate', payment_row.reversal_entry_date,
+    'reversalCashEffectConfirmed', payment_row.reversal_cash_effect_confirmed,
+    'allocations', allocations,
+    'chargeAllocations', charge_allocations
+  );
+end;
+$function$;
