@@ -81,8 +81,11 @@ begin
 end;
 $function$;
 
-create or replace function public.close_school_financial_period(
-  p_school_id uuid,p_financial_period_id uuid
+drop function if exists public.close_school_financial_period(uuid,uuid);
+
+create function public.close_school_financial_period(
+  p_school_id uuid,p_financial_period_id uuid,
+  p_reports_reviewed boolean,p_exceptions_reviewed boolean
 ) returns boolean
 language plpgsql security definer
 set search_path=public,private,auth,pg_temp
@@ -101,6 +104,9 @@ begin
     where u.auth_user_id=auth.uid() and u.status='active';
   if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:write') then
     raise exception 'You do not have permission to close financial periods';
+  end if;
+  if p_reports_reviewed is distinct from true or p_exceptions_reviewed is distinct from true then
+    raise exception 'Review the financial statements and outstanding exceptions before closing the period';
   end if;
   select * into period_row from public.school_financial_periods p
     where p.id=p_financial_period_id and p.school_id=p_school_id for update;
@@ -169,10 +175,14 @@ begin
   insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
   values(p_school_id,actor_user_id,'finance.period.closed','school_financial_period',p_financial_period_id,
     jsonb_build_object('periodName',period_row.name,'periodStart',period_row.period_start,
-      'periodEnd',period_row.period_end));
+      'periodEnd',period_row.period_end,'reportsReviewed',p_reports_reviewed,
+      'exceptionsReviewed',p_exceptions_reviewed));
   return true;
 end;
 $function$;
+
+revoke all on function public.close_school_financial_period(uuid,uuid,boolean,boolean) from public,anon;
+grant execute on function public.close_school_financial_period(uuid,uuid,boolean,boolean) to authenticated;
 
 -- Do not allow a pending expense to be created for a period that is already
 -- closed, and serialize creation with period closure.
