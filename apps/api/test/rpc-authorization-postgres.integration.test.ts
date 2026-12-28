@@ -136,6 +136,33 @@ describe("RPC authorization test database safety", () => {
       assert.equal(runPsql(`SELECT status FROM public.school_financial_periods WHERE id='${periodId}'`), "open");
     });
 
+    it("refuses new period-dated finance work after a period is closed", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Closed Period Write Guard Test','2048-01-01'::date,'2048-12-31'::date)->>'id'
+      `));
+      assert.equal(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.close_school_financial_period('${S1}','${periodId}'::uuid)::text
+      `)), "true");
+      const costCentreId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_finance_cost_centre('${S1}','CLOSED-WRITE','Closed Period Test','')->>'id'
+      `));
+      rejected({ person: "admin" }, `public.create_school_finance_expense(
+        '${S1}',NULL,'Expense in closed period','2048-03-01'::date,NULL,1000,'MWK',
+        (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
+        NULL,'Closed period test','${costCentreId}'::uuid)`,
+        /open financial period covering the expense date/i);
+      const bankAccountId = runPsql(`SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'`);
+      rejected({ person: "admin" }, `public.create_school_finance_reconciliation(
+        '${S1}','${bankAccountId}'::uuid,'${periodId}'::uuid,
+        '2048-01-01'::date,'2048-03-31'::date,1000,1000,'MWK','manual','Closed period test')`,
+        /statement date range must fit inside an open financial period/i);
+      rejected({ person: "admin" }, `public.record_fee_account_payment(
+        '${S1}','99999999-0000-4000-8000-000000000099'::uuid,
+        '99999999-0000-4000-8000-000000000098'::uuid,1000,'cash',
+        '','','2048-03-01T10:00:00Z'::timestamptz,'Closed period test')`,
+        /open financial period covering the payment date/i);
+    });
+
     it("blocks closing a period while a bank reconciliation is still in progress", () => {
       const periodId = runPsql(asCaller({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Open Reconciliation Close Test','2047-01-01'::date,'2047-12-31'::date)->>'id'
