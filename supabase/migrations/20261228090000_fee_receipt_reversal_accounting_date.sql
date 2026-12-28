@@ -5,6 +5,12 @@ alter table public.fee_payments
   add column if not exists reversal_entry_date date,
   add column if not exists reversal_cash_effect_confirmed boolean not null default false;
 
+alter table public.fee_payments
+  drop constraint if exists fee_payments_reversal_cash_effect_check;
+alter table public.fee_payments
+  add constraint fee_payments_reversal_cash_effect_check
+  check (status='reversed' or reversal_cash_effect_confirmed=false);
+
 -- Preserve a useful accounting date for receipts reversed by the previous
 -- current_date-based workflow.
 update public.fee_payments p
