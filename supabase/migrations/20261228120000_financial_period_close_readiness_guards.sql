@@ -1598,3 +1598,103 @@ before update of currency_code on public.schools
 for each row execute function private.guard_school_currency_change();
 
 revoke all on function private.guard_school_currency_change() from public,anon,authenticated;
+
+-- A non-fee income reversal also reverses the original cash/bank receipt.
+-- Require an explicit acknowledgement that no funds were received or the
+-- funds were returned; a reclassification must not reverse cash.
+alter table public.school_finance_income_records
+  add column if not exists reversal_cash_effect_confirmed boolean not null default false;
+
+update public.school_finance_income_records
+set reversal_cash_effect_confirmed=true
+where reversal_journal_entry_id is not null;
+
+alter table public.school_finance_income_records
+  drop constraint if exists school_finance_income_reversal_state_check;
+alter table public.school_finance_income_records
+  add constraint school_finance_income_reversal_state_check check (
+    (reversed_at is null and reversed_by is null and reversal_journal_entry_id is null
+      and reversal_reason is null and reversal_cash_effect_confirmed=false)
+    or
+    (reversed_at is not null and reversed_by is not null and reversal_journal_entry_id is not null
+      and reversal_reason is not null and char_length(btrim(reversal_reason)) between 3 and 400
+      and reversal_cash_effect_confirmed=true)
+  );
+
+drop function if exists public.reverse_school_finance_income(uuid,uuid,date,text);
+create function public.reverse_school_finance_income(
+  p_school_id uuid,p_income_id uuid,p_reversal_date date,p_reason text,p_cash_effect_confirmed boolean
+) returns jsonb
+language plpgsql security definer
+set search_path=public,private,auth,pg_temp
+as $function$
+declare
+  actor_user_id uuid;
+  income_row public.school_finance_income_records%rowtype;
+  period_row public.school_financial_periods%rowtype;
+  original_entry_date date;
+  reversal_result jsonb;
+  reason_text text:=nullif(btrim(p_reason),'');
+begin
+  if auth.uid() is null then raise exception 'Authentication is required'; end if;
+  select u.id into actor_user_id from public.users u
+    where u.auth_user_id=auth.uid() and u.status='active';
+  if actor_user_id is null or not private.has_school_permission(p_school_id,'finance:write') then
+    raise exception 'You do not have permission to reverse income';
+  end if;
+  if p_reversal_date is null or reason_text is null or length(reason_text) not between 3 and 400 then
+    raise exception 'A valid reversal date and reason are required';
+  end if;
+  if p_cash_effect_confirmed is distinct from true then
+    raise exception 'Confirm that no funds were received for this income or that the funds were returned before reversing it';
+  end if;
+
+  select * into income_row from public.school_finance_income_records
+    where school_id=p_school_id and id=p_income_id for update;
+  if not found then raise exception 'Income receipt not found'; end if;
+  if income_row.reversal_journal_entry_id is not null then
+    return jsonb_build_object('id',income_row.id,'incomeNumber',income_row.income_number,
+      'status','reversed','reversalJournalEntryId',income_row.reversal_journal_entry_id,
+      'cashEffectConfirmed',income_row.reversal_cash_effect_confirmed,'alreadyReversed',true);
+  end if;
+
+  select j.entry_date into original_entry_date
+  from public.school_finance_journal_entries j
+  where j.school_id=p_school_id and j.id=income_row.journal_entry_id and j.status='posted';
+  if original_entry_date is null then raise exception 'The original income journal is missing or not posted'; end if;
+  if p_reversal_date<original_entry_date then
+    raise exception 'The reversal date cannot precede the original income journal date';
+  end if;
+
+  select * into period_row from public.school_financial_periods
+    where school_id=p_school_id and status='open'
+      and p_reversal_date between period_start and period_end
+    order by period_start desc limit 1 for update;
+  if not found then raise exception 'An open financial period covering the reversal date is required'; end if;
+
+  reversal_result:=private.reverse_school_finance_journal(
+    p_school_id,income_row.journal_entry_id,period_row.id,p_reversal_date,
+    'Income '||income_row.income_number||': '||reason_text
+  );
+
+  update public.school_finance_income_records
+    set reversed_at=now(),reversed_by=actor_user_id,
+      reversal_journal_entry_id=(reversal_result->>'id')::uuid,
+      reversal_reason=reason_text,reversal_cash_effect_confirmed=true
+    where school_id=p_school_id and id=p_income_id;
+
+  insert into public.audit_events(school_id,actor_user_id,action,entity_type,entity_id,metadata)
+  values(p_school_id,actor_user_id,'finance.income.reversed','school_finance_income_record',p_income_id,
+    jsonb_build_object('income_number',income_row.income_number,'reason',reason_text,
+      'reversal_date',p_reversal_date,'cash_effect_confirmed',true,
+      'reversal_journal_entry_id',reversal_result->>'id'));
+
+  return jsonb_build_object('id',income_row.id,'incomeNumber',income_row.income_number,
+    'status','reversed','reversalJournalEntryId',reversal_result->>'id',
+    'cashEffectConfirmed',true,'alreadyReversed',false);
+end;
+$function$;
+
+revoke all on function public.reverse_school_finance_income(uuid,uuid,date,text,boolean) from public,anon;
+grant execute on function public.reverse_school_finance_income(uuid,uuid,date,text,boolean) to authenticated;
+
