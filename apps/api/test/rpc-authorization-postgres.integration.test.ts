@@ -847,6 +847,16 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
           '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2030-02-02'::date,'Account retired after posting'
         )->>'id')
       `));
+      const retryReversalId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.reverse_manual_finance_journal(
+          '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2030-02-02'::date,'Account retired after posting'
+        )->>'id')
+      `));
+      assert.equal(retryReversalId, reversalId);
+      assert.equal(runPsql(`
+        SELECT count(*)::text FROM public.school_finance_journal_entries
+        WHERE school_id='${S1}' AND reversal_of_id='${journalId}'::uuid
+      `), "1");
       const reversed = runPsql(`SELECT (
         reversal.reversal_of_id=original.id
         AND original.status='posted' AND reversal.status='posted'
