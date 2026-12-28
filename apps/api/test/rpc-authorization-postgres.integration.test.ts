@@ -174,6 +174,9 @@ describe("RPC authorization test database safety", () => {
         )`);
       assert.equal(totals, "true");
       rejected({ person: "admin" },
+        `public.reverse_school_finance_expense('${S1}','${expenseId}'::uuid,'2026-12-25'::date,'Before original expense',true)`,
+        /reversal date cannot precede the original expense or payment journal date/i);
+      rejected({ person: "admin" },
         `public.reverse_school_finance_expense('${S1}','${expenseId}'::uuid,'2026-12-27'::date,'Supplier refund',false)`,
         /confirm that no payment was made for this expense or that the supplier returned the funds/i);
       const reversed = JSON.parse(runPsql(asCaller({ person: "admin" }, `
