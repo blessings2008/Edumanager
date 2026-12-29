@@ -1390,7 +1390,7 @@ export type FinanceSupplierCreator = (input: {
 }) => Promise<unknown | null>;
 export type FinanceExpenseCreator = (input: {
   schoolId: string; supplierId: string | null; description: string; expenseDate: string;
-  dueDate: string | null; amount: number; currencyCode: string; expenseAccountId: string; costCentreId: string;
+  dueDate: string | null; amount: number; currencyCode: string; expenseAccountId: string; costCentreId: string | null;
   reference: string; notes: string; accessToken: string;
 }) => Promise<unknown | null>;
 export type FinanceExpenseReviewer = (input: {
@@ -1438,7 +1438,7 @@ export function createSupabaseFinanceSupplierCreator(config: SupabaseAdapterConf
 export function createSupabaseFinanceExpenseCreator(config: SupabaseAdapterConfig): FinanceExpenseCreator {
   const api = createDataApi(config);
   return async ({ schoolId, supplierId, description, expenseDate, dueDate, amount, currencyCode, expenseAccountId, costCentreId, reference, notes, accessToken }) => {
-    if (!isUuid(schoolId) || (supplierId !== null && !isUuid(supplierId)) || !isUuid(expenseAccountId) || !isUuid(costCentreId)
+    if (!isUuid(schoolId) || (supplierId !== null && !isUuid(supplierId)) || !isUuid(expenseAccountId) || (costCentreId !== null && !isUuid(costCentreId))
       || accessToken.length < 20 || !Number.isFinite(amount) || amount <= 0) return null;
     return await api.request<unknown>("/rest/v1/rpc/create_school_finance_expense", accessToken, {
       method: "POST", body: JSON.stringify({
