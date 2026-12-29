@@ -837,7 +837,7 @@ test("expense adapters keep supplier and expense records scoped to the authentic
   }) !== null, true);
   assert.ok(await expenseCreator({
     schoolId, supplierId, description: "Monthly electricity", expenseDate: "2026-12-26", dueDate: null,
-    amount: 1000, currencyCode: "MWK", expenseAccountId, reference: "", notes: "", accessToken: token,
+    amount: 1000, currencyCode: "MWK", expenseAccountId, costCentreId: null, reference: "", notes: "", accessToken: token,
   }));
   assert.ok(await reviewer({ schoolId, expenseId, decision: "approve", reason: "", accessToken: token }));
   assert.ok(await payer({
