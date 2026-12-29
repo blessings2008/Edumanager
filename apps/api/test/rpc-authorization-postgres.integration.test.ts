@@ -261,6 +261,12 @@ function asCaller(caller: Caller, statement: string): string {
   return `BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub = '${sub(caller.person)}'; ${statement}; ROLLBACK;`;
 }
 
+function asCallerCommitted(caller: Caller, statement: string): string {
+  if ("anonRole" in caller) return `BEGIN; SET LOCAL ROLE anon; ${statement}; COMMIT;`;
+  if ("unauthenticated" in caller) return `BEGIN; SET LOCAL ROLE authenticated; ${statement}; COMMIT;`;
+  return `BEGIN; SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claim.sub = '${sub(caller.person)}'; ${statement}; COMMIT;`;
+}
+
 /** Returns the sorted, comma-joined values of `column` produced by the RPC for this caller. */
 function rows(caller: Caller, call: string, column: string): string {
   return runPsql(asCaller(caller, `SELECT coalesce(string_agg(${column}::text, ',' ORDER BY ${column}::text), '') FROM ${call}`));
@@ -301,7 +307,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
 
   describe("bank and mobile-money reconciliation workflow (real PostgreSQL)", () => {
     it("matches statement movements to posted ledger lines and completes with an auditable zero variance", () => {
-      const periodId = runPsql(asCaller({ person: "admin" }, `
+      const periodId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Reconciliation Integration Period','2039-01-01'::date,'2040-12-31'::date)->>'id'
       `));
       const bankAccountId = runPsql(`SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'`);
@@ -318,7 +324,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         WHERE jl.school_id='${S1}' AND jl.account_id='${bankAccountId}'::uuid
           AND j.status='posted' AND j.entry_date<DATE '2040-01-01'
       `));
-      const journalId = runPsql(asCaller({ person: "admin" }, `
+      const journalId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT (public.post_school_finance_journal(
           '${S1}','${periodId}'::uuid,'2040-01-10'::date,'Bank reconciliation test deposit','manual',NULL,
           'bank-reconciliation-test-deposit',
@@ -327,14 +333,14 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
             jsonb_build_object('accountId','${incomeAccountId}','description','Other income','debit',0,'credit',500)
           ))->>'id')
       `));
-      const sessionId = runPsql(asCaller({ person: "admin" }, `
+      const sessionId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT (public.create_school_finance_reconciliation(
           '${S1}','${bankAccountId}'::uuid,'${periodId}'::uuid,
           '2040-01-01'::date,'2040-12-31'::date,
           ${openingBalance},${openingBalance + 500},'MWK','manual','Integration bank statement'
         )->>'id')
       `));
-      const lineId = runPsql(asCaller({ person: "admin" }, `
+      const lineId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT (public.import_school_finance_reconciliation_lines(
           '${S1}','${sessionId}'::uuid,
           jsonb_build_array(jsonb_build_object(
@@ -343,7 +349,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
           ))
         )->'lines'->0->>'id')
       `));
-      const failedBatch = runPsql(asCaller({ person: "admin" }, `
+      const failedBatch = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.import_school_finance_reconciliation_lines(
           '${S1}','${sessionId}'::uuid,
           jsonb_build_array(
@@ -363,7 +369,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         WHERE school_id='${S1}' AND reconciliation_id='${sessionId}'::uuid
       `);
       assert.equal(batchCountAfterFailure, "1");
-      const deniedImport = runPsql(asCaller({ person: "teacher1" }, `
+      const deniedImport = runPsql(asCallerCommitted({ person: "teacher1" }, `
         SELECT public.import_school_finance_reconciliation_lines(
           '${S1}','${sessionId}'::uuid,
           jsonb_build_array(jsonb_build_object(
@@ -373,7 +379,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         )
       `), true);
       assert.match(deniedImport, /You do not have permission to import statement lines/);
-      const repeatedImport = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+      const repeatedImport = JSON.parse(runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.import_school_finance_reconciliation_lines(
           '${S1}','${sessionId}'::uuid,
           jsonb_build_array(jsonb_build_object(
@@ -394,14 +400,14 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         WHERE school_id='${S1}' AND journal_entry_id='${journalId}'::uuid
           AND account_id='${bankAccountId}'::uuid AND debit=500 AND credit=0
       `);
-      const matched = runPsql(asCaller({ person: "admin" }, `
+      const matched = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT (public.match_school_finance_reconciliation_line(
           '${S1}','${sessionId}'::uuid,'${lineId}'::uuid,'${journalLineId}'::uuid
         )->>'matched')
       `));
       assert.equal(matched, "true");
 
-      const completed = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+      const completed = JSON.parse(runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.complete_school_finance_reconciliation('${S1}','${sessionId}'::uuid)::text
       `)));
       assert.equal(completed.status, "completed");
@@ -619,13 +625,13 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
     });
 
     it("blocks closing a period while expenses still await approval", () => {
-      const periodId = runPsql(asCaller({ person: "admin" }, `
+      const periodId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Pending Expense Close Test','2046-01-01'::date,'2046-12-31'::date)->>'id'
       `));
-      const costCentreId = runPsql(asCaller({ person: "admin" }, `
+      const costCentreId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_finance_cost_centre('${S1}','CLOSE-EXP','Close Test Expenses','')->>'id'
       `));
-      runPsql(asCaller({ person: "admin" }, `
+      runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_finance_expense(
           '${S1}',NULL,'Pending approval test expense','2046-03-01'::date,NULL,
           1500,'MWK',
@@ -633,7 +639,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
           NULL,'Period close test','${costCentreId}'::uuid
         )
       `));
-      const readiness = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+      const readiness = JSON.parse(runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.get_school_financial_period_close_readiness('${S1}','${periodId}'::uuid)::text
       `))) as { pendingExpenses: number; ready: boolean };
       assert.equal(readiness.pendingExpenses, 1);
@@ -645,16 +651,16 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
     });
 
     it("refuses new period-dated finance work after a period is closed", () => {
-      const periodId = runPsql(asCaller({ person: "admin" }, `
+      const periodId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Closed Period Write Guard Test','2048-01-01'::date,'2048-12-31'::date)->>'id'
       `));
       rejected({ person: "admin" },
         `public.close_school_financial_period('${S1}','${periodId}'::uuid,false,true)`,
         /review the financial statements and outstanding exceptions before closing the period/i);
-      assert.equal(runPsql(asCaller({ person: "admin" }, `
+      assert.equal(runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.close_school_financial_period('${S1}','${periodId}'::uuid,true,true)::text
       `)), "true");
-      const costCentreId = runPsql(asCaller({ person: "admin" }, `
+      const costCentreId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_finance_cost_centre('${S1}','CLOSED-WRITE','Closed Period Test','')->>'id'
       `));
       rejected({ person: "admin" }, `public.create_school_finance_expense(
@@ -675,17 +681,17 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
     });
 
     it("blocks closing a period while a bank reconciliation is still in progress", () => {
-      const periodId = runPsql(asCaller({ person: "admin" }, `
+      const periodId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Open Reconciliation Close Test','2047-01-01'::date,'2047-12-31'::date)->>'id'
       `));
       const bankAccountId = runPsql(`SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'`);
-      runPsql(asCaller({ person: "admin" }, `
+      runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_finance_reconciliation(
           '${S1}','${bankAccountId}'::uuid,'${periodId}'::uuid,
           '2047-01-01'::date,'2047-03-31'::date,1000,1000,'MWK','manual','Period close readiness test'
         )
       `));
-      const readiness = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+      const readiness = JSON.parse(runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.get_school_financial_period_close_readiness('${S1}','${periodId}'::uuid)::text
       `))) as { openReconciliations: number; ready: boolean };
       assert.equal(readiness.openReconciliations, 1);
@@ -699,13 +705,13 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
 
   describe("school expense ledger workflow (real PostgreSQL)", () => {
     it("records an expense, enforces separate approval, and posts both accrual and payment journals", () => {
-      const periodId = runPsql(asCaller({ person: "admin" }, `
+      const periodId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Expense Test Period','2026-01-01'::date,'2026-12-31'::date)->>'id'
       `));
-      const supplierId = runPsql(asCaller({ person: "admin" }, `
+      const supplierId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT (public.create_school_finance_supplier('${S1}','Fixture Supplier',NULL,NULL,'+265 999 000 000',NULL,NULL)->>'id')
       `));
-      const costCentreId = runPsql(asCaller({ person: "admin" }, `
+      const costCentreId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT (public.create_school_finance_cost_centre('${S1}','ADMIN','Administration','Integration test')->>'id')
       `));
       rejected({ person: "admin" }, `public.create_school_finance_expense(
@@ -714,7 +720,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
         'ESCOM-USD','Currency guard test','${costCentreId}'::uuid)`,
         /expense currency must match the school accounting currency/i);
-      const expenseId = runPsql(asCaller({ person: "admin" }, `
+      const expenseId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_finance_expense(
           '${S1}','${supplierId}'::uuid,'December electricity bill','2026-12-26'::date,NULL,
           12500.50,'MWK',
@@ -731,12 +737,12 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         `public.review_school_finance_expense('${S1}','${expenseId}'::uuid,'approve',NULL)`,
         /cannot approve their own expense/i);
 
-      const approval = runPsql(asCaller({ person: "owner" }, `
+      const approval = runPsql(asCallerCommitted({ person: "owner" }, `
         SELECT public.review_school_finance_expense('${S1}','${expenseId}'::uuid,'approve',NULL)->>'status'
       `));
       assert.equal(approval, "approved");
 
-      const payment = runPsql(asCaller({ person: "owner" }, `
+      const payment = runPsql(asCallerCommitted({ person: "owner" }, `
         SELECT public.pay_school_finance_expense(
           '${S1}','${expenseId}'::uuid,
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='cash_on_hand'),
@@ -768,16 +774,16 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
     });
 
     it("allows separate cost-centre budget allocations for the same expense account", () => {
-      const periodId = runPsql(asCaller({ person: "admin" }, `
+      const periodId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Budget Test Period','2028-01-01'::date,'2028-12-31'::date)->>'id'
       `));
-      const adminCentre = runPsql(asCaller({ person: "admin" }, `
+      const adminCentre = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_finance_cost_centre('${S1}','BUD-ADMIN','Budget Administration','')->>'id'
       `));
-      const teachingCentre = runPsql(asCaller({ person: "admin" }, `
+      const teachingCentre = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_finance_cost_centre('${S1}','BUD-TEACH','Budget Teaching','')->>'id'
       `));
-      const result = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+      const result = JSON.parse(runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_finance_budget('${S1}','${periodId}'::uuid,'2028 Operating Budget',
           jsonb_build_array(
             jsonb_build_object('accountId',(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),'costCentreId','${adminCentre}','department','Budget Administration','amount',100000),
@@ -791,13 +797,13 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
     });
 
     it("preserves cost-centre attribution when reversing a manual journal", () => {
-      const periodId = runPsql(asCaller({ person: "admin" }, `
+      const periodId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Reversal Test Period','2029-01-01'::date,'2029-12-31'::date)->>'id'
       `));
-      const centreId = runPsql(asCaller({ person: "admin" }, `
+      const centreId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_finance_cost_centre('${S1}','REV-ADMIN','Reversal Administration','')->>'id'
       `));
-      const journalId = runPsql(asCaller({ person: "admin" }, `
+      const journalId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT (public.post_school_finance_journal(
           '${S1}','${periodId}'::uuid,'2029-02-01'::date,'Test cost-centre journal','manual',NULL,
           'cost-centre-reversal-test',
@@ -818,7 +824,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
           '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-01-31'::date,'Before original journal',true
         )`,
         /reversal date cannot precede the original journal date/i);
-      const reversalId = runPsql(asCaller({ person: "admin" }, `
+      const reversalId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT (public.reverse_manual_finance_journal(
           '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-02-02'::date,'Integration reversal',true
         )->>'id')
@@ -839,7 +845,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
     });
 
     it("records non-fee income and posts a balanced cash/bank-to-income journal", () => {
-      const periodId = runPsql(asCaller({ person: "admin" }, `
+      const periodId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Income Test Period','2027-01-01'::date,'2027-12-31'::date)->>'id'
       `));
       rejected({ person: "admin" }, `public.record_school_finance_income(
@@ -848,7 +854,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'),
         'bank_transfer','GRANT-USD','Income currency guard test')`,
         /income currency must match the school accounting currency/i);
-      const incomeId = runPsql(asCaller({ person: "admin" }, `
+      const incomeId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT (public.record_school_finance_income(
           '${S1}','grant','Community education grant','2027-02-01'::date,50000,'MWK',
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='grants_donations'),
@@ -867,7 +873,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         JOIN public.school_finance_journal_entries j ON j.school_id=i.school_id AND j.id=i.journal_entry_id
         WHERE i.school_id='${S1}' AND i.id='${incomeId}'`);
       assert.equal(totals, "true");
-      const cashFlow = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+      const cashFlow = JSON.parse(runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.get_school_financial_statements('${S1}','${periodId}'::uuid)->'cashFlowStatement'::text
       `))) as { operating: { net: number }; investing: { net: number }; financing: { net: number }; openingCash: number; closingCash: number; netChange: number; reconciles: boolean };
       assert.equal(cashFlow.operating.net, 50000);
@@ -883,7 +889,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       rejected({ person: "admin" },
         `public.reverse_school_finance_income('${S1}','${incomeId}'::uuid,'2027-01-31'::date,'Before original income',true)`,
         /reversal date cannot precede the original income journal date/i);
-      const reversal = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+      const reversal = JSON.parse(runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.reverse_school_finance_income(
           '${S1}','${incomeId}'::uuid,'2027-02-02'::date,'Duplicate grant receipt',true
         )::text
@@ -902,7 +908,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
           ON reversal.school_id=i.school_id AND reversal.id=i.reversal_journal_entry_id
         WHERE i.school_id='${S1}' AND i.id='${incomeId}'`);
       assert.equal(audit, "true");
-      const repeated = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+      const repeated = JSON.parse(runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.reverse_school_finance_income(
           '${S1}','${incomeId}'::uuid,'2027-02-03'::date,'Retry duplicate reversal',true
         )::text
