@@ -818,7 +818,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         `public.reverse_manual_finance_journal(
           '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-02-02'::date,'Missing cash confirmation',false
         )`,
-        /confirm the opposite journal and any cash, bank or mobile-money movement are correct/i);
+        /confirm that the opposite journal and any cash, bank or mobile-money movement are correct/i);
       rejected({ person: "admin" },
         `public.reverse_manual_finance_journal(
           '${S1}','${journalId}'::uuid,'${periodId}'::uuid,'2029-01-31'::date,'Before original journal',true
