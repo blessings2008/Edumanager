@@ -155,7 +155,7 @@ test("closing a financial period requires finance:write and uses the active scho
     });
     assert.equal(response.statusCode, 200);
     assert.deepEqual(response.json().data, { periodId, status: "closed" });
-    assert.deepEqual(calls, [{ schoolId, periodId, accessToken: "valid.finance.accounting.access.token" }]);
+    assert.deepEqual(calls, [{ schoolId, periodId, reportsReviewed: true, exceptionsReviewed: true, accessToken: "valid.finance.accounting.access.token" }]);
   } finally { await app.close(); }
 });
 
