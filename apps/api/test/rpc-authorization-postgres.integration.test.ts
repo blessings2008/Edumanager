@@ -205,6 +205,280 @@ describe("RPC authorization test database safety", () => {
     });
   });
 
+  describe("payroll accounting integration (real PostgreSQL)", () => {
+    it("posts payroll accruals and full salary settlement, and protects period closure", () => {
+      const payrollPeriodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Payroll Accounting 2050','2050-01-01'::date,'2050-12-31'::date)->>'id'
+      `));
+
+      runPsql(`
+        INSERT INTO public.school_staff_profiles(
+          school_id,membership_id,employee_number,job_title,employment_status,start_date,created_by,updated_by
+        ) VALUES (
+          '${S1}','${membership(3)}','PAYROLL-INT-001','Teacher','active','2050-01-01'::date,
+          '${appUser(2)}','${appUser(2)}'
+        )
+      `);
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.save_school_staff_compensation(
+          '${S1}','${membership(3)}'::uuid,100000,'2050-01-01'::date,NULL
+        )
+      `));
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.save_school_staff_pay_item(
+          '${S1}','${membership(3)}'::uuid,NULL,'Meal allowance','allowance',10000,
+          '2050-01-01'::date,NULL,true
+        )
+      `));
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.save_school_staff_pay_item(
+          '${S1}','${membership(3)}'::uuid,NULL,'Staff loan repayment','employee_deduction',5000,
+          '2050-01-01'::date,NULL,true
+        )
+      `));
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.save_school_staff_pay_item(
+          '${S1}','${membership(3)}'::uuid,NULL,'Employer pension contribution','employer_contribution',8000,
+          '2050-01-01'::date,NULL,true
+        )
+      `));
+
+      const noPeriodError = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_payroll_run('${S1}','2052-01-01'::date)
+      `), true);
+      assert.match(noPeriodError, /open financial period covering the entire payroll month/i);
+
+      rejected({ person: "teacher1" },
+        `public.create_school_payroll_run('${S1}','2050-01-01'::date)`,
+        /do not have permission to create payroll runs/i);
+      const runId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_payroll_run('${S1}','2050-01-01'::date)::text
+      `));
+      const totals = runPsql(`
+        SELECT concat(total_gross,'|',total_paye,'|',total_employee_deductions,'|',total_net,'|',total_employer_contributions)
+        FROM public.school_payroll_runs WHERE school_id='${S1}' AND id='${runId}'::uuid
+      `);
+      assert.equal(totals, "110000.00|0.00|5000.00|105000.00|8000.00");
+      assert.equal(runPsql(`SELECT (to_regprocedure('private.calculate_malawi_monthly_paye(numeric,date)') IS NULL)::text`), "true");
+
+      const selfApproval = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.approve_school_payroll_run('${S1}','${runId}'::uuid)
+      `), true);
+      assert.match(selfApproval, /different authorised user/i);
+      const unauthorisedApproval = runPsql(asCaller({ person: "teacher1" }, `
+        SELECT public.approve_school_payroll_run('${S1}','${runId}'::uuid)
+      `), true);
+      assert.match(unauthorisedApproval, /payroll approval and finance write permission/i);
+
+      runPsql(asCaller({ person: "owner" }, `
+        SELECT public.approve_school_payroll_run('${S1}','${runId}'::uuid)
+      `));
+      const accrual = runPsql(`
+        SELECT concat(j.status,'|',j.total_debit,'|',j.total_credit)
+        FROM public.school_finance_journal_entries j
+        WHERE j.school_id='${S1}' AND j.source_type='payroll'
+          AND j.source_id='${runId}'::uuid AND j.idempotency_key='payroll-accrual:'||'${runId}'
+      `);
+      assert.equal(accrual, "posted|118000.00|118000.00");
+
+      const paymentAccounts = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT coalesce(json_agg(json_build_object('id',id,'system_key',system_key)),'[]'::json)
+        FROM public.get_school_payroll_payment_accounts('${S1}')
+      `))) as { id: string; system_key: string }[];
+      const bankAccountId = paymentAccounts.find(account => account.system_key === "bank_accounts")?.id;
+      assert.ok(bankAccountId);
+      const foreignBankId = runPsql(`
+        SELECT id FROM public.school_chart_of_accounts
+        WHERE school_id='${S2}' AND system_key='bank_accounts'
+      `);
+      const missingPaymentConfirmation = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.mark_school_payroll_run_paid(
+          '${S1}','${runId}'::uuid,'BANK-2050-001','${bankAccountId}'::uuid,'2050-02-01'::date,false
+        )
+      `), true);
+      assert.match(missingPaymentConfirmation, /confirm that the full net payroll amount has already been transferred/i);
+      const wrongAccount = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.mark_school_payroll_run_paid(
+          '${S1}','${runId}'::uuid,'BANK-2050-001','${foreignBankId}'::uuid,'2050-02-01'::date,true
+        )
+      `), true);
+      assert.match(wrongAccount, /select an active school cash, bank or mobile-money ledger account/i);
+      const earlyPaymentDate = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.mark_school_payroll_run_paid(
+          '${S1}','${runId}'::uuid,'BANK-2050-EARLY','${bankAccountId}'::uuid,'2050-01-30'::date,true
+        )
+      `), true);
+      assert.match(earlyPaymentDate, /payment date cannot precede the end of the payroll month/i);
+
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.mark_school_payroll_run_paid(
+          '${S1}','${runId}'::uuid,'BANK-2050-001','${bankAccountId}'::uuid,'2050-02-01'::date,true
+        )
+      `));
+      const payment = runPsql(`
+        SELECT concat(j.status,'|',j.total_debit,'|',j.total_credit)
+        FROM public.school_finance_journal_entries j
+        WHERE j.school_id='${S1}' AND j.source_type='payroll'
+          AND j.source_id='${runId}'::uuid AND j.idempotency_key='payroll-payment:'||'${runId}'
+      `);
+      assert.equal(payment, "posted|105000.00|105000.00");
+      const statements = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.get_school_financial_statements('${S1}','${payrollPeriodId}'::uuid)::text
+      `))) as { cashFlowStatement: { operating: { outflows: number; net: number }; closingCash: number; reconciles: boolean } };
+      assert.equal(statements.cashFlowStatement.operating.outflows, 105000);
+      assert.equal(statements.cashFlowStatement.operating.net, -105000);
+      assert.equal(statements.cashFlowStatement.closingCash, -105000);
+      assert.equal(statements.cashFlowStatement.reconciles, true);
+      assert.equal(runPsql(`
+        SELECT count(*)::text FROM public.school_finance_journal_entries
+        WHERE school_id='${S1}' AND source_type='payroll' AND source_id='${runId}'::uuid
+          AND status='posted'
+      `), "2");
+      assert.equal(runPsql(`
+        SELECT round(sum(jl.debit-jl.credit),2)::text
+        FROM public.school_finance_journal_lines jl
+        JOIN public.school_chart_of_accounts a ON a.school_id=jl.school_id AND a.id=jl.account_id
+        JOIN public.school_finance_journal_entries j ON j.school_id=jl.school_id AND j.id=jl.journal_entry_id
+        WHERE jl.school_id='${S1}' AND a.system_key='net_payroll_payable'
+          AND j.source_type='payroll' AND j.source_id='${runId}'::uuid
+      `), "0.00");
+      assert.equal(runPsql(`
+        SELECT concat(round(sum(jl.debit),2),'|',round(sum(jl.credit),2))
+        FROM public.school_finance_journal_lines jl
+        JOIN public.school_chart_of_accounts a ON a.school_id=jl.school_id AND a.id=jl.account_id
+        JOIN public.school_finance_journal_entries j ON j.school_id=jl.school_id AND j.id=jl.journal_entry_id
+        WHERE jl.school_id='${S1}' AND a.system_key='employee_deductions_clearing'
+          AND j.source_type='payroll' AND j.source_id='${runId}'::uuid
+      `), "0.00|5000.00");
+      assert.equal(runPsql(`
+        SELECT concat(round(sum(jl.debit),2),'|',round(sum(jl.credit),2))
+        FROM public.school_finance_journal_lines jl
+        JOIN public.school_chart_of_accounts a ON a.school_id=jl.school_id AND a.id=jl.account_id
+        JOIN public.school_finance_journal_entries j ON j.school_id=jl.school_id AND j.id=jl.journal_entry_id
+        WHERE jl.school_id='${S1}' AND a.system_key='employer_contributions_payable'
+          AND j.source_type='payroll' AND j.source_id='${runId}'::uuid
+      `), "0.00|8000.00");
+      assert.equal(runPsql(`
+        SELECT concat(round(sum(jl.debit),2),'|',round(sum(jl.credit),2))
+        FROM public.school_finance_journal_lines jl
+        JOIN public.school_chart_of_accounts a ON a.school_id=jl.school_id AND a.id=jl.account_id
+        JOIN public.school_finance_journal_entries j ON j.school_id=jl.school_id AND j.id=jl.journal_entry_id
+        WHERE jl.school_id='${S1}' AND a.system_key='staff_salaries'
+          AND j.source_type='payroll' AND j.source_id='${runId}'::uuid
+      `), "110000.00|0.00");
+      assert.equal(runPsql(`
+        SELECT concat(r.status,'|',r.payment_entry_date,'|',(r.accrual_journal_entry_id is not null)::text,
+          '|',(r.payment_journal_entry_id is not null)::text)
+        FROM public.school_payroll_runs r WHERE r.school_id='${S1}' AND r.id='${runId}'::uuid
+      `), "paid|2050-02-01|true|true");
+      assert.equal(runPsql(`
+        SELECT payment_confirmed::text FROM public.school_payroll_runs
+        WHERE school_id='${S1}' AND id='${runId}'::uuid
+      `), "true");
+      const closedPeriodReadiness = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.get_school_financial_period_close_readiness('${S1}','${payrollPeriodId}'::uuid)::text
+      `))) as { pendingPayrollRuns: number; unpostedPayroll: number };
+      assert.equal(closedPeriodReadiness.pendingPayrollRuns, 0);
+      assert.equal(closedPeriodReadiness.unpostedPayroll, 0);
+      const duplicatePayment = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.mark_school_payroll_run_paid(
+          '${S1}','${runId}'::uuid,'BANK-2050-001','${bankAccountId}'::uuid,'2050-02-01'::date,true
+        )
+      `), true);
+      assert.match(duplicatePayment, /only an approved payroll run can be marked as paid/i);
+
+      const selfReversal = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.reverse_school_payroll_run(
+          '${S1}','${runId}'::uuid,'2050-02-02'::date,'Incorrect payroll payment',true
+        )
+      `), true);
+      assert.match(selfReversal, /someone other than the person who prepared the run/i);
+      const missingCashConfirmation = runPsql(asCaller({ person: "owner" }, `
+        SELECT public.reverse_school_payroll_run(
+          '${S1}','${runId}'::uuid,'2050-02-02'::date,'Incorrect payroll payment',false
+        )
+      `), true);
+      assert.match(missingCashConfirmation, /confirm that no salary payment was made or that the funds were returned/i);
+      const earlyReversal = runPsql(asCaller({ person: "owner" }, `
+        SELECT public.reverse_school_payroll_run(
+          '${S1}','${runId}'::uuid,'2050-01-31'::date,'Incorrect payroll payment',true
+        )
+      `), true);
+      assert.match(earlyReversal, /reversal date cannot precede the original payroll payment date/i);
+
+      const reversal = JSON.parse(runPsql(asCaller({ person: "owner" }, `
+        SELECT public.reverse_school_payroll_run(
+          '${S1}','${runId}'::uuid,'2050-02-02'::date,'Incorrect payroll payment',true
+        )::text
+      `))) as { status: string; alreadyReversed: boolean; cashEffectConfirmed: boolean; accrualReversalJournalEntryId: string; paymentReversalJournalEntryId: string };
+      assert.equal(reversal.status, "reversed");
+      assert.equal(reversal.alreadyReversed, false);
+      assert.equal(reversal.cashEffectConfirmed, true);
+      const reversalLinks = runPsql(`
+        SELECT (r.status='reversed' AND r.reversal_cash_effect_confirmed
+          AND accrual_reversal.reversal_of_id=r.accrual_journal_entry_id
+          AND payment_reversal.reversal_of_id=r.payment_journal_entry_id
+          AND accrual_reversal.status='posted' AND payment_reversal.status='posted')::text
+        FROM public.school_payroll_runs r
+        JOIN public.school_finance_journal_entries accrual_reversal
+          ON accrual_reversal.id=r.accrual_reversal_journal_entry_id AND accrual_reversal.school_id=r.school_id
+        JOIN public.school_finance_journal_entries payment_reversal
+          ON payment_reversal.id=r.payment_reversal_journal_entry_id AND payment_reversal.school_id=r.school_id
+        WHERE r.school_id='${S1}' AND r.id='${runId}'::uuid
+      `);
+      assert.equal(reversalLinks, "true");
+      const repeatedReversal = JSON.parse(runPsql(asCaller({ person: "owner" }, `
+        SELECT public.reverse_school_payroll_run(
+          '${S1}','${runId}'::uuid,'2050-02-02'::date,'Incorrect payroll payment',true
+        )::text
+      `))) as { alreadyReversed: boolean };
+      assert.equal(repeatedReversal.alreadyReversed, true);
+      const conflictingReversal = runPsql(asCaller({ person: "owner" }, `
+        SELECT public.reverse_school_payroll_run(
+          '${S1}','${runId}'::uuid,'2050-02-02'::date,'Different reason',true
+        )
+      `), true);
+      assert.match(conflictingReversal, /already been reversed with different reversal details/i);
+      const reversedStatements = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.get_school_financial_statements('${S1}','${payrollPeriodId}'::uuid)::text
+      `))) as { cashFlowStatement: { operating: { inflows: number; outflows: number; net: number }; closingCash: number; reconciles: boolean } };
+      assert.equal(reversedStatements.cashFlowStatement.operating.inflows, 105000);
+      assert.equal(reversedStatements.cashFlowStatement.operating.outflows, 105000);
+      assert.equal(reversedStatements.cashFlowStatement.operating.net, 0);
+      assert.equal(reversedStatements.cashFlowStatement.closingCash, 0);
+      assert.equal(reversedStatements.cashFlowStatement.reconciles, true);
+      const reversedCloseReadiness = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.get_school_financial_period_close_readiness('${S1}','${payrollPeriodId}'::uuid)::text
+      `))) as { pendingPayrollRuns: number; unpostedPayroll: number };
+      assert.equal(reversedCloseReadiness.pendingPayrollRuns, 0);
+      assert.equal(reversedCloseReadiness.unpostedPayroll, 0);
+
+      const draftPeriodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Payroll Draft Close Guard','2051-01-01'::date,'2051-12-31'::date)->>'id'
+      `));
+      const draftRunId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_payroll_run('${S1}','2051-01-01'::date)::text
+      `));
+      const readiness = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.get_school_financial_period_close_readiness('${S1}','${draftPeriodId}'::uuid)::text
+      `))) as { pendingPayrollRuns: number; unpostedPayroll: number; ready: boolean };
+      assert.equal(readiness.pendingPayrollRuns, 1);
+      assert.equal(readiness.unpostedPayroll, 0);
+      assert.equal(readiness.ready, false);
+      const closeError = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.close_school_financial_period('${S1}','${draftPeriodId}'::uuid,true,true)
+      `), true);
+      assert.match(closeError, /approve or void all draft payroll runs/i);
+      runPsql(asCaller({ person: "admin" }, `
+        SELECT public.void_school_payroll_run('${S1}','${draftRunId}'::uuid,'Test draft payroll void')
+      `));
+      assert.equal(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.close_school_financial_period('${S1}','${draftPeriodId}'::uuid,true,true)::text
+      `)), "true");
+      assert.equal(runPsql(`SELECT status FROM public.school_financial_periods WHERE id='${draftPeriodId}'::uuid`), "closed");
+    });
+  });
+
   describe("school expense ledger workflow (real PostgreSQL)", () => {
     it("records an expense, enforces separate approval, and posts both accrual and payment journals", () => {
       const periodId = runPsql(asCaller({ person: "admin" }, `
