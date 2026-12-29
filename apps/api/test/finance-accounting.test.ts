@@ -142,6 +142,41 @@ test("unbalanced journal lines are rejected before the persistence layer", async
   } finally { await app.close(); }
 });
 
+test("financial period close readiness requires finance:write and is scoped to the active school", async () => {
+  const calls: unknown[] = [];
+  const readiness = {
+    periodId, periodStatus: "open", openReconciliations: 0, pendingExpenses: 0,
+    unpostedExpenses: 0, unpostedFeeReceipts: 0, unpostedIncome: 0, ready: true,
+  };
+  const app = buildApp(config, false, dependencies(["finance:write"], {
+    readFinancePeriodCloseReadiness: async input => { calls.push(input); return readiness; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${schoolId}/finance/accounting/periods/${periodId}/close-readiness`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+    });
+    assert.equal(response.statusCode, 200);
+    assert.deepEqual(response.json().data, readiness);
+    assert.deepEqual(calls, [{ schoolId, periodId, accessToken: "valid.finance.accounting.access.token" }]);
+  } finally { await app.close(); }
+});
+
+test("financial period close readiness denies users without finance:write", async () => {
+  let called = false;
+  const app = buildApp(config, false, dependencies(["finance:read"], {
+    readFinancePeriodCloseReadiness: async () => { called = true; return {}; },
+  }));
+  try {
+    const response = await app.inject({
+      method: "GET", url: `/api/v1/schools/${schoolId}/finance/accounting/periods/${periodId}/close-readiness`,
+      headers: { authorization: "Bearer valid.finance.accounting.access.token" },
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(called, false);
+  } finally { await app.close(); }
+});
+
 test("closing a financial period requires finance:write and uses the active school", async () => {
   const calls: unknown[] = [];
   const app = buildApp(config, false, dependencies(["finance:write"], {
