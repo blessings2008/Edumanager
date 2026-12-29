@@ -2005,7 +2005,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       if (!isRecord(row) || !financeDate(row.transactionDate)
         || typeof row.description !== "string" || row.description.trim().length < 1 || row.description.trim().length > 500
         || typeof row.signedAmount !== "number" || !Number.isFinite(row.signedAmount) || row.signedAmount === 0
-        || Math.abs(row.signedAmount) >= 100000000000000 || Math.round(row.signedAmount * 100) !== row.signedAmount * 100
+        || Math.abs(row.signedAmount) >= 100000000000000 || Math.abs(Math.round(row.signedAmount * 100) - row.signedAmount * 100) > 1e-7
         || (row.externalReference !== undefined && row.externalReference !== null
           && (typeof row.externalReference !== "string" || row.externalReference.trim().length > 160))) {
         return reply.code(400).send({ error: "Bad Request", message: "A CSV row has an invalid date, description, amount or reference. Correct the preview before importing." });
