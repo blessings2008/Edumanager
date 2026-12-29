@@ -335,3 +335,49 @@ This checkpoint supersedes the 2026-12-27 snapshot where newer observations diff
 3. Review authenticated SECURITY DEFINER functions individually and address RLS performance findings with isolated tests.
 4. Configure API readiness monitoring only through a reviewed change and Founder-approved deployment.
 5. Keep first-school provisioning and production-data cleanup blocked pending Founder reconciliation.
+
+
+## Read-only live-state reconciliation — 2026-12-29
+
+This checkpoint supersedes earlier snapshots where newer observations differ. The inspection was read-only. No production data, migrations, grants, RLS policies, Auth settings, secrets, Render configuration, deployments, merges, or school provisioning were changed.
+
+### GitHub and application state
+
+- The repository default branch remains `main` at `df9d1045a380012ea82c7bb7638d3e31df98b13b`. The current open work includes:
+  - PR #144: invitation-only authentication; still draft and not mergeable against its recorded base SHA. The current `main` version of `apps/web/src/AuthApp.tsx` still contains `supabase.auth.signUp`, `authMode`, and `setAuthMode`. The signup-removal diff exists only on the PR branch; public signup remains in the main-branch source until reviewed and merged.
+  - PR #233: PayChangu Connect for school fee collections; still draft. External sandbox checks remain pending, including Connect state passthrough, exact hosted-checkout webhook payload shape, and end-to-end test-mode checkout/retry/reconnect.
+  - PR #234: direct EXECUTE revocation for two internal SECURITY DEFINER trigger functions; still draft and mergeable. Its migration has not been applied to production.
+  - PR #245: finance period-close safeguards and readiness checklist; draft.
+  - PR #246: payroll accounting integration; draft and stacked on PR #245.
+  - PR #247: payroll liability remittances; draft and stacked on PR #246.
+  - PR #248: configured-currency enforcement for finance documents; draft and stacked on PR #246.
+  - PR #249: unique bank-reconciliation matching; draft and stacked on PR #248.
+  - PR #250: fee-charge ledger posting and support for the `other` payment deposit method; draft.
+- PR #250 includes coordinated changes across PostgreSQL migrations, the finance API/integration test and the finance UI. Its UI limits deposit-account choices to active, postable cash, bank or mobile-money accounts, with named payment methods mapped to the corresponding account class and `other` allowing an explicit selection. The PostgreSQL integration test has been added but is not confirmed as executed.
+- The latest observed main-branch GitHub Actions run (#52329979546, run number 4855) completed with failure. Its only job, `validate`, has `steps: null` and no downloadable job log. This is an inconclusive runner/job-initialization failure, not evidence that application tests ran or failed. Do not mark the affected PRs validated until a real runner executes the checks.
+- Repository scripts declare `pnpm -r test`, `pnpm -r build`, and `pnpm -r typecheck`; the web package additionally declares Node tests, build and typecheck scripts. No local install, test, type-check or build command was executed during this checkpoint.
+
+### Supabase project — current read-only state
+
+- Project `rtcpeatxwuisefdymocp` is `ACTIVE_HEALTHY`, PostgreSQL 17.11.
+- The migration-history query returned 139 applied migrations. The latest applied version remains `20261226195044` (`financial_period_closure_audit`). The PR #234 trigger-function privilege migration is not applied.
+- The public schema contains 76 listed tables, all with RLS enabled.
+- Aggregate production counts include 2 schools, 3 global users, 5 school memberships, 178 students, 179 guardians, 177 class enrolments, and 43 audit events. These records are not classified as an approved pilot or disposable test data. Do not modify, clean up, provision, or invite anyone until the Founder resolves the environment/data discrepancy.
+- Current security issues query reports 2 anonymous-executable SECURITY DEFINER functions, 110 authenticated-executable SECURITY DEFINER functions, and disabled leaked-password protection. The performance issues query reports 30 auth RLS initialization-plan findings. The health issues query returned no warning-level findings. These are current advisor outputs, not proof that every security control is correct.
+- No individual student or guardian records were queried. No production changes were made.
+
+### Render deployment and public status
+
+- The connected static-site service has Render ID `srv-dc89njetlv9c73erif1g`, slug `edumanager-web-mvtd`, and URL `https://edumanager-web-mvtd.onrender.com`. It deploys from `main`, is not suspended, and its latest listed live deployment is commit `df9d1045a380012ea82c7bb7638d3e31df98b13b` from 2026-12-26.
+- The API service `edumanager-api-live` has Render ID `srv-dc89bv9ksfps73913130`, deploys from `main`, and is not suspended. Its latest listed live deployment is the same commit from 2026-12-27. Its configured health-check path remains empty.
+- The most recent returned API application log entries are from 2026-12-27 and show the process listening and successful root requests. This is not a current-day probe or end-to-end test. Public web and API URL opens through the available web reader were inaccessible, so direct external HTTP verification was not established in this checkpoint.
+- Render's official status page reports all systems operational and no incident on 2026-12-29: https://status.render.com/. Provider-wide status does not prove EduManager-specific health.
+
+### Next dependency-aware work
+
+1. Restore reliable GitHub Actions execution and obtain real test/typecheck/build results for finance and security PRs.
+2. Refresh PR #144 against current `main` and validate invitation-only sign-in, invitation acceptance, session restoration and password recovery; public signup remains present on `main` until the reviewed change is merged and deployed.
+3. Validate PR #234 against its dedicated disposable PostgreSQL test database before considering a production privilege migration.
+4. Review authenticated SECURITY DEFINER functions individually; do not blanket-revoke the 110 findings without checking each function's intended caller and server-side authorization.
+5. Complete PayChangu sandbox verification before treating PR #233 as an operational payment integration.
+6. Keep production school data, first administrator creation, migrations and deployments behind Founder review and explicit approval.
