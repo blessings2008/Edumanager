@@ -36,6 +36,10 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const [closeChecklistLoading, setCloseChecklistLoading] = useState(false);
   const [closeChecklistError, setCloseChecklistError] = useState("");
   const [openReconciliationCount, setOpenReconciliationCount] = useState<number | null>(null);
+  const [pendingExpenseCount, setPendingExpenseCount] = useState<number | null>(null);
+  const [unpostedExpenseCount, setUnpostedExpenseCount] = useState<number | null>(null);
+  const [unpostedFeeReceiptCount, setUnpostedFeeReceiptCount] = useState<number | null>(null);
+  const [unpostedIncomeCount, setUnpostedIncomeCount] = useState<number | null>(null);
   const [periodReportsReviewed, setPeriodReportsReviewed] = useState(false);
   const [periodExceptionsReviewed, setPeriodExceptionsReviewed] = useState(false);
   const [entryPeriod, setEntryPeriod] = useState("");
@@ -47,6 +51,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   const [entryAmount, setEntryAmount] = useState("");
   const [reverseJournalId, setReverseJournalId] = useState("");
   const [reverseReason, setReverseReason] = useState("");
+  const [reverseCashEffectConfirmed, setReverseCashEffectConfirmed] = useState(false);
   const [reversePeriod, setReversePeriod] = useState("");
   const [reverseDate, setReverseDate] = useState("");
   const [statementPeriod, setStatementPeriod] = useState("");
@@ -91,7 +96,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     } finally { if (isCurrent()) setLoading(false); }
   }, [schoolId, accessToken, canRead]);
 
-  useEffect(() => { setWorkspace({ accounts: [], periods: [], journals: [], trialBalance: [] }); setEntryPeriod(""); setJournalCostCentre(""); setReverseJournalId(""); setReverseReason(""); setReversePeriod(""); setReverseDate(""); setStatementPeriod(""); setStatements(null); void load(); }, [load]);
+  useEffect(() => { setWorkspace({ accounts: [], periods: [], journals: [], trialBalance: [] }); setEntryPeriod(""); setJournalCostCentre(""); setReverseJournalId(""); setReverseReason(""); setReverseCashEffectConfirmed(false); setReversePeriod(""); setReverseDate(""); setStatementPeriod(""); setStatements(null); void load(); }, [load]);
 
   const postingAccounts = useMemo(() => workspace.accounts.filter(account => account.is_active && account.allow_posting), [workspace.accounts]);
   const openPeriods = workspace.periods.filter(period => period.status === "open");
@@ -135,22 +140,27 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     setCloseChecklistLoading(true);
     setCloseChecklistError("");
     setOpenReconciliationCount(null);
+    setPendingExpenseCount(null); setUnpostedExpenseCount(null);
+    setUnpostedFeeReceiptCount(null); setUnpostedIncomeCount(null);
     setPeriodReportsReviewed(false);
     setPeriodExceptionsReviewed(false);
     try {
-      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/reconciliations`, {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/periods/${encodeURIComponent(period.id)}/close-readiness`, {
         headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" }, cache: "no-store",
       });
       const body: unknown = await response.json().catch(() => null);
       const data = isRecord(body) && isRecord(body.data) ? body.data : null;
-      if (!response.ok || !data || !Array.isArray(data.reconciliations)) {
-        throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Reconciliation readiness could not be checked.");
+      const counts = ["openReconciliations","pendingExpenses","unpostedExpenses","unpostedFeeReceipts","unpostedIncome"];
+      if (!response.ok || !data || !counts.every(key => typeof data[key] === "number" && Number.isInteger(data[key]) && data[key] >= 0)) {
+        throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Financial period readiness could not be checked.");
       }
-      const activeCount = (data.reconciliations as Record<string, unknown>[])
-        .filter(row => row.financial_period_id === period.id && row.status === "in_progress").length;
-      setOpenReconciliationCount(activeCount);
+      setOpenReconciliationCount(data.openReconciliations as number);
+      setPendingExpenseCount(data.pendingExpenses as number);
+      setUnpostedExpenseCount(data.unpostedExpenses as number);
+      setUnpostedFeeReceiptCount(data.unpostedFeeReceipts as number);
+      setUnpostedIncomeCount(data.unpostedIncome as number);
     } catch (e) {
-      setCloseChecklistError(e instanceof Error ? e.message : "Reconciliation readiness could not be checked.");
+      setCloseChecklistError(e instanceof Error ? e.message : "Financial period readiness could not be checked.");
     } finally {
       setCloseChecklistLoading(false);
     }
@@ -161,7 +171,8 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/periods/${encodeURIComponent(period.id)}/close`, {
-        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ reportsReviewed: periodReportsReviewed, exceptionsReviewed: periodExceptionsReviewed }),
       });
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "The financial period could not be closed.");
@@ -240,12 +251,12 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
 
   async function reverseJournal(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!canWrite || busy || !reverseJournalId || !reversePeriod || !reverseDate || reverseReason.trim().length < 3) return;
+    if (!canWrite || busy || !reverseJournalId || !reversePeriod || !reverseDate || !reverseCashEffectConfirmed || reverseReason.trim().length < 3) return;
     setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/accounting/journals/${encodeURIComponent(reverseJournalId)}/reverse`, {
         method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ periodId: reversePeriod, entryDate: reverseDate, reason: reverseReason.trim() }),
+        body: JSON.stringify({ periodId: reversePeriod, entryDate: reverseDate, reason: reverseReason.trim(), confirmCashEffect: reverseCashEffectConfirmed }),
       });
       const body: unknown = await response.json().catch(() => null);
       if (!response.ok) throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "Journal reversal failed.");
@@ -318,19 +329,29 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
           if (!period) return null;
           const trialBalanceReady=Math.abs(totalDebits-totalCredits)<0.01;
           const reconciliationReady=openReconciliationCount===0;
-          const checklistReady=!closeChecklistLoading && !closeChecklistError && reconciliationReady && trialBalanceReady && periodReportsReviewed && periodExceptionsReviewed;
+          const pendingExpensesReady=pendingExpenseCount===0;
+          const unpostedExpensesReady=unpostedExpenseCount===0;
+          const feeReceiptsReady=unpostedFeeReceiptCount===0;
+          const incomeReady=unpostedIncomeCount===0;
+          const checklistReady=!closeChecklistLoading && !closeChecklistError && reconciliationReady
+            && pendingExpensesReady && unpostedExpensesReady && feeReceiptsReady && incomeReady
+            && trialBalanceReady && periodReportsReviewed && periodExceptionsReviewed;
           return <div className="fa-accounting-alert" role="group" aria-label="Financial period closure checklist">
             <h4>Pre-closure review · {period.name}</h4>
             <p>Review these controls before permanently closing this period. Closing blocks new postings and reconciliation changes.</p>
-            {closeChecklistLoading ? <p>Checking outstanding reconciliations…</p> : closeChecklistError ? <p role="alert">{closeChecklistError}</p> : <>
-              <p>{reconciliationReady ? "✓ No unfinished bank or mobile-money reconciliations for this period." : `⚠ ${openReconciliationCount} reconciliation session(s) still in progress. Complete them before closing.`}</p>
+            {closeChecklistLoading ? <p>Checking outstanding finance work…</p> : closeChecklistError ? <p role="alert">{closeChecklistError}</p> : <>
+              <p>{reconciliationReady ? "✓ No unfinished bank or mobile-money reconciliations for this period." : `⚠ ${openReconciliationCount} reconciliation session(s) still in progress. Complete or cancel them before closing.`}</p>
+              <p>{pendingExpensesReady ? "✓ No expenses are awaiting approval in this period." : `⚠ ${pendingExpenseCount} expense(s) still need approval or rejection.`}</p>
+              <p>{unpostedExpensesReady ? "✓ Approved expenses have their required ledger postings." : `⚠ ${unpostedExpenseCount} approved expense(s) have missing or out-of-period ledger postings.`}</p>
+              <p>{feeReceiptsReady ? "✓ Student-account fee receipts are posted." : `⚠ ${unpostedFeeReceiptCount} confirmed fee receipt(s) need posting in this period.`}</p>
+              <p>{incomeReady ? "✓ Non-fee income records have their ledger postings." : `⚠ ${unpostedIncomeCount} income record(s) have missing or out-of-period ledger postings.`}</p>
               <p>{trialBalanceReady ? "✓ Current ledger trial balance debits and credits agree." : "⚠ Current ledger trial balance does not balance. Investigate before closing."}</p>
               <label><input type="checkbox" checked={periodReportsReviewed} onChange={e=>setPeriodReportsReviewed(e.target.checked)}/> I have reviewed this period’s financial statements and balances.</label>
               <label><input type="checkbox" checked={periodExceptionsReviewed} onChange={e=>setPeriodExceptionsReviewed(e.target.checked)}/> I have reviewed outstanding items, adjustments and supporting records.</label>
             </>}
             <div className="fa-period-confirm">
               <button type="button" disabled={!checklistReady || busy} onClick={()=>void closePeriod(period)}>{busy ? "Closing…" : "Confirm period closure"}</button>
-              <button type="button" disabled={busy} onClick={()=>{setConfirmClosePeriod("");setOpenReconciliationCount(null);setCloseChecklistError("");}}>Cancel</button>
+              <button type="button" disabled={busy} onClick={()=>{setConfirmClosePeriod("");setOpenReconciliationCount(null);setPendingExpenseCount(null);setUnpostedExpenseCount(null);setUnpostedFeeReceiptCount(null);setUnpostedIncomeCount(null);setCloseChecklistError("");}}>Cancel</button>
             </div>
           </div>;
         })()}
@@ -441,12 +462,14 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
           <label>Financial period<select required value={reversePeriod} onChange={e=>setReversePeriod(e.target.value)}><option value="">Choose an open period</option>{openPeriods.map(period=><option key={period.id} value={period.id}>{period.name}</option>)}</select></label>
           <label>Reversal date<input required type="date" value={reverseDate} onChange={e=>setReverseDate(e.target.value)}/></label>
           <label>Reason<input required minLength={3} maxLength={400} value={reverseReason} onChange={e=>setReverseReason(e.target.value)} placeholder="Why is this entry being reversed?"/></label>
-          <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length}>Confirm reversal</button> <button type="button" disabled={busy} onClick={()=>{setReverseJournalId("");setReverseReason("");}}>Cancel</button></div>
+          <p>Reversing this journal posts the exact opposite entries. Any cash, bank or mobile-money movement in the original will also be reversed; EduManager does not physically move or refund money.</p>
+          <label className="fa-reversal-confirm"><input type="checkbox" checked={reverseCashEffectConfirmed} onChange={e=>setReverseCashEffectConfirmed(e.target.checked)}/> I have checked the original journal and confirm that the opposite entries, including any cash/bank movement, are correct.</label>
+          <div className="fa-journal-submit"><button disabled={busy || !openPeriods.length || !reverseCashEffectConfirmed || reverseReason.trim().length<3}>Confirm reversal</button> <button type="button" disabled={busy} onClick={()=>{setReverseJournalId("");setReverseReason("");setReverseCashEffectConfirmed(false);}}>Cancel</button></div>
         </form>
       </section>}
       <section className="fa-accounting-panel">
         <div className="fa-accounting-panel-heading"><div><h3>Recent journal entries</h3><p>Latest 100 school journal records.</p></div></div>
-        {workspace.journals.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>ENTRY</th><th>DATE</th><th>DESCRIPTION</th><th>SOURCE</th><th>DEBIT</th><th>CREDIT</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{workspace.journals.map(journal=><tr key={journal.id}><td>{journal.entry_number}</td><td>{journal.entry_date}</td><td>{journal.description}</td><td>{journal.source_type}</td><td>{money(Number(journal.total_debit),currencyCode)}</td><td>{money(Number(journal.total_credit),currencyCode)}</td><td>{journal.status}</td><td>{canWrite && journal.source_type === "manual" && journal.status === "posted" && <button type="button" disabled={busy} onClick={()=>{setReverseJournalId(journal.id);setReverseReason("");setReversePeriod("");setReverseDate("");}}>Reverse</button>}</td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No journal entries have been posted yet.</p>}
+        {workspace.journals.length ? <div className="fa-accounting-table-wrap"><table><thead><tr><th>ENTRY</th><th>DATE</th><th>DESCRIPTION</th><th>SOURCE</th><th>DEBIT</th><th>CREDIT</th><th>STATUS</th><th>ACTION</th></tr></thead><tbody>{workspace.journals.map(journal=><tr key={journal.id}><td>{journal.entry_number}</td><td>{journal.entry_date}</td><td>{journal.description}</td><td>{journal.source_type}</td><td>{money(Number(journal.total_debit),currencyCode)}</td><td>{money(Number(journal.total_credit),currencyCode)}</td><td>{journal.status}</td><td>{canWrite && journal.source_type === "manual" && journal.status === "posted" && <button type="button" disabled={busy} onClick={()=>{setReverseJournalId(journal.id);setReverseReason("");setReverseCashEffectConfirmed(false);setReversePeriod("");setReverseDate("");}}>Reverse</button>}</td></tr>)}</tbody></table></div> : <p className="fa-accounting-empty">No journal entries have been posted yet.</p>}
       </section>
     </>}
   </div>;

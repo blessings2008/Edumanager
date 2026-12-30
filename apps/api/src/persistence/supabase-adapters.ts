@@ -629,14 +629,28 @@ export type FinanceAccountingReader = (input: { schoolId: string; accessToken: s
 export type FinancePeriodCreator = (input: {
   schoolId: string; name: string; periodStart: string; periodEnd: string; accessToken: string;
 }) => Promise<unknown | null>;
-export type FinancePeriodCloser = (input: { schoolId: string; periodId: string; accessToken: string }) => Promise<boolean>;
+export type FinancePeriodCloser = (input: { schoolId: string; periodId: string; reportsReviewed: boolean; exceptionsReviewed: boolean; accessToken: string }) => Promise<boolean>;
+export type FinancePeriodCloseReadinessReader = (input: { schoolId: string; periodId: string; accessToken: string }) => Promise<unknown | null>;
+export function createSupabaseFinancePeriodCloseReadinessReader(config: SupabaseAdapterConfig): FinancePeriodCloseReadinessReader {
+  const api = createDataApi(config);
+  return async ({ schoolId, periodId, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(periodId) || accessToken.length < 20) return null;
+    return api.request<unknown>("/rest/v1/rpc/get_school_financial_period_close_readiness", accessToken, {
+      method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_financial_period_id: periodId }),
+    });
+  };
+}
 
 export function createSupabaseFinancePeriodCloser(config: SupabaseAdapterConfig): FinancePeriodCloser {
   const api = createDataApi(config);
-  return async ({ schoolId, periodId, accessToken }) => {
-    if (!isUuid(schoolId) || !isUuid(periodId) || accessToken.length < 20) return false;
+  return async ({ schoolId, periodId, reportsReviewed, exceptionsReviewed, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(periodId) || accessToken.length < 20
+      || reportsReviewed !== true || exceptionsReviewed !== true) return false;
     return await api.request<boolean>("/rest/v1/rpc/close_school_financial_period", accessToken, {
-      method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_financial_period_id: periodId }),
+      method: "POST", body: JSON.stringify({
+        p_school_id: schoolId, p_financial_period_id: periodId,
+        p_reports_reviewed: reportsReviewed, p_exceptions_reviewed: exceptionsReviewed,
+      }),
     });
   };
 }
@@ -1376,7 +1390,7 @@ export type FinanceSupplierCreator = (input: {
 }) => Promise<unknown | null>;
 export type FinanceExpenseCreator = (input: {
   schoolId: string; supplierId: string | null; description: string; expenseDate: string;
-  dueDate: string | null; amount: number; currencyCode: string; expenseAccountId: string; costCentreId: string;
+  dueDate: string | null; amount: number; currencyCode: string; expenseAccountId: string; costCentreId: string | null;
   reference: string; notes: string; accessToken: string;
 }) => Promise<unknown | null>;
 export type FinanceExpenseReviewer = (input: {
@@ -1424,7 +1438,7 @@ export function createSupabaseFinanceSupplierCreator(config: SupabaseAdapterConf
 export function createSupabaseFinanceExpenseCreator(config: SupabaseAdapterConfig): FinanceExpenseCreator {
   const api = createDataApi(config);
   return async ({ schoolId, supplierId, description, expenseDate, dueDate, amount, currencyCode, expenseAccountId, costCentreId, reference, notes, accessToken }) => {
-    if (!isUuid(schoolId) || (supplierId !== null && !isUuid(supplierId)) || !isUuid(expenseAccountId) || !isUuid(costCentreId)
+    if (!isUuid(schoolId) || (supplierId !== null && !isUuid(supplierId)) || !isUuid(expenseAccountId) || (costCentreId !== null && !isUuid(costCentreId))
       || accessToken.length < 20 || !Number.isFinite(amount) || amount <= 0) return null;
     return await api.request<unknown>("/rest/v1/rpc/create_school_finance_expense", accessToken, {
       method: "POST", body: JSON.stringify({
@@ -1471,7 +1485,7 @@ export type FinanceIncomeRecorder = (input: {
   currencyCode: string; incomeAccountId: string; depositAccountId: string; paymentMethod: string;
   reference: string; notes: string; accessToken: string;
 }) => Promise<unknown | null>;
-export type FinanceIncomeReverser = (input: { schoolId: string; incomeId: string; reversalDate: string; reason: string; accessToken: string }) => Promise<unknown | null>;
+export type FinanceIncomeReverser = (input: { schoolId: string; incomeId: string; reversalDate: string; reason: string; confirmCashEffect: boolean; accessToken: string }) => Promise<unknown | null>;
 
 export function createSupabaseFinanceIncomeWorkspaceReader(config: SupabaseAdapterConfig): FinanceIncomeWorkspaceReader {
   const api = createDataApi(config);
@@ -1479,7 +1493,7 @@ export function createSupabaseFinanceIncomeWorkspaceReader(config: SupabaseAdapt
     if (!isUuid(schoolId) || accessToken.length < 20) return null;
     const scope = new URLSearchParams({ school_id: `eq.${schoolId}` });
     const [incomeRecords, accounts] = await Promise.all([
-      api.request<unknown>(`/rest/v1/school_finance_income_records?select=id,income_number,income_source,description,income_date,amount,currency_code,income_account_id,deposit_account_id,payment_method,reference,notes,journal_entry_id,recorded_by,created_at,reversed_at,reversed_by,reversal_journal_entry_id,reversal_reason&${scope.toString()}&order=income_date.desc,created_at.desc&limit=500`, accessToken),
+      api.request<unknown>(`/rest/v1/school_finance_income_records?select=id,income_number,income_source,description,income_date,amount,currency_code,income_account_id,deposit_account_id,payment_method,reference,notes,journal_entry_id,recorded_by,created_at,reversed_at,reversed_by,reversal_journal_entry_id,reversal_reason,reversal_cash_effect_confirmed&${scope.toString()}&order=income_date.desc,created_at.desc&limit=500`, accessToken),
       api.request<unknown>(`/rest/v1/school_chart_of_accounts?select=id,account_code,account_name,account_type,system_key,is_active,allow_posting&${scope.toString()}&is_active=eq.true&allow_posting=eq.true&order=account_code.asc`, accessToken),
     ]);
     if (!Array.isArray(incomeRecords) || !Array.isArray(accounts)) return null;
@@ -1510,12 +1524,12 @@ export function createSupabaseFinanceIncomeRecorder(config: SupabaseAdapterConfi
 
 export function createSupabaseFinanceIncomeReverser(config: SupabaseAdapterConfig): FinanceIncomeReverser {
   const api = createDataApi(config);
-  return async ({ schoolId, incomeId, reversalDate, reason, accessToken }) => {
+  return async ({ schoolId, incomeId, reversalDate, reason, confirmCashEffect, accessToken }) => {
     if (!isUuid(schoolId) || !isUuid(incomeId) || accessToken.length < 20
-      || !/^\d{4}-\d{2}-\d{2}$/.test(reversalDate) || reason.trim().length < 3) return null;
+      || !/^\d{4}-\d{2}-\d{2}$/.test(reversalDate) || confirmCashEffect !== true || reason.trim().length < 3) return null;
     return api.request<unknown>("/rest/v1/rpc/reverse_school_finance_income", accessToken, {
       method: "POST", body: JSON.stringify({
-        p_school_id: schoolId, p_income_id: incomeId, p_reversal_date: reversalDate, p_reason: reason.trim(),
+        p_school_id: schoolId, p_income_id: incomeId, p_reversal_date: reversalDate, p_reason: reason.trim(), p_cash_effect_confirmed: confirmCashEffect,
       }),
     });
   };
@@ -1555,13 +1569,17 @@ export function createSupabaseFinanceFeeMapping(config: SupabaseAdapterConfig): 
     });
 }
 
-export type FinanceManualJournalReverser = (input: { schoolId: string; journalId: string; periodId: string; entryDate: string; reason: string; accessToken: string }) => Promise<unknown>;
+export type FinanceManualJournalReverser = (input: { schoolId: string; journalId: string; periodId: string; entryDate: string; reason: string; confirmCashEffect: boolean; accessToken: string }) => Promise<unknown>;
 export function createSupabaseFinanceManualJournalReverser(config: SupabaseAdapterConfig): FinanceManualJournalReverser {
   const api = createDataApi(config);
-  return async ({ schoolId, journalId, periodId, entryDate, reason, accessToken }) =>
-    api.request<unknown>("/rest/v1/rpc/reverse_manual_finance_journal", accessToken, {
-      method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_journal_id: journalId, p_period_id: periodId, p_entry_date: entryDate, p_reason: reason }),
+  return async ({ schoolId, journalId, periodId, entryDate, reason, confirmCashEffect, accessToken }) => {
+    if (!isUuid(schoolId) || !isUuid(journalId) || !isUuid(periodId) || accessToken.length < 20
+      || confirmCashEffect !== true || !/^\d{4}-\d{2}-\d{2}$/.test(entryDate)
+      || reason.trim().length < 3 || reason.trim().length > 400) return null;
+    return api.request<unknown>("/rest/v1/rpc/reverse_manual_finance_journal", accessToken, {
+      method: "POST", body: JSON.stringify({ p_school_id: schoolId, p_journal_id: journalId, p_period_id: periodId, p_entry_date: entryDate, p_reason: reason.trim(), p_cash_effect_confirmed: confirmCashEffect }),
     });
+  };
 }
 
 export type FinanceStatementReader = (input: { schoolId: string; periodId: string; accessToken: string }) => Promise<unknown | null>;

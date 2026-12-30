@@ -9,7 +9,7 @@ const paymentRegister = await readFile(new URL("../src/FinancePaymentRegister.ts
 const expenses = await readFile(new URL("../src/FinanceExpenses.tsx", import.meta.url), "utf8");
 const income = await readFile(new URL("../src/FinanceIncome.tsx", import.meta.url), "utf8");
 const reconciliation = await readFile(new URL("../src/FinanceReconciliation.tsx", import.meta.url), "utf8");
-const reconciliationMigration = await readFile(new URL("../../../supabase/migrations/20261227140000_school_finance_reconciliation_foundation.sql", import.meta.url), "utf8");
+const reconciliationMigration = await readFile(new URL("../../../supabase/migrations/20261226195030_school_finance_reconciliation_foundation.sql", import.meta.url), "utf8");
 
 test("the legacy Finance import path delegates to invoice-free student accounts", () => {
   assert.match(legacyEntry, /export \{ default \} from ["']\.\/FinanceAccounts["']/);
@@ -143,7 +143,7 @@ test("CSV import fingerprints canonicalize statement row order before idempotenc
 
 
 test("reconciliation sessions and statement lines are guarded by the financial-period state", async () => {
-  const safeguards = await readFile(new URL("../../../supabase/migrations/20261227150000_reconciliation_period_safeguards.sql", import.meta.url), "utf8");
+  const safeguards = await readFile(new URL("../../../supabase/migrations/20261226195036_reconciliation_period_safeguards.sql", import.meta.url), "utf8");
   assert.match(safeguards, /new\.status = 'in_progress'[\s\S]*period_status is distinct from 'open'/);
   assert.match(safeguards, /school_finance_reconciliation_period_guard/);
   assert.match(safeguards, /school_finance_reconciliation_line_period_guard/);
@@ -152,7 +152,7 @@ test("reconciliation sessions and statement lines are guarded by the financial-p
 });
 
 test("financial periods cannot close while bank or mobile-money reconciliations remain open", async () => {
-  const safeguards = await readFile(new URL("../../../supabase/migrations/20261227150000_reconciliation_period_safeguards.sql", import.meta.url), "utf8");
+  const safeguards = await readFile(new URL("../../../supabase/migrations/20261226195036_reconciliation_period_safeguards.sql", import.meta.url), "utf8");
   assert.match(safeguards, /r\.financial_period_id=p_financial_period_id/);
   assert.match(safeguards, /r\.status='in_progress'/);
   assert.match(safeguards, /Complete all open bank and mobile-money reconciliations before closing this financial period/);
@@ -179,7 +179,7 @@ test("financial period closure requires a reviewed checklist and displays closur
 });
 
 test("period closure is serialized against reconciliation writes and recorded in an immutable audit event", async () => {
-  const auditMigration = await readFile(new URL("../../../supabase/migrations/20261227160000_financial_period_closure_audit.sql", import.meta.url), "utf8");
+  const auditMigration = await readFile(new URL("../../../supabase/migrations/20261226195044_financial_period_closure_audit.sql", import.meta.url), "utf8");
   assert.match(auditMigration, /school_financial_period_events/);
   assert.match(auditMigration, /private\.has_school_permission\(school_id,'finance:read'\)/);
   assert.match(auditMigration, /for update;/);

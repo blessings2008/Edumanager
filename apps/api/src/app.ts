@@ -11,7 +11,7 @@ import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } fr
 import { canReadSchoolRecords, parseSchoolRecordPage, parseSchoolRecordResource, type SchoolRecordsReader } from "./domain/school-records.js";
 import { parseUserSchools, type UserSchoolsReader } from "./domain/user-schools.js";
 
-import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinanceJournalPoster, FinanceManualJournalReverser, FinanceStatementReader, FinanceBudgetWorkspaceReader, FinanceBudgetCreator, FinanceExpenseWorkspaceReader, FinanceCostCentreReader, FinanceCostCentreCreator, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceIncomeReverser, FinanceReconciliationWorkspaceReader, FinanceReconciliationActions, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
+import type { FinanceAccountBalanceReader, FinanceAccountPaymentRecorder, FinanceBalanceReader, FinanceCatalogReader, FinanceCategoryCreator, FinanceInvoiceDraftCreator, FinanceInvoiceIssuer, FinancePaymentRecorder, FinanceStructureCreator, FinancePackageCreator, FinanceAdjustmentReader, FinanceAdjustmentCreator, FinanceAdjustmentReviewer, FinancePaymentReader, FinanceAccountingReader, FinancePeriodCreator, FinancePeriodCloser, FinancePeriodCloseReadinessReader, FinanceJournalPoster, FinanceManualJournalReverser, FinanceStatementReader, FinanceBudgetWorkspaceReader, FinanceBudgetCreator, FinanceExpenseWorkspaceReader, FinanceCostCentreReader, FinanceCostCentreCreator, FinanceSupplierCreator, FinanceExpenseCreator, FinanceExpenseReviewer, FinanceExpensePayer, FinanceIncomeWorkspaceReader, FinanceIncomeRecorder, FinanceIncomeReverser, FinanceReconciliationWorkspaceReader, FinanceReconciliationActions, FinanceFeeChargePoster, FinanceFeeReceiptPoster, FinanceFeeWorkspaceReader, FinanceFeeMapping, SchoolNoticeSmsDispatcher, TumaSendDeliveryEventRecorder } from "./persistence/supabase-adapters.js";
 import { createParentAttemptKey, generateParentAccessCode, generateParentSessionToken, hashParentSessionToken, hashParentPin } from "./domain/parent-access.js";
 
 declare module "fastify" {
@@ -111,6 +111,7 @@ export interface ApiDependencies {
   readFinanceAccounting?: FinanceAccountingReader;
   createFinancePeriod?: FinancePeriodCreator;
   closeFinancePeriod?: FinancePeriodCloser;
+  readFinancePeriodCloseReadiness?: FinancePeriodCloseReadinessReader;
   postFinanceJournal?: FinanceJournalPoster;
   reverseManualFinanceJournal?: FinanceManualJournalReverser;
   readFinanceStatements?: FinanceStatementReader;
@@ -1694,6 +1695,28 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
   });
 
+  app.get("/api/v1/schools/:schoolId/finance/accounting/periods/:periodId/close-readiness", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance")],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    if (!context.permissions?.includes("finance:write")) return reply.code(403).send({ error: "Forbidden" });
+    const params = request.params as { periodId?: unknown };
+    if (typeof params.periodId !== "string" || !financeUuid.test(params.periodId)) {
+      return reply.code(400).send({ error: "Bad Request", message: "A valid financial period is required." });
+    }
+    const reader = protectedDependencies.readFinancePeriodCloseReadiness;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Financial period readiness is not configured." });
+    try {
+      const data = await reader({ schoolId: context.schoolId, periodId: params.periodId, accessToken });
+      if (!isRecord(data) || data.periodId !== params.periodId) throw new Error("Invalid period readiness response");
+      return { data };
+    } catch (error) {
+      request.log.error({ err: error }, "Financial period close readiness failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Financial period readiness could not be checked." });
+    }
+  });
+
   app.post("/api/v1/schools/:schoolId/finance/accounting/periods/:periodId/close", {
     preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
@@ -1702,14 +1725,19 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to close financial periods." });
     }
     const params = request.params as { periodId?: unknown };
-    if (typeof params.periodId !== "string" || !financeUuid.test(params.periodId)) {
-      return reply.code(400).send({ error: "Bad Request", message: "A valid financial period is required." });
+    const body = request.body;
+    if (typeof params.periodId !== "string" || !financeUuid.test(params.periodId)
+      || !isRecord(body) || body.reportsReviewed !== true || body.exceptionsReviewed !== true) {
+      return reply.code(400).send({ error: "Bad Request", message: "Confirm that the financial statements and outstanding exceptions have been reviewed." });
     }
     const closer = protectedDependencies.closeFinancePeriod;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!closer || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "Financial period closing is not configured." });
     try {
-      const closed = await closer({ schoolId: context.schoolId, periodId: params.periodId, accessToken });
+      const closed = await closer({
+        schoolId: context.schoolId, periodId: params.periodId,
+        reportsReviewed: body.reportsReviewed, exceptionsReviewed: body.exceptionsReviewed, accessToken,
+      });
       if (!closed) return reply.code(409).send({ error: "Conflict", message: "This financial period is already closed or unavailable." });
       return { data: { periodId: params.periodId, status: "closed" } };
     } catch (error) {
@@ -1746,14 +1774,15 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     const { journalId } = request.params as { journalId: string };
     const body = request.body;
     if (!financeUuid.test(journalId) || !isRecord(body) || !financeUuid.test(String(body.periodId ?? ""))
-      || !financeDate(body.entryDate) || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 400) {
-      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid period, date and reversal reason." });
+      || !financeDate(body.entryDate) || body.confirmCashEffect !== true
+      || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 400) {
+      return reply.code(400).send({ error: "Bad Request", message: "Confirm the opposite journal and any cash/bank movement, then provide a valid period, date and reversal reason." });
     }
     const reverse = protectedDependencies.reverseManualFinanceJournal;
     const accessToken = request.authenticatedPrincipal?.accessToken;
     if (!reverse || !accessToken) return reply.code(503).send({ error: "Service Unavailable" });
     try {
-      const data = await reverse({ schoolId: context.schoolId, journalId, periodId: String(body.periodId), entryDate: body.entryDate, reason: body.reason.trim(), accessToken });
+      const data = await reverse({ schoolId: context.schoolId, journalId, periodId: String(body.periodId), entryDate: body.entryDate, reason: body.reason.trim(), confirmCashEffect: body.confirmCashEffect, accessToken });
       return reply.code(201).send({ data });
     } catch (error) {
       request.log.error({ err: error }, "Manual journal reversal failed");
@@ -1976,7 +2005,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       if (!isRecord(row) || !financeDate(row.transactionDate)
         || typeof row.description !== "string" || row.description.trim().length < 1 || row.description.trim().length > 500
         || typeof row.signedAmount !== "number" || !Number.isFinite(row.signedAmount) || row.signedAmount === 0
-        || Math.abs(row.signedAmount) >= 100000000000000 || Math.round(row.signedAmount * 100) !== row.signedAmount * 100
+        || Math.abs(row.signedAmount) >= 100000000000000 || Math.abs(Math.round(row.signedAmount * 100) - row.signedAmount * 100) > 1e-7
         || (row.externalReference !== undefined && row.externalReference !== null
           && (typeof row.externalReference !== "string" || row.externalReference.trim().length > 160))) {
         return reply.code(400).send({ error: "Bad Request", message: "A CSV row has an invalid date, description, amount or reference. Correct the preview before importing." });
@@ -2256,9 +2285,9 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to reverse income." });
     }
     if (!params.incomeId || !financeUuid.test(params.incomeId) || !isRecord(body)
-      || !financeDate(body.reversalDate)
+      || !financeDate(body.reversalDate) || body.confirmCashEffect !== true
       || typeof body.reason !== "string" || body.reason.trim().length < 3 || body.reason.trim().length > 400) {
-      return reply.code(400).send({ error: "Bad Request", message: "Provide a valid receipt, reversal date and reason." });
+      return reply.code(400).send({ error: "Bad Request", message: "Confirm no funds were received or the funds were returned, then provide a valid receipt, reversal date and reason." });
     }
     const reverser = protectedDependencies.reverseFinanceIncome;
     const accessToken = request.authenticatedPrincipal?.accessToken;
@@ -2268,7 +2297,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     try {
       const data = await reverser({
         schoolId: context.schoolId, incomeId: params.incomeId,
-        reversalDate: body.reversalDate, reason: body.reason.trim(), accessToken,
+        reversalDate: body.reversalDate, reason: body.reason.trim(), confirmCashEffect: body.confirmCashEffect, accessToken,
       });
       if (!isRecord(data)) throw new Error("Invalid income reversal response");
       return { data };
