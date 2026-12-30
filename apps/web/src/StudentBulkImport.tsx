@@ -133,7 +133,7 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
         const schoolClass = matchingClasses.length === 1 ? matchingClasses[0] : undefined;
         if (!matchingClasses.length) errors.push("Class does not match the selected academic year");
         else if (matchingClasses.length > 1) errors.push("Add class_stream to identify the correct class stream");
-        const normalizedPhone = (value: string) => value.replace(/\\D/g, "");
+        const normalizedPhone = (value: string) => value.replace(/\D/g, "");
         const normalizedEmail = (value: string) => value.trim().toLowerCase();
         const identityDetail = values.date_of_birth
           ? "dob:" + values.date_of_birth
