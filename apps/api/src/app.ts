@@ -1024,6 +1024,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         || typeof intentValue.currency !== "string" || typeof intentValue.txRef !== "string") {
         throw new Error("Fee checkout intent response was incomplete.");
       }
+      if (intentValue.status === "expired" || intentValue.status === "failed") return reply.code(409).send({ error: "Conflict", message: "This fee checkout has expired. Create a new payment link." });
       if (intentValue.status === "checkout_created" && typeof intentValue.checkoutUrl === "string") {
         return reply.code(200).send({ data: { txRef: intentValue.txRef, checkoutUrl: intentValue.checkoutUrl, amount: intentValue.amount, currency: intentValue.currency } });
       }
