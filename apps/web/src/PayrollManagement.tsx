@@ -10,7 +10,8 @@ type Staff = { membership_id:string; full_name:string; employee_number:string|nu
 type PayItem = { id:string; item_name:string; item_type:string; amount:number; effective_from:string; effective_to:string|null; is_active:boolean };
 type CompensationHistory = { id:string; monthly_basic_salary:number; effective_from:string; effective_to:string|null; is_active:boolean; created_at:string };
 type Run = { id:string; period_start:string; period_end:string; status:string; employee_count:number; total_gross:number; total_employee_deductions:number; total_net:number; total_employer_contributions:number; created_at:string };
-type Line = { membership_id:string; staff_name:string; employee_number:string|null; job_title:string|null; basic_salary:number; allowances:number; employee_deductions:number; employer_contributions:number; gross_pay:number; net_pay:number };
+type Line = { membership_id:string; staff_name:string; employee_number:string|null; job_title:string|null; basic_salary:number; allowances:number; employee_deductions:number; employer_contributions:number; gross_pay:number; net_pay:number; paye:number };
+type PaymentAccount = { id:string; account_code:string; account_name:string; system_key:string };
 const money=(v:number)=>new Intl.NumberFormat("en-MW",{style:"currency",currency:"MWK",maximumFractionDigits:2}).format(Number(v||0));
 const today=()=>new Date().toLocaleDateString("en-CA",{timeZone:"Africa/Blantyre"});
 const firstOfMonth=()=>today().slice(0,7)+"-01";
@@ -28,6 +29,8 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
   const [salary,setSalary]=useState({amount:"",from:today(),to:""});
   const [item,setItem]=useState({name:"",type:"allowance",amount:"",from:today(),to:""});
   const [reference,setReference]=useState("");
+  const [paymentAccounts,setPaymentAccounts]=useState<PaymentAccount[]>([]);
+  const [paymentAccountId,setPaymentAccountId]=useState("");
   const [tab,setTab]=useState<"compensation"|"runs">("compensation");
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
@@ -91,7 +94,8 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
   const openRun=async(run:Run)=>{
     if(!supabase)return;setSaving(true);setError("");
     const {data,error:e}=await supabase.rpc("get_school_payroll_run_lines",{p_school_id:schoolId,p_run_id:run.id});
-    setSaving(false);if(e){setError(e.message);return;}setSelectedRun(run);setLines((data??[]) as Line[]);
+    setSaving(false);if(e){setError(e.message);return;}setSelectedRun(run);setLines((data??[]) as Line[]);setPaymentAccountId("");setPaymentAccounts([]);
+    if(run.status==="approved"&&canManage){const {data:accounts,error:accountError}=await supabase.rpc("get_school_payroll_payment_accounts",{p_school_id:schoolId});if(accountError){setError(accountError.message);return;}const choices=(accounts??[]) as PaymentAccount[];setPaymentAccounts(choices);setPaymentAccountId(choices[0]?.id??"");}
   };
   const approve=async()=>{
     if(!supabase||!selectedRun||!canApprove)return;setSaving(true);setError("");
@@ -99,9 +103,9 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
     setSaving(false);if(e){setError(e.message);return;}onNotify("Payroll approved.");setSelectedRun(null);await load();
   };
   const markPaid=async()=>{
-    if(!supabase||!selectedRun||!canManage)return;setSaving(true);setError("");
-    const {error:e}=await supabase.rpc("mark_school_payroll_run_paid",{p_school_id:schoolId,p_run_id:selectedRun.id,p_payment_reference:reference.trim()});
-    setSaving(false);if(e){setError(e.message);return;}onNotify("Payroll marked as paid. No money transfer was initiated.");setSelectedRun(null);setReference("");await load();
+    if(!supabase||!selectedRun||!canManage||!paymentAccountId)return;setSaving(true);setError("");
+    const {error:e}=await supabase.rpc("mark_school_payroll_run_paid",{p_school_id:schoolId,p_run_id:selectedRun.id,p_payment_reference:reference.trim(),p_payment_account_id:paymentAccountId});
+    setSaving(false);if(e){setError(e.message);return;}onNotify("Payroll payment journal recorded. No money transfer was initiated.");setSelectedRun(null);setReference("");setPaymentAccountId("");await load();
   };
   const voidDraft=async()=>{
     if(!supabase||!selectedRun||!canManage)return;const reason=window.prompt("Reason for voiding this draft payroll?");if(!reason)return;
@@ -128,13 +132,13 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
       {canManage&&<div className="payroll-create"><label>Payroll month<input type="month" value={period.slice(0,7)} onChange={e=>setPeriod(e.target.value+"-01")}/></label><button className="workspace-primary" disabled={saving||!staff.length} onClick={()=>void createRun()}><Plus size={14}/> Create draft payroll</button></div>}
       {runs.length?<div className="workspace-table-wrap"><table><thead><tr><th>PERIOD</th><th>STAFF</th><th>GROSS</th><th>NET PAY</th><th>STATUS</th><th></th></tr></thead><tbody>{runs.map(r=><tr key={r.id}><td>{r.period_start.slice(0,7)}</td><td>{r.employee_count}</td><td>{money(r.total_gross)}</td><td><strong>{money(r.total_net)}</strong></td><td><span className={"record-status status-"+r.status}>{pretty(r.status)}</span></td><td><button className="workspace-secondary compact" onClick={()=>void openRun(r)}>View payslips</button></td></tr>)}</tbody></table></div>:<div className="staff-empty"><Wallet size={20}/><strong>No payroll runs yet</strong><span>Configure compensation for all active staff, then create the first monthly draft.</span></div>}
     </section>}
-    <div className="payroll-note"><ShieldCheck size={16}/><span>EduManager does not calculate or withhold income tax. Any deductions must be entered and managed by the school as recurring employee deductions. Approval is separate from preparation. Recording payment does not initiate a bank or mobile-money transfer.</span></div>
+    <div className="payroll-note"><ShieldCheck size={16}/><span>PAYE is calculated using the configured Malawi monthly rules; the school must verify the applicable rules and remit statutory deductions. Employee deductions are school-defined. Payroll approval posts expenses and liabilities to the ledger. Recording payment posts the net-pay clearing journal against the selected account; it does not initiate a bank or mobile-money transfer.</span></div>
     {selectedRun&&<div className="workspace-modal-backdrop" role="presentation" onMouseDown={e=>{if(e.target===e.currentTarget&&!saving)setSelectedRun(null);}}><section className="workspace-modal payroll-modal" role="dialog" aria-modal="true" aria-labelledby="payroll-title">
       <div className="workspace-modal-heading"><div><span className="workspace-eyebrow">CONFIDENTIAL PAYSLIPS</span><h2 id="payroll-title">{selectedRun.period_start.slice(0,7)} payroll</h2><p>{selectedRun.employee_count} employees · {pretty(selectedRun.status)}</p></div><button onClick={()=>setSelectedRun(null)} aria-label="Close"><X size={18}/></button></div>
       <div className="payroll-totals"><div><small>Gross pay</small><strong>{money(selectedRun.total_gross)}</strong></div><div><small>Net pay</small><strong>{money(selectedRun.total_net)}</strong></div></div>
-      <div className="workspace-table-wrap"><table><thead><tr><th>EMPLOYEE</th><th>BASIC</th><th>ALLOWANCES</th><th>DEDUCTIONS</th><th>NET PAY</th></tr></thead><tbody>{lines.map(l=><tr key={l.membership_id}><td>{l.staff_name}</td><td>{money(l.basic_salary)}</td><td>{money(l.allowances)}</td><td>{money(l.employee_deductions)}</td><td><strong>{money(l.net_pay)}</strong></td></tr>)}</tbody></table></div>
-      {lines.map(l=><article className="payroll-payslip" key={"slip-"+l.membership_id}><h3>{l.staff_name}</h3><small>{l.employee_number||"Staff member"} · {l.job_title||"Position not set"}</small><div className="payroll-slip-grid"><span>Basic salary</span><strong>{money(l.basic_salary)}</strong><span>Allowances</span><strong>{money(l.allowances)}</strong><span>Employee deductions</span><strong>− {money(l.employee_deductions)}</strong><span>Employer contributions</span><strong>{money(l.employer_contributions)}</strong><span>Net pay</span><strong>{money(l.net_pay)}</strong></div></article>)}
-      <div className="payroll-actions"><button className="workspace-secondary" onClick={()=>window.print()}>Print payslips</button>{selectedRun.status==="draft"&&canManage&&<button className="workspace-secondary" disabled={saving} onClick={()=>void voidDraft()}>Void draft</button>}{selectedRun.status==="draft"&&canApprove&&<button className="workspace-primary" disabled={saving} onClick={()=>void approve()}><Check size={14}/> Approve payroll</button>}{selectedRun.status==="approved"&&canManage&&<><input placeholder="Payment reference" value={reference} onChange={e=>setReference(e.target.value)}/><button className="workspace-primary" disabled={saving||!reference.trim()} onClick={()=>void markPaid()}>Record as paid</button></>}</div>
+      <div className="workspace-table-wrap"><table><thead><tr><th>EMPLOYEE</th><th>BASIC</th><th>ALLOWANCES</th><th>PAYE</th><th>EMPLOYEE DEDUCTIONS</th><th>NET PAY</th></tr></thead><tbody>{lines.map(l=><tr key={l.membership_id}><td>{l.staff_name}</td><td>{money(l.basic_salary)}</td><td>{money(l.allowances)}</td><td>{money(l.paye)}</td><td>{money(l.employee_deductions)}</td><td><strong>{money(l.net_pay)}</strong></td></tr>)}</tbody></table></div>
+      {lines.map(l=><article className="payroll-payslip" key={"slip-"+l.membership_id}><h3>{l.staff_name}</h3><small>{l.employee_number||"Staff member"} · {l.job_title||"Position not set"}</small><div className="payroll-slip-grid"><span>Basic salary</span><strong>{money(l.basic_salary)}</strong><span>Allowances</span><strong>{money(l.allowances)}</strong><span>PAYE</span><strong>− {money(l.paye)}</strong><span>Employee deductions</span><strong>− {money(l.employee_deductions)}</strong><span>Employer contributions</span><strong>{money(l.employer_contributions)}</strong><span>Net pay</span><strong>{money(l.net_pay)}</strong></div></article>)}
+      <div className="payroll-actions"><button className="workspace-secondary" onClick={()=>window.print()}>Print payslips</button>{selectedRun.status==="draft"&&canManage&&<button className="workspace-secondary" disabled={saving} onClick={()=>void voidDraft()}>Void draft</button>}{selectedRun.status==="draft"&&canApprove&&<button className="workspace-primary" disabled={saving} onClick={()=>void approve()}><Check size={14}/> Approve payroll</button>}{selectedRun.status==="approved"&&canManage&&<><label>Pay from<Select value={paymentAccountId} onChange={e=>setPaymentAccountId(e.target.value)}><option value="">Choose bank or cash account</option>{paymentAccounts.map(account=><option key={account.id} value={account.id}>{account.account_code} · {account.account_name}</option>)}</Select></label><input placeholder="Payment reference" value={reference} onChange={e=>setReference(e.target.value)}/><button className="workspace-primary" disabled={saving||!reference.trim()||!paymentAccountId} onClick={()=>void markPaid()}>Record payment</button></>}</div>
     </section></div>}
   </div>;
 }

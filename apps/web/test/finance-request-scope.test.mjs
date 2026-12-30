@@ -56,11 +56,14 @@ test("expense management uses school-scoped APIs and has approval then payment s
   assert.match(expenses, /scope\.current = \{ schoolId, accessToken, canRead \}/);
 });
 
-test("accounting command centre labels journal-only figures until fee and payroll posting is integrated", () => {
+test("accounting command centre distinguishes posted figures and explains payroll accrual coverage", () => {
   assert.match(accounting, /Cash & equivalents · ledger/);
   assert.match(accounting, /Posted income/);
   assert.match(accounting, /Posted expenses/);
-  assert.match(accounting, /Student fee collections and existing payroll are not yet automatically posted/);
+  assert.match(accounting, /Payroll approved after the ledger integration is accrued automatically/);
+  assert.match(accounting, /pendingPayrollRuns/);
+  assert.match(accounting, /payrollReady/);
+  assert.match(accounting, /payroll run\(s\) are still draft or missing required accrual\/payment ledger postings/);
 });
 
 test("accounting overview nets debit and credit balances rather than hiding contra balances", () => {
@@ -188,4 +191,23 @@ test("period closure is serialized against reconciliation writes and recorded in
   assert.match(auditMigration, /'previousStatus'/);
   assert.match(auditMigration, /'newStatus','closed'/);
   assert.match(auditMigration, /'openReconciliationCount'/);
+});
+
+const payroll = await readFile(new URL("../src/PayrollManagement.tsx", import.meta.url), "utf8");
+const payrollLedger = await readFile(new URL("../../../supabase/migrations/20261230135135_payroll_finance_ledger_integration.sql", import.meta.url), "utf8");
+
+test("payroll payment requires a selected school bank or cash account and records the ledger journal", () => {
+  assert.match(payroll, /get_school_payroll_payment_accounts/);
+  assert.match(payroll, /p_payment_account_id:paymentAccountId/);
+  assert.match(payroll, /Choose bank or cash account/);
+  assert.match(payroll, /disabled=\{saving\|\|!reference\.trim\(\)\|\|!paymentAccountId\}/);
+  assert.match(payrollLedger, /payroll-accrual-/);
+  assert.match(payrollLedger, /payroll-payment-/);
+  assert.match(payrollLedger, /employer_contributions_payable/);
+});
+
+test("financial period close readiness and database guard include unresolved payroll", () => {
+  assert.match(payrollLedger, /pendingPayrollRuns/);
+  assert.match(payrollLedger, /guard_school_financial_period_payroll_close/);
+  assert.match(payrollLedger, /Resolve % payroll run/);
 });
