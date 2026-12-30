@@ -43,6 +43,32 @@ test("creates a Connect authorisation link using the app client and required pay
   assert.equal(result, "https://connect.paychangu.com/authorize/abc");
 });
 
+test("reports safe PayChangu response diagnostics without leaking credentials", async () => {
+  await assert.rejects(() => createPayChanguConnectLink({
+    clientId: "connect-client-12345", platformSecretKey: "platform-secret-key-123456789",
+    redirectUri: "https://api.example.com/callback", mode: "test",
+    fetcher: async () => new Response(JSON.stringify({
+      status: "error",
+      message: "Invalid client secret=super-secret-value and token abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGH",
+    }), { status: 401 }),
+  }), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.match(error.message, /http_status=401/);
+    assert.match(error.message, /provider_status=error/);
+    assert.match(error.message, /Invalid client/);
+    assert.doesNotMatch(error.message, /super-secret-value|abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGH/);
+    return true;
+  });
+});
+
+test("reports timeouts and network failures without exposing request details", async () => {
+  await assert.rejects(() => createPayChanguConnectLink({
+    clientId: "connect-client-12345", platformSecretKey: "platform-secret-key-123456789",
+    redirectUri: "https://api.example.com/callback", mode: "test",
+    fetcher: async () => { throw Object.assign(new Error("timed out"), { name: "TimeoutError" }); },
+  }), /timeout/);
+});
+
 test("rejects Connect links outside PayChangu", async () => {
   await assert.rejects(() => createPayChanguConnectLink({
     clientId: "connect-client-12345", platformSecretKey: "platform-secret-key-123456789",
