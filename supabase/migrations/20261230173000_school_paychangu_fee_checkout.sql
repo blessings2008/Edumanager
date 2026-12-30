@@ -214,7 +214,7 @@ grant execute on function public.confirm_school_fee_paychangu_payment(text,text,
 
 create or replace function private.guard_fee_account_allocation_during_paychangu_checkout()
 returns trigger language plpgsql set search_path = ''
-as $
+as $$
 begin
   if exists(select 1 from private.school_fee_paychangu_checkout_sessions s
     where s.school_id=new.school_id and s.student_id=new.student_id
@@ -224,7 +224,7 @@ begin
   end if;
   return new;
 end;
-$;
+$$;
 drop trigger if exists guard_fee_account_allocation_during_paychangu_checkout on public.fee_payment_account_allocations;
 create trigger guard_fee_account_allocation_during_paychangu_checkout
 before insert on public.fee_payment_account_allocations
