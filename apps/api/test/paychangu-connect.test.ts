@@ -152,10 +152,16 @@ test("verifies merchant identity using the connected account token", async () =>
     fetcher: async (_url, init) => {
       authorization = String((init?.headers as Record<string,string>).Authorization);
       return new Response(JSON.stringify({ status: "success", data: {
-        id: "merchant-42", business_name: "Example School", email: "finance@example.school",
+        app: { name: "EduManager" },
+        balances: [],
+        business: { live: false, name: "Example School", reference: "merchant-ref-42" },
+        expires_at: "2030-01-01T00:00:00Z",
+        reference: "connect-session-ref",
+        scope: "payments:write payments:read",
+        user: { name: "Finance User", email: "finance@example.school" },
       } }), { status: 200 });
     },
   });
   assert.equal(authorization, "Bearer merchant-access-token-with-enough-entropy-123456");
-  assert.deepEqual(result, { merchantId: "merchant-42", merchantName: "Example School", merchantEmail: "finance@example.school" });
+  assert.deepEqual(result, { merchantId: "merchant-ref-42", merchantName: "Example School", merchantEmail: "finance@example.school" });
 });
