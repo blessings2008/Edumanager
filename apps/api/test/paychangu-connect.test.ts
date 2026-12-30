@@ -50,6 +50,47 @@ test("creates a Connect authorisation link using API-key auth, JSON headers and 
   assert.equal(result, "https://connect.paychangu.com/authorize/abc");
 });
 
+
+test("accepts PayChangu Connect's top-level URL response shape", async () => {
+  const result = await createPayChanguConnectLink({
+    clientId: "connect-client-12345", platformSecretKey: "platform-secret-key-123456789",
+    redirectUri: "https://api.example.com/callback", mode: "test",
+    fetcher: async () => new Response(JSON.stringify({
+      params: { client_id: "connect-client-12345", mode: "test" },
+      url: "https://connect.paychangu.com/authorize/abc",
+    }), { status: 200 }),
+  });
+  assert.equal(result, "https://connect.paychangu.com/authorize/abc");
+});
+
+test("rejects unsafe top-level Connect URLs and reports only response shape", async () => {
+  await assert.rejects(() => createPayChanguConnectLink({
+    clientId: "connect-client-12345", platformSecretKey: "platform-secret-key-123456789",
+    redirectUri: "https://api.example.com/callback", mode: "test",
+    fetcher: async () => new Response(JSON.stringify({
+      params: { client_id: "connect-client-12345" },
+      url: "https://evil.example/steal",
+    }), { status: 200 }),
+  }), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.match(error.message, /top_level_url_type=string/);
+    assert.match(error.message, /params_type=object/);
+    assert.match(error.message, /params_keys=client_id/);
+    assert.doesNotMatch(error.message, /evil\\.example|steal/);
+    return true;
+  });
+});
+
+test("rejects top-level Connect URLs with embedded credentials", async () => {
+  await assert.rejects(() => createPayChanguConnectLink({
+    clientId: "connect-client-12345", platformSecretKey: "platform-secret-key-123456789",
+    redirectUri: "https://api.example.com/callback", mode: "test",
+    fetcher: async () => new Response(JSON.stringify({
+      url: "https://user:pass@connect.paychangu.com/authorize/abc",
+    }), { status: 200 }),
+  }), /invalid Connect authorisation URL/);
+});
+
 test("reports safe provider response diagnostics without leaking credentials", async () => {
   await assert.rejects(() => createPayChanguConnectLink({
     clientId: "connect-client-12345", platformSecretKey: "platform-secret-key-123456789",
