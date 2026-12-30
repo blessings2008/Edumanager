@@ -33,6 +33,20 @@ alter table public.schedule_entries
   foreign key (teacher_membership_id,school_id)
   references public.school_memberships(id,school_id) on delete restrict;
 
+create or replace function private.current_user_is_school_admin(p_school_id uuid)
+returns boolean
+language sql stable security definer
+set search_path to public,pg_temp
+as $function$
+  select exists (
+    select 1 from public.users u
+    join public.school_memberships m on m.user_id=u.id
+    where u.auth_user_id=auth.uid() and u.status='active'
+      and m.school_id=p_school_id and m.status='active'
+      and m.role in ('school_owner','school_admin')
+  );
+$function$;
+
 create or replace function private.current_user_is_school_teacher(p_school_id uuid)
 returns boolean
 language sql stable security definer
@@ -335,6 +349,35 @@ begin
   return new;
 end;
 $$;
+
+-- Timetable structure and teacher assignments are managed only by school owners/admins.
+drop policy if exists school_schedules_admin_insert on public.school_schedules;
+create policy school_schedules_admin_insert on public.school_schedules
+for insert to authenticated
+with check (private.has_school_permission(school_id,'academics:write') and private.current_user_is_school_admin(school_id));
+drop policy if exists school_schedules_admin_update on public.school_schedules;
+create policy school_schedules_admin_update on public.school_schedules
+for update to authenticated
+using (private.has_school_permission(school_id,'academics:write') and private.current_user_is_school_admin(school_id))
+with check (private.has_school_permission(school_id,'academics:write') and private.current_user_is_school_admin(school_id));
+drop policy if exists school_schedules_admin_delete on public.school_schedules;
+create policy school_schedules_admin_delete on public.school_schedules
+for delete to authenticated
+using (private.has_school_permission(school_id,'academics:write') and private.current_user_is_school_admin(school_id));
+
+drop policy if exists schedule_entries_admin_insert on public.schedule_entries;
+create policy schedule_entries_admin_insert on public.schedule_entries
+for insert to authenticated
+with check (private.has_school_permission(school_id,'academics:write') and private.current_user_is_school_admin(school_id));
+drop policy if exists schedule_entries_admin_update on public.schedule_entries;
+create policy schedule_entries_admin_update on public.schedule_entries
+for update to authenticated
+using (private.has_school_permission(school_id,'academics:write') and private.current_user_is_school_admin(school_id))
+with check (private.has_school_permission(school_id,'academics:write') and private.current_user_is_school_admin(school_id));
+drop policy if exists schedule_entries_admin_delete on public.schedule_entries;
+create policy schedule_entries_admin_delete on public.schedule_entries
+for delete to authenticated
+using (private.has_school_permission(school_id,'academics:write') and private.current_user_is_school_admin(school_id));
 
 -- RLS helpers restrict teacher reads to assigned classes and their currently enrolled students.
 drop policy if exists school_classes_authenticated_admin_read on public.school_classes;
@@ -649,10 +692,16 @@ end;
 $function$;
 
 
-revoke all on function private.current_user_is_school_teacher(uuid) from public,anon,authenticated;
-revoke all on function private.current_user_has_class_teacher_assignment(uuid,uuid) from public,anon,authenticated;
-revoke all on function private.current_user_can_read_class(uuid,uuid) from public,anon,authenticated;
-revoke all on function private.current_user_can_read_student(uuid,uuid) from public,anon,authenticated;
+revoke all on function private.current_user_is_school_admin(uuid) from public,anon;
+grant execute on function private.current_user_is_school_admin(uuid) to authenticated;
+revoke all on function private.current_user_is_school_teacher(uuid) from public,anon;
+grant execute on function private.current_user_is_school_teacher(uuid) to authenticated;
+revoke all on function private.current_user_has_class_teacher_assignment(uuid,uuid) from public,anon;
+grant execute on function private.current_user_has_class_teacher_assignment(uuid,uuid) to authenticated;
+revoke all on function private.current_user_can_read_class(uuid,uuid) from public,anon;
+grant execute on function private.current_user_can_read_class(uuid,uuid) to authenticated;
+revoke all on function private.current_user_can_read_student(uuid,uuid) from public,anon;
+grant execute on function private.current_user_can_read_student(uuid,uuid) to authenticated;
 revoke all on function public.get_school_class_teacher_assignments(uuid,uuid) from public,anon;
 revoke all on function public.set_school_class_teacher(uuid,uuid,uuid,uuid,boolean) from public,anon;
 revoke all on function public.get_my_teaching_classes(uuid) from public,anon;
