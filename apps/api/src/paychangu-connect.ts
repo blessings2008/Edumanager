@@ -24,6 +24,25 @@ function safeProviderMessage(value: unknown): string | null {
     .slice(0, 240);
 }
 
+// Report only response structure. Never log arbitrary provider values, URLs,
+// tokens, credentials, or the raw response body.
+function safePayloadShape(value: unknown): string {
+  if (!isRecord(value)) return `payload_type=${Array.isArray(value) ? "array" : typeof value}`;
+  const keys = Object.keys(value).slice(0, 20).sort();
+  const data = isRecord(value.data) ? value.data : null;
+  const dataKeys = data ? Object.keys(data).slice(0, 20).sort() : [];
+  const urlFields = ["url", "connect_url", "authorization_url"];
+  const urlFieldTypes = urlFields
+    .filter((key) => Object.prototype.hasOwnProperty.call(data ?? {}, key))
+    .map((key) => `${key}:${typeof data?.[key]}`);
+  return [
+    `payload_keys=${keys.join(",") || "none"}`,
+    `data_type=${value.data === undefined ? "missing" : Array.isArray(value.data) ? "array" : typeof value.data}`,
+    `data_keys=${dataKeys.join(",") || "none"}`,
+    `url_field_types=${urlFieldTypes.join(",") || "none"}`,
+  ].join("; ");
+}
+
 export type EncryptedPayChanguToken = { ciphertext: string; iv: string; tag: string };
 export function encryptPayChanguAccessToken(token: string, key: string): EncryptedPayChanguToken {
   if (!token || token.length < 20) throw new Error("PayChangu returned an invalid access token.");
@@ -54,7 +73,15 @@ export async function createPayChanguConnectLink(input: {
   let response: Response;
   try {
     response = await (input.fetcher ?? fetch)(url, {
-      method: "POST", headers: { Accept: "application/json", Authorization: `Bearer ${input.platformSecretKey}` },
+      method: "POST",
+      headers: {
+        Accept: "application/json",
+        "Content-Type": "application/json",
+        Authorization: `Bearer ${input.platformSecretKey}`,
+      },
+      // PayChangu's API introduction requires JSON content type for API
+      // requests. Send an explicit empty JSON object for this query-driven POST.
+      body: JSON.stringify({}),
       signal: AbortSignal.timeout(15000),
     });
   } catch (error) {
@@ -72,8 +99,9 @@ export async function createPayChanguConnectLink(input: {
     const providerMessage = isRecord(payload)
       ? safeProviderMessage(payload.message ?? payload.error_description ?? payload.error)
       : null;
+    const shape = safePayloadShape(payload);
     throw new Error(
-      `PayChangu Connect rejected the authorisation-link request (http_status=${response.status}; provider_status=${providerStatus}; provider_message=${providerMessage ?? "unavailable"}).`,
+      `PayChangu Connect rejected the authorisation-link request (http_status=${response.status}; provider_status=${providerStatus}; provider_message=${providerMessage ?? "unavailable"}; ${shape}).`,
     );
   }
   let parsed: URL;

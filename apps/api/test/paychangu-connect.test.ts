@@ -21,16 +21,21 @@ test("rejects invalid encryption keys", () => {
   assert.throws(() => encryptPayChanguAccessToken("merchant-access-token-with-enough-entropy", "short"));
 });
 
-test("creates a Connect authorisation link using the app client and required payment scopes", async () => {
+test("creates a Connect authorisation link using API-key auth, JSON headers and the app client ID", async () => {
   let requestedUrl = "";
   let auth = "";
+  let contentType = "";
+  let body = "";
   const result = await createPayChanguConnectLink({
     clientId: "connect-client-12345", platformSecretKey: "platform-secret-key-123456789",
     redirectUri: "https://api.example.com/api/v1/payments/paychangu/connect/callback",
     mode: "test",
     fetcher: async (url, init) => {
       requestedUrl = String(url);
-      auth = String((init?.headers as Record<string,string>).Authorization);
+      const headers = init?.headers as Record<string,string>;
+      auth = String(headers.Authorization);
+      contentType = String(headers["Content-Type"]);
+      body = String(init?.body);
       return new Response(JSON.stringify({ status: "success", data: { url: "https://connect.paychangu.com/authorize/abc" } }), { status: 200 });
     },
   });
@@ -40,10 +45,12 @@ test("creates a Connect authorisation link using the app client and required pay
   assert.equal(url.searchParams.get("scope"), "payments:write payments:read");
   assert.equal(url.searchParams.get("mode"), "test");
   assert.equal(auth, "Bearer platform-secret-key-123456789");
+  assert.equal(contentType, "application/json");
+  assert.equal(body, "{}");
   assert.equal(result, "https://connect.paychangu.com/authorize/abc");
 });
 
-test("reports safe PayChangu response diagnostics without leaking credentials", async () => {
+test("reports safe provider response diagnostics without leaking credentials", async () => {
   await assert.rejects(() => createPayChanguConnectLink({
     clientId: "connect-client-12345", platformSecretKey: "platform-secret-key-123456789",
     redirectUri: "https://api.example.com/callback", mode: "test",
@@ -57,6 +64,26 @@ test("reports safe PayChangu response diagnostics without leaking credentials", 
     assert.match(error.message, /provider_status=error/);
     assert.match(error.message, /Invalid client/);
     assert.doesNotMatch(error.message, /super-secret-value|abcdefghijklmnopqrstuvwxyz0123456789ABCDEFGH/);
+    return true;
+  });
+});
+
+test("reports the structure of an unexpected HTTP 200 response without logging its values", async () => {
+  await assert.rejects(() => createPayChanguConnectLink({
+    clientId: "connect-client-12345", platformSecretKey: "platform-secret-key-123456789",
+    redirectUri: "https://api.example.com/callback", mode: "test",
+    fetcher: async () => new Response(JSON.stringify({
+      status: "success",
+      message: "Created",
+      data: { authorization_link: "https://private.example/secret-token-value", access_token: "do-not-log-this-token" },
+      private_field: "sensitive-provider-value",
+    }), { status: 200 }),
+  }), (error: unknown) => {
+    assert.ok(error instanceof Error);
+    assert.match(error.message, /http_status=200/);
+    assert.match(error.message, /payload_keys=data,message,private_field,status/);
+    assert.match(error.message, /data_keys=access_token,authorization_link/);
+    assert.doesNotMatch(error.message, /private\.example|secret-token-value|do-not-log-this-token|sensitive-provider-value/);
     return true;
   });
 });
