@@ -989,6 +989,40 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
   });
 
+  const verifySchoolFeePayChanguPayment = async (txRef: string) => {
+    const readIntent = protectedDependencies.readSchoolFeePayChanguCheckout;
+    const readConnection = protectedDependencies.readSchoolPayChanguConnection;
+    const confirm = protectedDependencies.confirmSchoolFeePayChanguPayment;
+    if (!readIntent || !readConnection || !confirm || !config.paychanguTokenEncryptionKey) {
+      throw new Error("Fee payment verification is not configured.");
+    }
+    const intentValue = await readIntent(txRef);
+    if (!isRecord(intentValue) || typeof intentValue.schoolId !== "string") throw new Error("Fee payment reference was not found.");
+    if (intentValue.status === "confirmed") return intentValue;
+    if (intentValue.status !== "checkout_created" || typeof intentValue.amount !== "number"
+      || typeof intentValue.currency !== "string" || (intentValue.mode !== "test" && intentValue.mode !== "live")) {
+      throw new Error("Fee payment is still pending.");
+    }
+    const connectionValue = await readConnection(intentValue.schoolId);
+    if (!isRecord(connectionValue) || !["connected","disconnected"].includes(String(connectionValue.status))
+      || typeof connectionValue.accessTokenCiphertext !== "string" || typeof connectionValue.accessTokenIv !== "string"
+      || typeof connectionValue.accessTokenTag !== "string" || connectionValue.mode !== intentValue.mode) {
+      throw new Error("The school's PayChangu connection is unavailable for verification.");
+    }
+    const accessToken = decryptPayChanguAccessToken({
+      ciphertext: connectionValue.accessTokenCiphertext, iv: connectionValue.accessTokenIv, tag: connectionValue.accessTokenTag,
+    }, config.paychanguTokenEncryptionKey);
+    const verified = await verifyPayChanguPayment({
+      secretKey: accessToken, txRef, expectedAmount: intentValue.amount,
+      expectedCurrency: "MWK", expectedMode: intentValue.mode,
+    });
+    if (verified.amount !== intentValue.amount) throw new Error("The verified amount does not match the fee checkout.");
+    return confirm({
+      txRef, providerReference: verified.providerReference, amount: verified.amount,
+      currency: verified.currency, mode: verified.mode ?? intentValue.mode,
+    });
+  };
+
   app.post("/api/v1/schools/:schoolId/finance/paychangu/fee-checkout", {
     preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
   }, async (request, reply) => {
