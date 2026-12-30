@@ -481,6 +481,15 @@ DELETE FROM public.school_schedules WHERE id='${scheduleId}' AND school_id='${sc
 SELECT public.set_school_class_teacher('${schoolA}','${yearA}','${classA}','${teacherMembershipId}',false);
 COMMIT;
 `);
+  // Restore the intended assigned-teacher fixture for the remaining staff,
+  // assessment and transcript integration checks.
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.set_school_class_teacher('${schoolA}','${yearA}','${classA}','${teacherMembershipId}',true);
+COMMIT;
+`);
 
   // Leave policies and balances must be tenant-scoped, reserve pending days,
   // deduct only approved paid leave, and reject requests above available balance.
