@@ -333,7 +333,7 @@ begin
       and (
         other_entry.class_id = new.class_id
         or (new.teacher_membership_id is not null and other_entry.teacher_membership_id=new.teacher_membership_id)
-        or (new.teacher_membership_id is null and other_entry.teacher_membership_id is null
+        or ((new.teacher_membership_id is null or other_entry.teacher_membership_id is null)
           and nullif(btrim(new.teacher_name),'') is not null
           and lower(btrim(other_entry.teacher_name))=lower(btrim(new.teacher_name)))
         or (nullif(btrim(new.room), '') is not null and lower(btrim(other_entry.room)) = lower(btrim(new.room)))
@@ -424,7 +424,7 @@ begin
         and (
           e.class_id=other_entry.class_id
           or (e.teacher_membership_id is not null and e.teacher_membership_id=other_entry.teacher_membership_id)
-          or (e.teacher_membership_id is null and other_entry.teacher_membership_id is null
+          or ((e.teacher_membership_id is null or other_entry.teacher_membership_id is null)
             and nullif(btrim(e.teacher_name),'') is not null
             and lower(btrim(other_entry.teacher_name))=lower(btrim(e.teacher_name)))
           or (nullif(btrim(e.room),'') is not null and lower(btrim(other_entry.room))=lower(btrim(e.room)))
