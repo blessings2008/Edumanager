@@ -124,8 +124,8 @@ as $function$
 begin
   if auth.uid() is null
     or not private.has_school_permission(p_school_id,'staff:payroll:manage')
-    or not private.has_school_permission(p_school_id,'finance:read') then
-    raise exception 'Payroll management and finance read permissions are required';
+    or not private.has_school_permission(p_school_id,'finance:write') then
+    raise exception 'Payroll management and finance write permissions are required';
   end if;
   return query
   select a.id,a.account_code,a.account_name,a.system_key
