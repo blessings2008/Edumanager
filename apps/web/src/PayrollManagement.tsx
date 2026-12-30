@@ -95,7 +95,7 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
     if(!supabase)return;setSaving(true);setError("");
     const {data,error:e}=await supabase.rpc("get_school_payroll_run_lines",{p_school_id:schoolId,p_run_id:run.id});
     setSaving(false);if(e){setError(e.message);return;}setSelectedRun(run);setLines((data??[]) as Line[]);setPaymentAccountId("");setPaymentAccounts([]);
-    if(run.status==="approved"){const {data:accounts,error:accountError}=await supabase.rpc("get_school_payroll_payment_accounts",{p_school_id:schoolId});if(accountError){setError(accountError.message);return;}const choices=(accounts??[]) as PaymentAccount[];setPaymentAccounts(choices);setPaymentAccountId(choices[0]?.id??"");}
+    if(run.status==="approved"&&canManage){const {data:accounts,error:accountError}=await supabase.rpc("get_school_payroll_payment_accounts",{p_school_id:schoolId});if(accountError){setError(accountError.message);return;}const choices=(accounts??[]) as PaymentAccount[];setPaymentAccounts(choices);setPaymentAccountId(choices[0]?.id??"");}
   };
   const approve=async()=>{
     if(!supabase||!selectedRun||!canApprove)return;setSaving(true);setError("");
