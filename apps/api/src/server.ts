@@ -12,6 +12,7 @@ import {
   createSupabaseParentPinSetter,
   createSupabaseParentAccessVerifier,
   createSupabaseParentPortalSessionReader,
+  createSupabaseParentFeeCheckoutIntentCreator,
   createSupabaseParentPortalSessionRevoker,
   createSupabaseFinanceBalanceReader,
   createSupabaseFinanceAccountBalanceReader,
@@ -200,6 +201,7 @@ const app = buildApp(config, true, supabase ? {
   ...(supabase.secretKey ? {
     verifyParentAccess: createSupabaseParentAccessVerifier(supabase),
     readParentPortalSession: createSupabaseParentPortalSessionReader(supabase),
+    createParentSchoolFeePayChanguCheckoutIntent: createSupabaseParentFeeCheckoutIntentCreator(supabase),
     revokeParentPortalSession: createSupabaseParentPortalSessionRevoker(supabase),
   } : {}),
 } : {});
