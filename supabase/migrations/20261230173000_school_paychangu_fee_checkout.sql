@@ -87,7 +87,7 @@ begin
   end if;
   update private.school_fee_paychangu_checkout_sessions set checkout_url=p_checkout_url,
     status='checkout_created',updated_at=now()
-  where tx_ref=p_tx_ref and status='pending' and expires_at>now()
+  where tx_ref=p_tx_ref and status in ('pending','checkout_created') and expires_at>now()
   returning * into target;
   if not found then
     select * into target from private.school_fee_paychangu_checkout_sessions where tx_ref=p_tx_ref;
