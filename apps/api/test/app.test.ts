@@ -310,6 +310,25 @@ test("parent sign-out revokes the hashed session and clears the cookie", async (
 });
 
 
+test("parent fee checkout rejects requests from untrusted origins", async () => {
+  let called = false;
+  const app = buildApp(config, false, {
+    createParentSchoolFeePayChanguCheckoutIntent: async () => { called = true; return {}; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/parent/fee-checkout",
+      headers: { origin: "https://malicious.example", cookie: `edumanager_parent_session=${"a".repeat(43)}` },
+      payload: { amount: 5000, requestId: "a0000000-0000-4000-8000-000000000001" },
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(called, false);
+  } finally {
+    await app.close();
+  }
+});
+
 test("parent fee checkout requires an active parent session", async () => {
   const app = buildApp(config, false, {
     createParentSchoolFeePayChanguCheckoutIntent: async () => {
