@@ -3,8 +3,9 @@ import { registerRateLimiting, withCircuitBreakers } from "./resilience.js";
 import cors from "@fastify/cors";
 import type { ApiConfig } from "./config.js";
 import type { FounderSchoolProvisioner } from "./domain/founder-school-provisioning.js";
-import { createHash, createHmac, randomUUID, timingSafeEqual } from "node:crypto";
+import { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { createPayChanguCheckout, verifyPayChanguPayment, verifyPayChanguWebhookSignature } from "./paychangu.js";
+import { createPayChanguConnectLink, encryptPayChanguAccessToken, getPayChanguConnectedMerchant } from "./paychangu-connect.js";
 import { parseAuthenticatedPrincipal, type AuthenticationAdapter } from "./domain/authentication.js";
 import { parseTenantRequestContext, type TenantContextResolver } from "./domain/tenant-authorization.js";
 import { canReadSchoolProfile, parseSchoolProfile, type SchoolProfileReader } from "./domain/school-profile.js";
@@ -40,6 +41,10 @@ export type PayChanguCheckoutAttacher = (input: { txRef: string; checkoutUrl: st
 export type PayChanguCheckoutIntentReader = (input: { txRef: string }) => Promise<unknown>;
 export type PayChanguPaymentConfirmer = (input: { txRef: string; providerReference: string; amount: number; currency: string; mode: string }) => Promise<unknown>;
 export type SchoolPayChanguCheckoutOptionsReader = () => Promise<unknown>;
+export type SchoolPayChanguConnectStateCreator = (input: { schoolId: string; actorAuthUserId: string; stateHash: string; mode: "test" | "live" }) => Promise<unknown>;
+export type SchoolPayChanguConnectionCompleter = (input: { stateHash: string; merchantId: string | null; merchantName: string | null; merchantEmail: string | null; mode: "test" | "live"; ciphertext: string; iv: string; tag: string }) => Promise<unknown>;
+export type SchoolPayChanguConnectionReader = (schoolId: string) => Promise<unknown>;
+export type SchoolPayChanguConnectionDisconnector = (schoolId: string) => Promise<unknown>;
 export type PlatformSubscriptionPlansReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
 export type PlatformSchoolSubscriptionsReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
 export type PlatformSubscriptionPlanCreator = (input: {
@@ -133,6 +138,10 @@ export interface ApiDependencies {
   readPlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsReader;
   updatePlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsUpdater;
   readSchoolPayChanguCheckoutOptions?: SchoolPayChanguCheckoutOptionsReader;
+  beginSchoolPayChanguConnect?: SchoolPayChanguConnectStateCreator;
+  completeSchoolPayChanguConnect?: SchoolPayChanguConnectionCompleter;
+  readSchoolPayChanguConnection?: SchoolPayChanguConnectionReader;
+  disconnectSchoolPayChanguConnection?: SchoolPayChanguConnectionDisconnector;
   createPayChanguCheckoutIntent?: PayChanguCheckoutIntentCreator;
   attachPayChanguCheckout?: PayChanguCheckoutAttacher;
   readPayChanguCheckoutIntent?: PayChanguCheckoutIntentReader;
