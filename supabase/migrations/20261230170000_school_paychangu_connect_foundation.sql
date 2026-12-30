@@ -22,6 +22,10 @@ create table if not exists private.school_paychangu_connections (
   updated_at timestamptz not null default now()
 );
 
+create unique index if not exists school_paychangu_one_school_per_merchant
+  on private.school_paychangu_connections(merchant_id)
+  where status='connected' and merchant_id is not null;
+
 create table if not exists private.school_paychangu_connect_states (
   state_hash text primary key,
   school_id uuid not null references public.schools(id) on delete cascade,
