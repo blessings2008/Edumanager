@@ -1088,6 +1088,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       }, config.paychanguTokenEncryptionKey);
       const callbackUrl = new URL("/api/v1/payments/paychangu/fee/callback", config.apiPublicUrl);
       callbackUrl.searchParams.set("txRef", intentValue.txRef);
+      callbackUrl.searchParams.set("portal", "parent");
       const returnUrl = new URL("/api/v1/payments/paychangu/fee/return", config.apiPublicUrl);
       returnUrl.searchParams.set("txRef", intentValue.txRef);
       const checkout = await createPayChanguCheckout({
@@ -1229,6 +1230,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (!config.apiPublicUrl) return reply.code(503).send({ error: "Service Unavailable", message: "Payment return handling is not configured." });
     const returnUrl = new URL("/api/v1/payments/paychangu/fee/return", config.apiPublicUrl);
     if (/^fee_[A-Za-z0-9_-]{12,100}$/.test(txRef)) returnUrl.searchParams.set("txRef", txRef);
+    if (query.portal === "parent") returnUrl.searchParams.set("portal", "parent");
     return reply.redirect(returnUrl.toString(), 303);
   });
 
