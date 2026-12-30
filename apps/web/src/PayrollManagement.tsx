@@ -10,7 +10,8 @@ type Staff = { membership_id:string; full_name:string; employee_number:string|nu
 type PayItem = { id:string; item_name:string; item_type:string; amount:number; effective_from:string; effective_to:string|null; is_active:boolean };
 type CompensationHistory = { id:string; monthly_basic_salary:number; effective_from:string; effective_to:string|null; is_active:boolean; created_at:string };
 type Run = { id:string; period_start:string; period_end:string; status:string; employee_count:number; total_gross:number; total_employee_deductions:number; total_net:number; total_employer_contributions:number; created_at:string };
-type Line = { membership_id:string; staff_name:string; employee_number:string|null; job_title:string|null; basic_salary:number; allowances:number; employee_deductions:number; employer_contributions:number; gross_pay:number; net_pay:number };\ntype PaymentAccount = { id:string; account_code:string; account_name:string; system_key:string };
+type Line = { membership_id:string; staff_name:string; employee_number:string|null; job_title:string|null; basic_salary:number; allowances:number; employee_deductions:number; employer_contributions:number; gross_pay:number; net_pay:number };
+type PaymentAccount = { id:string; account_code:string; account_name:string; system_key:string };
 const money=(v:number)=>new Intl.NumberFormat("en-MW",{style:"currency",currency:"MWK",maximumFractionDigits:2}).format(Number(v||0));
 const today=()=>new Date().toLocaleDateString("en-CA",{timeZone:"Africa/Blantyre"});
 const firstOfMonth=()=>today().slice(0,7)+"-01";
@@ -27,7 +28,9 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
   const [period,setPeriod]=useState(firstOfMonth());
   const [salary,setSalary]=useState({amount:"",from:today(),to:""});
   const [item,setItem]=useState({name:"",type:"allowance",amount:"",from:today(),to:""});
-  const [reference,setReference]=useState("");\n  const [paymentAccounts,setPaymentAccounts]=useState<PaymentAccount[]>([]);\n  const [paymentAccountId,setPaymentAccountId]=useState("");
+  const [reference,setReference]=useState("");
+  const [paymentAccounts,setPaymentAccounts]=useState<PaymentAccount[]>([]);
+  const [paymentAccountId,setPaymentAccountId]=useState("");
   const [tab,setTab]=useState<"compensation"|"runs">("compensation");
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
@@ -91,7 +94,8 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
   const openRun=async(run:Run)=>{
     if(!supabase)return;setSaving(true);setError("");
     const {data,error:e}=await supabase.rpc("get_school_payroll_run_lines",{p_school_id:schoolId,p_run_id:run.id});
-    setSaving(false);if(e){setError(e.message);return;}setSelectedRun(run);setLines((data??[]) as Line[]);setPaymentAccountId("");setPaymentAccounts([]);\n    if(run.status==="approved"){const {data:accounts,error:accountError}=await supabase.rpc("get_school_payroll_payment_accounts",{p_school_id:schoolId});if(accountError){setError(accountError.message);return;}const choices=(accounts??[]) as PaymentAccount[];setPaymentAccounts(choices);setPaymentAccountId(choices[0]?.id??"");}
+    setSaving(false);if(e){setError(e.message);return;}setSelectedRun(run);setLines((data??[]) as Line[]);setPaymentAccountId("");setPaymentAccounts([]);
+    if(run.status==="approved"){const {data:accounts,error:accountError}=await supabase.rpc("get_school_payroll_payment_accounts",{p_school_id:schoolId});if(accountError){setError(accountError.message);return;}const choices=(accounts??[]) as PaymentAccount[];setPaymentAccounts(choices);setPaymentAccountId(choices[0]?.id??"");}
   };
   const approve=async()=>{
     if(!supabase||!selectedRun||!canApprove)return;setSaving(true);setError("");
@@ -99,9 +103,9 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
     setSaving(false);if(e){setError(e.message);return;}onNotify("Payroll approved.");setSelectedRun(null);await load();
   };
   const markPaid=async()=>{
-    if(!supabase||!selectedRun||!canManage)return;setSaving(true);setError("");
-    const {error:e}=await supabase.rpc("mark_school_payroll_run_paid",{p_school_id:schoolId,p_run_id:selectedRun.id,p_payment_reference:reference.trim()});
-    setSaving(false);if(e){setError(e.message);return;}onNotify("Payroll marked as paid. No money transfer was initiated.");setSelectedRun(null);setReference("");await load();
+    if(!supabase||!selectedRun||!canManage||!paymentAccountId)return;setSaving(true);setError("");
+    const {error:e}=await supabase.rpc("mark_school_payroll_run_paid",{p_school_id:schoolId,p_run_id:selectedRun.id,p_payment_reference:reference.trim(),p_payment_account_id:paymentAccountId});
+    setSaving(false);if(e){setError(e.message);return;}onNotify("Payroll payment journal recorded. No money transfer was initiated.");setSelectedRun(null);setReference("");setPaymentAccountId("");await load();
   };
   const voidDraft=async()=>{
     if(!supabase||!selectedRun||!canManage)return;const reason=window.prompt("Reason for voiding this draft payroll?");if(!reason)return;
