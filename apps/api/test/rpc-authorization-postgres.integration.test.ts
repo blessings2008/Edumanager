@@ -542,7 +542,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       assert.equal(rows({ person: "outsiderS2Admin" }, `public.get_school_assessments('${S2}')`, "assessment_id"), assessment(3));
     });
     it("honours the academic-year filter within the school", () => {
-      assert.equal(rows({ person: "admin" }, `public.get_school_assessments('${S1}','${year(1)}')`, "assessment_id"), sorted(assessment(1), assessment(2)));
+      assert.equal(rows({ person: "admin" }, `public.get_school_assessments('${S1}','${year(1)}')`, "assessment_id"), sorted(assessment(1), assessment(2), assessment(4)));
     });
   });
 
