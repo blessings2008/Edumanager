@@ -68,7 +68,7 @@ export async function createPayChanguConnectLink(input: {
     : typeof data.connect_url === "string" ? data.connect_url
     : typeof data.authorization_url === "string" ? data.authorization_url : null);
   if (!response.ok || !isRecord(payload) || payload.status !== "success" || !candidate) {
-    const providerStatus = isRecord(payload) && typeof payload.status === "string" ? payload.status : "unavailable";
+    const providerStatus = isRecord(payload) ? safeProviderMessage(payload.status) ?? "unavailable" : "unavailable";
     const providerMessage = isRecord(payload)
       ? safeProviderMessage(payload.message ?? payload.error_description ?? payload.error)
       : null;
