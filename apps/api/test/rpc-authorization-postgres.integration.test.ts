@@ -242,6 +242,7 @@ INSERT INTO public.school_subjects (id, school_id, code, name, created_by, updat
 INSERT INTO public.school_assessments (id, school_id, academic_year_id, term_id, class_id, subject_id, title, assessment_type, assessment_date, total_marks, status, published_at, created_by, updated_by) VALUES
   ('${assessment(1)}','${S1}','${year(1)}','${term(1)}','${klass(1)}','${subject(1)}','S1 draft assessment','test', DATE '2026-03-01', 50,'draft',     NULL,  '${appUser(people.admin)}','${appUser(people.admin)}'),
   ('${assessment(2)}','${S1}','${year(1)}','${term(1)}','${klass(1)}','${subject(1)}','S1 published assessment','test', DATE '2026-03-08', 50,'published', now(),'${appUser(people.admin)}','${appUser(people.admin)}'),
+  ('${assessment(4)}','${S1}','${year(1)}','${term(1)}','${klass(3)}','${subject(1)}','S1 unassigned class assessment','test', DATE '2026-03-10', 50,'draft',NULL,'${appUser(people.admin)}','${appUser(people.admin)}'),
   ('${assessment(3)}','${S2}','${year(2)}','${term(2)}','${klass(2)}','${subject(2)}','S2 draft assessment','test', DATE '2026-03-01', 50,'draft',     NULL,  '${appUser(people.outsiderS2Admin)}','${appUser(people.outsiderS2Admin)}');
 INSERT INTO public.school_class_teacher_assignments(school_id,academic_year_id,class_id,membership_id,assigned_by,status)
 VALUES ('${S1}','${year(1)}','${klass(1)}','${membership(3)}','${appUser(people.admin)}','active');
