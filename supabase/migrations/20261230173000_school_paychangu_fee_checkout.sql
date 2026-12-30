@@ -1,4 +1,6 @@
 -- Complete the online student-fee checkout lifecycle for connected school merchants.
+alter table private.school_fee_paychangu_checkout_sessions
+  add column if not exists created_by uuid references public.users(id) on delete restrict;
 alter table private.school_paychangu_connections
   add column if not exists connected_by uuid references public.users(id) on delete restrict;
 
@@ -8,7 +10,7 @@ alter table public.fee_payments add constraint fee_payments_payment_method_check
 
 create or replace function public.create_school_fee_paychangu_checkout_intent(
   p_school_id uuid, p_student_id uuid, p_academic_year_id uuid,
-  p_amount numeric, p_tx_ref text, p_idempotency_key text
+  p_amount numeric, p_tx_ref text, p_idempotency_key text, p_actor_auth_user_id uuid
 ) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
@@ -19,12 +21,14 @@ declare
   paid_total numeric(14,2);
   outstanding numeric(14,2);
   currency text;
+  creator_user_id uuid;
   created private.school_fee_paychangu_checkout_sessions%rowtype;
 begin
   if p_school_id is null or p_student_id is null or p_academic_year_id is null
     or p_amount is null or p_amount <= 0 or p_amount <> round(p_amount,2)
     or p_tx_ref !~ '^[A-Za-z0-9_-]{12,100}$'
-    or p_idempotency_key is null or length(p_idempotency_key) < 8 or length(p_idempotency_key) > 120 then
+    or p_idempotency_key is null or length(p_idempotency_key) < 8 or length(p_idempotency_key) > 120
+    or p_actor_auth_user_id is null then
     raise exception 'A valid student, academic year, amount and idempotency key are required';
   end if;
   perform pg_advisory_xact_lock(hashtextextended(p_school_id::text||':'||p_student_id::text||':'||p_academic_year_id::text,0));
@@ -46,6 +50,11 @@ begin
   if not found or connection_row.access_token_ciphertext='' then
     raise exception 'This school has not connected an active PayChangu merchant account';
   end if;
+  select u.id into creator_user_id
+    from public.users u join public.school_memberships m on m.user_id=u.id
+    where u.auth_user_id=p_actor_auth_user_id and u.status='active'
+      and m.school_id=p_school_id and m.status='active';
+  if creator_user_id is null then raise exception 'The payment link creator is no longer an active school member'; end if;
   if exists(select 1 from private.school_fee_paychangu_checkout_sessions s
     where s.school_id=p_school_id and s.student_id=p_student_id
       and s.academic_year_id=p_academic_year_id
@@ -68,8 +77,8 @@ begin
   outstanding:=charge_total-paid_total;
   if outstanding<=0 or p_amount>outstanding then raise exception 'Checkout amount exceeds the outstanding student fee balance'; end if;
   insert into private.school_fee_paychangu_checkout_sessions(
-    school_id,student_id,academic_year_id,tx_ref,idempotency_key,amount,currency,provider_mode
-  ) values(p_school_id,p_student_id,p_academic_year_id,p_tx_ref,p_idempotency_key,p_amount,currency,connection_row.mode)
+    school_id,student_id,academic_year_id,tx_ref,idempotency_key,amount,currency,provider_mode,created_by
+  ) values(p_school_id,p_student_id,p_academic_year_id,p_tx_ref,p_idempotency_key,p_amount,currency,connection_row.mode,creator_user_id)
   returning * into created;
   return jsonb_build_object('txRef',created.tx_ref,'status',created.status,
     'amount',created.amount,'currency',created.currency,'expiresAt',created.expires_at,
@@ -138,10 +147,10 @@ begin
   end if;
   select * into connection_row from private.school_paychangu_connections
     where school_id=target.school_id and status='connected' for update;
-  if not found or connection_row.mode<>p_provider_mode or connection_row.connected_by is null then
+  if not found or connection_row.mode<>p_provider_mode or target.created_by is null then
     raise exception 'The school PayChangu merchant connection is unavailable or does not match the payment mode';
   end if;
-  actor_id:=connection_row.connected_by;
+  actor_id:=target.created_by;
   perform pg_advisory_xact_lock(hashtextextended(target.school_id::text||':'||
     target.student_id::text||':'||target.academic_year_id::text,0));
   select coalesce(sum(c.amount),0)::numeric(14,2) into charge_total
@@ -202,11 +211,11 @@ begin
 end;
 $$;
 
-revoke all on function public.create_school_fee_paychangu_checkout_intent(uuid,uuid,uuid,numeric,text,text) from public,anon,authenticated;
+revoke all on function public.create_school_fee_paychangu_checkout_intent(uuid,uuid,uuid,numeric,text,text,uuid) from public,anon,authenticated;
 revoke all on function public.attach_school_fee_paychangu_checkout(text,text) from public,anon,authenticated;
 revoke all on function public.get_school_fee_paychangu_checkout_intent(text) from public,anon,authenticated;
 revoke all on function public.confirm_school_fee_paychangu_payment(text,text,numeric,text,text) from public,anon,authenticated;
-grant execute on function public.create_school_fee_paychangu_checkout_intent(uuid,uuid,uuid,numeric,text,text) to service_role;
+grant execute on function public.create_school_fee_paychangu_checkout_intent(uuid,uuid,uuid,numeric,text,text,uuid) to service_role;
 grant execute on function public.attach_school_fee_paychangu_checkout(text,text) to service_role;
 grant execute on function public.get_school_fee_paychangu_checkout_intent(text) to service_role;
 grant execute on function public.confirm_school_fee_paychangu_payment(text,text,numeric,text,text) to service_role;
