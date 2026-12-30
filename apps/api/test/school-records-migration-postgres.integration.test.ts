@@ -66,6 +66,12 @@ const schoolNoticesMigration = await readFile(
 const schoolSettingsMigration = await readFile(
   new URL("../../../supabase/migrations/20261209093634_school_settings_management.sql", import.meta.url), "utf8",
 );
+const studentRegistrationMigration = await readFile(
+  new URL("../../../supabase/migrations/20261205214845_student_registration_identifiers_and_profiles.sql", import.meta.url), "utf8",
+);
+const studentImportIdempotencyMigration = await readFile(
+  new URL("../../../supabase/migrations/20261231130000_student_import_idempotency.sql", import.meta.url), "utf8",
+);
 const schoolSubjectsMigration = await readFile(
   new URL("../../../supabase/migrations/20261209093641_school_subjects_and_class_assignments.sql", import.meta.url), "utf8",
 );
@@ -281,6 +287,8 @@ ALTER TABLE public.schools
   ADD COLUMN physical_address text;
 `);
   runPsql(schoolSettingsMigration);
+  runPsql(studentRegistrationMigration);
+  runPsql(studentImportIdempotencyMigration);
   runPsql(schoolSubjectsMigration);
   runPsql(scheduleIdentifiersMigration);
   runPsql(scheduleIntegrityMigration);
@@ -288,8 +296,6 @@ ALTER TABLE public.schools
   runPsql(scheduleCascadeMigration);
   runPsql(teacherClassAssignmentMigration);
   runPsql(staffHrMigration);
-  // The focused harness does not run the permanent student-ID migration.
-  runPsql(`ALTER TABLE public.students ADD COLUMN student_id_number text;`);
   runPsql(assessmentsMigration);
   runPsql(gradingScalesMigration);
   // The focused test schema does not run the full parent-access migration.
@@ -373,6 +379,35 @@ VALUES ('${schoolA}','${studentA}','${classA}','${yearA}','2026-01-01','active')
 `);
 
   const teacherMembershipId = runPsql(`SELECT id FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}';`).split("\n").at(-1);
+
+  const importPayload = `jsonb_build_object(
+    'first_name','Bulk','last_name','Import','date_of_birth','2017-06-10',
+    'admission_date','2026-05-06','student_phone','+265888000222',
+    'class_id','${classA}'::text,'academic_year_id','${yearA}'::text
+  )`;
+  const firstImport = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT (public.register_student_import_row('${schoolA}',${importPayload})->>'already_registered')
+  || ':' || (public.register_student_import_row('${schoolA}',${importPayload})->>'student_id');
+COMMIT;
+`);
+  const firstImportParts = firstImport.split("\n").at(-1)?.split(":") ?? [];
+  assert.equal(firstImportParts[0],"false","First import request should register a new student");
+  const secondImport = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT (public.register_student_import_row('${schoolA}',${importPayload})->>'already_registered')
+  || ':' || (public.register_student_import_row('${schoolA}',${importPayload})->>'student_id');
+COMMIT;
+`);
+  const secondImportParts = secondImport.split("\n").at(-1)?.split(":") ?? [];
+  assert.equal(secondImportParts[0],"true","Retrying a committed row should return its existing student");
+  assert.equal(secondImportParts[1],firstImportParts[1],"A retry must return the same student ID");
+  const importCount = runPsql(`SELECT count(*) FROM public.students WHERE school_id='${schoolA}' AND first_name='Bulk' AND last_name='Import';`);
+  assert.equal(importCount.split("\n").at(-1),"1","A repeated import must never create a second student");
 
   const unassignedTeacherVisibility = runPsql(`
 BEGIN;
