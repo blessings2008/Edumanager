@@ -11,6 +11,19 @@ function encryptionKey(value: string): Buffer {
   return decoded;
 }
 
+// Provider messages are useful for diagnosis, but must never allow credentials,
+// tokens, URLs or arbitrary long values into application logs.
+function safeProviderMessage(value: unknown): string | null {
+  if (typeof value !== "string" || !value.trim()) return null;
+  return value.trim()
+    .replace(/https?:\/\/\S+/gi, "[URL]")
+    .replace(/\bBearer\s+\S+/gi, "Bearer [REDACTED]")
+    .replace(/\b(?:token|secret|password|authorization|api[_ -]?key)\s*[:=]\s*\S+/gi, "$1=[REDACTED]")
+    .replace(/[A-Za-z0-9_+/=-]{40,}/g, "[REDACTED]")
+    .replace(/[\r\n\t]+/g, " ")
+    .slice(0, 240);
+}
+
 export type EncryptedPayChanguToken = { ciphertext: string; iv: string; tag: string };
 export function encryptPayChanguAccessToken(token: string, key: string): EncryptedPayChanguToken {
   if (!token || token.length < 20) throw new Error("PayChangu returned an invalid access token.");
@@ -37,20 +50,36 @@ export async function createPayChanguConnectLink(input: {
   url.searchParams.set("mode", input.mode);
   if (input.webhookUrl) url.searchParams.set("wh_url", input.webhookUrl);
   if (input.webhookSecret) url.searchParams.set("wh_secret", input.webhookSecret);
-  const response = await (input.fetcher ?? fetch)(url, {
-    method: "POST", headers: { Accept: "application/json", Authorization: `Bearer ${input.platformSecretKey}` },
-    signal: AbortSignal.timeout(15000),
-  });
+
+  let response: Response;
+  try {
+    response = await (input.fetcher ?? fetch)(url, {
+      method: "POST", headers: { Accept: "application/json", Authorization: `Bearer ${input.platformSecretKey}` },
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (error) {
+    const reason = error instanceof Error && error.name === "TimeoutError" ? "timeout" : "network_error";
+    throw new Error(`PayChangu Connect request failed before receiving a response (${reason}).`);
+  }
+
   const payload: unknown = await response.json().catch(() => null);
   const data = isRecord(payload) && isRecord(payload.data) ? payload.data : null;
   const candidate = data && (typeof data.url === "string" ? data.url
     : typeof data.connect_url === "string" ? data.connect_url
     : typeof data.authorization_url === "string" ? data.authorization_url : null);
   if (!response.ok || !isRecord(payload) || payload.status !== "success" || !candidate) {
-    throw new Error("PayChangu could not create a Connect authorisation link.");
+    const providerStatus = isRecord(payload) && typeof payload.status === "string" ? payload.status : "unavailable";
+    const providerMessage = isRecord(payload)
+      ? safeProviderMessage(payload.message ?? payload.error_description ?? payload.error)
+      : null;
+    throw new Error(
+      `PayChangu Connect rejected the authorisation-link request (http_status=${response.status}; provider_status=${providerStatus}; provider_message=${providerMessage ?? "unavailable"}).`,
+    );
   }
-  const parsed = new URL(candidate);
-  if (parsed.protocol !== "https:" || !/(^|\.)paychangu\.com$/i.test(parsed.hostname)) {
+  let parsed: URL;
+  try { parsed = new URL(candidate); }
+  catch { throw new Error("PayChangu returned a malformed Connect authorisation URL."); }
+  if (parsed.protocol !== "https:" || !/(^|\\.)paychangu\\.com$/i.test(parsed.hostname)) {
     throw new Error("PayChangu returned an invalid Connect authorisation URL.");
   }
   return parsed.toString();
