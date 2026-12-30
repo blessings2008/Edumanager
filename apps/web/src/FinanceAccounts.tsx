@@ -44,6 +44,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
   const [feeCheckoutBusy, setFeeCheckoutBusy] = useState(false);
+  const [feeCheckoutUrl, setFeeCheckoutUrl] = useState("");
   const [notice, setNotice] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -169,7 +170,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
     if (!Number.isSafeInteger(numericAmount) || numericAmount <= 0 || numericAmount > selectedAccount.outstanding_balance) {
       setError("Online fee checkout requires a whole MWK amount within the outstanding balance."); return;
     }
-    setFeeCheckoutBusy(true); setError(""); setNotice("");
+    setFeeCheckoutBusy(true); setError(""); setNotice(""); setFeeCheckoutUrl("");
     try {
       const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/paychangu/fee-checkout`, {
         method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
@@ -183,7 +184,8 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
           ? (body as {message:string}).message : "Online fee checkout could not be created.";
         throw new Error(message);
       }
-      window.location.assign((data as {checkoutUrl:string}).checkoutUrl);
+      setFeeCheckoutUrl((data as {checkoutUrl:string}).checkoutUrl);
+      setNotice("Secure PayChangu payment link created. Share it with the parent or payer.");
     } catch (e) { setError(e instanceof Error ? e.message : "Online fee checkout could not be created."); setFeeCheckoutBusy(false); }
   }
 
