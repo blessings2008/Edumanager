@@ -137,6 +137,20 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   const selectedAccount = visibleAccounts.find(a => a.student_id === selectedStudent)
     ?? accounts.find(a => a.student_id === selectedStudent && a.academic_year_id === selectedYear);
 
+  const feeSummary = useMemo(() => {
+    const totals = new Map<string, { collected: number; outstanding: number }>();
+    for (const account of visibleAccounts) {
+      const current = totals.get(account.currency_code) ?? { collected: 0, outstanding: 0 };
+      current.collected += account.paid_total;
+      current.outstanding += account.outstanding_balance;
+      totals.set(account.currency_code, current);
+    }
+    return Array.from(totals.entries()).sort(([a], [b]) => a.localeCompare(b));
+  }, [visibleAccounts]);
+  const summaryValue = (key: "collected" | "outstanding") => feeSummary.length
+    ? feeSummary.map(([currency, totals]) => money(totals[key], currency)).join(" · ")
+    : money(0, accounts[0]?.currency_code ?? "MWK");
+
   async function recordPayment(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!selectedAccount || !canWrite || busy) return;
@@ -287,6 +301,11 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
       <div className="flex flex-wrap items-center gap-2">
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600"><Wallet className="mr-2 inline h-4 w-4" /> Account-based fee ledger</div>
       </div>
+    </div>
+    <div className="fa-finance-overview" aria-label="Fee collection summary">
+      <article><span>Total fees collected</span><strong>{loading ? "Loading…" : summaryValue("collected")}</strong></article>
+      <article><span>Outstanding fee balance</span><strong>{loading ? "Loading…" : summaryValue("outstanding")}</strong></article>
+      <p className="fa-finance-overview-note">Totals reflect the selected academic year and student filter.</p>
     </div>
     <div className="grid gap-3 sm:grid-cols-2">
       <label className="text-sm font-medium text-slate-700">Academic year
