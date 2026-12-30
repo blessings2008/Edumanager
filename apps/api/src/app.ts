@@ -879,6 +879,109 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
 
 
 
+  // School-owned merchant connection: OAuth state is one-time and access tokens are
+  // encrypted server-side before they are persisted. The browser never receives tokens.
+  app.get("/api/v1/schools/:schoolId/finance/paychangu/connection", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    const { schoolId } = request.params as { schoolId?: string };
+    if (!schoolId || schoolId !== context.schoolId) return reply.code(403).send({ error: "Forbidden", message: "A matching school context is required." });
+    if (context.role !== "school_owner" && context.role !== "school_admin") return reply.code(403).send({ error: "Forbidden", message: "Only school owners and administrators can manage payment connections." });
+    const reader = protectedDependencies.readSchoolPayChanguConnection;
+    if (!reader) return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu connection storage is not configured." });
+    try {
+      const value = await reader(context.schoolId);
+      const data = isRecord(value) && isRecord(value.data) ? value.data : value;
+      if (!isRecord(data) || typeof data.status !== "string") return { data: { status: "not_connected" } };
+      return { data: {
+        status: data.status, merchantId: data.merchantId ?? null,
+        merchantName: data.merchantName ?? null, merchantEmail: data.merchantEmail ?? null,
+        mode: data.mode ?? null, connectedAt: data.connectedAt ?? null,
+        lastVerifiedAt: data.lastVerifiedAt ?? null, disconnectedAt: data.disconnectedAt ?? null,
+      } };
+    } catch (error) {
+      request.log.error({ err: error, schoolId }, "School PayChangu connection lookup failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Payment connection status is temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/finance/paychangu/connect", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const context = request.tenantContext!;
+    const { schoolId } = request.params as { schoolId?: string };
+    if (!principal?.authUserId || !schoolId || schoolId !== context.schoolId) return reply.code(403).send({ error: "Forbidden", message: "A matching authenticated school context is required." });
+    if (context.role !== "school_owner" && context.role !== "school_admin") return reply.code(403).send({ error: "Forbidden", message: "Only school owners and administrators can connect PayChangu." });
+    const creator = protectedDependencies.beginSchoolPayChanguConnect;
+    if (!creator || !config.paychanguConnectClientId || !config.paychanguSecretKey
+      || !config.paychanguTokenEncryptionKey || !config.apiPublicUrl) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu Connect is not fully configured on the server." });
+    }
+    const mode = config.paychanguMode ?? "test";
+    const state = `${mode}_${randomBytes(32).toString("hex")}`;
+    const stateHash = createHash("sha256").update(state).digest("hex");
+    try {
+      await creator({ schoolId: context.schoolId, actorAuthUserId: principal.authUserId, stateHash, mode });
+      const redirectUri = `${config.apiPublicUrl}/api/v1/payments/paychangu/connect/callback`;
+      const url = await createPayChanguConnectLink({
+        clientId: config.paychanguConnectClientId, platformSecretKey: config.paychanguSecretKey,
+        redirectUri, mode, state,
+        ...(config.paychanguConnectWebhookSecret ? {
+          webhookUrl: `${config.apiPublicUrl}/api/v1/payments/paychangu/connect/webhook`,
+          webhookSecret: config.paychanguConnectWebhookSecret,
+        } : {}),
+      });
+      return { data: { authorizationUrl: url, expiresInSeconds: 600 } };
+    } catch (error) {
+      request.log.error({ err: error, schoolId }, "PayChangu Connect authorisation link creation failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu authorisation could not be started. Please try again." });
+    }
+  });
+
+  app.delete("/api/v1/schools/:schoolId/finance/paychangu/connection", {
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable],
+  }, async (request, reply) => {
+    const context = request.tenantContext!;
+    const { schoolId } = request.params as { schoolId?: string };
+    if (!schoolId || schoolId !== context.schoolId) return reply.code(403).send({ error: "Forbidden", message: "A matching school context is required." });
+    if (context.role !== "school_owner" && context.role !== "school_admin") return reply.code(403).send({ error: "Forbidden", message: "Only school owners and administrators can disconnect PayChangu." });
+    const disconnect = protectedDependencies.disconnectSchoolPayChanguConnection;
+    if (!disconnect) return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu connection storage is not configured." });
+    try { await disconnect(context.schoolId); return { data: { status: "disconnected" } }; }
+    catch (error) {
+      request.log.error({ err: error, schoolId }, "School PayChangu disconnect failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "The PayChangu connection could not be disconnected." });
+    }
+  });
+
+  app.get("/api/v1/payments/paychangu/connect/callback", async (request, reply) => {
+    const query = request.query as Record<string, unknown>;
+    const state = typeof query.state === "string" ? query.state : "";
+    const token = typeof query.access_token === "string" ? query.access_token : typeof query.token === "string" ? query.token : "";
+    const stateHash = createHash("sha256").update(state).digest("hex");
+    const mode = state.startsWith("live_") ? "live" : state.startsWith("test_") ? "test" : null;
+    const returnUrl = new URL("/finance?paychangu=error", config.webOrigins[0]);
+    if (!state || !mode || !token || !config.paychanguTokenEncryptionKey || !protectedDependencies.completeSchoolPayChanguConnect) {
+      return reply.redirect(returnUrl.toString(), 303);
+    }
+    try {
+      const merchant = await getPayChanguConnectedMerchant({ accessToken: token });
+      const encrypted = encryptPayChanguAccessToken(token, config.paychanguTokenEncryptionKey);
+      await protectedDependencies.completeSchoolPayChanguConnect({
+        stateHash, ...merchant, mode, ciphertext: encrypted.ciphertext, iv: encrypted.iv, tag: encrypted.tag,
+      });
+      returnUrl.searchParams.set("paychangu", "connected");
+      return reply.redirect(returnUrl.toString(), 303);
+    } catch (error) {
+      request.log.error({ err: error }, "PayChangu Connect callback failed");
+      return reply.redirect(returnUrl.toString(), 303);
+    }
+  });
+
   app.get("/api/v1/schools/:schoolId/subscription/paychangu/options", {
     preHandler: [requireAuthentication, requireTenantContext],
   }, async (request, reply) => {
