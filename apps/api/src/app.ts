@@ -24,6 +24,7 @@ declare module "fastify" {
 export type ParentPortalReader = (input: { studentIdNumber: string; codeHash: string; attemptKey: string; sessionHash: string }) => Promise<unknown | null>;
 export type ParentPortalSessionReader = (sessionHash: string) => Promise<unknown | null>;
 export type ParentPortalSessionRevoker = (sessionHash: string) => Promise<boolean>;
+export type ParentFeeCheckoutIntentCreator = (input: { sessionHash: string; amount: number; txRef: string; idempotencyKey: string }) => Promise<unknown>;
 export type ParentAccessCodeIssuer = (input: { schoolId: string; studentId: string; guardianId: string; codeHash: string; accessToken: string }) => Promise<string | null>;
 export type ParentAccessCodeRevoker = (input: { schoolId: string; codeId: string; accessToken: string }) => Promise<boolean>;
 export type ParentPinSetter = (input: { studentIdNumber: string; activationHash: string; pinHash: string; attemptKey: string }) => Promise<boolean>;
@@ -95,6 +96,7 @@ export interface ApiDependencies {
   verifyParentAccess?: ParentPortalReader;
   readParentPortalSession?: ParentPortalSessionReader;
   revokeParentPortalSession?: ParentPortalSessionRevoker;
+  createParentSchoolFeePayChanguCheckoutIntent?: ParentFeeCheckoutIntentCreator;
   issueParentAccessCode?: ParentAccessCodeIssuer;
   revokeParentAccessCode?: ParentAccessCodeRevoker;
   setParentPin?: ParentPinSetter;
@@ -1213,10 +1215,11 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         request.log.warn({ err: error, txRef }, "Fee payment is not yet verifiable on payer return");
       }
     }
-    const destination = new URL("/finance", config.webOrigins[0]);
+    const destination = new URL((query.portal === "parent") ? "/parent" : "/finance", config.webOrigins[0]);
     destination.searchParams.set("feePayment", txRef);
     if (failed) destination.searchParams.set("status", "failed");
     else if (verified) destination.searchParams.set("status", "success");
+    else destination.searchParams.set("status", "pending");
     return reply.redirect(destination.toString(), 303);
   });
 
@@ -1634,6 +1637,73 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
     reply.header("Set-Cookie", "edumanager_parent_session=; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/parent; Max-Age=0");
     return reply.code(200).send({ data: { signedOut: true } });
+  });
+
+  app.post("/api/v1/parent/fee-checkout", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    reply.header("Pragma", "no-cache");
+    const token = readParentSessionToken(request);
+    const body: unknown = request.body;
+    if (!token) return reply.code(401).send({ error: "Unauthorized", message: "Sign in to the Parent Portal before making a payment." });
+    if (!isRecord(body) || typeof body.amount !== "number" || !Number.isSafeInteger(body.amount)
+      || body.amount <= 0 || typeof body.requestId !== "string"
+      || !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(body.requestId)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Enter a valid whole MWK payment amount." });
+    }
+    const createIntent = protectedDependencies.createParentSchoolFeePayChanguCheckoutIntent;
+    const attachCheckout = protectedDependencies.attachSchoolFeePayChanguCheckout;
+    const readConnection = protectedDependencies.readSchoolPayChanguConnection;
+    if (!createIntent || !attachCheckout || !readConnection || !config.apiPublicUrl || !config.paychanguTokenEncryptionKey) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "Parent fee payments are not configured yet." });
+    }
+    let txRef = "";
+    try {
+      txRef = `fee_${randomUUID().replace(/-/g, "")}`;
+      const intentValue = await createIntent({
+        sessionHash: hashParentSessionToken(token), amount: body.amount,
+        txRef, idempotencyKey: body.requestId,
+      });
+      if (!isRecord(intentValue) || typeof intentValue.amount !== "number"
+        || typeof intentValue.currency !== "string" || typeof intentValue.txRef !== "string"
+        || typeof intentValue.schoolId !== "string" || (intentValue.mode !== "test" && intentValue.mode !== "live")) {
+        throw new Error("Parent fee checkout intent response was incomplete.");
+      }
+      if (intentValue.status === "expired" || intentValue.status === "failed") {
+        return reply.code(409).send({ error: "Conflict", message: "This payment request has expired. Please try again." });
+      }
+      if (intentValue.status === "checkout_created" && typeof intentValue.checkoutUrl === "string") {
+        return reply.code(200).send({ data: { txRef: intentValue.txRef, checkoutUrl: intentValue.checkoutUrl, amount: intentValue.amount, currency: intentValue.currency } });
+      }
+      const connectionValue = await readConnection(intentValue.schoolId);
+      const connection = isRecord(connectionValue) ? connectionValue : null;
+      if (!connection || connection.status !== "connected" || typeof connection.accessTokenCiphertext !== "string"
+        || typeof connection.accessTokenIv !== "string" || typeof connection.accessTokenTag !== "string"
+        || connection.mode !== intentValue.mode) {
+        return reply.code(409).send({ error: "Conflict", message: "The school's PayChangu account is not available for payments." });
+      }
+      const accessToken = decryptPayChanguAccessToken({
+        ciphertext: connection.accessTokenCiphertext, iv: connection.accessTokenIv, tag: connection.accessTokenTag,
+      }, config.paychanguTokenEncryptionKey);
+      const callbackUrl = new URL("/api/v1/payments/paychangu/fee/callback", config.apiPublicUrl);
+      callbackUrl.searchParams.set("txRef", intentValue.txRef);
+      const returnUrl = new URL("/api/v1/payments/paychangu/fee/return", config.apiPublicUrl);
+      returnUrl.searchParams.set("txRef", intentValue.txRef);
+      returnUrl.searchParams.set("portal", "parent");
+      const checkout = await createPayChanguCheckout({
+        secretKey: accessToken, amount: intentValue.amount, currency: "MWK",
+        expectedMode: intentValue.mode, txRef: intentValue.txRef,
+        callbackUrl: callbackUrl.toString(), returnUrl: returnUrl.toString(),
+        title: "School fee payment", description: "Parent Portal school fee payment through EduManager",
+      });
+      await attachCheckout({ txRef: checkout.txRef, checkoutUrl: checkout.checkoutUrl });
+      return reply.code(201).send({ data: { txRef: checkout.txRef, checkoutUrl: checkout.checkoutUrl, amount: intentValue.amount, currency: intentValue.currency } });
+    } catch (error) {
+      if (txRef && protectedDependencies.failSchoolFeePayChanguCheckout) {
+        try { await protectedDependencies.failSchoolFeePayChanguCheckout({ txRef, reason: "parent_checkout_creation_failed" }); } catch { /* Keep the original failure. */ }
+      }
+      request.log.error({ err: error }, "Parent Portal PayChangu fee checkout creation failed");
+      return reply.code(409).send({ error: "Conflict", message: "The payment could not be started. Check the outstanding balance and try again." });
+    }
   });
 
   app.post("/api/v1/parent/access/setup", async (request, reply) => {
