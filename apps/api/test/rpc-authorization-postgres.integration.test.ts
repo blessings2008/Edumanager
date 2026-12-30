@@ -226,9 +226,9 @@ INSERT INTO public.school_payroll_runs (id, school_id, period_start, period_end,
   ('${payroll(3)}','${S2}', DATE '2026-10-01', DATE '2026-10-31', 'draft', '${appUser(people.outsiderS2Admin)}');
 
 -- Academic structure and assessments. S1: draft + published. S2: one draft.
-INSERT INTO public.academic_years (id, school_id, name, starts_on, ends_on) VALUES
-  ('${year(1)}','${S1}','2026 S1', DATE '2026-01-01', DATE '2026-12-31'),
-  ('${year(2)}','${S2}','2026 S2', DATE '2026-01-01', DATE '2026-12-31');
+INSERT INTO public.academic_years (id, school_id, name, starts_on, ends_on, status) VALUES
+  ('${year(1)}','${S1}','2026 S1', DATE '2026-01-01', DATE '2026-12-31','active'),
+  ('${year(2)}','${S2}','2026 S2', DATE '2026-01-01', DATE '2026-12-31','active');
 INSERT INTO public.academic_terms (id, school_id, academic_year_id, name, starts_on, ends_on) VALUES
   ('${term(1)}','${S1}','${year(1)}','Term 1', DATE '2026-01-01', DATE '2026-04-30'),
   ('${term(2)}','${S2}','${year(2)}','Term 1', DATE '2026-01-01', DATE '2026-04-30');
