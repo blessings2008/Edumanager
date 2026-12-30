@@ -119,8 +119,14 @@ export async function createPayChanguConnectLink(input: {
   let parsed: URL;
   try { parsed = new URL(candidate); }
   catch { throw new Error("PayChangu returned a malformed Connect authorisation URL."); }
-  if (parsed.protocol !== "https:" || !/(^|\.)paychangu\.com$/i.test(parsed.hostname)) {
-    throw new Error("PayChangu returned an invalid Connect authorisation URL.");
+  if (
+    parsed.protocol !== "https:" ||
+    parsed.username ||
+    parsed.password ||
+    (parsed.port && parsed.port !== "443") ||
+    !/(^|\\.)paychangu\\.com$/i.test(parsed.hostname)
+  ) {
+    throw new Error(`PayChangu returned an invalid Connect authorisation URL. (${safePayloadShape(payload)})`);
   }
   return parsed.toString();
 }
