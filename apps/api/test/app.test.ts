@@ -49,6 +49,24 @@ test("PayChangu fee callback preserves the Parent Portal return target", async (
   }
 });
 
+test("Parent fee return redirects to the SPA entry point instead of a nested path", async () => {
+  const returnConfig = { ...config, webOrigins: ["https://edumanager-web-mvtd.onrender.com"] } as ApiConfig;
+  const app = buildApp(returnConfig, false);
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/payments/paychangu/fee/return?txRef=invalid&portal=parent",
+    });
+    assert.equal(response.statusCode, 303);
+    const location = new URL(response.headers.location as string);
+    assert.equal(location.origin, "https://edumanager-web-mvtd.onrender.com");
+    assert.equal(location.pathname, "/");
+    assert.equal(location.searchParams.get("portal"), "parent");
+  } finally {
+    await app.close();
+  }
+});
+
 test("GET /health returns a healthy API response", async () => {
   const app = buildApp(config, false);
   try {

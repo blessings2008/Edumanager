@@ -1201,7 +1201,11 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     const txRef = typeof query.txRef === "string" ? query.txRef
       : typeof query.tx_ref === "string" ? query.tx_ref : "";
     const status = typeof query.status === "string" ? query.status.toLowerCase() : "";
-    if (!/^fee_[A-Za-z0-9_-]{12,100}$/.test(txRef)) return reply.redirect(new URL("/finance", config.webOrigins[0]).toString(), 303);
+    if (!/^fee_[A-Za-z0-9_-]{12,100}$/.test(txRef)) {
+      const fallback = new URL(query.portal === "parent" ? "/" : "/finance", config.webOrigins[0]);
+      if (query.portal === "parent") fallback.searchParams.set("portal", "parent");
+      return reply.redirect(fallback.toString(), 303);
+    }
     const failed = ["failed","cancelled","canceled"].includes(status);
     let verified = false;
     if (failed && protectedDependencies.failSchoolFeePayChanguCheckout) {
@@ -1215,7 +1219,8 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
         request.log.warn({ err: error, txRef }, "Fee payment is not yet verifiable on payer return");
       }
     }
-    const destination = new URL((query.portal === "parent") ? "/parent" : "/finance", config.webOrigins[0]);
+    const destination = new URL(query.portal === "parent" ? "/" : "/finance", config.webOrigins[0]);
+    if (query.portal === "parent") destination.searchParams.set("portal", "parent");
     destination.searchParams.set("feePayment", txRef);
     if (failed) destination.searchParams.set("status", "failed");
     else if (verified) destination.searchParams.set("status", "success");
