@@ -941,6 +941,10 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       const url = await createPayChanguConnectLink({
         clientId: config.paychanguConnectClientId, platformSecretKey: config.paychanguSecretKey,
         redirectUri, mode,
+        ...(config.paychanguConnectWebhookSecret ? {
+          webhookUrl: `${config.apiPublicUrl}/api/v1/payments/paychangu/connect/webhook`,
+          webhookSecret: config.paychanguConnectWebhookSecret,
+        } : {}),
       });
       reply.header("Set-Cookie", `paychangu_connect_state=${encodeURIComponent(state)}; HttpOnly; Secure; SameSite=None; Path=/api/v1/payments/paychangu/connect/callback; Max-Age=600`);
       return { data: { authorizationUrl: url, expiresInSeconds: 600 } };
@@ -1387,6 +1391,36 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     // This endpoint only returns the customer to the app. The webhook and status
     // endpoints independently verify the provider transaction before activation.
     return reply.redirect(payChanguReturnUrl(txRef, schoolId), 303);
+  });
+
+  app.post("/api/v1/payments/paychangu/connect/webhook", async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const secret = config.paychanguConnectWebhookSecret;
+    const rawBody = request.rawBody;
+    const signatureHeader = request.headers.signature;
+    const signature = Array.isArray(signatureHeader) ? signatureHeader[0] : signatureHeader;
+    if (!secret || !rawBody) return reply.code(503).send({ error: "Service Unavailable", message: "PayChangu Connect webhook verification is not configured." });
+    if (!verifyPayChanguWebhookSignature(rawBody, signature, secret)) return reply.code(401).send({ error: "Unauthorized", message: "Invalid PayChangu Connect webhook signature." });
+    let payload: unknown;
+    try { payload = JSON.parse(rawBody.toString("utf8")); }
+    catch { return reply.code(400).send({ error: "Bad Request", message: "Invalid webhook payload." }); }
+    if (!isRecord(payload)) return reply.code(400).send({ error: "Bad Request", message: "Invalid webhook payload." });
+    const eventData = isRecord(payload.data) ? payload.data : null;
+    const nestedData = eventData && isRecord(eventData.data) ? eventData.data : null;
+    const txRef = typeof payload.tx_ref === "string" ? payload.tx_ref
+      : eventData && typeof eventData.tx_ref === "string" ? eventData.tx_ref
+      : nestedData && typeof nestedData.tx_ref === "string" ? nestedData.tx_ref : null;
+    const eventStatus = typeof payload.status === "string" ? payload.status
+      : eventData && typeof eventData.status === "string" ? eventData.status : null;
+    if (!txRef || !/^fee_[A-Za-z0-9_-]{12,100}$/.test(txRef)) return reply.code(200).send({ received: true, ignored: true });
+    if (eventStatus && eventStatus.toLowerCase() !== "success") return reply.code(200).send({ received: true });
+    try {
+      const result = await verifySchoolFeePayChanguPayment(txRef);
+      return reply.code(200).send({ received: true, status: isRecord(result) ? result.status : "confirmed" });
+    } catch (error) {
+      request.log.warn({ err: error, txRef }, "PayChangu Connect fee webhook could not verify payment");
+      return reply.code(503).send({ error: "Service Unavailable", message: "Fee payment verification is temporarily unavailable." });
+    }
   });
 
   app.post("/api/v1/payments/paychangu/webhook", async (request, reply) => {
