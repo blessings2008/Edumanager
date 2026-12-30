@@ -1094,6 +1094,52 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
   });
 
+  app.post("/api/v1/payments/paychangu/fee/callback", async (request, reply) => {
+    const body = request.body;
+    const query = request.query as Record<string, unknown>;
+    const txRef = typeof query.txRef === "string" ? query.txRef
+      : isRecord(body) && typeof body.tx_ref === "string" ? body.tx_ref
+      : isRecord(body) && typeof body.txRef === "string" ? body.txRef : "";
+    if (!/^fee_[A-Za-z0-9_-]{12,100}$/.test(txRef)) return reply.code(400).send({ error: "Bad Request", message: "A valid fee payment reference is required." });
+    const readIntent = protectedDependencies.readSchoolFeePayChanguCheckout;
+    const readConnection = protectedDependencies.readSchoolPayChanguConnection;
+    const confirm = protectedDependencies.confirmSchoolFeePayChanguPayment;
+    if (!readIntent || !readConnection || !confirm || !config.paychanguTokenEncryptionKey) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "Fee payment verification is not configured." });
+    }
+    try {
+      const intentValue = await readIntent(txRef);
+      if (!isRecord(intentValue) || typeof intentValue.schoolId !== "string") return reply.code(404).send({ error: "Not Found", message: "Fee payment reference was not found." });
+      if (intentValue.status === "confirmed") return { data: { status: "confirmed", txRef, paymentId: intentValue.paymentId ?? null } };
+      if (intentValue.status !== "checkout_created" || typeof intentValue.amount !== "number"
+        || typeof intentValue.currency !== "string" || (intentValue.mode !== "test" && intentValue.mode !== "live")) {
+        return reply.code(202).send({ data: { status: "pending", txRef } });
+      }
+      const connectionValue = await readConnection(intentValue.schoolId);
+      if (!isRecord(connectionValue) || !["connected","disconnected"].includes(String(connectionValue.status))
+        || typeof connectionValue.accessTokenCiphertext !== "string" || typeof connectionValue.accessTokenIv !== "string"
+        || typeof connectionValue.accessTokenTag !== "string" || connectionValue.mode !== intentValue.mode) {
+        return reply.code(409).send({ error: "Conflict", message: "The school's PayChangu connection is unavailable for verification." });
+      }
+      const accessToken = decryptPayChanguAccessToken({
+        ciphertext: connectionValue.accessTokenCiphertext, iv: connectionValue.accessTokenIv, tag: connectionValue.accessTokenTag,
+      }, config.paychanguTokenEncryptionKey);
+      const verified = await verifyPayChanguPayment({
+        secretKey: accessToken, txRef, expectedAmount: intentValue.amount,
+        expectedCurrency: "MWK", expectedMode: intentValue.mode,
+      });
+      if (verified.amount !== intentValue.amount) return reply.code(409).send({ error: "Conflict", message: "The verified amount does not exactly match the student fee checkout." });
+      const confirmed = await confirm({
+        txRef, providerReference: verified.providerReference, amount: verified.amount,
+        currency: verified.currency, mode: verified.mode ?? intentValue.mode,
+      });
+      return { data: isRecord(confirmed) ? confirmed : { status: "confirmed", txRef } };
+    } catch (error) {
+      request.log.warn({ err: error, txRef }, "PayChangu fee callback could not verify payment");
+      return reply.code(202).send({ data: { status: "pending", txRef } });
+    }
+  });
+
   app.get("/api/v1/payments/paychangu/fee/callback", async (request, reply) => {
     const query = request.query as Record<string, unknown>;
     const txRef = typeof query.txRef === "string" ? query.txRef : "";
