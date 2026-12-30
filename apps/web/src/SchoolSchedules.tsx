@@ -28,8 +28,11 @@ type ScheduleEntry = {
   end_time: string;
   subject: string;
   teacher_name: string | null;
+  teacher_membership_id: string | null;
   room: string | null;
 };
+type TeacherMember = { membership_id: string; full_name: string; email: string; member_role: string; member_status: string };
+type TeacherAssignment = { assignment_id: string; academic_year_id: string; class_id: string; class_name: string; stream: string | null; membership_id: string; teacher_name: string; teacher_email: string; assignment_status: string };
 const weekdays = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"];
 const scheduleTypes: Record<string,string> = {
   class_timetable: "Class timetable",
@@ -58,6 +61,11 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
 }) {
   const [schedules, setSchedules] = useState<Schedule[]>([]);
   const [entries, setEntries] = useState<ScheduleEntry[]>([]);
+  const [teachers, setTeachers] = useState<TeacherMember[]>([]);
+  const [teacherAssignments, setTeacherAssignments] = useState<TeacherAssignment[]>([]);
+  const [assignmentError, setAssignmentError] = useState("");
+  const [assignmentClassId, setAssignmentClassId] = useState("");
+  const [assignmentTeacherId, setAssignmentTeacherId] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState(false);
@@ -72,7 +80,7 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
   const [entryDraft, setEntryDraft] = useState({
     class_id: classes.find((item) => item.status === "active")?.id ?? "",
     day_of_week: "1", start_time: "07:30", end_time: "08:20",
-    subject: "", teacher_name: "", room: "",
+    subject: "", teacher_membership_id: "", room: "",
   });
 
   const selectedSchedule = schedules.find((schedule) => schedule.id === selectedId) ?? schedules[0] ?? null;
@@ -97,7 +105,7 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
         .select("id,schedule_number,name,schedule_type,status,academic_year_id,effective_from,effective_to,created_at")
         .eq("school_id", schoolId).order("created_at", { ascending: false }),
       supabase.from("schedule_entries")
-        .select("id,entry_number,schedule_id,class_id,day_of_week,start_time,end_time,subject,teacher_name,room")
+        .select("id,entry_number,schedule_id,class_id,day_of_week,start_time,end_time,subject,teacher_name,teacher_membership_id,room")
         .eq("school_id", schoolId).order("day_of_week").order("start_time"),
     ]);
     setLoading(false);
@@ -106,6 +114,21 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
     const nextSchedules = (scheduleResult.data ?? []) as Schedule[];
     setSchedules(nextSchedules);
     setEntries((entryResult.data ?? []) as ScheduleEntry[]);
+    if (canManage) {
+      const [staffResult, assignmentResult] = await Promise.all([
+        supabase.rpc("get_school_staff_directory", { p_school_id: schoolId }),
+        supabase.rpc("get_school_class_teacher_assignments", { p_school_id: schoolId, p_academic_year_id: null }),
+      ]);
+      if (staffResult.error || assignmentResult.error) {
+        setAssignmentError(staffResult.error?.message || assignmentResult.error?.message || "Teacher assignments could not be loaded.");
+        setTeachers([]); setTeacherAssignments([]);
+      } else {
+        const staff = (staffResult.data ?? []) as TeacherMember[];
+        setTeachers(staff.filter(item => item.member_role === "teacher" && item.member_status === "active"));
+        setTeacherAssignments((assignmentResult.data ?? []) as TeacherAssignment[]);
+        setAssignmentError("");
+      }
+    } else { setTeachers([]); setTeacherAssignments([]); setAssignmentError(""); }
     if (!nextSchedules.some((schedule) => schedule.id === selectedId)) setSelectedId(nextSchedules[0]?.id ?? "");
   }
 
@@ -162,7 +185,8 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
       day_of_week: Number(entryDraft.day_of_week),
       start_time: start,
       end_time: end,
-      teacher_name: entryDraft.teacher_name.trim() || null,
+      teacher_membership_id: entryDraft.teacher_membership_id || null,
+      teacher_name: teachers.find(item => item.membership_id === entryDraft.teacher_membership_id)?.full_name ?? null,
       room: entryDraft.room.trim() || null,
     };
     const overlaps = entries.some((entry) => {
@@ -171,7 +195,8 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
       if (!otherSchedule || otherSchedule.status === "archived"
         || !scheduleDatesOverlap(selectedSchedule, otherSchedule)) return false;
       return entry.class_id === candidate.class_id
-        || sameResource(entry.teacher_name, candidate.teacher_name)
+        || Boolean(candidate.teacher_membership_id && entry.teacher_membership_id === candidate.teacher_membership_id)
+        || (!candidate.teacher_membership_id && !entry.teacher_membership_id && sameResource(entry.teacher_name, candidate.teacher_name))
         || sameResource(entry.room, candidate.room);
     });
     if (overlaps) {
@@ -188,16 +213,17 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
       start_time: start,
       end_time: end,
       subject: entryDraft.subject.trim(),
-      teacher_name: entryDraft.teacher_name.trim() || null,
+      teacher_membership_id: entryDraft.teacher_membership_id || null,
+      teacher_name: teachers.find(item => item.membership_id === entryDraft.teacher_membership_id)?.full_name ?? null,
       room: entryDraft.room.trim() || null,
-    }).select("id,entry_number,schedule_id,class_id,day_of_week,start_time,end_time,subject,teacher_name,room").single();
+    }).select("id,entry_number,schedule_id,class_id,day_of_week,start_time,end_time,subject,teacher_name,teacher_membership_id,room").single();
     setBusy(false);
     if (insertError) { setError(insertError.message); return; }
     if (!data?.entry_number) { setError("The lesson was saved, but its reference number was not returned."); return; }
     setEntries((current) => [...current, data as ScheduleEntry]);
     setNotice(`Schedule entry created: ${data.entry_number}`);
     setShowEntryForm(false);
-    setEntryDraft({ ...entryDraft, subject: "", teacher_name: "", room: "" });
+    setEntryDraft({ ...entryDraft, subject: "", teacher_membership_id: "", room: "" });
   }
 
   async function publishSchedule() {
@@ -209,7 +235,8 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
       if (!otherSchedule || otherSchedule.status === "archived"
         || !scheduleDatesOverlap(selectedSchedule, otherSchedule)) return false;
       return entry.class_id === other.class_id
-        || sameResource(entry.teacher_name, other.teacher_name)
+        || Boolean(entry.teacher_membership_id && other.teacher_membership_id === entry.teacher_membership_id)
+        || (!entry.teacher_membership_id && !other.teacher_membership_id && sameResource(entry.teacher_name, other.teacher_name))
         || sameResource(entry.room, other.room);
     }));
     if (hasConflicts) {
@@ -222,6 +249,35 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
     setBusy(false);
     if (updateError) { setError(updateError.message); return; }
     setNotice(`${selectedSchedule.schedule_number} is now published.`);
+    await load();
+  }
+
+
+  async function assignTeacher(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!supabase || !canManage || !assignmentClassId || !assignmentTeacherId) return;
+    const selectedClass = classes.find(item => item.id === assignmentClassId);
+    if (!selectedClass?.academic_year_id) { setAssignmentError("Select a class with an academic year."); return; }
+    setBusy(true); setAssignmentError("");
+    const { error: saveError } = await supabase.rpc("set_school_class_teacher", {
+      p_school_id: schoolId, p_academic_year_id: selectedClass.academic_year_id,
+      p_class_id: assignmentClassId, p_membership_id: assignmentTeacherId, p_assigned: true,
+    });
+    setBusy(false);
+    if (saveError) { setAssignmentError(saveError.message); return; }
+    setAssignmentTeacherId("");
+    await load();
+  }
+
+  async function unassignTeacher(item: TeacherAssignment) {
+    if (!supabase || !canManage) return;
+    setBusy(true); setAssignmentError("");
+    const { error: saveError } = await supabase.rpc("set_school_class_teacher", {
+      p_school_id: schoolId, p_academic_year_id: item.academic_year_id,
+      p_class_id: item.class_id, p_membership_id: item.membership_id, p_assigned: false,
+    });
+    setBusy(false);
+    if (saveError) { setAssignmentError(saveError.message); return; }
     await load();
   }
 
@@ -238,6 +294,25 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
 
     {notice && <div className="workspace-notice" role="status"><CheckCircle2 size={16}/>{notice}</div>}
     {error && <div className="workspace-form-error" role="alert">{error}</div>}
+
+    {canManage && <section className="workspace-card schedule-create-card">
+      <div className="schedule-card-heading"><div><h3>Class teacher assignments</h3><p>Assigned teachers can only view the students and attendance for their classes.</p></div><span>{teacherAssignments.filter(item => item.assignment_status === "active").length} active</span></div>
+      {assignmentError && <div className="workspace-form-error" role="alert">{assignmentError}</div>}
+      <form className="schedule-form-grid" onSubmit={assignTeacher}>
+        <label>Class<Select value={assignmentClassId} onChange={event => setAssignmentClassId(event.target.value)} required>
+          <option value="">Select class</option>{classes.filter(item => item.status === "active").map(item => <option key={item.id} value={item.id}>{className(item.id)}</option>)}
+        </Select></label>
+        <label>Teacher<Select value={assignmentTeacherId} onChange={event => setAssignmentTeacherId(event.target.value)} required>
+          <option value="">Select teacher</option>{teachers.map(item => <option key={item.membership_id} value={item.membership_id}>{item.full_name} · {item.email}</option>)}
+        </Select></label>
+        <button className="workspace-primary" type="submit" disabled={busy || !assignmentClassId || !assignmentTeacherId}>{busy ? "Saving…" : "Assign teacher"}</button>
+      </form>
+      {teacherAssignments.some(item => item.assignment_status === "active") && <div className="workspace-record-list">{teacherAssignments.filter(item => item.assignment_status === "active").map(item => <article key={item.assignment_id}>
+        <div><strong>{item.teacher_name}</strong><small>{item.class_name}{item.stream ? " · " + item.stream : ""} · {years.find(year => year.id === item.academic_year_id)?.name ?? "Academic year"}</small></div>
+        <button className="workspace-secondary" type="button" disabled={busy} onClick={() => void unassignTeacher(item)}>Unassign</button>
+      </article>)}</div>}
+    </section>}
+
 
     {showScheduleForm && <section className="workspace-card schedule-create-card">
       <h3>Create a schedule</h3>
@@ -269,7 +344,9 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
             <label>Class<Select value={entryDraft.class_id} onChange={(event) => setEntryDraft({ ...entryDraft, class_id: event.target.value })} required>{activeClasses.map((item) => <option key={item.id} value={item.id}>{className(item.id)}</option>)}</Select></label>
             <label>Day<Select value={entryDraft.day_of_week} onChange={(event) => setEntryDraft({ ...entryDraft, day_of_week: event.target.value })}>{weekdays.map((day,index) => <option key={day} value={index+1}>{day}</option>)}</Select></label>
             <label>Subject<input value={entryDraft.subject} onChange={(event) => setEntryDraft({ ...entryDraft, subject: event.target.value })} maxLength={100} required placeholder="e.g. Mathematics"/></label>
-            <label>Teacher (optional)<input value={entryDraft.teacher_name} onChange={(event) => setEntryDraft({ ...entryDraft, teacher_name: event.target.value })} maxLength={120} placeholder="Teacher name"/></label>
+            <label>Teacher (optional)<Select value={entryDraft.teacher_membership_id} onChange={event => setEntryDraft({ ...entryDraft, teacher_membership_id: event.target.value })}>
+              <option value="">No teacher assigned</option>{teachers.map(item => <option key={item.membership_id} value={item.membership_id}>{item.full_name}</option>)}
+            </Select></label>
             <label>Start time<input type="time" value={entryDraft.start_time} onChange={(event) => setEntryDraft({ ...entryDraft, start_time: event.target.value })} required/></label>
             <label>End time<input type="time" value={entryDraft.end_time} onChange={(event) => setEntryDraft({ ...entryDraft, end_time: event.target.value })} required/></label>
             <label>Room (optional)<input value={entryDraft.room} onChange={(event) => setEntryDraft({ ...entryDraft, room: event.target.value })} maxLength={80} placeholder="e.g. Room 04"/></label>
