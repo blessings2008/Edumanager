@@ -182,7 +182,7 @@ begin
     reference,notes,paid_at,recorded_by,account_student_id,account_academic_year_id
   ) values(
     target.school_id,receipt,target.amount,target.currency,'paychangu','confirmed',
-    coalesce(connection_row.merchant_name,'Online payer'),btrim(p_provider_reference),
+    'Online payer',btrim(p_provider_reference),
     'Verified online payment through the school''s connected PayChangu merchant account',
     now(),actor_id,target.student_id,target.academic_year_id
   ) returning id into payment_id;
