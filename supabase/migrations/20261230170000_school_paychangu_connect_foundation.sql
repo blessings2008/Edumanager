@@ -146,8 +146,12 @@ $$;
 
 create or replace function public.disconnect_school_paychangu(p_school_id uuid)
 returns jsonb language plpgsql security definer set search_path = ''
-as $$
+as $
 begin
+  if exists(select 1 from private.school_fee_paychangu_checkout_sessions
+    where school_id=p_school_id and status in ('pending','checkout_created') and expires_at>now()) then
+    raise exception 'Wait for pending PayChangu fee checkouts to finish or expire before disconnecting';
+  end if;
   update private.school_paychangu_connections
     set status='disconnected',access_token_ciphertext='',access_token_iv='',
       access_token_tag='',disconnected_at=now(),updated_at=now()
