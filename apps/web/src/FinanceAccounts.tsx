@@ -259,7 +259,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
     <button type="button" aria-current={activeSection === "expenses" ? "page" : undefined} onClick={() => setActiveSection("expenses")}><ReceiptText size={15}/> Expenses</button>
     <button type="button" aria-current={activeSection === "income" ? "page" : undefined} onClick={() => setActiveSection("income")}><TrendingUp size={15}/> Other income</button>
     <button type="button" aria-current={activeSection === "accounting" ? "page" : undefined} onClick={() => setActiveSection("accounting")}><BookOpen size={15}/> Accounting</button>
-  </nav>;
+  </nav> : null;
 
   if (activeSection === "accounting" && canRead && !manualOnly) return <section className="finance-accounts space-y-6">
     {sectionNavigation}
