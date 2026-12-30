@@ -287,7 +287,6 @@ ALTER TABLE public.schools
   runPsql(scheduleReassignmentMigration);
   runPsql(scheduleCascadeMigration);
   runPsql(teacherClassAssignmentMigration);
-  runPsql(teacherAcademicScopeMigration);
   runPsql(staffHrMigration);
   // The focused harness does not run the permanent student-ID migration.
   runPsql(`ALTER TABLE public.students ADD COLUMN student_id_number text;`);
@@ -308,6 +307,7 @@ CREATE TABLE public.parent_portal_sessions (
   runPsql(parentResultsMigration);
   runPsql(publishedGradeSnapshotsMigration);
   runPsql(academicTranscriptMigration);
+  runPsql(teacherAcademicScopeMigration);
   runPsql(guardianManagementMigration);
   runPsql(staffDocumentsMigration);
   runPsql(staffLeaveBalancesMigration);
