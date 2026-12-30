@@ -42,6 +42,12 @@ begin
   if not found or connection_row.access_token_ciphertext='' then
     raise exception 'This school has not connected an active PayChangu merchant account';
   end if;
+  if exists(select 1 from private.school_fee_paychangu_checkout_sessions s
+    where s.school_id=p_school_id and s.student_id=p_student_id
+      and s.academic_year_id=p_academic_year_id
+      and s.status in ('pending','checkout_created') and s.expires_at>now()) then
+    raise exception 'An online fee checkout is already pending for this student and academic year';
+  end if;
   select coalesce(sum(c.amount),0)::numeric(14,2), min(c.currency_code)
     into charge_total,currency
   from public.student_fee_charges c
@@ -58,8 +64,8 @@ begin
   outstanding:=charge_total-paid_total;
   if outstanding<=0 or p_amount>outstanding then raise exception 'Checkout amount exceeds the outstanding student fee balance'; end if;
   insert into private.school_fee_paychangu_checkout_sessions(
-    school_id,student_id,academic_year_id,tx_ref,idempotency_key,amount,currency
-  ) values(p_school_id,p_student_id,p_academic_year_id,p_tx_ref,p_idempotency_key,p_amount,currency)
+    school_id,student_id,academic_year_id,tx_ref,idempotency_key,amount,currency,provider_mode
+  ) values(p_school_id,p_student_id,p_academic_year_id,p_tx_ref,p_idempotency_key,p_amount,currency,connection_row.mode)
   returning * into created;
   return jsonb_build_object('txRef',created.tx_ref,'status',created.status,
     'amount',created.amount,'currency',created.currency,'expiresAt',created.expires_at,
@@ -94,10 +100,8 @@ returns jsonb language sql stable security definer set search_path = ''
 as $$
   select jsonb_build_object('txRef',s.tx_ref,'schoolId',s.school_id,'studentId',s.student_id,
     'academicYearId',s.academic_year_id,'status',s.status,'amount',s.amount,'currency',s.currency,
-    'expiresAt',s.expires_at,'mode',c.mode)
-  from private.school_fee_paychangu_checkout_sessions s
-  join private.school_paychangu_connections c on c.school_id=s.school_id
-  where s.tx_ref=p_tx_ref;
+    'expiresAt',s.expires_at,'mode',s.provider_mode,'paymentId',s.fee_payment_id)
+  from private.school_fee_paychangu_checkout_sessions s where s.tx_ref=p_tx_ref;
 $$;
 
 create or replace function public.confirm_school_fee_paychangu_payment(
