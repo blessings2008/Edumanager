@@ -31,6 +31,24 @@ const buildApp = (
   ...dependencies,
 });
 
+test("PayChangu fee callback preserves the Parent Portal return target", async () => {
+  const callbackConfig = { ...config, apiPublicUrl: "https://edumanager-api-live.onrender.com" } as ApiConfig;
+  const app = buildApp(callbackConfig, false);
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/payments/paychangu/fee/callback?txRef=fee_12345678901234567890&portal=parent",
+    });
+    assert.equal(response.statusCode, 303);
+    const location = new URL(response.headers.location as string);
+    assert.equal(location.pathname, "/api/v1/payments/paychangu/fee/return");
+    assert.equal(location.searchParams.get("txRef"), "fee_12345678901234567890");
+    assert.equal(location.searchParams.get("portal"), "parent");
+  } finally {
+    await app.close();
+  }
+});
+
 test("GET /health returns a healthy API response", async () => {
   const app = buildApp(config, false);
   try {
@@ -150,7 +168,7 @@ test("parent access verification returns the full dashboard after creating a sho
     assert.equal(response.statusCode, 200);
     assert.equal(response.headers["cache-control"], "no-store");
     assert.equal(response.headers.pragma, "no-cache");
-    assert.match(String(response.headers["set-cookie"] || ""), /^edumanager_parent_session=[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Lax; Path=\/api\/v1\/parent; Max-Age=28800$/);
+    assert.match(String(response.headers["set-cookie"] || ""), /^edumanager_parent_session=[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=None; Path=\/api\/v1\/parent; Max-Age=28800$/);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].studentIdNumber, "STU-001");
     assert.match(calls[0].codeHash, /^[0-9a-f]{64}$/);
@@ -292,6 +310,25 @@ test("parent sign-out revokes the hashed session and clears the cookie", async (
 });
 
 
+test("parent fee checkout rejects requests from untrusted origins", async () => {
+  let called = false;
+  const app = buildApp(config, false, {
+    createParentSchoolFeePayChanguCheckoutIntent: async () => { called = true; return {}; },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/parent/fee-checkout",
+      headers: { origin: "https://malicious.example", cookie: `edumanager_parent_session=${"a".repeat(43)}` },
+      payload: { amount: 5000, requestId: "a0000000-0000-4000-8000-000000000001" },
+    });
+    assert.equal(response.statusCode, 403);
+    assert.equal(called, false);
+  } finally {
+    await app.close();
+  }
+});
+
 test("parent fee checkout requires an active parent session", async () => {
   const app = buildApp(config, false, {
     createParentSchoolFeePayChanguCheckoutIntent: async () => {
@@ -302,6 +339,7 @@ test("parent fee checkout requires an active parent session", async () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/parent/fee-checkout",
+      headers: { origin: "http://localhost:5173" },
       payload: { amount: 5000, requestId: "a0000000-0000-4000-8000-000000000001" },
     });
     assert.equal(response.statusCode, 401);
@@ -323,7 +361,7 @@ test("parent fee checkout rejects invalid amounts before creating an intent", as
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/parent/fee-checkout",
-      headers: { cookie: `edumanager_parent_session=${"a".repeat(43)}` },
+      headers: { origin: "http://localhost:5173", cookie: `edumanager_parent_session=${"a".repeat(43)}` },
       payload: { amount: 0, requestId: "a0000000-0000-4000-8000-000000000001" },
     });
     assert.equal(response.statusCode, 400);

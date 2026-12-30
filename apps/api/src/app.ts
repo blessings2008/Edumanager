@@ -1088,7 +1088,6 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       }, config.paychanguTokenEncryptionKey);
       const callbackUrl = new URL("/api/v1/payments/paychangu/fee/callback", config.apiPublicUrl);
       callbackUrl.searchParams.set("txRef", intentValue.txRef);
-      callbackUrl.searchParams.set("portal", "parent");
       const returnUrl = new URL("/api/v1/payments/paychangu/fee/return", config.apiPublicUrl);
       returnUrl.searchParams.set("txRef", intentValue.txRef);
       const checkout = await createPayChanguCheckout({
@@ -1631,18 +1630,26 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
 
   app.delete("/api/v1/parent/session", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
+    const origin = request.headers.origin;
+    if (typeof origin === "string" && !config.webOrigins.includes(origin)) {
+      return reply.code(403).send({ error: "Forbidden", message: "Parent Portal requests must come from the EduManager website." });
+    }
     const token = readParentSessionToken(request);
     const revoker = protectedDependencies.revokeParentPortalSession;
     if (token && revoker) {
       try { await revoker(hashParentSessionToken(token)); }
       catch (error) { request.log.error({ err: error }, "Parent session revocation failed"); }
     }
-    reply.header("Set-Cookie", "edumanager_parent_session=; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/parent; Max-Age=0");
+    reply.header("Set-Cookie", "edumanager_parent_session=; HttpOnly; Secure; SameSite=None; Path=/api/v1/parent; Max-Age=0");
     return reply.code(200).send({ data: { signedOut: true } });
   });
 
   app.post("/api/v1/parent/fee-checkout", async (request, reply) => {
     reply.header("Cache-Control", "no-store");
+    const origin = request.headers.origin;
+    if (typeof origin !== "string" || !config.webOrigins.includes(origin)) {
+      return reply.code(403).send({ error: "Forbidden", message: "Parent Portal requests must come from the EduManager website." });
+    }
     reply.header("Pragma", "no-cache");
     const token = readParentSessionToken(request);
     const body: unknown = request.body;
@@ -1688,6 +1695,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       }, config.paychanguTokenEncryptionKey);
       const callbackUrl = new URL("/api/v1/payments/paychangu/fee/callback", config.apiPublicUrl);
       callbackUrl.searchParams.set("txRef", intentValue.txRef);
+      callbackUrl.searchParams.set("portal", "parent");
       const returnUrl = new URL("/api/v1/payments/paychangu/fee/return", config.apiPublicUrl);
       returnUrl.searchParams.set("txRef", intentValue.txRef);
       returnUrl.searchParams.set("portal", "parent");
@@ -1803,7 +1811,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       try { await protectedDependencies.revokeParentPortalSession?.(sessionHash); } catch { /* Best-effort cleanup of an unissued session. */ }
       return reply.code(503).send({ error: "Service Unavailable", message: "Parent portal records are temporarily unavailable." });
     }
-    reply.header("Set-Cookie", `edumanager_parent_session=${sessionToken}; HttpOnly; Secure; SameSite=Lax; Path=/api/v1/parent; Max-Age=28800`);
+    reply.header("Set-Cookie", `edumanager_parent_session=${sessionToken}; HttpOnly; Secure; SameSite=None; Path=/api/v1/parent; Max-Age=28800`);
     return { data: portalData };
   });
 
