@@ -33,6 +33,10 @@ begin
   if found then
     if existing.student_id<>p_student_id or existing.academic_year_id<>p_academic_year_id
       or existing.amount<>p_amount then raise exception 'Idempotency key was reused for a different fee checkout'; end if;
+    if existing.status in ('pending','checkout_created') and existing.expires_at<=now() then
+      update private.school_fee_paychangu_checkout_sessions set status='expired',updated_at=now()
+        where id=existing.id returning * into existing;
+    end if;
     return jsonb_build_object('txRef',existing.tx_ref,'status',existing.status,
       'amount',existing.amount,'currency',existing.currency,'checkoutUrl',existing.checkout_url,
       'expiresAt',existing.expires_at);
