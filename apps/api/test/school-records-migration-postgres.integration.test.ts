@@ -400,8 +400,10 @@ COMMIT;
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
-SELECT (public.register_student_import_row('${schoolA}',${importPayload})->>'already_registered')
-  || ':' || (public.register_student_import_row('${schoolA}',${importPayload})->>'student_id');
+WITH imported AS (
+  SELECT public.register_student_import_row('${schoolA}',${importPayload}) AS result
+)
+SELECT (result->>'already_registered') || ':' || (result->>'student_id') FROM imported;
 COMMIT;
 `);
   const secondImportParts = secondImport.split("\n").at(-1)?.split(":") ?? [];
