@@ -43,6 +43,7 @@ as $function$
 declare
   expense_code text;
   liability_code text;
+  employee_deduction_code text;
   inserted_count integer:=0;
 begin
   if p_school_id is null or not exists(select 1 from public.schools s where s.id=p_school_id) then
@@ -68,6 +69,17 @@ begin
     if liability_code is null then raise exception 'No free account code is available for employer contributions payable'; end if;
     insert into public.school_chart_of_accounts(school_id,account_code,account_name,account_type,normal_balance,system_key,allow_posting)
     values(p_school_id,liability_code,'Employer Contributions Payable','liability','credit','employer_contributions_payable',true);
+    inserted_count:=inserted_count+1;
+  end if;
+
+  if not exists(select 1 from public.school_chart_of_accounts a where a.school_id=p_school_id and a.system_key='employee_deductions_payable') then
+    select codes.code into employee_deduction_code
+    from (values ('2500'),('2510'),('2520'),('2530'),('2540'),('2550')) as codes(code)
+    where not exists(select 1 from public.school_chart_of_accounts a where a.school_id=p_school_id and a.account_code=codes.code)
+    order by codes.code limit 1;
+    if employee_deduction_code is null then raise exception 'No free account code is available for employee deductions payable'; end if;
+    insert into public.school_chart_of_accounts(school_id,account_code,account_name,account_type,normal_balance,system_key,allow_posting)
+    values(p_school_id,employee_deduction_code,'Employee Deductions Payable','liability','credit','employee_deductions_payable',true);
     inserted_count:=inserted_count+1;
   end if;
   return inserted_count;
@@ -141,6 +153,7 @@ declare
   contribution_expense_account_id uuid;
   net_pay_account_id uuid;
   deductions_account_id uuid;
+  employee_deductions_account_id uuid;
   contribution_payable_account_id uuid;
   journal_lines jsonb;
   journal_result jsonb;
@@ -184,11 +197,14 @@ begin
     where a.school_id=p_school_id and a.system_key='accrued_payroll' and a.account_type='liability' and a.is_active and a.allow_posting;
   select a.id into deductions_account_id from public.school_chart_of_accounts a
     where a.school_id=p_school_id and a.system_key='statutory_deductions_payable' and a.account_type='liability' and a.is_active and a.allow_posting;
+  select a.id into employee_deductions_account_id from public.school_chart_of_accounts a
+    where a.school_id=p_school_id and a.system_key='employee_deductions_payable' and a.account_type='liability' and a.is_active and a.allow_posting;
   select a.id into contribution_payable_account_id from public.school_chart_of_accounts a
     where a.school_id=p_school_id and a.system_key='employer_contributions_payable' and a.account_type='liability' and a.is_active and a.allow_posting;
   if salary_account_id is null or net_pay_account_id is null
     or (run_row.total_employer_contributions>0 and (contribution_expense_account_id is null or contribution_payable_account_id is null))
-    or ((run_row.total_paye+run_row.total_employee_deductions)>0 and deductions_account_id is null) then
+    or (run_row.total_paye>0 and deductions_account_id is null)
+    or (run_row.total_employee_deductions>0 and employee_deductions_account_id is null) then
     raise exception 'Required payroll ledger accounts are missing or inactive. Check the chart of accounts.';
   end if;
 
@@ -196,10 +212,15 @@ begin
     jsonb_build_object('accountId',salary_account_id,'description','Gross salaries for payroll '||to_char(run_row.period_start,'YYYY-MM'),'debit',run_row.total_gross,'credit',0),
     jsonb_build_object('accountId',net_pay_account_id,'description','Net salaries payable for payroll '||to_char(run_row.period_start,'YYYY-MM'),'debit',0,'credit',run_row.total_net)
   );
-  if run_row.total_paye+run_row.total_employee_deductions>0 then
+  if run_row.total_paye>0 then
     journal_lines:=journal_lines||jsonb_build_array(jsonb_build_object(
-      'accountId',deductions_account_id,'description','PAYE and employee deductions payable for payroll '||to_char(run_row.period_start,'YYYY-MM'),
-      'debit',0,'credit',run_row.total_paye+run_row.total_employee_deductions));
+      'accountId',deductions_account_id,'description','PAYE payable for payroll '||to_char(run_row.period_start,'YYYY-MM'),
+      'debit',0,'credit',run_row.total_paye));
+  end if;
+  if run_row.total_employee_deductions>0 then
+    journal_lines:=journal_lines||jsonb_build_array(jsonb_build_object(
+      'accountId',employee_deductions_account_id,'description','Employee deductions payable for payroll '||to_char(run_row.period_start,'YYYY-MM'),
+      'debit',0,'credit',run_row.total_employee_deductions));
   end if;
   if run_row.total_employer_contributions>0 then
     journal_lines:=journal_lines||jsonb_build_array(
