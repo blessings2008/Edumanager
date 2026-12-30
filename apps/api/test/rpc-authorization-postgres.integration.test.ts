@@ -941,5 +941,38 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         )`,
         /permission/i);
     });
+
+    it("uses the four-argument close RPC and blocks periods with unresolved payroll", () => {
+      const signatures = runPsql(`SELECT
+        (to_regprocedure('public.close_school_financial_period(uuid,uuid,boolean,boolean)') IS NOT NULL)::text
+        || ':' || (to_regprocedure('public.close_school_financial_period(uuid,uuid)') IS NULL)::text`);
+      assert.equal(signatures,"true:true","Only the reviewed four-argument close RPC should remain");
+
+      const payrollPeriodId = runPsql(asCallerCommitted({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Payroll readiness test','2031-01-01'::date,'2031-12-31'::date)->>'id'
+      `));
+      runPsql(`
+        INSERT INTO public.school_payroll_runs(id,school_id,period_start,period_end,status,created_by)
+        VALUES('${payroll(4)}','${S1}','2031-01-01','2031-12-31','draft','${appUser(people.admin)}')
+      `);
+      const readiness = JSON.parse(runPsql(asCallerCommitted({ person: "admin" }, `
+        SELECT public.get_school_financial_period_close_readiness('${S1}','${payrollPeriodId}'::uuid)::text
+      `))) as { pendingPayrollRuns: number };
+      assert.equal(readiness.pendingPayrollRuns,1,"Readiness must report unresolved payroll runs");
+
+      const payrollCloseError = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.close_school_financial_period('${S1}','${payrollPeriodId}'::uuid,true,true)
+      `),true);
+      assert.match(payrollCloseError,/Resolve 1 payroll run/);
+
+      const cleanPeriodId = runPsql(asCallerCommitted({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Clean close test','2032-01-01'::date,'2032-12-31'::date)->>'id'
+      `));
+      const closed = runPsql(asCallerCommitted({ person: "admin" }, `
+        SELECT public.close_school_financial_period('${S1}','${cleanPeriodId}'::uuid,true,true)
+      `));
+      assert.equal(closed,"t","The frontend's four-argument close request should close a ready period");
+      assert.equal(runPsql(`SELECT status FROM public.school_financial_periods WHERE school_id='${S1}' AND id='${cleanPeriodId}'::uuid`),"closed");
+    });
   });
 });
