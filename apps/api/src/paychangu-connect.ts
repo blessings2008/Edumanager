@@ -150,10 +150,14 @@ export async function getPayChanguConnectedMerchant(input: {
     .map((key) => [key, isRecord(data[key]) ? data[key] as Record<string, unknown> : null] as const)
     .filter((entry): entry is readonly [string, Record<string, unknown>] => entry[1] !== null);
   const idKeys = ["id", "user_id", "merchant_id", "account_id", "business_id"];
+  const business = isRecord(data.business) ? data.business : null;
   const candidates: Array<{ source: string; value: unknown }> = [
     ...idKeys.map((key) => ({ source: `data.${key}`, value: data[key] })),
     ...nested.flatMap(([container, record]) =>
       idKeys.map((key) => ({ source: `data.${container}.${key}`, value: record[key] }))),
+    // PayChangu's /connect/user response identifies the connected merchant
+    // through data.business.reference rather than a conventional id field.
+    { source: "data.business.reference", value: business?.reference },
   ];
   const selected = candidates.find(({ value }) =>
     (typeof value === "string" && value.trim().length > 0) ||
@@ -168,8 +172,9 @@ export async function getPayChanguConnectedMerchant(input: {
       `PayChangu did not return a merchant account identifier (http_status=${response.status}; payload_keys=${isRecord(payload) ? Object.keys(payload).filter((key) => /^[a-zA-Z0-9_-]{1,40}$/.test(key)).slice(0, 20).sort().join(",") : "unavailable"}; data_keys=${Object.keys(data).filter((key) => /^[a-zA-Z0-9_-]{1,40}$/.test(key)).slice(0, 30).sort().join(",") || "none"}; nested=${nestedShape.join(";") || "none"}; id_field_types=${idTypes.join(",") || "none"}).`,
     );
   }
-  const name = data.name ?? data.business_name ?? data.full_name;
-  const email = data.email;
+  const user = isRecord(data.user) ? data.user : null;
+  const name = business?.name ?? data.business_name ?? data.name ?? data.full_name ?? user?.name;
+  const email = user?.email ?? data.email;
   return {
     merchantId: String(selected.value).trim(),
     merchantName: typeof name === "string" ? name.slice(0, 160) : null,
