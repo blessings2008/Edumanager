@@ -64,7 +64,7 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
   const [teachers, setTeachers] = useState<TeacherMember[]>([]);
   const [teacherAssignments, setTeacherAssignments] = useState<TeacherAssignment[]>([]);
   const [assignmentError, setAssignmentError] = useState("");
-  const [assignmentClassId, setAssignmentClassId] = useState("");
+  const [assignmentClassId, setAssignmentClassId] = useState(classes.find(item => item.status === "active")?.id ?? "");
   const [assignmentTeacherId, setAssignmentTeacherId] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -224,6 +224,7 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
     setNotice(`Schedule entry created: ${data.entry_number}`);
     setShowEntryForm(false);
     setEntryDraft({ ...entryDraft, subject: "", teacher_membership_id: "", room: "" });
+    await load();
   }
 
   async function publishSchedule() {
