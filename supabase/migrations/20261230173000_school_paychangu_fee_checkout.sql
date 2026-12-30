@@ -212,6 +212,27 @@ grant execute on function public.get_school_fee_paychangu_checkout_intent(text) 
 grant execute on function public.confirm_school_fee_paychangu_payment(text,text,numeric,text,text) to service_role;
 
 
+
+create or replace function public.fail_school_fee_paychangu_checkout(p_tx_ref text,p_reason text)
+returns jsonb language plpgsql security definer set search_path = ''
+as $
+declare target private.school_fee_paychangu_checkout_sessions%rowtype;
+begin
+  update private.school_fee_paychangu_checkout_sessions
+    set status='failed',metadata=metadata||jsonb_build_object('failureReason',left(coalesce(p_reason,'provider_checkout_failed'),80)),
+      updated_at=now()
+    where tx_ref=p_tx_ref and status='pending'
+    returning * into target;
+  if not found then
+    select * into target from private.school_fee_paychangu_checkout_sessions where tx_ref=p_tx_ref;
+  end if;
+  if target.id is null then return jsonb_build_object('status','not_found'); end if;
+  return jsonb_build_object('status',target.status,'txRef',target.tx_ref);
+end;
+$;
+revoke all on function public.fail_school_fee_paychangu_checkout(text,text) from public,anon,authenticated;
+grant execute on function public.fail_school_fee_paychangu_checkout(text,text) to service_role;
+
 create or replace function private.guard_fee_account_allocation_during_paychangu_checkout()
 returns trigger language plpgsql set search_path = ''
 as $$
