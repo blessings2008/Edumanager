@@ -51,7 +51,7 @@ export async function createPayChanguConnectLink(input: {
     throw new Error("PayChangu could not create a Connect authorisation link.");
   }
   const parsed = new URL(candidate);
-  if (parsed.protocol !== "https:" || !/(^|\\.)paychangu\\.com$/i.test(parsed.hostname)) {
+  if (parsed.protocol !== "https:" || !/(^|\.)paychangu\.com$/i.test(parsed.hostname)) {
     throw new Error("PayChangu returned an invalid Connect authorisation URL.");
   }
   return parsed.toString();
