@@ -40,7 +40,7 @@ export default function FinancePayChangu({ schoolId, accessToken, canManage }: {
     setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch(`${API}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/paychangu/connect`, {
-        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+        method: "POST", credentials: "include", headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
       });
       const body: unknown = await response.json().catch(() => null);
       const data = isRecord(body) && isRecord(body.data) ? body.data : null;
