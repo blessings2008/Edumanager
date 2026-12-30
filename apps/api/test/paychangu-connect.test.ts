@@ -27,7 +27,7 @@ test("creates a Connect authorisation link using the app client and required pay
   const result = await createPayChanguConnectLink({
     clientId: "connect-client-12345", platformSecretKey: "platform-secret-key-123456789",
     redirectUri: "https://api.example.com/api/v1/payments/paychangu/connect/callback",
-    mode: "test", state: "test_" + "a".repeat(64),
+    mode: "test",
     fetcher: async (url, init) => {
       requestedUrl = String(url);
       auth = String((init?.headers as Record<string,string>).Authorization);
@@ -39,7 +39,6 @@ test("creates a Connect authorisation link using the app client and required pay
   assert.equal(url.searchParams.get("client_id"), "connect-client-12345");
   assert.equal(url.searchParams.get("scope"), "payments:write payments:read");
   assert.equal(url.searchParams.get("mode"), "test");
-  assert.equal(url.searchParams.get("state"), "test_" + "a".repeat(64));
   assert.equal(auth, "Bearer platform-secret-key-123456789");
   assert.equal(result, "https://connect.paychangu.com/authorize/abc");
 });
@@ -47,7 +46,7 @@ test("creates a Connect authorisation link using the app client and required pay
 test("rejects Connect links outside PayChangu", async () => {
   await assert.rejects(() => createPayChanguConnectLink({
     clientId: "connect-client-12345", platformSecretKey: "platform-secret-key-123456789",
-    redirectUri: "https://api.example.com/callback", mode: "test", state: "test_" + "b".repeat(64),
+    redirectUri: "https://api.example.com/callback", mode: "test",
     fetcher: async () => new Response(JSON.stringify({ status: "success", data: { url: "https://evil.example/authorize" } }), { status: 200 }),
   }), /invalid Connect authorisation URL/);
 });
