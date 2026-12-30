@@ -38,7 +38,7 @@ begin
       'expiresAt',existing.expires_at);
   end if;
   select * into connection_row from private.school_paychangu_connections
-    where school_id=p_school_id and status='connected';
+    where school_id=p_school_id and status='connected' for update;
   if not found or connection_row.access_token_ciphertext='' then
     raise exception 'This school has not connected an active PayChangu merchant account';
   end if;
@@ -233,6 +233,7 @@ create or replace function public.disconnect_school_paychangu(p_school_id uuid)
 returns jsonb language plpgsql security definer set search_path = ''
 as $$
 begin
+  perform 1 from private.school_paychangu_connections where school_id=p_school_id for update;
   if exists(select 1 from private.school_fee_paychangu_checkout_sessions
     where school_id=p_school_id and status in ('pending','checkout_created') and expires_at>now()) then
     raise exception 'Wait for pending PayChangu fee checkouts to finish or expire before disconnecting';
