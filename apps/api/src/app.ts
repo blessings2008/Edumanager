@@ -1211,6 +1211,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   app.get("/api/v1/payments/paychangu/fee/callback", async (request, reply) => {
     const query = request.query as Record<string, unknown>;
     const txRef = typeof query.txRef === "string" ? query.txRef : "";
+    if (!config.apiPublicUrl) return reply.code(503).send({ error: "Service Unavailable", message: "Payment return handling is not configured." });
     const returnUrl = new URL("/api/v1/payments/paychangu/fee/return", config.apiPublicUrl);
     if (/^fee_[A-Za-z0-9_-]{12,100}$/.test(txRef)) returnUrl.searchParams.set("txRef", txRef);
     return reply.redirect(returnUrl.toString(), 303);
