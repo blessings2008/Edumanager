@@ -5,8 +5,10 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function encryptionKey(value: string): Buffer {
-  if (!/^[a-f0-9]{64}$/i.test(value)) throw new Error("PayChangu token encryption is not configured.");
-  return Buffer.from(value, "hex");
+  if (/^[a-f0-9]{64}$/i.test(value)) return Buffer.from(value, "hex");
+  const decoded = Buffer.from(value, "base64");
+  if (!/^[A-Za-z0-9_+/-]{43}=?$/.test(value) || decoded.length !== 32) throw new Error("PayChangu token encryption is not configured with a valid 32-byte key.");
+  return decoded;
 }
 
 export type EncryptedPayChanguToken = { ciphertext: string; iv: string; tag: string };
