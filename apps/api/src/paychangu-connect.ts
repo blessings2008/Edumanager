@@ -124,7 +124,7 @@ export async function createPayChanguConnectLink(input: {
     parsed.username ||
     parsed.password ||
     (parsed.port && parsed.port !== "443") ||
-    !/(^|\\.)paychangu\\.com$/i.test(parsed.hostname)
+    !/(^|\.)paychangu\.com$/i.test(parsed.hostname)
   ) {
     throw new Error(`PayChangu returned an invalid Connect authorisation URL. (${safePayloadShape(payload)})`);
   }
