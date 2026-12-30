@@ -8,19 +8,19 @@ alter table public.school_payroll_runs
 
 do $migration$
 begin
-  if not exists (select 1 from pg_constraint where conname='school_payroll_runs_journal_entry_fk') then
+  if not exists (select 1 from pg_constraint where conname='school_payroll_runs_journal_entry_fk' and conrelid='public.school_payroll_runs'::regclass) then
     alter table public.school_payroll_runs
       add constraint school_payroll_runs_journal_entry_fk
       foreign key (school_id,journal_entry_id)
       references public.school_finance_journal_entries(school_id,id) on delete restrict;
   end if;
-  if not exists (select 1 from pg_constraint where conname='school_payroll_runs_payment_journal_entry_fk') then
+  if not exists (select 1 from pg_constraint where conname='school_payroll_runs_payment_journal_entry_fk' and conrelid='public.school_payroll_runs'::regclass) then
     alter table public.school_payroll_runs
       add constraint school_payroll_runs_payment_journal_entry_fk
       foreign key (school_id,payment_journal_entry_id)
       references public.school_finance_journal_entries(school_id,id) on delete restrict;
   end if;
-  if not exists (select 1 from pg_constraint where conname='school_payroll_runs_payment_account_fk') then
+  if not exists (select 1 from pg_constraint where conname='school_payroll_runs_payment_account_fk' and conrelid='public.school_payroll_runs'::regclass) then
     alter table public.school_payroll_runs
       add constraint school_payroll_runs_payment_account_fk
       foreign key (school_id,payment_account_id)
@@ -264,7 +264,7 @@ begin
   end if;
   if p_payment_account_id is null then raise exception 'Choose the bank, cash or mobile-money account used for payment'; end if;
 
-  select * into payment_account from public.school_chart_of_accounts a
+  select a.id into net_pay_account_id from public.school_chart_of_accounts a\n    where a.school_id=p_school_id and a.system_key='accrued_payroll' and a.account_type='liability' and a.is_active and a.allow_posting;\n  if net_pay_account_id is null then raise exception 'The accrued payroll liability account is missing or inactive'; end if;\n\n  select * into payment_account from public.school_chart_of_accounts a
     where a.id=p_payment_account_id and a.school_id=p_school_id and a.account_type='asset'
       and a.system_key in ('cash_on_hand','bank_accounts','mobile_money_clearing')
       and a.is_active and a.allow_posting;
@@ -282,7 +282,7 @@ begin
     p_school_id,period_id,payment_date,'Payroll payment '||to_char(run_row.period_start,'YYYY-MM'),
     'payroll',p_run_id,'payroll-payment-'||p_run_id::text,
     jsonb_build_array(
-      jsonb_build_object('accountId',(select a.id from public.school_chart_of_accounts a where a.school_id=p_school_id and a.system_key='accrued_payroll' and a.is_active and a.allow_posting),
+      jsonb_build_object('accountId',net_pay_account_id,
         'description','Clear net payroll payable for '||to_char(run_row.period_start,'YYYY-MM'),'debit',run_row.total_net,'credit',0),
       jsonb_build_object('accountId',payment_account.id,'description','Net payroll payment ('||btrim(p_payment_reference)||')','debit',0,'credit',run_row.total_net)
     )
