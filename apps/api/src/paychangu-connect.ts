@@ -18,7 +18,7 @@ function safeProviderMessage(value: unknown): string | null {
   return value.trim()
     .replace(/https?:\/\/\S+/gi, "[URL]")
     .replace(/\bBearer\s+\S+/gi, "Bearer [REDACTED]")
-    .replace(/\b(?:token|secret|password|authorization|api[_ -]?key)\s*[:=]\s*\S+/gi, "$1=[REDACTED]")
+    .replace(/\b(token|secret|password|authorization|api[_ -]?key)\s*[:=]\s*\S+/gi, "$1=[REDACTED]")
     .replace(/[A-Za-z0-9_+/=-]{40,}/g, "[REDACTED]")
     .replace(/[\r\n\t]+/g, " ")
     .slice(0, 240);
@@ -79,7 +79,7 @@ export async function createPayChanguConnectLink(input: {
   let parsed: URL;
   try { parsed = new URL(candidate); }
   catch { throw new Error("PayChangu returned a malformed Connect authorisation URL."); }
-  if (parsed.protocol !== "https:" || !/(^|\\.)paychangu\\.com$/i.test(parsed.hostname)) {
+  if (parsed.protocol !== "https:" || !/(^|\.)paychangu\.com$/i.test(parsed.hostname)) {
     throw new Error("PayChangu returned an invalid Connect authorisation URL.");
   }
   return parsed.toString();
