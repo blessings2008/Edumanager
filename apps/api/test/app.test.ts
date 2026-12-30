@@ -292,6 +292,47 @@ test("parent sign-out revokes the hashed session and clears the cookie", async (
 });
 
 
+test("parent fee checkout requires an active parent session", async () => {
+  const app = buildApp(config, false, {
+    createParentSchoolFeePayChanguCheckoutIntent: async () => {
+      throw new Error("must not be called without a parent session");
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/parent/fee-checkout",
+      payload: { amount: 5000, requestId: "a0000000-0000-4000-8000-000000000001" },
+    });
+    assert.equal(response.statusCode, 401);
+    assert.equal(response.headers["cache-control"], "no-store");
+  } finally {
+    await app.close();
+  }
+});
+
+test("parent fee checkout rejects invalid amounts before creating an intent", async () => {
+  let called = false;
+  const app = buildApp(config, false, {
+    createParentSchoolFeePayChanguCheckoutIntent: async () => {
+      called = true;
+      throw new Error("must not be called for an invalid amount");
+    },
+  });
+  try {
+    const response = await app.inject({
+      method: "POST",
+      url: "/api/v1/parent/fee-checkout",
+      headers: { cookie: `edumanager_parent_session=${"a".repeat(43)}` },
+      payload: { amount: 0, requestId: "a0000000-0000-4000-8000-000000000001" },
+    });
+    assert.equal(response.statusCode, 400);
+    assert.equal(called, false);
+  } finally {
+    await app.close();
+  }
+});
+
 test("parent access-code issuance requires staff authentication and returns the code only once", async () => {
   const schoolId = "d0000000-0000-4000-8000-000000000004";
   const studentId = "e0000000-0000-4000-8000-000000000005";
