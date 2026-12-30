@@ -112,7 +112,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   };
   const cashAndEquivalents = balanceFor("1000","debit") + balanceFor("1010","debit") + balanceFor("1020","debit");
   const accountsReceivable = balanceFor("1100","debit");
-  const accountsPayable = ["2000","2100","2200","2300","2400"].reduce((sum,code)=>sum+balanceFor(code,"credit"),0);
+  const accountsPayable = ["2000","2100","2200","2300","2400","2500"].reduce((sum,code)=>sum+balanceFor(code,"credit"),0);
   const totalIncome = workspace.trialBalance.filter(row => row.account_type === "income")
     .reduce((sum,row) => sum + Number(row.net_credit_balance || 0) - Number(row.net_debit_balance || 0),0);
   const totalExpenses = workspace.trialBalance.filter(row => row.account_type === "expense")
