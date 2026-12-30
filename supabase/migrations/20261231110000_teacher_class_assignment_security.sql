@@ -74,6 +74,8 @@ as $function$
       on a.school_id=m.school_id and a.membership_id=m.id and a.status='active'
     join public.school_classes c
       on c.school_id=a.school_id and c.id=a.class_id and c.academic_year_id=a.academic_year_id
+    join public.academic_years y
+      on y.school_id=a.school_id and y.id=a.academic_year_id and y.status='active'
     where u.auth_user_id=auth.uid() and u.status='active'
       and m.school_id=p_school_id and m.status='active' and m.role='teacher'
       and c.id=p_class_id and c.status='active'
@@ -102,15 +104,13 @@ as $function$
         select 1
         from public.users u
         join public.school_memberships m on m.user_id=u.id
-        join public.school_class_teacher_assignments a
-          on a.school_id=m.school_id and a.membership_id=m.id and a.status='active'
         join public.class_enrolments ce
-          on ce.school_id=a.school_id and ce.class_id=a.class_id
-          and ce.academic_year_id=a.academic_year_id and ce.status='active'
+          on ce.school_id=p_school_id and ce.status='active'
         where u.auth_user_id=auth.uid() and u.status='active'
           and m.school_id=p_school_id and m.status='active' and m.role='teacher'
           and ce.student_id=p_student_id
           and ce.start_date<=current_date and (ce.end_date is null or ce.end_date>=current_date)
+          and private.current_user_has_class_teacher_assignment(p_school_id,ce.class_id)
       )
     );
 $function$;
@@ -270,9 +270,11 @@ begin
       and m.status='active' and m.role='teacher'
   ) then raise exception 'Select an active teacher from this school'; end if;
   if not exists (
-    select 1 from public.school_classes c where c.school_id=new.school_id
-      and c.id=new.class_id and c.academic_year_id=schedule_year and c.status='active'
-  ) then raise exception 'The timetable class does not belong to its academic year'; end if;
+    select 1 from public.school_classes c
+    join public.academic_years y on y.school_id=c.school_id and y.id=c.academic_year_id and y.status='active'
+    where c.school_id=new.school_id and c.id=new.class_id
+      and c.academic_year_id=schedule_year and c.status='active'
+  ) then raise exception 'The timetable class must belong to an active academic year'; end if;
   insert into public.school_class_teacher_assignments(
     school_id,academic_year_id,class_id,membership_id,assigned_by,status
   )
