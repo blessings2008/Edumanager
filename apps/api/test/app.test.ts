@@ -339,6 +339,7 @@ test("parent fee checkout requires an active parent session", async () => {
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/parent/fee-checkout",
+      headers: { origin: "http://localhost:5173" },
       payload: { amount: 5000, requestId: "a0000000-0000-4000-8000-000000000001" },
     });
     assert.equal(response.statusCode, 401);
@@ -360,7 +361,7 @@ test("parent fee checkout rejects invalid amounts before creating an intent", as
     const response = await app.inject({
       method: "POST",
       url: "/api/v1/parent/fee-checkout",
-      headers: { cookie: `edumanager_parent_session=${"a".repeat(43)}` },
+      headers: { origin: "http://localhost:5173", cookie: `edumanager_parent_session=${"a".repeat(43)}` },
       payload: { amount: 0, requestId: "a0000000-0000-4000-8000-000000000001" },
     });
     assert.equal(response.statusCode, 400);
