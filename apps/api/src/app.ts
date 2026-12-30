@@ -940,8 +940,9 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       const redirectUri = `${config.apiPublicUrl}/api/v1/payments/paychangu/connect/callback`;
       const url = await createPayChanguConnectLink({
         clientId: config.paychanguConnectClientId, platformSecretKey: config.paychanguSecretKey,
-        redirectUri, mode, state,
+        redirectUri, mode,
       });
+      reply.header("Set-Cookie", `paychangu_connect_state=${encodeURIComponent(state)}; HttpOnly; Secure; SameSite=None; Path=/api/v1/payments/paychangu/connect/callback; Max-Age=600`);
       return { data: { authorizationUrl: url, expiresInSeconds: 600 } };
     } catch (error) {
       request.log.error({ err: error, schoolId }, "PayChangu Connect authorisation link creation failed");
@@ -967,10 +968,13 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
 
   app.get("/api/v1/payments/paychangu/connect/callback", async (request, reply) => {
     const query = request.query as Record<string, unknown>;
-    const state = typeof query.state === "string" ? query.state : "";
+    const cookieHeader = request.headers.cookie ?? "";
+    const stateCookie = cookieHeader.split(";").map(part => part.trim()).find(part => part.startsWith("paychangu_connect_state="));
+    const state = stateCookie ? decodeURIComponent(stateCookie.slice("paychangu_connect_state=".length)) : "";
     const token = typeof query.access_token === "string" ? query.access_token : typeof query.token === "string" ? query.token : "";
     const stateHash = createHash("sha256").update(state).digest("hex");
     const mode = state.startsWith("live_") ? "live" : state.startsWith("test_") ? "test" : null;
+    reply.header("Set-Cookie", "paychangu_connect_state=; HttpOnly; Secure; SameSite=None; Path=/api/v1/payments/paychangu/connect/callback; Max-Age=0");
     const returnUrl = new URL("/finance?paychangu=error", config.webOrigins[0]);
     if (!state || !mode || !token || !config.paychanguTokenEncryptionKey || !protectedDependencies.completeSchoolPayChanguConnect) {
       return reply.redirect(returnUrl.toString(), 303);
