@@ -22,7 +22,7 @@ begin
   select count(*) into pending_payroll_runs from public.school_payroll_runs r where r.school_id=p_school_id and ((r.period_end between period_row.period_start and period_row.period_end and (r.status='draft' or (r.status in ('approved','paid') and r.journal_entry_id is null))) or (r.status='paid' and (r.paid_at at time zone 'Africa/Blantyre')::date between period_row.period_start and period_row.period_end and r.payment_journal_entry_id is null));
   return jsonb_build_object('periodId',p_financial_period_id,'periodStatus',period_row.status,'openReconciliations',open_reconciliations,'pendingExpenses',pending_expenses,'unpostedExpenses',unposted_expenses,'unpostedFeeReceipts',unposted_fee_receipts,'unpostedIncome',unposted_income,'pendingPayrollRuns',pending_payroll_runs,'ready',period_row.status='open' and open_reconciliations=0 and pending_expenses=0 and unposted_expenses=0 and unposted_fee_receipts=0 and unposted_income=0 and pending_payroll_runs=0);
 end;
-$function$
+$function$;
 
 drop function if exists public.close_school_financial_period(uuid,uuid);
 create function public.close_school_financial_period(
