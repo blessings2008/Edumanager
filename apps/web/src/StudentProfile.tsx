@@ -31,10 +31,14 @@ export default function StudentProfile({finance,studentId,schoolId,classes,years
   ]);
   if(requestId!==loadSequence.current)return;
   if(s.error||!s.data){setError("We couldn’t load this student’s profile. Check your student-record access and try again.");setLoading(false);return;}
+  const relatedError=Boolean(g.error||e.error);
   const ids=(g.data??[]).map(x=>x.guardian_id as string);
-  const gr=ids.length?await supabase.from("guardians").select("id,full_name,phone,email").eq("school_id",schoolId).in("id",ids):{data:[],error:null};
+  const gr=!relatedError&&ids.length?await supabase.from("guardians").select("id,full_name,phone,email").eq("school_id",schoolId).in("id",ids):{data:[],error:null};
   if(requestId!==loadSequence.current)return;
-  setStudent(s.data as Row);setGuardians((g.data??[]).map(link=>({...link,...(gr.data??[]).find(person=>person.id===link.guardian_id)})) as Row[]);setEnrolments((e.data??[]) as Row[]);
+  setStudent(s.data as Row);
+  setGuardians((g.data??[]).map(link=>({...link,...(gr.data??[]).find(person=>person.id===link.guardian_id)})) as Row[]);
+  setEnrolments((e.data??[]) as Row[]);
+  setError(relatedError||gr.error?"Student details loaded, but guardian contacts or class history could not be loaded. Refresh to try again.":"");
   const active=(e.data??[]).find(row=>row.status==="active");const activeYear=years.find(y=>y.status==="active");const yearId=active?.academic_year_id&&years.some(y=>y.id===active.academic_year_id&&y.status==="active")?String(active.academic_year_id):String(activeYear?.id??"");setSelectedYearId(yearId);setSelectedClassId(active?.academic_year_id===yearId?String(active?.class_id??""):"");const today=localDate();setClassStartDate(active?.start_date&&String(active.start_date)>today?String(active.start_date):today);setLoading(false);
  }
  useEffect(()=>{const requestId=loadSequence.current+1;void load().catch(()=>{if(loadSequence.current===requestId){setError("We couldn’t load this student’s profile.");setLoading(false);}});return()=>{loadSequence.current+=1;};},[studentId,schoolId]);
