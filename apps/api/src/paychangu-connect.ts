@@ -27,9 +27,9 @@ export function decryptPayChanguAccessToken(value: EncryptedPayChanguToken, key:
 
 export async function createPayChanguConnectLink(input: {
   clientId: string; platformSecretKey: string; redirectUri: string; mode: "test" | "live";
-  webhookUrl?: string; webhookSecret?: string; state: string; fetcher?: typeof fetch;
+  webhookUrl?: string; webhookSecret?: string; fetcher?: typeof fetch;
 }): Promise<string> {
-  if (!input.clientId || !input.platformSecretKey || !input.state) throw new Error("PayChangu Connect is not configured.");
+  if (!input.clientId || !input.platformSecretKey) throw new Error("PayChangu Connect is not configured.");
   const url = new URL(`${API_ORIGIN}/connect/authorize-link`);
   url.searchParams.set("client_id", input.clientId);
   url.searchParams.set("redirect_uri", input.redirectUri);
@@ -37,7 +37,6 @@ export async function createPayChanguConnectLink(input: {
   url.searchParams.set("mode", input.mode);
   if (input.webhookUrl) url.searchParams.set("wh_url", input.webhookUrl);
   if (input.webhookSecret) url.searchParams.set("wh_secret", input.webhookSecret);
-  url.searchParams.set("state", input.state);
   const response = await (input.fetcher ?? fetch)(url, {
     method: "POST", headers: { Accept: "application/json", Authorization: `Bearer ${input.platformSecretKey}` },
     signal: AbortSignal.timeout(15000),
