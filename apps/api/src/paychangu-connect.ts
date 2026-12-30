@@ -31,6 +31,8 @@ function safePayloadShape(value: unknown): string {
   const keys = Object.keys(value).slice(0, 20).sort();
   const data = isRecord(value.data) ? value.data : null;
   const dataKeys = data ? Object.keys(data).slice(0, 20).sort() : [];
+  const params = isRecord(value.params) ? value.params : null;
+  const paramsKeys = params ? Object.keys(params).slice(0, 20).sort() : [];
   const urlFields = ["url", "connect_url", "authorization_url"];
   const urlFieldTypes = urlFields
     .filter((key) => Object.prototype.hasOwnProperty.call(data ?? {}, key))
@@ -40,6 +42,9 @@ function safePayloadShape(value: unknown): string {
     `data_type=${value.data === undefined ? "missing" : Array.isArray(value.data) ? "array" : typeof value.data}`,
     `data_keys=${dataKeys.join(",") || "none"}`,
     `url_field_types=${urlFieldTypes.join(",") || "none"}`,
+    `top_level_url_type=${value.url === undefined ? "missing" : typeof value.url}`,
+    `params_type=${value.params === undefined ? "missing" : Array.isArray(value.params) ? "array" : typeof value.params}`,
+    `params_keys=${paramsKeys.join(",") || "none"}`,
   ].join("; ");
 }
 
@@ -91,10 +96,17 @@ export async function createPayChanguConnectLink(input: {
 
   const payload: unknown = await response.json().catch(() => null);
   const data = isRecord(payload) && isRecord(payload.data) ? payload.data : null;
-  const candidate = data && (typeof data.url === "string" ? data.url
+  const dataCandidate = data && (typeof data.url === "string" ? data.url
     : typeof data.connect_url === "string" ? data.connect_url
     : typeof data.authorization_url === "string" ? data.authorization_url : null);
-  if (!response.ok || !isRecord(payload) || payload.status !== "success" || !candidate) {
+  // PayChangu Connect returns its generated link at the top level alongside
+  // params, unlike the standard checkout response envelope.
+  const topLevelCandidate = isRecord(payload) && typeof payload.url === "string" ? payload.url : null;
+  const candidate = dataCandidate ?? topLevelCandidate;
+  const statusAccepted = isRecord(payload) && (
+    payload.status === "success" || (topLevelCandidate !== null && payload.status === undefined)
+  );
+  if (!response.ok || !isRecord(payload) || !statusAccepted || !candidate) {
     const providerStatus = isRecord(payload) ? safeProviderMessage(payload.status) ?? "unavailable" : "unavailable";
     const providerMessage = isRecord(payload)
       ? safeProviderMessage(payload.message ?? payload.error_description ?? payload.error)
