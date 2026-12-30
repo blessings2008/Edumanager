@@ -216,3 +216,12 @@
 .fa-income { display:flex; flex-direction:column; gap:16px; min-width:0; }
 .fa-income-notes { display:flex; flex-direction:column; gap:6px; color:#334155; font-size:12px; font-weight:600; }
 .fa-income-notes input { width:100%; border:1px solid #d7e0e9; border-radius:8px; padding:9px 10px; background:#fff; color:#172b4d; font:inherit; font-weight:400; }
+
+
+.fa-section-switch { display:flex; align-items:center; gap:6px; flex-wrap:wrap; border:1px solid var(--fa-line); border-radius:13px; padding:6px; background:#f7f9f7; }
+.fa-section-switch button { display:inline-flex; align-items:center; justify-content:center; gap:8px; border:1px solid transparent; background:transparent; color:#536158; padding:10px 13px; border-radius:9px; white-space:nowrap; }
+.fa-section-switch button[aria-current="page"] { background:#fff; border-color:#dce4dd; color:var(--fa-green); box-shadow:0 1px 2px rgba(20,45,30,.06); }
+.fa-collections-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; }
+.fa-collections-heading h2 { font-size:22px; line-height:1.3; font-weight:700; }
+.fa-collections-heading p { margin-top:4px; color:var(--fa-muted); font-size:14px; }
+@media(max-width:700px) { .fa-section-switch { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); } .fa-section-switch button { justify-content:flex-start; } }
