@@ -31,6 +31,24 @@ const buildApp = (
   ...dependencies,
 });
 
+test("PayChangu fee callback preserves the Parent Portal return target", async () => {
+  const callbackConfig = { ...config, apiPublicUrl: "https://edumanager-api-live.onrender.com" } as ApiConfig;
+  const app = buildApp(callbackConfig, false);
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/payments/paychangu/fee/callback?txRef=fee_12345678901234567890&portal=parent",
+    });
+    assert.equal(response.statusCode, 303);
+    const location = new URL(response.headers.location as string);
+    assert.equal(location.pathname, "/api/v1/payments/paychangu/fee/return");
+    assert.equal(location.searchParams.get("txRef"), "fee_12345678901234567890");
+    assert.equal(location.searchParams.get("portal"), "parent");
+  } finally {
+    await app.close();
+  }
+});
+
 test("GET /health returns a healthy API response", async () => {
   const app = buildApp(config, false);
   try {
