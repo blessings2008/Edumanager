@@ -85,6 +85,8 @@ export default function ParentPortal() {
   const [data, setData] = useState<PortalData | null>(null);
   const [section, setSection] = useState<"overview" | "fees" | "results" | "notices">("overview");
   const [sessionLoading, setSessionLoading] = useState(true);
+  const [paymentAmount, setPaymentAmount] = useState("");
+  const [paymentBusy, setPaymentBusy] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -99,6 +101,46 @@ export default function ParentPortal() {
       .finally(() => { if (active) setSessionLoading(false); });
     return () => { active = false; };
   }, []);
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    if (params.get("feePayment")) {
+      const status = params.get("status");
+      if (status === "success") setMessage("Payment confirmed. Your fee balance has been refreshed.");
+      else if (status === "failed") setMessage("The payment was cancelled or failed. No fee payment was recorded.");
+      else setMessage("Your payment is still being verified. Refresh your account shortly to check the updated balance.");
+      window.history.replaceState({}, "", window.location.pathname);
+    }
+  }, []);
+
+  async function handleParentFeePayment(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const amount = Number(paymentAmount);
+    const outstanding = data?.fees.outstanding;
+    if (!Number.isSafeInteger(amount) || amount <= 0 || outstanding === null || outstanding === undefined || amount > outstanding) {
+      setMessage("Enter a whole MWK amount no greater than the outstanding balance.");
+      return;
+    }
+    setPaymentBusy(true);
+    setMessage("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/parent/fee-checkout`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ amount, requestId: crypto.randomUUID() }),
+        credentials: "include",
+        cache: "no-store",
+      });
+      const body: unknown = await response.json();
+      if (!response.ok || !isRecord(body) || !isRecord(body.data) || typeof body.data.checkoutUrl !== "string") {
+        throw new Error(isRecord(body) && typeof body.message === "string" ? body.message : "We couldn't start the payment. Please try again.");
+      }
+      window.location.assign(body.data.checkoutUrl);
+    } catch (error) {
+      setMessage(error instanceof Error ? error.message : "We couldn't start the payment. Please try again.");
+      setPaymentBusy(false);
+    }
+  }
 
   async function handleSignOut() {
     try {
@@ -248,6 +290,15 @@ export default function ParentPortal() {
                   <article><span>Total paid</span><strong>{data.fees.available && data.fees.totalPaid !== null ? money(data.fees.totalPaid, data.fees.currency) : "Not available yet"}</strong></article>
                   <article><span>Outstanding balance</span><strong>{data.fees.available && data.fees.outstanding !== null ? money(data.fees.outstanding, data.fees.currency) : "Not available yet"}</strong></article>
                 </div>
+                {data.fees.available && data.fees.outstanding !== null && data.fees.outstanding > 0 && (
+                  <form className="parent-pay-form" onSubmit={handleParentFeePayment}>
+                    <div><strong>Pay school fees online</strong><small>You can pay part or all of the outstanding balance using the school's connected PayChangu account.</small></div>
+                    <label htmlFor="parent-fee-amount">Amount to pay ({data.fees.currency})</label>
+                    <input id="parent-fee-amount" type="number" inputMode="numeric" min="1" max={Math.floor(data.fees.outstanding)} step="1" value={paymentAmount} onChange={(event) => setPaymentAmount(event.target.value)} placeholder={`Up to ${Math.floor(data.fees.outstanding)}`} required />
+                    <button type="submit" disabled={paymentBusy || !paymentAmount || !Number.isSafeInteger(Number(paymentAmount)) || Number(paymentAmount) <= 0 || Number(paymentAmount) > data.fees.outstanding}>{paymentBusy ? "Preparing secure checkout…" : "Continue to PayChangu"}</button>
+                    <small className="parent-pay-note">Your balance changes only after PayChangu confirms the payment.</small>
+                  </form>
+                )}
                 <div className="parent-section-title"><h2>Issued invoices</h2><span>{data.fees.invoices.length} records</span></div>
                 {data.fees.invoices.length ? <div className="parent-table">{data.fees.invoices.map((invoice) => <div className="parent-payment" key={invoice.invoiceNumber}><div><strong>{invoice.invoiceNumber}</strong><small>Issued {dateLabel(invoice.issueDate)} · Total {money(invoice.total, invoice.currency)} · Paid {money(invoice.paid, invoice.currency)}{invoice.dueDate ? ` · Due ${dateLabel(invoice.dueDate)}` : ""}</small></div><b>{money(invoice.outstanding, invoice.currency)} due</b></div>)}</div> : <div className="parent-empty">{data.fees.available ? "No issued invoices have been recorded for this student yet." : "Fee records are not available in this school workspace yet. Please contact the school office."}</div>}
                 <div className="parent-section-title"><h2>Payment history</h2><span>{data.fees.payments.length} records</span></div>

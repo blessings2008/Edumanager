@@ -362,6 +362,29 @@ export function createSupabaseParentAccessVerifier(config: SupabaseAdapterConfig
   };
 }
 
+export type ParentFeeCheckoutIntentCreator = (input: { sessionHash: string; amount: number; txRef: string; idempotencyKey: string }) => Promise<unknown>;
+export function createSupabaseParentFeeCheckoutIntentCreator(config: SupabaseAdapterConfig): ParentFeeCheckoutIntentCreator {
+  const api = createDataApi(config);
+  return async (input) => {
+    if (!config.secretKey || !/^[0-9a-f]{64}$/.test(input.sessionHash)
+      || !Number.isSafeInteger(input.amount) || input.amount <= 0
+      || !/^fee_[A-Za-z0-9_-]{12,100}$/.test(input.txRef)
+      || input.idempotencyKey.length < 8 || input.idempotencyKey.length > 120) {
+      throw new Error("Parent fee checkout input is invalid.");
+    }
+    return await api.request<unknown>("/rest/v1/rpc/create_parent_school_fee_paychangu_checkout_intent", null, {
+      method: "POST",
+      apiKey: config.secretKey,
+      body: JSON.stringify({
+        p_session_hash: input.sessionHash,
+        p_amount: input.amount,
+        p_tx_ref: input.txRef,
+        p_idempotency_key: input.idempotencyKey,
+      }),
+    });
+  };
+}
+
 export type ParentPortalSessionReader = (sessionHash: string) => Promise<unknown | null>;
 export function createSupabaseParentPortalSessionReader(config: SupabaseAdapterConfig): ParentPortalSessionReader {
   const api = createDataApi(config);

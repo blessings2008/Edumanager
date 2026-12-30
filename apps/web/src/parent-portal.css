@@ -26,3 +26,14 @@
   .parent-balance-grid article{padding:14px}
   .parent-balance-grid article strong{font-size:17px;white-space:nowrap}
 }
+
+.parent-pay-form{display:flex;flex-direction:column;gap:10px;margin:22px 0 24px;padding:18px;border:1px solid #dce0da;border-radius:12px;background:#f8fbff}
+.parent-pay-form>div{display:flex;flex-direction:column;gap:5px}
+.parent-pay-form>div strong{font:700 14px "Space Grotesk",sans-serif;color:#14402f}
+.parent-pay-form small{font-size:12px;line-height:1.6;color:#556158}
+.parent-pay-form label{font-size:12px;font-weight:700;color:#14402f}
+.parent-pay-form input{height:46px;width:100%;box-sizing:border-box;border:1px solid #dce0da;border-radius:8px;padding:0 12px;font:15px Inter,sans-serif;color:#18231c;background:#fff}
+.parent-pay-form input:focus{outline:none;border-color:#1d4a3a;box-shadow:0 0 0 3px rgba(29,74,58,.1)}
+.parent-pay-form button{min-height:46px;border:0;border-radius:8px;background:#14402f;color:#fff;font:700 13px Inter,sans-serif;cursor:pointer}
+.parent-pay-form button:disabled{opacity:.55;cursor:not-allowed}
+.parent-pay-form .parent-pay-note{font-size:11px}
