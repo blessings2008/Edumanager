@@ -3,6 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { FormEvent } from "react";
 import { AlertCircle, CheckCircle2, ReceiptText, Wallet, BookOpen, TrendingUp } from "lucide-react";
 import FinanceAccounting from "./FinanceAccounting";
+import FinancePayChangu from "./FinancePayChangu";
 import FinancePaymentRegister from "./FinancePaymentRegister";
 import FinanceExpenses from "./FinanceExpenses";
 import FinanceIncome from "./FinanceIncome";
@@ -266,6 +267,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   </section>;
 
   return <section className="finance-accounts space-y-6">
+    {canWrite && <FinancePayChangu schoolId={schoolId} accessToken={accessToken} canManage={canWrite}/>}
     <div className="flex flex-wrap items-start justify-between gap-3">
       <div><h2 className="text-xl font-semibold">Student fee balances</h2><p className="mt-1 text-sm text-slate-500">Class fee structures create balances directly. Record payments and issue receipts.</p></div>
       <div className="flex flex-wrap items-center gap-2">
