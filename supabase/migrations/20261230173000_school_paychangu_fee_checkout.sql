@@ -221,7 +221,7 @@ begin
   update private.school_fee_paychangu_checkout_sessions
     set status='failed',metadata=metadata||jsonb_build_object('failureReason',left(coalesce(p_reason,'provider_checkout_failed'),80)),
       updated_at=now()
-    where tx_ref=p_tx_ref and status='pending'
+    where tx_ref=p_tx_ref and status in ('pending','checkout_created')
     returning * into target;
   if not found then
     select * into target from private.school_fee_paychangu_checkout_sessions where tx_ref=p_tx_ref;
