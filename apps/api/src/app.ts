@@ -45,7 +45,7 @@ export type SchoolPayChanguConnectStateCreator = (input: { schoolId: string; act
 export type SchoolPayChanguConnectionCompleter = (input: { stateHash: string; merchantId: string | null; merchantName: string | null; merchantEmail: string | null; mode: "test" | "live"; ciphertext: string; iv: string; tag: string }) => Promise<unknown>;
 export type SchoolPayChanguConnectionReader = (schoolId: string) => Promise<unknown>;
 export type SchoolPayChanguConnectionDisconnector = (schoolId: string) => Promise<unknown>;
-export type SchoolFeePayChanguCheckoutIntentCreator = (input: { schoolId: string; studentId: string; academicYearId: string; amount: number; txRef: string; idempotencyKey: string }) => Promise<unknown>;
+export type SchoolFeePayChanguCheckoutIntentCreator = (input: { schoolId: string; studentId: string; academicYearId: string; amount: number; txRef: string; idempotencyKey: string; actorAuthUserId: string }) => Promise<unknown>;
 export type SchoolFeePayChanguCheckoutAttacher = (input: { txRef: string; checkoutUrl: string }) => Promise<unknown>;
 export type SchoolFeePayChanguCheckoutReader = (txRef: string) => Promise<unknown>;
 export type SchoolFeePayChanguPaymentConfirmer = (input: { txRef: string; providerReference: string; amount: number; currency: string; mode: string }) => Promise<unknown>;
@@ -994,9 +994,10 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
+    const principal = request.authenticatedPrincipal;
     const { schoolId } = request.params as { schoolId?: string };
     const body = request.body;
-    if (!schoolId || schoolId !== context.schoolId || !context.permissions?.includes("finance:write")) {
+    if (!principal?.authUserId || !schoolId || schoolId !== context.schoolId || !context.permissions?.includes("finance:write")) {
       return reply.code(403).send({ error: "Forbidden", message: "A matching school context with finance write permission is required." });
     }
     if (!isRecord(body) || !financeUuid.test(String(body.studentId ?? ""))
@@ -1017,7 +1018,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       const intentValue = await createIntent({
         schoolId: context.schoolId, studentId: body.studentId as string,
         academicYearId: body.academicYearId as string, amount: body.amount,
-        txRef, idempotencyKey: body.requestId,
+        txRef, idempotencyKey: body.requestId, actorAuthUserId: principal.authUserId,
       });
       if (!isRecord(intentValue) || typeof intentValue.amount !== "number"
         || typeof intentValue.currency !== "string" || typeof intentValue.txRef !== "string") {
