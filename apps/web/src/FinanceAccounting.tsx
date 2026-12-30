@@ -1,4 +1,3 @@
-import FinancePayChangu from "./FinancePayChangu";
 import FinanceFeeMappings from "./FinanceFeeMappings";
 import FinanceFeePosting from "./FinanceFeePosting";
 import FinanceReconciliation from "./FinanceReconciliation";
@@ -303,7 +302,6 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
     <div className="fa-accounting-heading"><div><h2>Accounting</h2><p>Chart of accounts, financial periods, journal entries and trial balance.</p></div><button type="button" onClick={() => void load()} disabled={loading}><RefreshCw size={15}/> Refresh</button></div>
     {error && <div className="fa-accounting-alert error" role="alert"><AlertCircle size={16}/>{error}</div>}
     {notice && <div className="fa-accounting-alert success" role="status"><CheckCircle2 size={16}/>{notice}</div>}
-    <FinancePayChangu schoolId={schoolId} accessToken={accessToken} canManage={canWrite}/>
     <FinanceReconciliation schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} currencyCode={currencyCode}/>
     {loading ? <div className="fa-accounting-empty">Loading accounting records…</div> : <>
       <div className="fa-accounting-stats">

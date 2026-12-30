@@ -2122,3 +2122,38 @@ test("read-only subscription mode blocks school writes outside feature-specific 
     await app.close();
   }
 });
+
+
+test("PayChangu Connect and online fee checkout use the shared Basic-and-Premium entitlement", async () => {
+  const checks: string[] = [];
+  const app = buildApp(config, false, financeDependencies(["finance:write"], {
+    enforceSchoolEntitlements: true,
+    checkSchoolEntitlement: async (input) => {
+      checks.push(input.entitlementKey);
+      return { allowed: input.entitlementKey === "school_access" };
+    },
+    beginSchoolPayChanguConnect: async () => { throw new Error("must not start without entitlement"); },
+    createSchoolFeePayChanguCheckoutIntent: async () => { throw new Error("must not create checkout without entitlement"); },
+  }));
+  try {
+    const connect = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/finance/paychangu/connect`,
+    });
+    assert.equal(connect.statusCode, 403);
+    assert.equal(connect.json().code, "SUBSCRIPTION_ENTITLEMENT_REQUIRED");
+
+    const checkout = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/finance/paychangu/fee-checkout`,
+    });
+    assert.equal(checkout.statusCode, 403);
+    assert.equal(checkout.json().code, "SUBSCRIPTION_ENTITLEMENT_REQUIRED");
+    assert.deepEqual(checks, [
+      "school_access", "online_fee_collection",
+      "school_access", "online_fee_collection",
+    ]);
+  } finally {
+    await app.close();
+  }
+});
