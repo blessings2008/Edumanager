@@ -193,9 +193,16 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
     const params = new URLSearchParams(window.location.search);
     const txRef = params.get("feePayment");
     if (!txRef || !/^fee_[A-Za-z0-9_-]{12,100}$/.test(txRef)) return;
+    const providerStatus = (params.get("status") || "").toLowerCase();
     params.delete("feePayment");
+    params.delete("tx_ref");
+    params.delete("status");
     const query = params.toString();
     window.history.replaceState({}, "", window.location.pathname + (query ? `?${query}` : "") + window.location.hash);
+    if (["failed","cancelled","canceled"].includes(providerStatus)) {
+      setError("The PayChangu payment was cancelled or failed. No fee receipt was recorded.");
+      return;
+    }
     let cancelled = false;
     void (async () => {
       for (let attempt = 0; attempt < 6 && !cancelled; attempt++) {
