@@ -388,6 +388,9 @@ SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
 SELECT public.set_school_class_teacher('${schoolA}','${yearA}','${classA}','${teacherMembershipId}',true);
 COMMIT;
 `, true);
+  const selfAssignmentCount = runPsql(`SELECT count(*) FROM public.school_class_teacher_assignments WHERE school_id='${schoolA}';`);
+  assert.equal(selfAssignmentCount.split("\n").at(-1),"0",
+    "A teacher must not be able to assign themselves to a class");
 
   runPsql(`
 BEGIN;
@@ -428,6 +431,52 @@ COMMIT;
 `);
   assert.equal(unassignedAgainVisibility.split("\n").at(-1),"0:0",
     "Removing a class assignment must immediately revoke that teacher's class and student visibility");
+
+  runPsql(`UPDATE public.schools SET school_number='00000001' WHERE id='${schoolA}';`);
+  const scheduleId = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+INSERT INTO public.school_schedules(school_id,academic_year_id,name,schedule_type,effective_from,effective_to)
+VALUES('${schoolA}','${yearA}','Teacher assignment test','class_timetable','2026-01-01','2026-12-31')
+RETURNING id;
+COMMIT;
+`).split("\n").at(-1);
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+INSERT INTO public.schedule_entries(
+  school_id,schedule_id,class_id,day_of_week,start_time,end_time,subject,teacher_name,teacher_membership_id
+) VALUES('${schoolA}','${scheduleId}','${classA}',1,'08:00','08:40','Mathematics','Teacher','${teacherMembershipId}');
+COMMIT;
+`);
+  const timetableAssignment = runPsql(`
+SELECT count(*) FROM public.school_class_teacher_assignments
+WHERE school_id='${schoolA}' AND class_id='${classA}' AND membership_id='${teacherMembershipId}' AND status='active';
+`);
+  assert.equal(timetableAssignment.split("\n").at(-1),"1",
+    "A linked teacher selected on a timetable entry must create a class assignment");
+
+  const timetableTeacherVisibility = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT (SELECT count(*) FROM public.school_classes WHERE school_id='${schoolA}')::text
+  || ':' || (SELECT count(*) FROM public.students WHERE school_id='${schoolA}')::text;
+COMMIT;
+`);
+  assert.equal(timetableTeacherVisibility.split("\n").at(-1),"1:1",
+    "A timetable-linked teacher must receive access only to the assigned class");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+DELETE FROM public.school_schedules WHERE id='${scheduleId}' AND school_id='${schoolA}';
+SELECT public.set_school_class_teacher('${schoolA}','${yearA}','${classA}','${teacherMembershipId}',false);
+COMMIT;
+`);
 
   // Leave policies and balances must be tenant-scoped, reserve pending days,
   // deduct only approved paid leave, and reject requests above available balance.
