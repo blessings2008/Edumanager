@@ -111,7 +111,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
   };
   const cashAndEquivalents = balanceFor("1000","debit") + balanceFor("1010","debit") + balanceFor("1020","debit");
   const accountsReceivable = balanceFor("1100","debit");
-  const accountsPayable = balanceFor("2000","credit");
+  const accountsPayable = ["2000","2100","2200","2300","2400"].reduce((sum,code)=>sum+balanceFor(code,"credit"),0);
   const totalIncome = workspace.trialBalance.filter(row => row.account_type === "income")
     .reduce((sum,row) => sum + Number(row.net_credit_balance || 0) - Number(row.net_debit_balance || 0),0);
   const totalExpenses = workspace.trialBalance.filter(row => row.account_type === "expense")
@@ -307,7 +307,7 @@ export default function FinanceAccounting({ schoolId, accessToken, canRead, canW
         <article><span>Journal entries</span><strong>{workspace.journals.length}</strong></article>
         <article><span>Trial balance status</span><strong>{Math.abs(totalDebits-totalCredits)<0.01 ? "Balanced" : "Review"}</strong></article>
       </div>
-      <div className="fa-finance-overview"><p className="fa-finance-overview-note">Ledger figures include posted journal entries only. Student fee collections and existing payroll are not yet automatically posted into this ledger.</p>
+      <div className="fa-finance-overview"><p className="fa-finance-overview-note">Ledger figures include posted journal entries only. Payroll approved after the ledger integration is accrued automatically; earlier payroll runs need separate reconciliation.</p>
         <article><span>Cash & equivalents · ledger</span><strong>{money(cashAndEquivalents,currencyCode)}</strong></article>
         <article><span>Student receivables · ledger</span><strong>{money(accountsReceivable,currencyCode)}</strong></article>
         <article><span>Accounts payable · ledger</span><strong>{money(accountsPayable,currencyCode)}</strong></article>
