@@ -1787,3 +1787,9 @@ export function createSchoolFeePayChanguPaymentConfirmer(config: SupabaseAdapter
     rpc({ p_tx_ref: input.txRef, p_provider_reference: input.providerReference,
       p_paid_amount: input.amount, p_currency: input.currency, p_provider_mode: input.mode });
 }
+
+export function createSchoolFeePayChanguCheckoutFailureMarker(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "fail_school_fee_paychangu_checkout");
+  return (input: { txRef: string; reason: string }) =>
+    rpc({ p_tx_ref: input.txRef, p_reason: input.reason });
+}
