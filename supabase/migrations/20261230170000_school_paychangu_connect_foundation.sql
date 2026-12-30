@@ -8,6 +8,7 @@ create table if not exists private.school_paychangu_connections (
   merchant_id text,
   merchant_name text,
   merchant_email text,
+  connected_by uuid references public.users(id) on delete restrict,
   mode text not null check (mode in ('test','live')),
   access_token_ciphertext text not null,
   access_token_iv text not null,
@@ -92,7 +93,7 @@ create or replace function public.complete_school_paychangu_connect(
 ) returns jsonb
 language plpgsql security definer set search_path = ''
 as $$
-declare state_row private.school_paychangu_connect_states%rowtype;
+declare state_row private.school_paychangu_connect_states%rowtype; actor_id uuid;
 begin
   select * into state_row from private.school_paychangu_connect_states
     where state_hash=p_state_hash and consumed_at is null and expires_at > now()
@@ -104,20 +105,22 @@ begin
     or coalesce(length(p_token_tag),0)<16 then
     raise exception 'Encrypted PayChangu credentials are incomplete';
   end if;
+  select id into actor_id from public.users where auth_user_id=state_row.actor_auth_user_id and status='active';
+  if actor_id is null then raise exception 'The authorising school user is no longer active'; end if;
   update private.school_paychangu_connect_states set consumed_at=now()
     where state_hash=p_state_hash;
   insert into private.school_paychangu_connections(
-    school_id,status,merchant_id,merchant_name,merchant_email,mode,
+    school_id,status,merchant_id,merchant_name,merchant_email,connected_by,mode,
     access_token_ciphertext,access_token_iv,access_token_tag,connected_at,
     last_verified_at,disconnected_at,last_error_code,updated_at
   ) values (
     state_row.school_id,'connected',nullif(p_merchant_id,''),nullif(p_merchant_name,''),
-    nullif(p_merchant_email,''),p_mode,p_token_ciphertext,p_token_iv,p_token_tag,
+    nullif(p_merchant_email,''),actor_id,p_mode,p_token_ciphertext,p_token_iv,p_token_tag,
     now(),now(),null,null,now()
   )
   on conflict (school_id) do update set
     status='connected',merchant_id=excluded.merchant_id,merchant_name=excluded.merchant_name,
-    merchant_email=excluded.merchant_email,mode=excluded.mode,
+    merchant_email=excluded.merchant_email,connected_by=excluded.connected_by,mode=excluded.mode,
     access_token_ciphertext=excluded.access_token_ciphertext,
     access_token_iv=excluded.access_token_iv,access_token_tag=excluded.access_token_tag,
     connected_at=now(),last_verified_at=now(),disconnected_at=null,last_error_code=null,
