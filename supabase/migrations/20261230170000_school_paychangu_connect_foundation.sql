@@ -49,7 +49,7 @@ create table if not exists private.school_fee_paychangu_checkout_sessions (
   provider_reference text,
   paid_amount numeric(14,2),
   provider_mode text check (provider_mode is null or provider_mode in ('test','live')),
-  expires_at timestamptz not null default (now() + interval '30 minutes'),
+  expires_at timestamptz not null default (now() + interval '24 hours'),
   confirmed_at timestamptz,
   fee_payment_id uuid references public.fee_payments(id) on delete restrict,
   metadata jsonb not null default '{}'::jsonb check (jsonb_typeof(metadata) = 'object'),
