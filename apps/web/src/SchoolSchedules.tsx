@@ -64,7 +64,7 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
   const [teachers, setTeachers] = useState<TeacherMember[]>([]);
   const [teacherAssignments, setTeacherAssignments] = useState<TeacherAssignment[]>([]);
   const [assignmentError, setAssignmentError] = useState("");
-  const [assignmentClassId, setAssignmentClassId] = useState(classes.find(item => item.status === "active")?.id ?? "");
+  const [assignmentClassId, setAssignmentClassId] = useState(classes.find(item => item.status === "active" && years.some(year => year.id === item.academic_year_id && year.status === "active"))?.id ?? "");
   const [assignmentTeacherId, setAssignmentTeacherId] = useState("");
   const [selectedId, setSelectedId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -301,7 +301,7 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
       {assignmentError && <div className="workspace-form-error" role="alert">{assignmentError}</div>}
       <form className="schedule-form-grid" onSubmit={assignTeacher}>
         <label>Class<Select value={assignmentClassId} onChange={event => setAssignmentClassId(event.target.value)} required>
-          <option value="">Select class</option>{classes.filter(item => item.status === "active").map(item => <option key={item.id} value={item.id}>{className(item.id)}</option>)}
+          <option value="">Select class</option>{classes.filter(item => item.status === "active" && years.some(year => year.id === item.academic_year_id && year.status === "active")).map(item => <option key={item.id} value={item.id}>{className(item.id)}</option>)}
         </Select></label>
         <label>Teacher<Select value={assignmentTeacherId} onChange={event => setAssignmentTeacherId(event.target.value)} required>
           <option value="">Select teacher</option>{teachers.map(item => <option key={item.membership_id} value={item.membership_id}>{item.full_name} · {item.email}</option>)}
