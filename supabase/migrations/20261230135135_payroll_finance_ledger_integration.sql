@@ -260,6 +260,7 @@ declare
   run_row public.school_payroll_runs%rowtype;
   payment_date date:=(now() at time zone 'Africa/Blantyre')::date;
   period_id uuid;
+  net_pay_account_id uuid;
   payment_account public.school_chart_of_accounts%rowtype;
   journal_result jsonb;
 begin
