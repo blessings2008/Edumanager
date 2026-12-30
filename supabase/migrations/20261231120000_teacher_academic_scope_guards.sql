@@ -91,9 +91,17 @@ begin
   if auth.uid() is null or not private.has_school_permission(p_school_id,'academics:write') then
     raise exception 'You do not have permission to manage school assessments';
   end if;
-  if private.current_user_is_school_teacher(p_school_id)
-    and not private.current_user_has_class_teacher_assignment(p_school_id,p_class_id) then
-    raise exception 'You are not assigned to this class';
+  if private.current_user_is_school_teacher(p_school_id) then
+    if not private.current_user_has_class_teacher_assignment(p_school_id,p_class_id) then
+      raise exception 'You are not assigned to this class';
+    end if;
+    if p_assessment_id is not null and exists (
+      select 1 from public.school_assessments existing
+      where existing.school_id=p_school_id and existing.id=p_assessment_id
+        and not private.current_user_has_class_teacher_assignment(p_school_id,existing.class_id)
+    ) then
+      raise exception 'You are not assigned to the assessment class';
+    end if;
   end if;
   select u.id into actor_id from public.users u
   where u.auth_user_id=auth.uid() and u.status='active';
