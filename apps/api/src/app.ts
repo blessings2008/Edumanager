@@ -182,8 +182,9 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export function buildApp(config: ApiConfig, logger: boolean | object = true, dependencies: ApiDependencies = {}): FastifyInstance {
   const protectedDependencies = withCircuitBreakers(dependencies);
+  const loggerOptions = logger === true ? { redact: { paths: ["req.url", "req.headers.authorization", "req.headers.cookie"], censor: "[REDACTED]" } } : logger;
   const app = Fastify({
-    logger,
+    logger: loggerOptions,
     trustProxy: config.trustedProxies.length > 0 ? config.trustedProxies : false,
     requestIdHeader: "x-request-id",
     requestIdLogLabel: "requestId",
