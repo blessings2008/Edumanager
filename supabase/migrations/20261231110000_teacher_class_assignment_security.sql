@@ -304,6 +304,7 @@ begin
   if tg_op = 'DELETE' then
     select * into v_schedule from public.school_schedules
     where id = old.schedule_id and school_id = old.school_id for update;
+    if not found then return old; end if;
   else
     if tg_op = 'UPDATE' and (
       new.schedule_id is distinct from old.schedule_id
@@ -378,6 +379,69 @@ drop policy if exists schedule_entries_admin_delete on public.schedule_entries;
 create policy schedule_entries_admin_delete on public.schedule_entries
 for delete to authenticated
 using (private.has_school_permission(school_id,'academics:write') and private.current_user_is_school_admin(school_id));
+
+create or replace function public.protect_school_schedule_lifecycle()
+returns trigger language plpgsql
+set search_path = public, pg_temp
+as $
+begin
+  if tg_op = 'INSERT' then
+    if new.status is distinct from 'draft' then
+      raise exception 'New schedules must start as drafts';
+    end if;
+    return new;
+  end if;
+
+  perform pg_advisory_xact_lock(hashtextextended(old.school_id::text, 0));
+  if tg_op = 'DELETE' then
+    if old.status <> 'draft' then
+      raise exception 'Only draft schedules can be deleted; published schedules must be archived';
+    end if;
+    return old;
+  end if;
+
+  if old.status = 'archived' then raise exception 'Archived schedules are immutable'; end if;
+  if old.status = 'published' then
+    if new.status not in ('published', 'archived') then raise exception 'A published schedule cannot be returned to draft'; end if;
+    if new.name is distinct from old.name or new.schedule_type is distinct from old.schedule_type
+      or new.academic_year_id is distinct from old.academic_year_id
+      or new.effective_from is distinct from old.effective_from or new.effective_to is distinct from old.effective_to then
+      raise exception 'A published schedule cannot be edited; create a new draft schedule instead';
+    end if;
+    return new;
+  end if;
+
+  if new.status = 'published' then
+    if not exists (select 1 from public.schedule_entries e where e.school_id=new.school_id and e.schedule_id=new.id) then
+      raise exception 'Add at least one lesson before publishing a schedule';
+    end if;
+    if exists (
+      select 1 from public.schedule_entries e
+      join public.school_schedules other_schedule
+        on other_schedule.school_id=e.school_id and other_schedule.id<>new.id
+      join public.schedule_entries other_entry
+        on other_entry.school_id=e.school_id and other_entry.day_of_week=e.day_of_week
+        and other_entry.start_time<e.end_time and other_entry.end_time>e.start_time
+      where e.school_id=new.school_id and e.schedule_id=new.id and other_entry.id<>e.id
+        and other_schedule.id=other_entry.schedule_id and other_schedule.status<>'archived'
+        and (new.effective_from is null or other_schedule.effective_to is null or new.effective_from<=other_schedule.effective_to)
+        and (other_schedule.effective_from is null or new.effective_to is null or other_schedule.effective_from<=new.effective_to)
+        and (
+          e.class_id=other_entry.class_id
+          or (e.teacher_membership_id is not null and e.teacher_membership_id=other_entry.teacher_membership_id)
+          or (e.teacher_membership_id is null and other_entry.teacher_membership_id is null
+            and nullif(btrim(e.teacher_name),'') is not null
+            and lower(btrim(other_entry.teacher_name))=lower(btrim(e.teacher_name)))
+          or (nullif(btrim(e.room),'') is not null and lower(btrim(other_entry.room))=lower(btrim(e.room)))
+        )
+    ) then
+      raise exception 'Cannot publish: a class, teacher, or room has a conflict with another schedule covering overlapping dates'
+        using errcode='23P01';
+    end if;
+  end if;
+  return new;
+end;
+$;
 
 -- RLS helpers restrict teacher reads to assigned classes and their currently enrolled students.
 drop policy if exists school_classes_authenticated_admin_read on public.school_classes;
