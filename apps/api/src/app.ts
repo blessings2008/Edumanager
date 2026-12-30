@@ -970,7 +970,10 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     const query = request.query as Record<string, unknown>;
     const cookieHeader = request.headers.cookie ?? "";
     const stateCookie = cookieHeader.split(";").map(part => part.trim()).find(part => part.startsWith("paychangu_connect_state="));
-    const state = stateCookie ? decodeURIComponent(stateCookie.slice("paychangu_connect_state=".length)) : "";
+    let state = "";
+    if (stateCookie) {
+      try { state = decodeURIComponent(stateCookie.slice("paychangu_connect_state=".length)); } catch { state = ""; }
+    }
     const token = typeof query.access_token === "string" ? query.access_token : typeof query.token === "string" ? query.token : "";
     const stateHash = createHash("sha256").update(state).digest("hex");
     const mode = state.startsWith("live_") ? "live" : state.startsWith("test_") ? "test" : null;
