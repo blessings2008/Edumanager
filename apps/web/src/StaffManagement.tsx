@@ -19,6 +19,7 @@ type LeaveRequest = {
   leave_type: string; start_date: string; end_date: string; reason: string;
   request_status: string; review_note: string | null; reviewed_at: string | null; created_at: string; is_own?: boolean;
 };
+type OwnLeaveBalance = { leave_type: string; available: number; pending: number; annual_entitlement: number; used: number };
 type ProfileDraft = {
   job_title: string; department: string; employment_type: string;
   employment_status: string; start_date: string; end_date: string;
@@ -41,6 +42,8 @@ export default function StaffManagement({ schoolId, canManage, canRead, canReque
 }) {
   const [staff, setStaff] = useState<StaffMember[]>([]);
   const [leaveRequests, setLeaveRequests] = useState<LeaveRequest[]>([]);
+  const [ownLeaveBalances, setOwnLeaveBalances] = useState<OwnLeaveBalance[]>([]);
+  const [ownLeaveBalanceError, setOwnLeaveBalanceError] = useState("");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -56,11 +59,17 @@ export default function StaffManagement({ schoolId, canManage, canRead, canReque
     if (!supabase || !canRead) { setStaff([]); setLeaveRequests([]); setLoading(false); return; }
     setLoading(true);
     setError("");
-    const staffResult = await supabase.rpc("get_school_staff_directory", { p_school_id: schoolId });
-    let leaveResult: { data: unknown; error: { message: string } | null };
-    if (canManage) leaveResult = await supabase.rpc("get_school_staff_leave_requests", { p_school_id: schoolId });
-    else if (canRequestLeave) leaveResult = await supabase.rpc("get_my_staff_leave_requests", { p_school_id: schoolId });
-    else leaveResult = { data: [], error: null };
+    const [staffResult, leaveResult, balanceResult] = await Promise.all([
+      supabase.rpc("get_school_staff_directory", { p_school_id: schoolId }),
+      canManage
+        ? supabase.rpc("get_school_staff_leave_requests", { p_school_id: schoolId })
+        : canRequestLeave
+          ? supabase.rpc("get_my_staff_leave_requests", { p_school_id: schoolId })
+          : Promise.resolve({ data: [], error: null }),
+      canRequestLeave
+        ? supabase.rpc("get_my_staff_leave_balances", { p_school_id: schoolId })
+        : Promise.resolve({ data: [], error: null }),
+    ]);
     if (staffResult.error || leaveResult.error) {
       setError(staffResult.error?.message || leaveResult.error?.message || "Staff records could not be loaded.");
       setStaff([]);
@@ -68,6 +77,13 @@ export default function StaffManagement({ schoolId, canManage, canRead, canReque
     } else {
       setStaff((staffResult.data ?? []) as StaffMember[]);
       setLeaveRequests((leaveResult.data ?? []) as LeaveRequest[]);
+    }
+    if (balanceResult.error) {
+      setOwnLeaveBalances([]);
+      setOwnLeaveBalanceError("Your leave balance could not be checked. Refresh the page before submitting a leave request.");
+    } else {
+      setOwnLeaveBalances((balanceResult.data ?? []) as OwnLeaveBalance[]);
+      setOwnLeaveBalanceError("");
     }
     setLoading(false);
   }, [schoolId, canManage, canRead, canRequestLeave]);
@@ -162,6 +178,6 @@ export default function StaffManagement({ schoolId, canManage, canRead, canReque
 
     {documentMember&&<StaffDocuments schoolId={schoolId} membershipId={documentMember.membership_id} staffName={documentMember.full_name} onClose={()=>setDocumentMember(null)} onNotify={onNotify}/>}
     {profileMember&&<div className="workspace-modal-backdrop" role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget&&!saving)setProfileMember(null);}}><section className="workspace-modal staff-modal" role="dialog" aria-modal="true" aria-labelledby="staff-profile-title"><div className="workspace-modal-heading"><div><span className="workspace-eyebrow">STAFF MANAGEMENT</span><h2 id="staff-profile-title">{profileMember.full_name}</h2><p>{profileMember.email} · {pretty(profileMember.member_role)}</p></div><button onClick={()=>setProfileMember(null)} aria-label="Close"><X size={18}/></button></div><form onSubmit={saveProfile}><div className="workspace-form-row"><label>Employee number<input value={profileMember.employee_number || "Generated automatically when saved"} readOnly aria-readonly="true"/></label><label>Job title<input maxLength={100} value={profileDraft.job_title} onChange={(event)=>setProfileDraft({...profileDraft,job_title:event.target.value})}/></label></div><div className="workspace-form-row"><label>Department<input maxLength={100} value={profileDraft.department} onChange={(event)=>setProfileDraft({...profileDraft,department:event.target.value})}/></label><label>Employment type<Select value={profileDraft.employment_type} onChange={(event)=>setProfileDraft({...profileDraft,employment_type:event.target.value})}><option value="full_time">Full-time</option><option value="part_time">Part-time</option><option value="contract">Contract</option><option value="volunteer">Volunteer</option></Select></label></div><div className="workspace-form-row"><label>Employment status<Select value={profileDraft.employment_status} onChange={(event)=>setProfileDraft({...profileDraft,employment_status:event.target.value})}><option value="active">Active</option><option value="on_leave">On leave</option><option value="ended">Ended</option></Select></label><label>Start date<input type="date" value={profileDraft.start_date} onChange={(event)=>setProfileDraft({...profileDraft,start_date:event.target.value})}/></label></div><label>End date<input type="date" value={profileDraft.end_date} onChange={(event)=>setProfileDraft({...profileDraft,end_date:event.target.value})}/></label>{error&&<div className="workspace-form-error">{error}</div>}<div className="workspace-modal-actions"><button type="button" className="workspace-secondary" onClick={()=>setProfileMember(null)}>Cancel</button><button type="submit" className="workspace-primary" disabled={saving}>{saving?<LoaderCircle className="staff-spin" size={14}/>:<Check size={14}/>} Save profile</button></div></form></section></div>}
-    {leaveOpen&&<div className="workspace-modal-backdrop" role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget&&!saving)setLeaveOpen(false);}}><section className="workspace-modal staff-modal" role="dialog" aria-modal="true" aria-labelledby="leave-request-title"><div className="workspace-modal-heading"><div><span className="workspace-eyebrow">STAFF SELF-SERVICE</span><h2 id="leave-request-title">Request leave</h2><p>Your request will be sent to school management for review.</p></div><button onClick={()=>setLeaveOpen(false)} aria-label="Close"><X size={18}/></button></div><form onSubmit={submitLeave}><label>Leave type<Select value={leaveDraft.leave_type} onChange={(event)=>setLeaveDraft({...leaveDraft,leave_type:event.target.value})}>{leaveTypes.map((item)=><option key={item.value} value={item.value}>{item.label}</option>)}</Select></label><div className="workspace-form-row"><label>Start date<input required type="date" value={leaveDraft.start_date} onChange={(event)=>setLeaveDraft({...leaveDraft,start_date:event.target.value})}/></label><label>End date<input required type="date" min={leaveDraft.start_date||undefined} value={leaveDraft.end_date} onChange={(event)=>setLeaveDraft({...leaveDraft,end_date:event.target.value})}/></label></div><label>Reason<textarea required minLength={5} maxLength={1000} rows={4} value={leaveDraft.reason} onChange={(event)=>setLeaveDraft({...leaveDraft,reason:event.target.value})} placeholder="Briefly explain the reason for your request"/></label>{error&&<div className="workspace-form-error">{error}</div>}<div className="workspace-modal-actions"><button type="button" className="workspace-secondary" onClick={()=>setLeaveOpen(false)}>Cancel</button><button type="submit" className="workspace-primary" disabled={saving}><Send size={14}/> Submit request</button></div></form></section></div>}
+    {leaveOpen&&<div className="workspace-modal-backdrop" role="presentation" onMouseDown={(event)=>{if(event.target===event.currentTarget&&!saving)setLeaveOpen(false);}}><section className="workspace-modal staff-modal" role="dialog" aria-modal="true" aria-labelledby="leave-request-title"><div className="workspace-modal-heading"><div><span className="workspace-eyebrow">STAFF SELF-SERVICE</span><h2 id="leave-request-title">Request leave</h2><p>Your request will be sent to school management for review.</p></div><button onClick={()=>setLeaveOpen(false)} aria-label="Close"><X size={18}/></button></div><form onSubmit={submitLeave}><label>Leave type<Select value={leaveDraft.leave_type} onChange={(event)=>setLeaveDraft({...leaveDraft,leave_type:event.target.value})}>{leaveTypes.map((item)=><option key={item.value} value={item.value}>{item.label}</option>)}</Select></label>{(()=>{const balance=ownLeaveBalances.find(item=>item.leave_type===leaveDraft.leave_type);return <div className="staff-policy-note" role="status">{ownLeaveBalanceError|| (balance ? `Available ${Number(balance.available).toLocaleString(undefined,{maximumFractionDigits:2})} days · ${Number(balance.pending).toLocaleString(undefined,{maximumFractionDigits:2})} days pending` : "No balance is configured for this leave type. School policy and approval rules still apply.")}</div>;})()}<div className="workspace-form-row"><label>Start date<input required type="date" value={leaveDraft.start_date} onChange={(event)=>setLeaveDraft({...leaveDraft,start_date:event.target.value})}/></label><label>End date<input required type="date" min={leaveDraft.start_date||undefined} value={leaveDraft.end_date} onChange={(event)=>setLeaveDraft({...leaveDraft,end_date:event.target.value})}/></label></div><label>Reason<textarea required minLength={5} maxLength={1000} rows={4} value={leaveDraft.reason} onChange={(event)=>setLeaveDraft({...leaveDraft,reason:event.target.value})} placeholder="Briefly explain the reason for your request"/></label>{error&&<div className="workspace-form-error">{error}</div>}<div className="workspace-modal-actions"><button type="button" className="workspace-secondary" onClick={()=>setLeaveOpen(false)}>Cancel</button><button type="submit" className="workspace-primary" disabled={saving}><Send size={14}/> Submit request</button></div></form></section></div>}
   </>;
 }
