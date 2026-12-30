@@ -13,11 +13,11 @@ Snapshot checked against the connected EduManager Supabase project on 2026-12-31
 | Database-only migration records with no repository file | 9 |
 | Repository migration files not recorded as applied | 1 |
 
-The 16 timestamp differences below share the same migration slug. This is evidence of a rename/re-version, not proof that the SQL contents are byte-for-byte equivalent. Do not rename or reapply them based only on this list.
+The 16 timestamp differences below shared the same migration slug. In this branch, their filenames have been normalized to the exact applied database version/name pairs using the existing file blobs; **the SQL contents were not changed**. This resolves the filename aliases and three duplicate timestamp-prefix groups, but it does not prove the contents are byte-for-byte identical to the original SQL that was applied.
 
 ## Version aliases to reconcile
 
-| Applied database migration | Repository filename |
+| Applied database migration (current branch filename) | Previous main-branch filename |
 |---|---|
 | `20261224170246_manual_mobile_money_methods` | `20261224190000_manual_mobile_money_methods.sql` |
 | `20261224182909_paychangu_subscription_checkout` | `20261224220000_paychangu_subscription_checkout.sql` |
@@ -36,9 +36,13 @@ The 16 timestamp differences below share the same migration slug. This is eviden
 | `20261230172404_paychangu_available_to_all_school_plans` | `20261230180000_paychangu_available_to_all_school_plans.sql` |
 | `20261230212659_parent_portal_fee_payments` | `20261230190000_parent_portal_fee_payments.sql` |
 
+## Duplicate version prefixes
+
+The baseline repository also had three duplicate timestamp prefixes (`20261224200000`, `20261224220000`, and `20261224230000`). The filename normalization in this branch removes those collisions by restoring the exact version numbers recorded in the connected database. No migration SQL content was changed during the rename.
+
 ## Database-only migrations
 
-These nine applied migration records have no exact-name or same-slug SQL file in the repository:
+These nine applied migration records still have no matching SQL file in this repository:
 
 - `20261224212534_basic_manual_finance_entitlement`
 - `20261224212723_normalize_manual_finance_entitlement_key`
@@ -50,7 +54,7 @@ These nine applied migration records have no exact-name or same-slug SQL file in
 - `20261226111853_expand_fee_categories`
 - `20261230141813_restrict_payroll_period_readiness_rpc`
 
-The database migration ledger stores names and versions, not the original SQL bodies. These nine changes must be reconstructed from reviewed source/history or a schema diff and committed as their original migration files before a clean environment can be considered reproducible. Do not create empty placeholder migrations: they would make fresh installs silently miss real schema changes.
+The database migration ledger stores names and versions, not the original SQL bodies. These nine changes must be reconstructed from reviewed source/history or an authoritative schema diff and committed as their original migration files before a clean environment can be considered reproducible. Do not create empty placeholder migrations: they would make fresh installs silently miss real schema changes.
 
 ## Repository-only migration
 
