@@ -188,3 +188,22 @@ grant execute on function public.create_school_fee_paychangu_checkout_intent(uui
 grant execute on function public.attach_school_fee_paychangu_checkout(text,text) to service_role;
 grant execute on function public.get_school_fee_paychangu_checkout_intent(text) to service_role;
 grant execute on function public.confirm_school_fee_paychangu_payment(text,text,numeric,text,text) to service_role;
+
+-- Do not erase a merchant token while a checkout still needs verification.
+create or replace function public.disconnect_school_paychangu(p_school_id uuid)
+returns jsonb language plpgsql security definer set search_path = ''
+as $$
+begin
+  if exists(select 1 from private.school_fee_paychangu_checkout_sessions
+    where school_id=p_school_id and status in ('pending','checkout_created') and expires_at>now()) then
+    raise exception 'Wait for pending PayChangu fee checkouts to finish or expire before disconnecting';
+  end if;
+  update private.school_paychangu_connections
+    set status='disconnected',access_token_ciphertext='',access_token_iv='',
+      access_token_tag='',disconnected_at=now(),updated_at=now()
+    where school_id=p_school_id;
+  return jsonb_build_object('status','disconnected','schoolId',p_school_id);
+end;
+$$;
+revoke all on function public.disconnect_school_paychangu(uuid) from public,anon,authenticated;
+grant execute on function public.disconnect_school_paychangu(uuid) to service_role;
