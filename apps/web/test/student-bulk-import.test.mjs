@@ -5,6 +5,8 @@ import test from "node:test";
 const importer = await readFile(new URL("../src/StudentBulkImport.tsx", import.meta.url), "utf8");
 const workspace = await readFile(new URL("../src/SchoolWorkspace.tsx", import.meta.url), "utf8");
 const styles = await readFile(new URL("../src/workspace.css", import.meta.url), "utf8");
+const importMigration = await readFile(new URL("../../../supabase/migrations/20261231130000_student_import_idempotency.sql", import.meta.url), "utf8");
+const postgresHarness = await readFile(new URL("../../api/test/school-records-migration-postgres.integration.test.ts", import.meta.url), "utf8");
 
 test("bulk student import is permission-gated and uses the idempotent registration RPC", () => {
   assert.match(workspace, /canRegisterStudents = canWriteStudents && canReadAcademics/);
@@ -70,4 +72,18 @@ test("bulk import validates and normalizes sex values accepted by student regist
   assert.match(importer, /const sexValues = \["Female", "Male", "Prefer not to say"\]/);
   assert.match(importer, /normalizedSex = sexValues\.find\(option => option\.toLowerCase\(\) === values\.sex\.toLowerCase\(\)\)/);
   assert.match(importer, /Sex must be Female, Male, or Prefer not to say/);
+});
+
+test("bulk import retries are idempotent after a committed request times out", () => {
+  assert.match(importer, /register_student_import_row/);
+  assert.match(importer, /already_registered/);
+  assert.match(importer, /Recovered safely from an earlier attempt/);
+  assert.match(importer, /normalizedPhone/);
+  assert.match(importer, /normalizedEmail/);
+  assert.match(importMigration, /create table public\.student_import_row_receipts/);
+  assert.match(importMigration, /pg_advisory_xact_lock/);
+  assert.match(importMigration, /md5\(p_student::text\)/);
+  assert.match(importMigration, /public\.register_student\(/);
+  assert.match(postgresHarness, /Retrying a committed row should return its existing student/);
+  assert.match(postgresHarness, /A repeated import must never create a second student/);
 });
