@@ -1767,10 +1767,10 @@ export function createSchoolPayChanguConnectionDisconnector(config: SupabaseAdap
 
 export function createSchoolFeePayChanguCheckoutIntentCreator(config: SupabaseAdapterConfig) {
   const rpc = createPayChanguServiceRpc(config, "create_school_fee_paychangu_checkout_intent");
-  return (input: { schoolId: string; studentId: string; academicYearId: string; amount: number; txRef: string; idempotencyKey: string }) =>
+  return (input: { schoolId: string; studentId: string; academicYearId: string; amount: number; txRef: string; idempotencyKey: string; actorAuthUserId: string }) =>
     rpc({ p_school_id: input.schoolId, p_student_id: input.studentId,
       p_academic_year_id: input.academicYearId, p_amount: input.amount,
-      p_tx_ref: input.txRef, p_idempotency_key: input.idempotencyKey });
+      p_tx_ref: input.txRef, p_idempotency_key: input.idempotencyKey, p_actor_auth_user_id: input.actorAuthUserId });
 }
 export function createSchoolFeePayChanguCheckoutAttacher(config: SupabaseAdapterConfig) {
   const rpc = createPayChanguServiceRpc(config, "attach_school_fee_paychangu_checkout");
