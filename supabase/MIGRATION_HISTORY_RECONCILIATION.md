@@ -1,6 +1,6 @@
 # Supabase migration-history reconciliation
 
-Snapshot checked against the connected EduManager Supabase project on 2026-12-31.
+Snapshot checked against the connected EduManager Supabase project on 2026-12-31, using baseline `main` commit `4f472896` before this PR's three new forward migrations. The three new files in this PR are expected to remain pending until separately reviewed and applied.
 
 ## Result
 
