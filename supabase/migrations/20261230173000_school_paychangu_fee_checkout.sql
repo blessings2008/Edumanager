@@ -229,7 +229,7 @@ begin
   if target.id is null then return jsonb_build_object('status','not_found'); end if;
   return jsonb_build_object('status',target.status,'txRef',target.tx_ref);
 end;
-$;
+$$;
 revoke all on function public.fail_school_fee_paychangu_checkout(text,text) from public,anon,authenticated;
 grant execute on function public.fail_school_fee_paychangu_checkout(text,text) to service_role;
 
