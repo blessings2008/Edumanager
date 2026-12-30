@@ -1763,3 +1763,27 @@ export function createSchoolPayChanguConnectionDisconnector(config: SupabaseAdap
   const rpc = createPayChanguServiceRpc(config, "disconnect_school_paychangu");
   return (schoolId: string) => rpc({ p_school_id: schoolId });
 }
+
+
+export function createSchoolFeePayChanguCheckoutIntentCreator(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "create_school_fee_paychangu_checkout_intent");
+  return (input: { schoolId: string; studentId: string; academicYearId: string; amount: number; txRef: string; idempotencyKey: string }) =>
+    rpc({ p_school_id: input.schoolId, p_student_id: input.studentId,
+      p_academic_year_id: input.academicYearId, p_amount: input.amount,
+      p_tx_ref: input.txRef, p_idempotency_key: input.idempotencyKey });
+}
+export function createSchoolFeePayChanguCheckoutAttacher(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "attach_school_fee_paychangu_checkout");
+  return (input: { txRef: string; checkoutUrl: string }) =>
+    rpc({ p_tx_ref: input.txRef, p_checkout_url: input.checkoutUrl });
+}
+export function createSchoolFeePayChanguCheckoutReader(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "get_school_fee_paychangu_checkout_intent");
+  return (txRef: string) => rpc({ p_tx_ref: txRef });
+}
+export function createSchoolFeePayChanguPaymentConfirmer(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "confirm_school_fee_paychangu_payment");
+  return (input: { txRef: string; providerReference: string; amount: number; currency: string; mode: string }) =>
+    rpc({ p_tx_ref: input.txRef, p_provider_reference: input.providerReference,
+      p_paid_amount: input.amount, p_currency: input.currency, p_provider_mode: input.mode });
+}
