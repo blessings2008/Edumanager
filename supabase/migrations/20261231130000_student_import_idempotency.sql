@@ -27,7 +27,7 @@ set search_path = public,private,pg_temp
 as $function$
 declare
   actor_id uuid;
-  row_hash text;
+  v_row_hash text;
   existing_student_id uuid;
   created_student_id uuid;
 begin
@@ -41,11 +41,11 @@ begin
     raise exception 'A valid student row is required';
   end if;
 
-  row_hash:=md5(p_student::text);
-  perform pg_advisory_xact_lock(hashtextextended(p_school_id::text||':'||row_hash,0));
+  v_row_hash:=md5(p_student::text);
+  perform pg_advisory_xact_lock(hashtextextended(p_school_id::text||':'||v_row_hash,0));
   select r.student_id into existing_student_id
   from public.student_import_row_receipts r
-  where r.school_id=p_school_id and r.row_hash=row_hash
+  where r.school_id=p_school_id and r.row_hash=v_row_hash
   for update;
   if existing_student_id is not null then
     return jsonb_build_object('student_id',existing_student_id,'already_registered',true);
@@ -82,7 +82,7 @@ begin
 
   if created_student_id is null then raise exception 'Student registration did not return a student record'; end if;
   insert into public.student_import_row_receipts(school_id,row_hash,student_id,created_by)
-  values(p_school_id,row_hash,created_student_id,actor_id);
+  values(p_school_id,v_row_hash,created_student_id,actor_id);
 
   return jsonb_build_object('student_id',created_student_id,'already_registered',false);
 end;
