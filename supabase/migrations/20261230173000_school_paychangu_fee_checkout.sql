@@ -115,6 +115,8 @@ declare
   payment_id uuid;
   receipt text;
   actor_id uuid;
+  charge_total numeric(14,2);
+  paid_total numeric(14,2);
   result jsonb;
 begin
   select * into target from private.school_fee_paychangu_checkout_sessions
@@ -138,6 +140,22 @@ begin
   actor_id:=connection_row.connected_by;
   perform pg_advisory_xact_lock(hashtextextended(target.school_id::text||':'||
     target.student_id::text||':'||target.academic_year_id::text,0));
+  select coalesce(sum(c.amount),0)::numeric(14,2) into charge_total
+    from public.student_fee_charges c
+    where c.school_id=target.school_id and c.student_id=target.student_id
+      and c.academic_year_id=target.academic_year_id;
+  select coalesce(sum(a.amount),0)::numeric(14,2) into paid_total
+    from public.fee_payment_account_allocations a
+    join public.fee_payments p on p.id=a.payment_id and p.school_id=a.school_id
+    where a.school_id=target.school_id and a.student_id=target.student_id
+      and a.academic_year_id=target.academic_year_id and p.status='confirmed';
+  if charge_total<=0 or target.amount>charge_total-paid_total then
+    raise exception 'The student outstanding balance changed after this checkout was created';
+  end if;
+  -- Mark this intent confirmed inside the same transaction before inserting its
+  -- allocation; this releases the pending-payment guard only for this verified payment.
+  update private.school_fee_paychangu_checkout_sessions
+    set status='confirmed',updated_at=now() where id=target.id;
   if exists(select 1 from public.fee_payment_account_allocations a
     join public.fee_payments p on p.id=a.payment_id and p.school_id=a.school_id
     where a.school_id=target.school_id and a.student_id=target.student_id
@@ -188,6 +206,27 @@ grant execute on function public.create_school_fee_paychangu_checkout_intent(uui
 grant execute on function public.attach_school_fee_paychangu_checkout(text,text) to service_role;
 grant execute on function public.get_school_fee_paychangu_checkout_intent(text) to service_role;
 grant execute on function public.confirm_school_fee_paychangu_payment(text,text,numeric,text,text) to service_role;
+
+
+create or replace function private.guard_fee_account_allocation_during_paychangu_checkout()
+returns trigger language plpgsql set search_path = ''
+as $
+begin
+  if exists(select 1 from private.school_fee_paychangu_checkout_sessions s
+    where s.school_id=new.school_id and s.student_id=new.student_id
+      and s.academic_year_id=new.academic_year_id
+      and s.status in ('pending','checkout_created') and s.expires_at>now()) then
+    raise exception 'An online PayChangu fee checkout is pending for this student; complete or let it expire before recording another payment';
+  end if;
+  return new;
+end;
+$;
+drop trigger if exists guard_fee_account_allocation_during_paychangu_checkout on public.fee_payment_account_allocations;
+create trigger guard_fee_account_allocation_during_paychangu_checkout
+before insert on public.fee_payment_account_allocations
+for each row execute function private.guard_fee_account_allocation_during_paychangu_checkout();
+revoke all on function private.guard_fee_account_allocation_during_paychangu_checkout() from public,anon,authenticated;
+grant execute on function private.guard_fee_account_allocation_during_paychangu_checkout() to service_role;
 
 -- Do not erase a merchant token while a checkout still needs verification.
 create or replace function public.disconnect_school_paychangu(p_school_id uuid)
