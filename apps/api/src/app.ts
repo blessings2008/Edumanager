@@ -1188,21 +1188,31 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       : typeof query.tx_ref === "string" ? query.tx_ref : "";
     const status = typeof query.status === "string" ? query.status.toLowerCase() : "";
     if (!/^fee_[A-Za-z0-9_-]{12,100}$/.test(txRef)) return reply.redirect(new URL("/finance", config.webOrigins[0]).toString(), 303);
-    if (["failed","cancelled","canceled"].includes(status) && protectedDependencies.failSchoolFeePayChanguCheckout) {
+    const failed = ["failed","cancelled","canceled"].includes(status);
+    let verified = false;
+    if (failed && protectedDependencies.failSchoolFeePayChanguCheckout) {
       try { await protectedDependencies.failSchoolFeePayChanguCheckout({ txRef, reason: "payer_cancelled_or_payment_failed" }); }
       catch (error) { request.log.warn({ err: error, txRef }, "Failed to mark cancelled PayChangu fee checkout"); }
+    } else {
+      try {
+        const result = await verifySchoolFeePayChanguPayment(txRef);
+        verified = isRecord(result) && result.status === "confirmed";
+      } catch (error) {
+        request.log.warn({ err: error, txRef }, "Fee payment is not yet verifiable on payer return");
+      }
     }
     const destination = new URL("/finance", config.webOrigins[0]);
     destination.searchParams.set("feePayment", txRef);
-    if (["failed","cancelled","canceled"].includes(status)) destination.searchParams.set("status", "failed");
+    if (failed) destination.searchParams.set("status", "failed");
+    else if (verified) destination.searchParams.set("status", "success");
     return reply.redirect(destination.toString(), 303);
   });
 
   app.get("/api/v1/payments/paychangu/fee/callback", async (request, reply) => {
     const query = request.query as Record<string, unknown>;
     const txRef = typeof query.txRef === "string" ? query.txRef : "";
-    const returnUrl = new URL("/finance", config.webOrigins[0]);
-    if (/^fee_[A-Za-z0-9_-]{12,100}$/.test(txRef)) returnUrl.searchParams.set("feePayment", txRef);
+    const returnUrl = new URL("/api/v1/payments/paychangu/fee/return", config.apiPublicUrl);
+    if (/^fee_[A-Za-z0-9_-]{12,100}$/.test(txRef)) returnUrl.searchParams.set("txRef", txRef);
     return reply.redirect(returnUrl.toString(), 303);
   });
 
