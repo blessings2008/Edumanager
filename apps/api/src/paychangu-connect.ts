@@ -140,12 +140,38 @@ export async function getPayChanguConnectedMerchant(input: {
   });
   const payload: unknown = await response.json().catch(() => null);
   const data = isRecord(payload) && isRecord(payload.data) ? payload.data : null;
-  if (!response.ok || !data) throw new Error("PayChangu could not verify the connected merchant account.");
-  const id = data.id ?? data.user_id ?? data.merchant_id;
+  if (!response.ok || !data) {
+    throw new Error(`PayChangu could not verify the connected merchant account (http_status=${response.status}; ${safePayloadShape(payload)}).`);
+  }
+
+  // The public Connect docs do not define the /connect/user response schema.
+  // Inspect only known structural containers and safe field types; never values.
+  const nested = ["user", "merchant", "account", "business"]
+    .map((key) => [key, isRecord(data[key]) ? data[key] as Record<string, unknown> : null] as const)
+    .filter((entry): entry is readonly [string, Record<string, unknown>] => entry[1] !== null);
+  const idKeys = ["id", "user_id", "merchant_id", "account_id", "business_id"];
+  const candidates: Array<{ source: string; value: unknown }> = [
+    ...idKeys.map((key) => ({ source: `data.${key}`, value: data[key] })),
+    ...nested.flatMap(([container, record]) =>
+      idKeys.map((key) => ({ source: `data.${container}.${key}`, value: record[key] }))),
+  ];
+  const selected = candidates.find(({ value }) =>
+    (typeof value === "string" && value.trim().length > 0) ||
+    (typeof value === "number" && Number.isFinite(value)));
+  if (!selected) {
+    const nestedShape = nested.map(([key, record]) =>
+      `${key}_keys=${Object.keys(record).filter((item) => /^[a-zA-Z0-9_-]{1,40}$/.test(item)).slice(0, 20).sort().join(",") || "none"}`);
+    const idTypes = candidates
+      .filter(({ value }) => value !== undefined)
+      .map(({ source, value }) => `${source}:${value === null ? "null" : typeof value}`);
+    throw new Error(
+      `PayChangu did not return a merchant account identifier (http_status=${response.status}; payload_keys=${isRecord(payload) ? Object.keys(payload).filter((key) => /^[a-zA-Z0-9_-]{1,40}$/.test(key)).slice(0, 20).sort().join(",") : "unavailable"}; data_keys=${Object.keys(data).filter((key) => /^[a-zA-Z0-9_-]{1,40}$/.test(key)).slice(0, 30).sort().join(",") || "none"}; nested=${nestedShape.join(";") || "none"}; id_field_types=${idTypes.join(",") || "none"}).`,
+    );
+  }
   const name = data.name ?? data.business_name ?? data.full_name;
   const email = data.email;
   return {
-    merchantId: typeof id === "string" || typeof id === "number" ? String(id) : null,
+    merchantId: String(selected.value).trim(),
     merchantName: typeof name === "string" ? name.slice(0, 160) : null,
     merchantEmail: typeof email === "string" ? email.slice(0, 254) : null,
   };
