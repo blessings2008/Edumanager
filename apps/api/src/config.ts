@@ -85,7 +85,7 @@ export function readConfig(env: Environment = process.env): ApiConfig {
   if (paychanguWebhookSecret && (paychanguWebhookSecret.length < 24 || /replace_with|placeholder|change_me/i.test(paychanguWebhookSecret))) throw new Error("PAYCHANGU_WEBHOOK_SECRET must contain at least 24 characters.");
   if (paychanguConnectClientId && (paychanguConnectClientId.length < 8 || /\\s/.test(paychanguConnectClientId))) throw new Error("PAYCHANGU_CONNECT_CLIENT_ID must be a valid Connect app client ID.");
   if (paychanguConnectWebhookSecret && paychanguConnectWebhookSecret.length < 24) throw new Error("PAYCHANGU_CONNECT_WEBHOOK_SECRET must contain at least 24 characters.");
-  if (paychanguTokenEncryptionKey && !/^[a-f0-9]{64}$/i.test(paychanguTokenEncryptionKey)) throw new Error("PAYCHANGU_TOKEN_ENCRYPTION_KEY must be a 32-byte hexadecimal key.");
+  if (paychanguTokenEncryptionKey && !(/^[a-f0-9]{64}$/i.test(paychanguTokenEncryptionKey) || /^[A-Za-z0-9_+/-]{43}=?$/.test(paychanguTokenEncryptionKey))) throw new Error("PAYCHANGU_TOKEN_ENCRYPTION_KEY must encode exactly 32 bytes as hex or base64.");
   if (tumasendWebhookSecret && tumasendWebhookSecret.length < 24) {
     throw new Error("TUMASEND_WEBHOOK_SECRET must contain at least 24 characters.");
   }
