@@ -264,7 +264,11 @@ begin
   end if;
   if p_payment_account_id is null then raise exception 'Choose the bank, cash or mobile-money account used for payment'; end if;
 
-  select a.id into net_pay_account_id from public.school_chart_of_accounts a\n    where a.school_id=p_school_id and a.system_key='accrued_payroll' and a.account_type='liability' and a.is_active and a.allow_posting;\n  if net_pay_account_id is null then raise exception 'The accrued payroll liability account is missing or inactive'; end if;\n\n  select * into payment_account from public.school_chart_of_accounts a
+  select a.id into net_pay_account_id from public.school_chart_of_accounts a
+    where a.school_id=p_school_id and a.system_key='accrued_payroll' and a.account_type='liability' and a.is_active and a.allow_posting;
+  if net_pay_account_id is null then raise exception 'The accrued payroll liability account is missing or inactive'; end if;
+
+  select * into payment_account from public.school_chart_of_accounts a
     where a.id=p_payment_account_id and a.school_id=p_school_id and a.account_type='asset'
       and a.system_key in ('cash_on_hand','bank_accounts','mobile_money_clearing')
       and a.is_active and a.allow_posting;
