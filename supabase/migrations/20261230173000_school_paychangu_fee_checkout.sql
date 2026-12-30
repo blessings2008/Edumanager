@@ -82,7 +82,7 @@ returns jsonb language plpgsql security definer set search_path = ''
 as $$
 declare target private.school_fee_paychangu_checkout_sessions%rowtype;
 begin
-  if p_checkout_url is null or p_checkout_url !~ '^https://[A-Za-z0-9.-]*paychangu\.com/' then
+  if p_checkout_url is null or p_checkout_url !~ '^https://([A-Za-z0-9-]+\.)*paychangu\.com/' then
     raise exception 'A valid PayChangu checkout URL is required';
   end if;
   update private.school_fee_paychangu_checkout_sessions set checkout_url=p_checkout_url,
