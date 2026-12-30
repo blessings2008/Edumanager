@@ -168,7 +168,7 @@ test("parent access verification returns the full dashboard after creating a sho
     assert.equal(response.statusCode, 200);
     assert.equal(response.headers["cache-control"], "no-store");
     assert.equal(response.headers.pragma, "no-cache");
-    assert.match(String(response.headers["set-cookie"] || ""), /^edumanager_parent_session=[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=Lax; Path=\/api\/v1\/parent; Max-Age=28800$/);
+    assert.match(String(response.headers["set-cookie"] || ""), /^edumanager_parent_session=[A-Za-z0-9_-]{43}; HttpOnly; Secure; SameSite=None; Path=\/api\/v1\/parent; Max-Age=28800$/);
     assert.equal(calls.length, 1);
     assert.equal(calls[0].studentIdNumber, "STU-001");
     assert.match(calls[0].codeHash, /^[0-9a-f]{64}$/);
