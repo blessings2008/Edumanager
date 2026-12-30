@@ -234,7 +234,8 @@ INSERT INTO public.academic_terms (id, school_id, academic_year_id, name, starts
   ('${term(2)}','${S2}','${year(2)}','Term 1', DATE '2026-01-01', DATE '2026-04-30');
 INSERT INTO public.school_classes (id, school_id, academic_year_id, name) VALUES
   ('${klass(1)}','${S1}','${year(1)}','Form 1'),
-  ('${klass(2)}','${S2}','${year(2)}','Form 1');
+  ('${klass(2)}','${S2}','${year(2)}','Form 1'),
+  ('${klass(3)}','${S1}','${year(1)}','Form 2');
 INSERT INTO public.school_subjects (id, school_id, code, name, created_by, updated_by) VALUES
   ('${subject(1)}','${S1}','MTH','Mathematics','${appUser(people.admin)}','${appUser(people.admin)}'),
   ('${subject(2)}','${S2}','MTH','Mathematics','${appUser(people.outsiderS2Admin)}','${appUser(people.outsiderS2Admin)}');
@@ -242,6 +243,8 @@ INSERT INTO public.school_assessments (id, school_id, academic_year_id, term_id,
   ('${assessment(1)}','${S1}','${year(1)}','${term(1)}','${klass(1)}','${subject(1)}','S1 draft assessment','test', DATE '2026-03-01', 50,'draft',     NULL,  '${appUser(people.admin)}','${appUser(people.admin)}'),
   ('${assessment(2)}','${S1}','${year(1)}','${term(1)}','${klass(1)}','${subject(1)}','S1 published assessment','test', DATE '2026-03-08', 50,'published', now(),'${appUser(people.admin)}','${appUser(people.admin)}'),
   ('${assessment(3)}','${S2}','${year(2)}','${term(2)}','${klass(2)}','${subject(2)}','S2 draft assessment','test', DATE '2026-03-01', 50,'draft',     NULL,  '${appUser(people.outsiderS2Admin)}','${appUser(people.outsiderS2Admin)}');
+INSERT INTO public.school_class_teacher_assignments(school_id,academic_year_id,class_id,membership_id,assigned_by,status)
+VALUES ('${S1}','${year(1)}','${klass(1)}','${membership(3)}','${appUser(people.admin)}','active');
 
 -- Notices. S1: draft, published, archived. S2: published.
 INSERT INTO public.school_notices (id, school_id, title, body, category, audience, status, published_at, archived_at, created_by, updated_by) VALUES
@@ -524,9 +527,13 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       for (const person of ["student", "narrowedTeacher"] as Person[]) rejected({ person }, call, message);
     });
     it("rejects an S1 teacher asking for S2's assessments", () => rejected({ person: "teacher1" }, `public.get_school_assessments('${S2}')`, message));
-    it("returns the school's assessments to members with academics:read (administrator, owner, teacher)", () => {
-      const expected = sorted(assessment(1), assessment(2));
-      for (const person of ["admin", "owner", "teacher1"] as Person[]) assert.equal(rows({ person }, call, "assessment_id"), expected);
+    it("returns all school assessments to administrators but only assigned-class assessments to teachers", () => {
+      const schoolAssessments = sorted(assessment(1), assessment(2), assessment(4));
+      const assignedClassAssessments = sorted(assessment(1), assessment(2));
+      assert.equal(rows({ person: "admin" }, call, "assessment_id"), schoolAssessments);
+      assert.equal(rows({ person: "owner" }, call, "assessment_id"), schoolAssessments);
+      assert.equal(rows({ person: "teacher1" }, call, "assessment_id"), assignedClassAssessments);
+      assert.equal(rows({ person: "teacher2" }, call, "assessment_id"), "");
     });
     it("never includes another school's assessments, even when S2's year id is passed as a filter", () => {
       assert.ok(!rows({ person: "admin" }, call, "assessment_id").includes(assessment(3)));
