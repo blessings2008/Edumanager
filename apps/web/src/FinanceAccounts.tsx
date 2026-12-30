@@ -253,7 +253,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   const accountStudentIds = new Set(accounts.filter(a => !selectedYear || a.academic_year_id === selectedYear).map(a => a.student_id));
   const availableStudents = students.filter(s => accountStudentIds.has(s.id) && (!studentScopeId || s.id === studentScopeId));
 
-  const sectionNavigation = canRead && !manualOnly ? <nav className="fa-section-switch" aria-label="Finance sections">
+  const sectionNavigation = canRead ? <nav className="fa-section-switch" aria-label="Finance sections">
     <button type="button" aria-current={activeSection === "student-accounts" ? "page" : undefined} onClick={() => setActiveSection("student-accounts")}><Wallet size={15}/> Fee accounts</button>
     <button type="button" aria-current={activeSection === "collections" ? "page" : undefined} onClick={() => setActiveSection("collections")}><ReceiptText size={15}/> Collections</button>
     <button type="button" aria-current={activeSection === "expenses" ? "page" : undefined} onClick={() => setActiveSection("expenses")}><ReceiptText size={15}/> Expenses</button>
@@ -261,19 +261,19 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
     <button type="button" aria-current={activeSection === "accounting" ? "page" : undefined} onClick={() => setActiveSection("accounting")}><BookOpen size={15}/> Accounting</button>
   </nav> : null;
 
-  if (activeSection === "accounting" && canRead && !manualOnly) return <section className="finance-accounts space-y-6">
+  if (activeSection === "accounting" && canRead) return <section className="finance-accounts space-y-6">
     {sectionNavigation}
     <FinanceAccounting schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} currencyCode={accounts[0]?.currency_code ?? "MWK"}/>
   </section>;
-  if (activeSection === "expenses" && canRead && !manualOnly) return <section className="finance-accounts space-y-6">
+  if (activeSection === "expenses" && canRead) return <section className="finance-accounts space-y-6">
     {sectionNavigation}
     <FinanceExpenses schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} currencyCode={accounts[0]?.currency_code ?? "MWK"}/>
   </section>;
-  if (activeSection === "income" && canRead && !manualOnly) return <section className="finance-accounts space-y-6">
+  if (activeSection === "income" && canRead) return <section className="finance-accounts space-y-6">
     {sectionNavigation}
     <FinanceIncome schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} currencyCode={accounts[0]?.currency_code ?? "MWK"}/>
   </section>;
-  if (activeSection === "collections" && canRead && !manualOnly) return <section className="finance-accounts space-y-6">
+  if (activeSection === "collections" && canRead) return <section className="finance-accounts space-y-6">
     {sectionNavigation}
     <div className="fa-collections-heading"><div><h2>Payment collections</h2><p>Manage online collection and review recorded student payments.</p></div></div>
     {canWrite && <FinancePayChangu schoolId={schoolId} accessToken={accessToken} canManage={canWrite}/>}
