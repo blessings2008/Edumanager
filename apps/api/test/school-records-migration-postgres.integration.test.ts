@@ -69,6 +69,21 @@ const schoolSettingsMigration = await readFile(
 const schoolSubjectsMigration = await readFile(
   new URL("../../../supabase/migrations/20261209093641_school_subjects_and_class_assignments.sql", import.meta.url), "utf8",
 );
+const scheduleIdentifiersMigration = await readFile(
+  new URL("../../../supabase/migrations/20261205230438_school_schedule_identifiers.sql", import.meta.url), "utf8",
+);
+const scheduleIntegrityMigration = await readFile(
+  new URL("../../../supabase/migrations/20261209132724_enforce_timetable_conflicts_and_published_schedule_protection.sql", import.meta.url), "utf8",
+);
+const scheduleReassignmentMigration = await readFile(
+  new URL("../../../supabase/migrations/20261209132737_prevent_schedule_entry_reassignment.sql", import.meta.url), "utf8",
+);
+const scheduleCascadeMigration = await readFile(
+  new URL("../../../supabase/migrations/20261209214938_fix_timetable_cascade_and_insert_lifecycle.sql", import.meta.url), "utf8",
+);
+const teacherClassAssignmentMigration = await readFile(
+  new URL("../../../supabase/migrations/20261231110000_teacher_class_assignment_security.sql", import.meta.url), "utf8",
+);
 const staffHrMigration = await readFile(
   new URL("../../../supabase/migrations/20261209093647_staff_hr_management.sql", import.meta.url), "utf8",
 );
@@ -264,6 +279,11 @@ ALTER TABLE public.schools
 `);
   runPsql(schoolSettingsMigration);
   runPsql(schoolSubjectsMigration);
+  runPsql(scheduleIdentifiersMigration);
+  runPsql(scheduleIntegrityMigration);
+  runPsql(scheduleReassignmentMigration);
+  runPsql(scheduleCascadeMigration);
+  runPsql(teacherClassAssignmentMigration);
   runPsql(staffHrMigration);
   // The focused harness does not run the permanent student-ID migration.
   runPsql(`ALTER TABLE public.students ADD COLUMN student_id_number text;`);
@@ -349,6 +369,65 @@ VALUES ('${schoolA}','${studentA}','${classA}','${yearA}','2026-01-01','active')
 `);
 
   const teacherMembershipId = runPsql(`SELECT id FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}';`).split("\n").at(-1);
+
+  const unassignedTeacherVisibility = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT (SELECT count(*) FROM public.school_classes WHERE school_id='${schoolA}')::text
+  || ':' || (SELECT count(*) FROM public.students WHERE school_id='${schoolA}')::text;
+COMMIT;
+`);
+  assert.equal(unassignedTeacherVisibility.split("\n").at(-1),"0:0",
+    "A teacher without class assignments must not see school-wide classes or students");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT public.set_school_class_teacher('${schoolA}','${yearA}','${classA}','${teacherMembershipId}',true);
+COMMIT;
+`, true);
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.set_school_class_teacher('${schoolA}','${yearA}','${classA}','${teacherMembershipId}',true);
+COMMIT;
+`);
+
+  const assignedTeacherVisibility = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT (SELECT count(*) FROM public.school_classes WHERE school_id='${schoolA}')::text
+  || ':' || (SELECT count(*) FROM public.students WHERE school_id='${schoolA}')::text
+  || ':' || (SELECT count(*) FROM public.get_my_teaching_classes('${schoolA}'))::text
+  || ':' || (SELECT count(*) FROM public.get_student_attendance_register('${schoolA}','${classA}','2026-05-05'))::text;
+COMMIT;
+`);
+  assert.equal(assignedTeacherVisibility.split("\n").at(-1),"1:1:1:1",
+    "An assigned teacher should see only the assigned class, its enrolled students and its attendance register");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.set_school_class_teacher('${schoolA}','${yearA}','${classA}','${teacherMembershipId}',false);
+COMMIT;
+`);
+
+  const unassignedAgainVisibility = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT (SELECT count(*) FROM public.school_classes WHERE school_id='${schoolA}')::text
+  || ':' || (SELECT count(*) FROM public.students WHERE school_id='${schoolA}')::text;
+COMMIT;
+`);
+  assert.equal(unassignedAgainVisibility.split("\n").at(-1),"0:0",
+    "Removing a class assignment must immediately revoke that teacher's class and student visibility");
 
   // Leave policies and balances must be tenant-scoped, reserve pending days,
   // deduct only approved paid leave, and reject requests above available balance.
