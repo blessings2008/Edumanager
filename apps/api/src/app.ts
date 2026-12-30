@@ -893,7 +893,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   // School-owned merchant connection: OAuth state is one-time and access tokens are
   // encrypted server-side before they are persisted. The browser never receives tokens.
   app.get("/api/v1/schools/:schoolId/finance/paychangu/connection", {
-    preHandler: [requireAuthentication, requireTenantContext],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolEntitlement("finance.online_fee_collection")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
@@ -919,7 +919,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.post("/api/v1/schools/:schoolId/finance/paychangu/connect", {
-    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance.online_fee_collection")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const principal = request.authenticatedPrincipal;
@@ -955,7 +955,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   });
 
   app.delete("/api/v1/schools/:schoolId/finance/paychangu/connection", {
-    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance.online_fee_collection")],
   }, async (request, reply) => {
     const context = request.tenantContext!;
     const { schoolId } = request.params as { schoolId?: string };
@@ -1036,7 +1036,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
   };
 
   app.post("/api/v1/schools/:schoolId/finance/paychangu/fee-checkout", {
-    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance")],
+    preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable, requireSchoolEntitlement("finance.online_fee_collection")],
   }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
     const context = request.tenantContext!;
