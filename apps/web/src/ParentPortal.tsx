@@ -81,7 +81,12 @@ export default function ParentPortal() {
   const [newPin, setNewPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessageText] = useState("");
+  const [messageTone, setMessageTone] = useState<"success" | "error" | "warning" | "info">("error");
+  const setMessage = (value: string, tone: "success" | "error" | "warning" | "info" = "error") => {
+    setMessageText(value);
+    setMessageTone(tone);
+  };
   const [data, setData] = useState<PortalData | null>(null);
   const [section, setSection] = useState<"overview" | "fees" | "results" | "notices">("overview");
   const [sessionLoading, setSessionLoading] = useState(true);
@@ -106,9 +111,9 @@ export default function ParentPortal() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("feePayment")) {
       const status = params.get("status");
-      if (status === "success") setMessage("Payment confirmed. Your fee balance has been refreshed.");
+      if (status === "success") setMessage("Payment confirmed. Your fee balance has been refreshed.", "success");
       else if (status === "failed") setMessage("The payment was cancelled or failed. No fee payment was recorded.");
-      else setMessage("Your payment is still being verified. Refresh your account shortly to check the updated balance.");
+      else setMessage("Your payment is still being verified. Refresh your account shortly to check the updated balance.", "warning");
       window.history.replaceState({}, "", window.location.pathname);
     }
   }, []);
@@ -176,7 +181,7 @@ export default function ParentPortal() {
       setNewPin("");
       setConfirmPin("");
       setSetupMode(false);
-      setMessage("Your PIN has been set. You can now sign in with your student ID and new PIN.");
+      setMessage("Your PIN has been set. You can now sign in with your student ID and new PIN.", "success");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to set up your PIN. Please try again.");
     } finally {
@@ -231,7 +236,7 @@ export default function ParentPortal() {
             <span className="parent-eyebrow">SECURE STUDENT ACCESS</span>
             <h1>Stay connected to your child’s progress.</h1>
             <p className="parent-intro">View outstanding school fees, payment history and published examination results using the details provided by your school.</p>
-            {message && <div className="parent-alert" role="alert">{message}</div>}
+            {message && <div className={`parent-alert parent-alert--${messageTone}`} role={messageTone === "error" ? "alert" : "status"}>{message}</div>}
             {!setupMode ? <>
               <form onSubmit={handleSubmit} className="parent-form">
                 <label htmlFor="parent-student-id">Student ID number</label>
@@ -261,7 +266,7 @@ export default function ParentPortal() {
         ) : (
           <div className="parent-dashboard">
             <button className="parent-back" onClick={() => { void handleSignOut(); }}><ArrowLeft size={16} /> Sign out</button>
-            {message && <div className="parent-alert" role="alert">{message}</div>}
+            {message && <div className={`parent-alert parent-alert--${messageTone}`} role={messageTone === "error" ? "alert" : "status"}>{message}</div>}
             <div className="parent-student-heading">
               <div className="parent-icon"><GraduationCap size={23} /></div>
               <div><span className="parent-eyebrow">STUDENT ACCOUNT</span><h1>{data.student.name}</h1><p>{data.student.schoolName} · {data.student.studentIdNumber}{data.student.className ? ` · ${data.student.className}` : ""}</p></div>
