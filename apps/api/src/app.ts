@@ -1088,7 +1088,6 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       }, config.paychanguTokenEncryptionKey);
       const callbackUrl = new URL("/api/v1/payments/paychangu/fee/callback", config.apiPublicUrl);
       callbackUrl.searchParams.set("txRef", intentValue.txRef);
-      callbackUrl.searchParams.set("portal", "parent");
       const returnUrl = new URL("/api/v1/payments/paychangu/fee/return", config.apiPublicUrl);
       returnUrl.searchParams.set("txRef", intentValue.txRef);
       const checkout = await createPayChanguCheckout({
