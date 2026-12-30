@@ -69,6 +69,24 @@ test("unknown routes return a consistent 404 response", async () => {
   }
 });
 
+test("PayChangu Connect callback returns to the authenticated Finance workspace route", async () => {
+  const app = buildApp(config, false);
+  try {
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/v1/payments/paychangu/connect/callback",
+    });
+    assert.equal(response.statusCode, 303);
+    const destination = new URL(String(response.headers.location));
+    assert.equal(destination.pathname, "/");
+    assert.equal(destination.searchParams.get("page"), "Finance");
+    assert.equal(destination.searchParams.get("workspace"), "school");
+    assert.equal(destination.searchParams.get("paychangu"), "error");
+  } finally {
+    await app.close();
+  }
+});
+
 test("parent access verification validates inputs and does not cache responses", async () => {
   const app = buildApp(config, false);
   try {

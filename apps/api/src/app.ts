@@ -982,7 +982,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     const stateHash = createHash("sha256").update(state).digest("hex");
     const mode = state.startsWith("live_") ? "live" : state.startsWith("test_") ? "test" : null;
     reply.header("Set-Cookie", "paychangu_connect_state=; HttpOnly; Secure; SameSite=None; Path=/api/v1/payments/paychangu/connect/callback; Max-Age=0");
-    const returnUrl = new URL("/finance?paychangu=error", config.webOrigins[0]);
+    const returnUrl = new URL("/?page=Finance&workspace=school&paychangu=error", config.webOrigins[0]);
     if (!state || !mode || !token || !config.paychanguTokenEncryptionKey || !protectedDependencies.completeSchoolPayChanguConnect) {
       return reply.redirect(returnUrl.toString(), 303);
     }
