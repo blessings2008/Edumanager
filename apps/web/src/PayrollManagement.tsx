@@ -10,7 +10,7 @@ type Staff = { membership_id:string; full_name:string; employee_number:string|nu
 type PayItem = { id:string; item_name:string; item_type:string; amount:number; effective_from:string; effective_to:string|null; is_active:boolean };
 type CompensationHistory = { id:string; monthly_basic_salary:number; effective_from:string; effective_to:string|null; is_active:boolean; created_at:string };
 type Run = { id:string; period_start:string; period_end:string; status:string; employee_count:number; total_gross:number; total_employee_deductions:number; total_net:number; total_employer_contributions:number; created_at:string };
-type Line = { membership_id:string; staff_name:string; employee_number:string|null; job_title:string|null; basic_salary:number; allowances:number; employee_deductions:number; employer_contributions:number; gross_pay:number; net_pay:number };
+type Line = { membership_id:string; staff_name:string; employee_number:string|null; job_title:string|null; basic_salary:number; allowances:number; employee_deductions:number; employer_contributions:number; gross_pay:number; net_pay:number };\ntype PaymentAccount = { id:string; account_code:string; account_name:string; system_key:string };
 const money=(v:number)=>new Intl.NumberFormat("en-MW",{style:"currency",currency:"MWK",maximumFractionDigits:2}).format(Number(v||0));
 const today=()=>new Date().toLocaleDateString("en-CA",{timeZone:"Africa/Blantyre"});
 const firstOfMonth=()=>today().slice(0,7)+"-01";
@@ -27,7 +27,7 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
   const [period,setPeriod]=useState(firstOfMonth());
   const [salary,setSalary]=useState({amount:"",from:today(),to:""});
   const [item,setItem]=useState({name:"",type:"allowance",amount:"",from:today(),to:""});
-  const [reference,setReference]=useState("");
+  const [reference,setReference]=useState("");\n  const [paymentAccounts,setPaymentAccounts]=useState<PaymentAccount[]>([]);\n  const [paymentAccountId,setPaymentAccountId]=useState("");
   const [tab,setTab]=useState<"compensation"|"runs">("compensation");
   const [loading,setLoading]=useState(true);
   const [saving,setSaving]=useState(false);
@@ -91,7 +91,7 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
   const openRun=async(run:Run)=>{
     if(!supabase)return;setSaving(true);setError("");
     const {data,error:e}=await supabase.rpc("get_school_payroll_run_lines",{p_school_id:schoolId,p_run_id:run.id});
-    setSaving(false);if(e){setError(e.message);return;}setSelectedRun(run);setLines((data??[]) as Line[]);
+    setSaving(false);if(e){setError(e.message);return;}setSelectedRun(run);setLines((data??[]) as Line[]);setPaymentAccountId("");setPaymentAccounts([]);\n    if(run.status==="approved"){const {data:accounts,error:accountError}=await supabase.rpc("get_school_payroll_payment_accounts",{p_school_id:schoolId});if(accountError){setError(accountError.message);return;}const choices=(accounts??[]) as PaymentAccount[];setPaymentAccounts(choices);setPaymentAccountId(choices[0]?.id??"");}
   };
   const approve=async()=>{
     if(!supabase||!selectedRun||!canApprove)return;setSaving(true);setError("");
@@ -134,7 +134,7 @@ export default function PayrollManagement({schoolId,canManage,canApprove,onNotif
       <div className="payroll-totals"><div><small>Gross pay</small><strong>{money(selectedRun.total_gross)}</strong></div><div><small>Net pay</small><strong>{money(selectedRun.total_net)}</strong></div></div>
       <div className="workspace-table-wrap"><table><thead><tr><th>EMPLOYEE</th><th>BASIC</th><th>ALLOWANCES</th><th>DEDUCTIONS</th><th>NET PAY</th></tr></thead><tbody>{lines.map(l=><tr key={l.membership_id}><td>{l.staff_name}</td><td>{money(l.basic_salary)}</td><td>{money(l.allowances)}</td><td>{money(l.employee_deductions)}</td><td><strong>{money(l.net_pay)}</strong></td></tr>)}</tbody></table></div>
       {lines.map(l=><article className="payroll-payslip" key={"slip-"+l.membership_id}><h3>{l.staff_name}</h3><small>{l.employee_number||"Staff member"} · {l.job_title||"Position not set"}</small><div className="payroll-slip-grid"><span>Basic salary</span><strong>{money(l.basic_salary)}</strong><span>Allowances</span><strong>{money(l.allowances)}</strong><span>Employee deductions</span><strong>− {money(l.employee_deductions)}</strong><span>Employer contributions</span><strong>{money(l.employer_contributions)}</strong><span>Net pay</span><strong>{money(l.net_pay)}</strong></div></article>)}
-      <div className="payroll-actions"><button className="workspace-secondary" onClick={()=>window.print()}>Print payslips</button>{selectedRun.status==="draft"&&canManage&&<button className="workspace-secondary" disabled={saving} onClick={()=>void voidDraft()}>Void draft</button>}{selectedRun.status==="draft"&&canApprove&&<button className="workspace-primary" disabled={saving} onClick={()=>void approve()}><Check size={14}/> Approve payroll</button>}{selectedRun.status==="approved"&&canManage&&<><input placeholder="Payment reference" value={reference} onChange={e=>setReference(e.target.value)}/><button className="workspace-primary" disabled={saving||!reference.trim()} onClick={()=>void markPaid()}>Record as paid</button></>}</div>
+      <div className="payroll-actions"><button className="workspace-secondary" onClick={()=>window.print()}>Print payslips</button>{selectedRun.status==="draft"&&canManage&&<button className="workspace-secondary" disabled={saving} onClick={()=>void voidDraft()}>Void draft</button>}{selectedRun.status==="draft"&&canApprove&&<button className="workspace-primary" disabled={saving} onClick={()=>void approve()}><Check size={14}/> Approve payroll</button>}{selectedRun.status==="approved"&&canManage&&<><label>Pay from<Select value={paymentAccountId} onChange={e=>setPaymentAccountId(e.target.value)}><option value="">Choose bank or cash account</option>{paymentAccounts.map(account=><option key={account.id} value={account.id}>{account.account_code} · {account.account_name}</option>)}</Select></label><input placeholder="Payment reference" value={reference} onChange={e=>setReference(e.target.value)}/><button className="workspace-primary" disabled={saving||!reference.trim()||!paymentAccountId} onClick={()=>void markPaid()}>Record payment</button></>}</div>
     </section></div>}
   </div>;
 }
