@@ -4,6 +4,8 @@ Snapshot checked against the connected EduManager Supabase project on 2026-12-31
 
 ## Result
 
+The counts in the table are the baseline `main` snapshot. Branch reconciliation status: the 16 filename aliases have been normalized; the source file for `20261230141813` has been restored; eight database-only migrations remain unresolved; the repository-only financial-period migration remains pending; and four new forward migrations have been added.
+
 | Check | Count |
 |---|---:|
 | Applied migration records in the database | 145 |
@@ -53,21 +55,23 @@ These eight applied migration records still have no matching SQL file in this re
 - `20261226111109_fix_fee_package_id_ambiguity`
 - `20261226111853_expand_fee_categories`
 
-The database migration ledger stores names and versions, not the original SQL bodies. These nine changes must be reconstructed from reviewed source/history or an authoritative schema diff and committed as their original migration files before a clean environment can be considered reproducible. Do not create empty placeholder migrations: they would make fresh installs silently miss real schema changes.
+The database migration ledger stores names and versions, not the original SQL bodies. These eight remaining changes must be reconstructed from reviewed source/history or an authoritative schema diff and committed as their original migration files before a clean environment can be considered reproducible. Do not create empty placeholder migrations: they would make fresh installs silently miss real schema changes.
 
 ## Repository-only migration
 
 `20261228120000_financial_period_close_readiness_guards.sql` is present in the repository but absent from the connected database migration ledger.
 
-It must **not** be pushed as-is. The current database's `get_school_financial_period_close_readiness(uuid,uuid)` function includes `pendingPayrollRuns` in its response and checks pending payroll runs; the database also has the `school_financial_period_payroll_close_guard` trigger. The repository file is an earlier implementation that does not include the payroll readiness contract. The database-only migration `20261230141813_restrict_payroll_period_readiness_rpc` is the matching later hardening record.
+This file is still absent from the connected database migration ledger, but this branch updates its readiness function to include `pendingPayrollRuns`, matching the connected database. It retains the four-argument close function. The source for the already-applied `20261230141813_restrict_payroll_period_readiness_rpc` migration has been restored from the live function and trigger definitions.
 
-Before using `supabase db push`, reconcile this stale repository file with the applied database state. Preserve the payroll readiness contract and period-close guard; do not overwrite them with the older implementation.
+The connected database currently exposes only the old two-argument `close_school_financial_period(uuid,uuid)` function, while the application calls the four-argument signature. The new forward migration `20261231140000_financial_period_close_rpc_contract.sql` replaces the old signature, checks outstanding payroll and other ledger blockers, and preserves both the period event and audit trails. The existing payroll close trigger remains as defence in depth.
+
+Do not run `supabase db push` until the remaining eight database-only migrations are reconstructed and reviewed.
 
 ## Safe next steps
 
-1. Recover the original SQL for the nine database-only migrations from version control, deployment artifacts or an authoritative schema diff.
+1. Recover the original SQL for the eight remaining database-only migrations from version control, deployment artifacts or an authoritative schema diff.
 2. Compare the 16 version aliases' SQL contents against their applied counterparts and record the verified mapping.
-3. Replace or retire the stale repository-only financial-period migration only after its complete effects are reconciled with the applied database migrations.
+3. Verify the updated repository-only financial-period migration and the new four-argument close RPC against the connected database contract.
 4. Run a full migration dry-run against a disposable database, then compare schema, functions, triggers, grants and RLS policies with the connected project.
 5. Only then consider applying migrations to the connected project, with explicit approval.
 
