@@ -4,6 +4,7 @@ import test from "node:test";
 
 const root = new URL("../../../", import.meta.url);
 const migration = await readFile(new URL("../../../supabase/migrations/20261231110000_teacher_class_assignment_security.sql", import.meta.url), "utf8");
+const academicMigration = await readFile(new URL("../../../supabase/migrations/20261231120000_teacher_academic_scope_guards.sql", import.meta.url), "utf8");
 const attendance = await readFile(new URL("../src/Attendance.tsx", import.meta.url), "utf8");
 const schedules = await readFile(new URL("../src/SchoolSchedules.tsx", import.meta.url), "utf8");
 const workspace = await readFile(new URL("../src/SchoolWorkspace.tsx", import.meta.url), "utf8");
@@ -24,6 +25,10 @@ test("teacher attendance read, reporting and writes enforce the assigned class",
   const guards = migration.match(/You are not assigned to this class/g) ?? [];
   assert.equal(guards.length, 3, "Register read, register write and attendance report must all check the assignment");
   assert.match(migration, /public\.get_my_teaching_classes/);
+  assert.match(academicMigration, /private\.current_user_has_class_teacher_assignment\(p_school_id,a\.class_id\)/);
+  assert.match(academicMigration, /You are not assigned to this class/g);
+  assert.match(academicMigration, /private\.current_user_can_read_student\(p_school_id,p_student_id\)/);
+  assert.match(academicMigration, /not private\.current_user_is_school_admin\(p_school_id\)/);
 });
 
 test("timetable teacher selections use school membership IDs, not free-text names", () => {
