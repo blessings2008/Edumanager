@@ -14,6 +14,9 @@ export type ApiConfig = {
   paychanguSecretKey?: string;
   paychanguWebhookSecret?: string;
   paychanguMode?: "test" | "live";
+  paychanguConnectClientId?: string;
+  paychanguConnectWebhookSecret?: string;
+  paychanguTokenEncryptionKey?: string;
   apiPublicUrl?: string;
 };
 
@@ -66,6 +69,9 @@ export function readConfig(env: Environment = process.env): ApiConfig {
   const paychanguSecretKey = env.PAYCHANGU_SECRET_KEY?.trim();
   const paychanguWebhookSecret = env.PAYCHANGU_WEBHOOK_SECRET?.trim();
   const paychanguMode = (env.PAYCHANGU_MODE ?? "test").trim().toLowerCase();
+  const paychanguConnectClientId = env.PAYCHANGU_CONNECT_CLIENT_ID?.trim();
+  const paychanguConnectWebhookSecret = env.PAYCHANGU_CONNECT_WEBHOOK_SECRET?.trim();
+  const paychanguTokenEncryptionKey = env.PAYCHANGU_TOKEN_ENCRYPTION_KEY?.trim();
   const apiPublicUrl = env.API_PUBLIC_URL?.trim();
   if (apiPublicUrl) {
     try {
@@ -77,6 +83,9 @@ export function readConfig(env: Environment = process.env): ApiConfig {
   if (paychanguMode !== "test" && paychanguMode !== "live") throw new Error("PAYCHANGU_MODE must be test or live.");
   if (paychanguSecretKey && (paychanguSecretKey.length < 20 || /\s/.test(paychanguSecretKey) || /replace_with|placeholder|change_me/i.test(paychanguSecretKey))) throw new Error("PAYCHANGU_SECRET_KEY must be a valid server-side API key.");
   if (paychanguWebhookSecret && (paychanguWebhookSecret.length < 24 || /replace_with|placeholder|change_me/i.test(paychanguWebhookSecret))) throw new Error("PAYCHANGU_WEBHOOK_SECRET must contain at least 24 characters.");
+  if (paychanguConnectClientId && (paychanguConnectClientId.length < 8 || /\\s/.test(paychanguConnectClientId))) throw new Error("PAYCHANGU_CONNECT_CLIENT_ID must be a valid Connect app client ID.");
+  if (paychanguConnectWebhookSecret && paychanguConnectWebhookSecret.length < 24) throw new Error("PAYCHANGU_CONNECT_WEBHOOK_SECRET must contain at least 24 characters.");
+  if (paychanguTokenEncryptionKey && !/^[a-f0-9]{64}$/i.test(paychanguTokenEncryptionKey)) throw new Error("PAYCHANGU_TOKEN_ENCRYPTION_KEY must be a 32-byte hexadecimal key.");
   if (tumasendWebhookSecret && tumasendWebhookSecret.length < 24) {
     throw new Error("TUMASEND_WEBHOOK_SECRET must contain at least 24 characters.");
   }
@@ -127,6 +136,9 @@ export function readConfig(env: Environment = process.env): ApiConfig {
     ...(paychanguSecretKey ? { paychanguSecretKey } : {}),
     ...(paychanguWebhookSecret ? { paychanguWebhookSecret } : {}),
     paychanguMode: paychanguMode as "test" | "live",
+    ...(paychanguConnectClientId ? { paychanguConnectClientId } : {}),
+    ...(paychanguConnectWebhookSecret ? { paychanguConnectWebhookSecret } : {}),
+    ...(paychanguTokenEncryptionKey ? { paychanguTokenEncryptionKey } : {}),
     ...(apiPublicUrl ? { apiPublicUrl } : {}),
   };
 }
