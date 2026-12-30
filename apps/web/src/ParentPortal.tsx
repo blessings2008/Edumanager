@@ -81,7 +81,12 @@ export default function ParentPortal() {
   const [newPin, setNewPin] = useState("");
   const [confirmPin, setConfirmPin] = useState("");
   const [busy, setBusy] = useState(false);
-  const [message, setMessage] = useState("");
+  const [message, setMessageText] = useState("");
+  const [messageTone, setMessageTone] = useState<"success" | "error" | "warning" | "info">("error");
+  const setMessage = (value: string, tone: "success" | "error" | "warning" | "info" = "error") => {
+    setMessageText(value);
+    setMessageTone(tone);
+  };
   const [data, setData] = useState<PortalData | null>(null);
   const [section, setSection] = useState<"overview" | "fees" | "results" | "notices">("overview");
   const [sessionLoading, setSessionLoading] = useState(true);
@@ -261,7 +266,7 @@ export default function ParentPortal() {
         ) : (
           <div className="parent-dashboard">
             <button className="parent-back" onClick={() => { void handleSignOut(); }}><ArrowLeft size={16} /> Sign out</button>
-            {message && <div className="parent-alert" role="alert">{message}</div>}
+            {message && <div className={`parent-alert parent-alert--${messageTone}`} role={messageTone === "error" ? "alert" : "status"}>{message}</div>}
             <div className="parent-student-heading">
               <div className="parent-icon"><GraduationCap size={23} /></div>
               <div><span className="parent-eyebrow">STUDENT ACCOUNT</span><h1>{data.student.name}</h1><p>{data.student.schoolName} · {data.student.studentIdNumber}{data.student.className ? ` · ${data.student.className}` : ""}</p></div>
