@@ -106,9 +106,9 @@ export default function ParentPortal() {
     const params = new URLSearchParams(window.location.search);
     if (params.get("feePayment")) {
       const status = params.get("status");
-      if (status === "success") setMessage("Payment confirmed. Your fee balance has been refreshed.");
+      if (status === "success") setMessage("Payment confirmed. Your fee balance has been refreshed.", "success");
       else if (status === "failed") setMessage("The payment was cancelled or failed. No fee payment was recorded.");
-      else setMessage("Your payment is still being verified. Refresh your account shortly to check the updated balance.");
+      else setMessage("Your payment is still being verified. Refresh your account shortly to check the updated balance.", "warning");
       window.history.replaceState({}, "", window.location.pathname);
     }
   }, []);
@@ -176,7 +176,7 @@ export default function ParentPortal() {
       setNewPin("");
       setConfirmPin("");
       setSetupMode(false);
-      setMessage("Your PIN has been set. You can now sign in with your student ID and new PIN.");
+      setMessage("Your PIN has been set. You can now sign in with your student ID and new PIN.", "success");
     } catch (error) {
       setMessage(error instanceof Error ? error.message : "Unable to set up your PIN. Please try again.");
     } finally {
@@ -231,7 +231,7 @@ export default function ParentPortal() {
             <span className="parent-eyebrow">SECURE STUDENT ACCESS</span>
             <h1>Stay connected to your child’s progress.</h1>
             <p className="parent-intro">View outstanding school fees, payment history and published examination results using the details provided by your school.</p>
-            {message && <div className="parent-alert" role="alert">{message}</div>}
+            {message && <div className={`parent-alert parent-alert--${messageTone}`} role={messageTone === "error" ? "alert" : "status"}>{message}</div>}
             {!setupMode ? <>
               <form onSubmit={handleSubmit} className="parent-form">
                 <label htmlFor="parent-student-id">Student ID number</label>
