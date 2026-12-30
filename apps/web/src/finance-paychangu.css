@@ -1,0 +1,19 @@
+.fa-paychangu{border:1px solid var(--border,#dce3eb);border-radius:14px;padding:18px;margin:18px 0;background:var(--surface,#fff);color:var(--text,#172033)}
+.fa-paychangu-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:16px}
+.fa-paychangu-heading>div>span{font-size:10px;letter-spacing:.12em;font-weight:800;color:var(--muted,#667085)}
+.fa-paychangu-heading h3{margin:5px 0;font-size:17px}
+.fa-paychangu-heading p,.fa-paychangu-connect p{margin:4px 0;color:var(--muted,#667085);font-size:13px;line-height:1.5}
+.fa-paychangu-status{font-size:11px;font-weight:700;border-radius:20px;padding:6px 10px;white-space:nowrap;background:#f2f4f7;color:#475467}
+.fa-paychangu-status.connected{background:#e8f7ef;color:#167044}
+.fa-paychangu-details{display:flex;align-items:center;gap:24px;flex-wrap:wrap;margin-top:18px}
+.fa-paychangu-details>div{display:grid;gap:4px;min-width:120px}
+.fa-paychangu-details small{font-size:11px;color:var(--muted,#667085)}
+.fa-paychangu-details strong{font-size:13px}
+.fa-paychangu-connect{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-top:12px}
+.fa-paychangu button{display:inline-flex;align-items:center;justify-content:center;gap:7px;border:1px solid var(--border,#d0d5dd);border-radius:8px;padding:9px 12px;background:var(--surface,#fff);color:inherit;font:inherit;font-size:12px;font-weight:700;cursor:pointer}
+.fa-paychangu button:disabled{opacity:.55;cursor:not-allowed}
+.fa-paychangu-connect button{background:#123b70;border-color:#123b70;color:white;white-space:nowrap}
+.fa-paychangu-error,.fa-paychangu-notice{font-size:12px;margin:12px 0 0}
+.fa-paychangu-error{color:#b42318}.fa-paychangu-notice{color:#167044}
+.fa-paychangu .fa-paychangu-refresh{margin-top:12px;padding:5px 0;border:0;background:transparent;color:var(--muted,#667085);font-weight:600}
+@media(max-width:650px){.fa-paychangu-heading,.fa-paychangu-connect{align-items:flex-start;flex-direction:column}.fa-paychangu-details{gap:14px}}

@@ -43,6 +43,8 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
+  const [feeCheckoutBusy, setFeeCheckoutBusy] = useState(false);
+  const [feeCheckoutUrl, setFeeCheckoutUrl] = useState("");
   const [notice, setNotice] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -162,6 +164,64 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
     finally { setBusy(false); }
   }
 
+  async function createOnlineFeeCheckout() {
+    if (!selectedAccount || !canWrite || feeCheckoutBusy) return;
+    const numericAmount = Number(amount);
+    if (!Number.isSafeInteger(numericAmount) || numericAmount <= 0 || numericAmount > selectedAccount.outstanding_balance) {
+      setError("Online fee checkout requires a whole MWK amount within the outstanding balance."); return;
+    }
+    setFeeCheckoutBusy(true); setError(""); setNotice(""); setFeeCheckoutUrl("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/paychangu/fee-checkout`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ studentId: selectedAccount.student_id, academicYearId: selectedAccount.academic_year_id,
+          amount: numericAmount, requestId: crypto.randomUUID() }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      const data = body && typeof body === "object" && "data" in body ? (body as {data?:unknown}).data : null;
+      if (!response.ok || !data || typeof data !== "object" || !("checkoutUrl" in data) || typeof (data as {checkoutUrl?:unknown}).checkoutUrl !== "string") {
+        const message = body && typeof body === "object" && "message" in body && typeof (body as {message?:unknown}).message === "string"
+          ? (body as {message:string}).message : "Online fee checkout could not be created.";
+        throw new Error(message);
+      }
+      setFeeCheckoutUrl((data as {checkoutUrl:string}).checkoutUrl);
+      setNotice("Secure PayChangu payment link created. Share it with the parent or payer.");
+    } catch (e) { setError(e instanceof Error ? e.message : "Online fee checkout could not be created."); setFeeCheckoutBusy(false); }
+  }
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const txRef = params.get("feePayment");
+    if (!txRef || !/^fee_[A-Za-z0-9_-]{12,100}$/.test(txRef)) return;
+    const providerStatus = (params.get("status") || "").toLowerCase();
+    params.delete("feePayment");
+    params.delete("tx_ref");
+    params.delete("status");
+    const query = params.toString();
+    window.history.replaceState({}, "", window.location.pathname + (query ? `?${query}` : "") + window.location.hash);
+    if (["failed","cancelled","canceled"].includes(providerStatus)) {
+      setError("The PayChangu payment was cancelled or failed. No fee receipt was recorded.");
+      return;
+    }
+    let cancelled = false;
+    void (async () => {
+      for (let attempt = 0; attempt < 6 && !cancelled; attempt++) {
+        try {
+          const response = await fetch(`${API_URL}/api/v1/payments/paychangu/fee/status/${encodeURIComponent(txRef)}`, { headers: { Accept: "application/json" }, cache: "no-store" });
+          const body: unknown = await response.json().catch(() => null);
+          const data = body && typeof body === "object" && "data" in body ? (body as {data?:unknown}).data : null;
+          if (response.ok && data && typeof data === "object" && "status" in data && (data as {status?:unknown}).status === "confirmed") {
+            if (!cancelled) { setNotice("Online fee payment confirmed. The student's balance has been updated and a receipt has been issued."); await loadAccounts(); }
+            return;
+          }
+        } catch { /* Retry verification; the provider redirect is not proof of payment. */ }
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+      if (!cancelled) setNotice("Payment is still being verified. Refresh the student account shortly; do not pay again while the transaction is pending.");
+    })();
+    return () => { cancelled = true; };
+  }, [schoolId, loadAccounts]);
+
   async function createPackage(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!canWrite || packageBusy || !selectedYear || !packageClass) return;
@@ -270,7 +330,12 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
         <label className="text-sm font-medium">Transaction reference<input value={reference} onChange={e=>setReference(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2"/></label>
       </div>
       <label className="mt-3 block text-sm font-medium">Notes<textarea value={notes} onChange={e=>setNotes(e.target.value)} rows={2} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2"/></label>
-      <button disabled={busy || !amount || Number(amount)>selectedAccount.outstanding_balance} className="mt-4 rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Recording…" : "Record payment and issue receipt"}</button>
+      <div className="mt-4 flex flex-wrap gap-2">
+        <button disabled={busy || !amount || Number(amount)>selectedAccount.outstanding_balance} className="rounded-lg bg-slate-900 px-4 py-2.5 text-sm font-semibold text-white disabled:opacity-50">{busy ? "Recording…" : "Record payment and issue receipt"}</button>
+        <button type="button" onClick={()=>void createOnlineFeeCheckout()} disabled={busy || feeCheckoutBusy || !amount || !Number.isSafeInteger(Number(amount)) || Number(amount)>selectedAccount.outstanding_balance} className="rounded-lg border border-blue-700 px-4 py-2.5 text-sm font-semibold text-blue-800 disabled:opacity-50">{feeCheckoutBusy ? "Preparing checkout…" : "Create PayChangu payment link"}</button>
+      </div>
+      {feeCheckoutUrl && <div className="mt-3 rounded-lg border border-blue-200 bg-blue-50 p-3 text-sm"><p className="font-semibold text-blue-900">Payment link ready</p><p className="mt-1 break-all text-xs text-blue-800">{feeCheckoutUrl}</p><div className="mt-2 flex gap-2"><button type="button" onClick={()=>void navigator.clipboard.writeText(feeCheckoutUrl)} className="rounded-md border border-blue-300 px-3 py-1.5 text-xs font-semibold text-blue-900">Copy link</button><a href={feeCheckoutUrl} target="_blank" rel="noreferrer" className="rounded-md bg-blue-800 px-3 py-1.5 text-xs font-semibold text-white">Open checkout</a></div></div>}
+      <p className="mt-2 text-xs text-slate-500">Online payments are processed through this school’s connected PayChangu account. A receipt is recorded only after server-side verification.</p>
     </form>}
     {receipt && <div className="rounded-xl border border-emerald-200 bg-white p-5"><div className="flex items-center gap-2 font-semibold text-emerald-700"><CheckCircle2 className="h-5 w-5"/>Payment receipt issued</div><div className="mt-3 grid gap-2 text-sm sm:grid-cols-3"><div><div className="text-slate-500">Receipt number</div><div className="font-semibold">{receipt.receipt_number}</div></div><div><div className="text-slate-500">Amount received</div><div className="font-semibold">{money(receipt.amount,receipt.currency_code)}</div></div><div><div className="text-slate-500">Remaining balance</div><div className="font-semibold">{money(receipt.outstanding_balance,receipt.currency_code)}</div></div></div></div>}
     <FinancePaymentRegister schoolId={schoolId} accessToken={accessToken} canRead={canRead} canWrite={canWrite} manualOnly={manualOnly} studentId={selectedStudent || studentScopeId}/>
