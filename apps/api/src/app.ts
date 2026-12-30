@@ -49,6 +49,7 @@ export type SchoolFeePayChanguCheckoutIntentCreator = (input: { schoolId: string
 export type SchoolFeePayChanguCheckoutAttacher = (input: { txRef: string; checkoutUrl: string }) => Promise<unknown>;
 export type SchoolFeePayChanguCheckoutReader = (txRef: string) => Promise<unknown>;
 export type SchoolFeePayChanguPaymentConfirmer = (input: { txRef: string; providerReference: string; amount: number; currency: string; mode: string }) => Promise<unknown>;
+export type SchoolFeePayChanguCheckoutFailureMarker = (input: { txRef: string; reason: string }) => Promise<unknown>;
 export type PlatformSubscriptionPlansReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
 export type PlatformSchoolSubscriptionsReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
 export type PlatformSubscriptionPlanCreator = (input: {
@@ -150,6 +151,7 @@ export interface ApiDependencies {
   attachSchoolFeePayChanguCheckout?: SchoolFeePayChanguCheckoutAttacher;
   readSchoolFeePayChanguCheckout?: SchoolFeePayChanguCheckoutReader;
   confirmSchoolFeePayChanguPayment?: SchoolFeePayChanguPaymentConfirmer;
+  failSchoolFeePayChanguCheckout?: SchoolFeePayChanguCheckoutFailureMarker;
   createPayChanguCheckoutIntent?: PayChanguCheckoutIntentCreator;
   attachPayChanguCheckout?: PayChanguCheckoutAttacher;
   readPayChanguCheckoutIntent?: PayChanguCheckoutIntentReader;
@@ -1009,8 +1011,9 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (!createIntent || !attachCheckout || !readConnection || !config.apiPublicUrl || !config.paychanguTokenEncryptionKey) {
       return reply.code(503).send({ error: "Service Unavailable", message: "School PayChangu fee collection is not configured." });
     }
+    let txRef = "";
     try {
-      const txRef = `fee_${randomUUID().replace(/-/g, "")}`;
+      txRef = `fee_${randomUUID().replace(/-/g, "")}`;
       const intentValue = await createIntent({
         schoolId: context.schoolId, studentId: body.studentId as string,
         academicYearId: body.academicYearId as string, amount: body.amount,
@@ -1036,8 +1039,8 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       }, config.paychanguTokenEncryptionKey);
       const callbackUrl = new URL("/api/v1/payments/paychangu/fee/callback", config.apiPublicUrl);
       callbackUrl.searchParams.set("txRef", intentValue.txRef);
-      const returnUrl = new URL("/finance", config.webOrigins[0]);
-      returnUrl.searchParams.set("feePayment", intentValue.txRef);
+      const returnUrl = new URL("/api/v1/payments/paychangu/fee/return", config.apiPublicUrl);
+      returnUrl.searchParams.set("txRef", intentValue.txRef);
       const checkout = await createPayChanguCheckout({
         secretKey: accessToken, amount: intentValue.amount, currency: "MWK",
         expectedMode: connection.mode, txRef: intentValue.txRef,
@@ -1047,6 +1050,9 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       await attachCheckout({ txRef: checkout.txRef, checkoutUrl: checkout.checkoutUrl });
       return reply.code(201).send({ data: { txRef: checkout.txRef, checkoutUrl: checkout.checkoutUrl, amount: intentValue.amount, currency: intentValue.currency } });
     } catch (error) {
+      if (txRef && protectedDependencies.failSchoolFeePayChanguCheckout) {
+        try { await protectedDependencies.failSchoolFeePayChanguCheckout({ txRef, reason: "checkout_creation_failed" }); } catch { /* Preserve the original error; session can be reconciled. */ }
+      }
       request.log.error({ err: error, schoolId }, "School PayChangu fee checkout creation failed");
       return reply.code(503).send({ error: "Service Unavailable", message: "The online fee checkout could not be created. Check the student's outstanding balance and school PayChangu connection." });
     }
@@ -1139,6 +1145,22 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       request.log.warn({ err: error, txRef }, "PayChangu fee callback could not verify payment");
       return reply.code(202).send({ data: { status: "pending", txRef } });
     }
+  });
+
+  app.get("/api/v1/payments/paychangu/fee/return", async (request, reply) => {
+    const query = request.query as Record<string, unknown>;
+    const txRef = typeof query.txRef === "string" ? query.txRef
+      : typeof query.tx_ref === "string" ? query.tx_ref : "";
+    const status = typeof query.status === "string" ? query.status.toLowerCase() : "";
+    if (!/^fee_[A-Za-z0-9_-]{12,100}$/.test(txRef)) return reply.redirect(new URL("/finance", config.webOrigins[0]).toString(), 303);
+    if (["failed","cancelled","canceled"].includes(status) && protectedDependencies.failSchoolFeePayChanguCheckout) {
+      try { await protectedDependencies.failSchoolFeePayChanguCheckout({ txRef, reason: "payer_cancelled_or_payment_failed" }); }
+      catch (error) { request.log.warn({ err: error, txRef }, "Failed to mark cancelled PayChangu fee checkout"); }
+    }
+    const destination = new URL("/finance", config.webOrigins[0]);
+    destination.searchParams.set("feePayment", txRef);
+    if (["failed","cancelled","canceled"].includes(status)) destination.searchParams.set("status", "failed");
+    return reply.redirect(destination.toString(), 303);
   });
 
   app.get("/api/v1/payments/paychangu/fee/callback", async (request, reply) => {
