@@ -2150,8 +2150,8 @@ test("PayChangu Connect and online fee checkout use the shared Basic-and-Premium
     assert.equal(checkout.statusCode, 403);
     assert.equal(checkout.json().code, "SUBSCRIPTION_ENTITLEMENT_REQUIRED");
     assert.deepEqual(checks, [
-      "school_access", "finance.online_fee_collection",
-      "school_access", "finance.online_fee_collection",
+      "school_access", "online_fee_collection",
+      "school_access", "online_fee_collection",
     ]);
   } finally {
     await app.close();
