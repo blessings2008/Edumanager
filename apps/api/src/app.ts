@@ -939,10 +939,6 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       const url = await createPayChanguConnectLink({
         clientId: config.paychanguConnectClientId, platformSecretKey: config.paychanguSecretKey,
         redirectUri, mode, state,
-        ...(config.paychanguConnectWebhookSecret ? {
-          webhookUrl: `${config.apiPublicUrl}/api/v1/payments/paychangu/connect/webhook`,
-          webhookSecret: config.paychanguConnectWebhookSecret,
-        } : {}),
       });
       return { data: { authorizationUrl: url, expiresInSeconds: 600 } };
     } catch (error) {
