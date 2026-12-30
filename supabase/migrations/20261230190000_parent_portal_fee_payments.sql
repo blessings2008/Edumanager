@@ -1,6 +1,100 @@
 -- Parent-initiated PayChangu fee checkout. The parent session, not browser-supplied
 -- school/student/year IDs, is the source of authority for this transaction.
 
+
+create or replace function private.parent_finance_snapshot(p_school_id uuid, p_student_id uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $function$
+declare
+  school_currency text;
+  active_year_id uuid;
+  billed_total numeric(14,2);
+  paid_total numeric(14,2);
+  outstanding_total numeric(14,2);
+  invoice_history jsonb;
+  payment_history jsonb;
+begin
+  select s.currency_code into school_currency
+  from public.schools s where s.id=p_school_id and s.status='active';
+
+  if school_currency is null or not exists (
+    select 1 from public.students st
+    where st.id=p_student_id and st.school_id=p_school_id
+      and st.status in ('active','transferred')
+  ) then
+    return jsonb_build_object(
+      'currency',coalesce(school_currency,'MWK'),
+      'totalBilled',null,'totalPaid',null,'outstanding',null,
+      'available',false,'invoices','[]'::jsonb,'payments','[]'::jsonb
+    );
+  end if;
+
+  select y.id into active_year_id
+  from public.academic_years y
+  where y.school_id=p_school_id and y.status='active'
+    and exists (
+      select 1 from public.student_fee_charges c
+      where c.school_id=p_school_id and c.student_id=p_student_id
+        and c.academic_year_id=y.id
+    )
+  order by y.starts_on desc,y.created_at desc
+  limit 1;
+
+  if active_year_id is not null then
+    select coalesce(sum(c.amount),0)::numeric(14,2)
+      into billed_total
+    from public.student_fee_charges c
+    where c.school_id=p_school_id and c.student_id=p_student_id
+      and c.academic_year_id=active_year_id;
+
+    select coalesce(sum(a.amount),0)::numeric(14,2)
+      into paid_total
+    from public.fee_payment_account_allocations a
+    join public.fee_payments p
+      on p.id=a.payment_id and p.school_id=a.school_id and p.status='confirmed'
+    where a.school_id=p_school_id and a.student_id=p_student_id
+      and a.academic_year_id=active_year_id;
+    outstanding_total:=greatest(billed_total-paid_total,0);
+  else
+    select coalesce(sum(b.invoice_total),0),coalesce(sum(b.paid_total),0),
+      coalesce(sum(greatest(b.outstanding_balance,0)),0)
+    into billed_total,paid_total,outstanding_total
+    from public.student_invoice_balances b
+    where b.school_id=p_school_id and b.student_id=p_student_id and b.status='issued';
+  end if;
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'invoiceNumber',b.invoice_number,'issueDate',b.issue_date,'dueDate',b.due_date,
+    'total',b.invoice_total,'paid',b.paid_total,
+    'outstanding',greatest(b.outstanding_balance,0),'currency',b.currency_code
+  ) order by b.issue_date desc,b.invoice_number desc),'[]'::jsonb)
+  into invoice_history
+  from public.student_invoice_balances b
+  where b.school_id=p_school_id and b.student_id=p_student_id and b.status='issued';
+
+  select coalesce(jsonb_agg(jsonb_build_object(
+    'receiptNumber',p.receipt_number,'reference',p.receipt_number,
+    'date',p.paid_at,'paidAt',p.paid_at,'amount',a.amount,
+    'method',p.payment_method,'description','School fee payment'
+  ) order by p.paid_at desc,p.created_at desc),'[]'::jsonb)
+  into payment_history
+  from public.fee_payment_account_allocations a
+  join public.fee_payments p
+    on p.id=a.payment_id and p.school_id=a.school_id and p.status='confirmed'
+  where a.school_id=p_school_id and a.student_id=p_student_id;
+
+  return jsonb_build_object(
+    'currency',school_currency,'totalBilled',billed_total,'totalPaid',paid_total,
+    'outstanding',outstanding_total,'available',true,
+    'invoices',invoice_history,'payments',payment_history
+  );
+end;
+$function$;
+
 alter table private.school_fee_paychangu_checkout_sessions
   add column if not exists initiated_by_parent_session_id uuid
     references public.parent_portal_sessions(id) on delete set null,
