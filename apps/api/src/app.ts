@@ -988,6 +988,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     }
     try {
       const merchant = await getPayChanguConnectedMerchant({ accessToken: token });
+      if (!merchant.merchantId) throw new Error("PayChangu did not return a merchant account identifier.");
       const encrypted = encryptPayChanguAccessToken(token, config.paychanguTokenEncryptionKey);
       await protectedDependencies.completeSchoolPayChanguConnect({
         stateHash, ...merchant, mode, ciphertext: encrypted.ciphertext, iv: encrypted.iv, tag: encrypted.tag,
