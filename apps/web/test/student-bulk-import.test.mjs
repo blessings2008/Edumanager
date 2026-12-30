@@ -10,7 +10,7 @@ test("bulk student import is permission-gated and uses the idempotent registrati
   assert.match(workspace, /canRegisterStudents = canWriteStudents && canReadAcademics/);
   assert.match(workspace, /selectedSchool\?\.role === "school_owner" \|\| selectedSchool\?\.role === "school_admin"/);
   assert.match(workspace, /canRegisterStudents && <StudentBulkImport/);
-  assert.match(importer, /supabase\.rpc\("register_student"/);
+  assert.match(importer, /supabase\.rpc\("register_student_import_row"/);
   assert.match(importer, /p_school_id: schoolId/);
   assert.match(importer, /guardian_1_name:/);
   assert.match(importer, /guardian_2_name:/);
