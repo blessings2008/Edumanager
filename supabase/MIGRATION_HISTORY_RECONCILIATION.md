@@ -1,6 +1,6 @@
 # Supabase migration-history reconciliation
 
-Snapshot checked against the connected EduManager Supabase project on 2026-12-31, using baseline `main` commit `4f472896` before this PR's three new forward migrations. The three new files in this PR are expected to remain pending until separately reviewed and applied.
+Snapshot checked against the connected EduManager Supabase project on 2026-12-31, using baseline `main` commit `4f472896` before this PR's three new forward migrations. The four new forward migrations in this PR are expected to remain pending until separately reviewed and applied. This branch also restores the source file for the already-applied database migration `20261230141813_restrict_payroll_period_readiness_rpc`.
 
 ## Result
 
@@ -42,7 +42,7 @@ The baseline repository also had three duplicate timestamp prefixes (`2026122420
 
 ## Database-only migrations
 
-These nine applied migration records still have no matching SQL file in this repository:
+These eight applied migration records still have no matching SQL file in this repository:
 
 - `20261224212534_basic_manual_finance_entitlement`
 - `20261224212723_normalize_manual_finance_entitlement_key`
@@ -52,7 +52,6 @@ These nine applied migration records still have no matching SQL file in this rep
 - `20261224213020_lock_full_finance_subscription_helper`
 - `20261226111109_fix_fee_package_id_ambiguity`
 - `20261226111853_expand_fee_categories`
-- `20261230141813_restrict_payroll_period_readiness_rpc`
 
 The database migration ledger stores names and versions, not the original SQL bodies. These nine changes must be reconstructed from reviewed source/history or an authoritative schema diff and committed as their original migration files before a clean environment can be considered reproducible. Do not create empty placeholder migrations: they would make fresh installs silently miss real schema changes.
 
