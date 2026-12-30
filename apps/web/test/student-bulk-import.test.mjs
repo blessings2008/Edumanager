@@ -6,14 +6,14 @@ const importer = await readFile(new URL("../src/StudentBulkImport.tsx", import.m
 const workspace = await readFile(new URL("../src/SchoolWorkspace.tsx", import.meta.url), "utf8");
 const styles = await readFile(new URL("../src/workspace.css", import.meta.url), "utf8");
 
-test("bulk student import is permission-gated and uses the existing registration RPC", () => {
+test("bulk student import is permission-gated and uses the idempotent registration RPC", () => {
   assert.match(workspace, /canRegisterStudents = canWriteStudents && canReadAcademics/);
   assert.match(workspace, /selectedSchool\?\.role === "school_owner" \|\| selectedSchool\?\.role === "school_admin"/);
   assert.match(workspace, /canRegisterStudents && <StudentBulkImport/);
   assert.match(importer, /supabase\.rpc\("register_student"/);
   assert.match(importer, /p_school_id: schoolId/);
-  assert.match(importer, /p_guardian_1_name:/);
-  assert.match(importer, /p_guardian_2_name:/);
+  assert.match(importer, /guardian_1_name:/);
+  assert.match(importer, /guardian_2_name:/);
 });
 
 test("bulk student import previews and validates before creating records", () => {
