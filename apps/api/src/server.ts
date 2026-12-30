@@ -87,6 +87,7 @@ import {
   createSchoolFeePayChanguCheckoutAttacher,
   createSchoolFeePayChanguCheckoutReader,
   createSchoolFeePayChanguPaymentConfirmer,
+  createSchoolFeePayChanguCheckoutFailureMarker,
   createPlatformSubscriptionBillingSettingsReader,
   createPlatformSubscriptionBillingSettingsUpdater,
 } from "./persistence/supabase-adapters.js";
@@ -190,6 +191,7 @@ const app = buildApp(config, true, supabase ? {
     attachSchoolFeePayChanguCheckout: createSchoolFeePayChanguCheckoutAttacher(supabase),
     readSchoolFeePayChanguCheckout: createSchoolFeePayChanguCheckoutReader(supabase),
     confirmSchoolFeePayChanguPayment: createSchoolFeePayChanguPaymentConfirmer(supabase),
+    failSchoolFeePayChanguCheckout: createSchoolFeePayChanguCheckoutFailureMarker(supabase),
     createPayChanguCheckoutIntent: createPayChanguCheckoutIntentCreator(supabase),
     attachPayChanguCheckout: createPayChanguCheckoutAttacher(supabase),
     readPayChanguCheckoutIntent: createPayChanguCheckoutIntentReader(supabase),
