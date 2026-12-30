@@ -1739,3 +1739,27 @@ export function createSupabaseFinanceReconciliationActions(config: SupabaseAdapt
     },
   };
 }
+
+
+export function createSchoolPayChanguConnectStateCreator(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "begin_school_paychangu_connect");
+  return (input: { schoolId: string; actorAuthUserId: string; stateHash: string; mode: "test" | "live" }) =>
+    rpc({ p_school_id: input.schoolId, p_actor_auth_user_id: input.actorAuthUserId,
+      p_state_hash: input.stateHash, p_mode: input.mode });
+}
+export function createSchoolPayChanguConnectionCompleter(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "complete_school_paychangu_connect");
+  return (input: { stateHash: string; merchantId: string | null; merchantName: string | null;
+    merchantEmail: string | null; mode: "test" | "live"; ciphertext: string; iv: string; tag: string }) =>
+    rpc({ p_state_hash: input.stateHash, p_merchant_id: input.merchantId,
+      p_merchant_name: input.merchantName, p_merchant_email: input.merchantEmail, p_mode: input.mode,
+      p_token_ciphertext: input.ciphertext, p_token_iv: input.iv, p_token_tag: input.tag });
+}
+export function createSchoolPayChanguConnectionReader(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "get_school_paychangu_connection");
+  return (schoolId: string) => rpc({ p_school_id: schoolId });
+}
+export function createSchoolPayChanguConnectionDisconnector(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "disconnect_school_paychangu");
+  return (schoolId: string) => rpc({ p_school_id: schoolId });
+}
