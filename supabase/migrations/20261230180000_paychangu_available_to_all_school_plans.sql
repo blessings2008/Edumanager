@@ -3,7 +3,7 @@
 update private.platform_subscription_plan_versions pv
 set entitlements = jsonb_set(
   coalesce(pv.entitlements, '{}'::jsonb),
-  '{finance.online_fee_collection}',
+  '{online_fee_collection}',
   'true'::jsonb,
   true
 )
