@@ -50,7 +50,7 @@ export default function FinancePayChangu({ schoolId, accessToken, canManage }: {
   }
 
   async function disconnect() {
-    if (!canManage || busy || !window.confirm("Disconnect this school's PayChangu account? New online fee payments will stop until it is reconnected.")) return;
+    if (!canManage || busy || !window.confirm("Remove this school's PayChangu connection from EduManager? New online fee payments will stop. To fully revoke provider permission, also revoke EduManager under PayChangu Settings → Developer → Connect → Connected Apps.")) return;
     setBusy(true); setError(""); setNotice("");
     try {
       const response = await fetch(`${API}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/paychangu/connection`, {
@@ -65,12 +65,12 @@ export default function FinancePayChangu({ schoolId, accessToken, canManage }: {
 
   if (!canManage) return null;
   return <section className="fa-paychangu">
-    <div className="fa-paychangu-heading"><div><span>ONLINE FEE COLLECTION</span><h3>PayChangu connection</h3><p>Each school's payments go directly to its own PayChangu merchant account.</p></div><span className={"fa-paychangu-status " + (connection.status === "connected" ? "connected" : "disconnected")}>{connection.status === "connected" ? "Connected" : connection.status === "loading" ? "Checking…" : "Not connected"}</span></div>
+    <div className="fa-paychangu-heading"><div><span>ONLINE FEE COLLECTION</span><h3>PayChangu connection</h3><p>Each school's payments go directly to its own PayChangu merchant account. Provider access can also be revoked in PayChangu Connected Apps.</p></div><span className={"fa-paychangu-status " + (connection.status === "connected" ? "connected" : "disconnected")}>{connection.status === "connected" ? "Connected" : connection.status === "loading" ? "Checking…" : "Not connected"}</span></div>
     {connection.status === "connected" ? <div className="fa-paychangu-details">
       <div><small>Merchant</small><strong>{connection.merchantName || "Verified PayChangu merchant"}</strong></div>
       <div><small>Account email</small><strong>{connection.merchantEmail || "Not provided"}</strong></div>
       <div><small>Mode</small><strong>{connection.mode || "Unknown"}</strong></div>
-      <button type="button" onClick={disconnect} disabled={busy}><Unlink size={14}/>{busy ? "Disconnecting…" : "Disconnect account"}</button>
+      <button type="button" onClick={disconnect} disabled={busy}><Unlink size={14}/>{busy ? "Disconnecting…" : "Disconnect from EduManager"}</button>
     </div> : <div className="fa-paychangu-connect"><p>Connect an existing PayChangu merchant account. You will be redirected to PayChangu to sign in and approve EduManager.</p><button type="button" onClick={connect} disabled={busy || connection.status === "loading"}><Link2 size={15}/>{busy ? "Connecting…" : "Connect PayChangu"}</button></div>}
     {error && <p className="fa-paychangu-error" role="alert">{error}</p>}
     {notice && <p className="fa-paychangu-notice" role="status">{notice}</p>}
