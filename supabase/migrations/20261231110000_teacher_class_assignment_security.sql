@@ -380,7 +380,7 @@ using (private.has_school_permission(school_id,'academics:write') and private.cu
 create or replace function public.protect_school_schedule_lifecycle()
 returns trigger language plpgsql
 set search_path = public, pg_temp
-as $
+as $function$
 begin
   if tg_op = 'INSERT' then
     if new.status is distinct from 'draft' then
@@ -438,7 +438,7 @@ begin
   end if;
   return new;
 end;
-$;
+$function$;
 
 -- RLS helpers restrict teacher reads to assigned classes and their currently enrolled students.
 drop policy if exists school_classes_authenticated_admin_read on public.school_classes;
