@@ -196,7 +196,7 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
         || !scheduleDatesOverlap(selectedSchedule, otherSchedule)) return false;
       return entry.class_id === candidate.class_id
         || Boolean(candidate.teacher_membership_id && entry.teacher_membership_id === candidate.teacher_membership_id)
-        || (!candidate.teacher_membership_id && !entry.teacher_membership_id && sameResource(entry.teacher_name, candidate.teacher_name))
+        || ((!candidate.teacher_membership_id || !entry.teacher_membership_id) && sameResource(entry.teacher_name, candidate.teacher_name))
         || sameResource(entry.room, candidate.room);
     });
     if (overlaps) {
@@ -237,7 +237,7 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
         || !scheduleDatesOverlap(selectedSchedule, otherSchedule)) return false;
       return entry.class_id === other.class_id
         || Boolean(entry.teacher_membership_id && other.teacher_membership_id === entry.teacher_membership_id)
-        || (!entry.teacher_membership_id && !other.teacher_membership_id && sameResource(entry.teacher_name, other.teacher_name))
+        || ((!entry.teacher_membership_id || !other.teacher_membership_id) && sameResource(entry.teacher_name, other.teacher_name))
         || sameResource(entry.room, other.room);
     }));
     if (hasConflicts) {
