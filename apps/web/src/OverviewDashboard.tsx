@@ -38,7 +38,7 @@ export type OverviewDashboardProps = {
   availablePages: string[];
   onNavigate: (page: string, target?: "leave") => void;
   onOpenStudent: (studentId: string) => void;
-  onRegisterStudent: () => void;
+  onRegisterStudent?: () => void;
 };
 
 type Section<T> = { status: SectionState<T>["status"]; data: T | null; error: string; reload: () => void };
@@ -185,7 +185,7 @@ export default function OverviewDashboard(props: OverviewDashboardProps) {
 
   // ---- Quick actions (permission-gated; navigation ones also require the destination page) ----
   const actions: { key: string; label: string; icon: ReactElement; run: () => void }[] = [];
-  if (plan.actions.registerStudent) actions.push({ key: "student", label: "Register student", icon: <Plus size={16} />, run: onRegisterStudent });
+  if (plan.actions.registerStudent && onRegisterStudent) actions.push({ key: "student", label: "Register student", icon: <Plus size={16} />, run: onRegisterStudent });
   if (plan.actions.recordAttendance && can("Attendance")) actions.push({ key: "attendance", label: "Record attendance", icon: <ClipboardCheck size={16} />, run: () => onNavigate("Attendance") });
   if (plan.actions.enterMarks && can("Assessments")) actions.push({ key: "marks", label: "Enter marks", icon: <PenLine size={16} />, run: () => onNavigate("Assessments") });
   if (plan.actions.createInvoice && can("Finance")) actions.push({ key: "invoice", label: "Create invoice", icon: <ReceiptText size={16} />, run: () => onNavigate("Finance") });
@@ -274,7 +274,7 @@ export default function OverviewDashboard(props: OverviewDashboardProps) {
         {plan.recentStudents && <section className="workspace-card ov-card ov-o5" aria-labelledby="ov-recent-title">
           <div className="workspace-card-heading"><div><h2 id="ov-recent-title">Recent students</h2><p>Latest student registrations</p></div>{can("Students") && <button type="button" onClick={() => onNavigate("Students")}>View all</button>}</div>
           {recentStudents.length === 0
-            ? <div className="ov-empty">No students registered yet.{plan.actions.registerStudent && <button type="button" className="workspace-inline-action" onClick={onRegisterStudent}><Plus size={15} /> Register student</button>}</div>
+            ? <div className="ov-empty">No students registered yet.{plan.actions.registerStudent && onRegisterStudent && <button type="button" className="workspace-inline-action" onClick={onRegisterStudent}><Plus size={15} /> Register student</button>}</div>
             : <>
               <div className="workspace-table-wrap ov-table"><table><thead><tr><th>STUDENT</th><th>STUDENT ID</th><th>ADMISSION NO.</th><th>STATUS</th></tr></thead><tbody>{recentStudents.map((student) => <tr key={student.id}><td><button type="button" className="workspace-student-link" onClick={() => onOpenStudent(student.id)}>{studentLabel(student)}</button></td><td>{student.student_id_number}</td><td>{student.admission_number}</td><td><span className={`record-status status-${student.status}`}>{student.status}</span></td></tr>)}</tbody></table></div>
               <ul className="ov-student-cards">{recentStudents.map((student) => <li key={student.id}>
