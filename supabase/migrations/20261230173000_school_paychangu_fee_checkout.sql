@@ -215,7 +215,7 @@ grant execute on function public.confirm_school_fee_paychangu_payment(text,text,
 
 create or replace function public.fail_school_fee_paychangu_checkout(p_tx_ref text,p_reason text)
 returns jsonb language plpgsql security definer set search_path = ''
-as $
+as $$
 declare target private.school_fee_paychangu_checkout_sessions%rowtype;
 begin
   update private.school_fee_paychangu_checkout_sessions
