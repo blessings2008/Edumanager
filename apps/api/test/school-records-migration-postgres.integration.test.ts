@@ -84,6 +84,9 @@ const scheduleCascadeMigration = await readFile(
 const teacherClassAssignmentMigration = await readFile(
   new URL("../../../supabase/migrations/20261231110000_teacher_class_assignment_security.sql", import.meta.url), "utf8",
 );
+const teacherAcademicScopeMigration = await readFile(
+  new URL("../../../supabase/migrations/20261231120000_teacher_academic_scope_guards.sql", import.meta.url), "utf8",
+);
 const staffHrMigration = await readFile(
   new URL("../../../supabase/migrations/20261209093647_staff_hr_management.sql", import.meta.url), "utf8",
 );
@@ -284,6 +287,7 @@ ALTER TABLE public.schools
   runPsql(scheduleReassignmentMigration);
   runPsql(scheduleCascadeMigration);
   runPsql(teacherClassAssignmentMigration);
+  runPsql(teacherAcademicScopeMigration);
   runPsql(staffHrMigration);
   // The focused harness does not run the permanent student-ID migration.
   runPsql(`ALTER TABLE public.students ADD COLUMN student_id_number text;`);
