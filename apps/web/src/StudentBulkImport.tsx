@@ -5,7 +5,7 @@ import { readSheet } from "read-excel-file/browser";
 
 type SchoolClass = { id: string; name: string; stream: string | null; academic_year_id?: string };
 type AcademicYear = { id: string; name: string; status: string };
-type Student = { first_name: string; last_name: string; date_of_birth: string | null };
+type Student = { first_name: string; last_name: string; date_of_birth: string | null; student_phone?: string | null; student_email?: string | null };
 type Row = Record<string, string>;
 type PreviewRow = { line: number; values: Row; errors: string[]; classId: string; yearId: string; imported?: boolean; registrationError?: string };
 
@@ -87,7 +87,7 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [progress, setProgress] = useState({ done: 0, total: 0 });
-  const [result, setResult] = useState<{ imported: number; failed: number; skipped: number } | null>(null);
+  const [result, setResult] = useState<{ imported: number; failed: number; skipped: number; recovered: number } | null>(null);
 
   const validCount = useMemo(() => rows.filter(row => !row.errors.length && !row.imported).length, [rows]);
   const invalidCount = rows.filter(row => row.errors.length > 0).length;
@@ -133,13 +133,33 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
         const schoolClass = matchingClasses.length === 1 ? matchingClasses[0] : undefined;
         if (!matchingClasses.length) errors.push("Class does not match the selected academic year");
         else if (matchingClasses.length > 1) errors.push("Add class_stream to identify the correct class stream");
-        const duplicateKey = [values.first_name, values.last_name, values.date_of_birth].map(v => v.toLowerCase()).join("|");
-        if (values.first_name && values.last_name && seen.has(duplicateKey)) errors.push("Duplicate student row in this file");
-        if (values.first_name && values.last_name) seen.add(duplicateKey);
-        const existing = students.some(student => student.first_name.toLowerCase() === values.first_name.toLowerCase()
-          && student.last_name.toLowerCase() === values.last_name.toLowerCase()
-          && (student.date_of_birth ?? "") === values.date_of_birth);
-        if (existing) errors.push("Possible duplicate of an existing student");
+        const normalizedPhone = (value: string) => value.replace(/\\D/g, "");
+        const normalizedEmail = (value: string) => value.trim().toLowerCase();
+        const identityDetail = values.date_of_birth
+          ? "dob:" + values.date_of_birth
+          : values.student_phone
+            ? "phone:" + normalizedPhone(values.student_phone)
+            : values.student_email
+              ? "email:" + normalizedEmail(values.student_email)
+              : "";
+        const duplicateKey = identityDetail
+          ? [values.first_name.toLowerCase(), values.last_name.toLowerCase(), identityDetail].join("|")
+          : "";
+        if (duplicateKey && seen.has(duplicateKey)) errors.push("Duplicate student row in this file");
+        if (duplicateKey) seen.add(duplicateKey);
+        const existing = students.some(student => {
+          const sameName = student.first_name.toLowerCase() === values.first_name.toLowerCase()
+            && student.last_name.toLowerCase() === values.last_name.toLowerCase();
+          if (!sameName) return false;
+          const sameDateOfBirth = Boolean(values.date_of_birth && student.date_of_birth
+            && student.date_of_birth === values.date_of_birth);
+          const samePhone = Boolean(values.student_phone && student.student_phone
+            && normalizedPhone(student.student_phone) === normalizedPhone(values.student_phone));
+          const sameEmail = Boolean(values.student_email && student.student_email
+            && normalizedEmail(student.student_email) === normalizedEmail(values.student_email));
+          return sameDateOfBirth || samePhone || sameEmail;
+        });
+        if (existing) errors.push("Possible duplicate of an existing student (matching name and date of birth or contact detail)");
         return { line: index + 2, values, errors, classId: schoolClass?.id ?? "", yearId: year?.id ?? "" };
       });
       setRows(preview); setFileName(file.name);
@@ -153,48 +173,62 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
     setBusy(true); setError(""); setResult(null);
     const pending = rows.filter(row => !row.errors.length && !row.imported);
     setProgress({ done: 0, total: pending.length });
-    let imported = 0, failed = 0;
+    let imported = 0, failed = 0, recovered = 0;
     for (let index = 0; index < pending.length; index++) {
-      const row = pending[index], value = (key: string) => row.values[key] || null;
+      const row = pending[index], value = (key: string) => row.values[key] || "";
+      const studentPayload = {
+        first_name: row.values.first_name,
+        last_name: row.values.last_name,
+        other_names: value("other_names"),
+        date_of_birth: value("date_of_birth"),
+        admission_date: value("admission_date"),
+        sex: value("sex"),
+        nationality: value("nationality"),
+        district: value("district"),
+        traditional_authority: value("traditional_authority"),
+        village: value("village"),
+        residential_address: value("residential_address"),
+        student_phone: value("student_phone"),
+        student_email: value("student_email"),
+        previous_school: value("previous_school"),
+        guardian_1_name: value("guardian_1_name"),
+        guardian_1_relationship: value("guardian_1_relationship"),
+        guardian_1_phone: value("guardian_1_phone"),
+        guardian_1_email: value("guardian_1_email"),
+        guardian_2_name: value("guardian_2_name"),
+        guardian_2_relationship: value("guardian_2_relationship"),
+        guardian_2_phone: value("guardian_2_phone"),
+        guardian_2_email: value("guardian_2_email"),
+        class_id: row.classId,
+        academic_year_id: row.yearId,
+      };
       let rpcError: { message: string } | null = null;
+      let alreadyRegistered = false;
       try {
-      const response = await supabase.rpc("register_student", {
-        p_school_id: schoolId,
-        p_first_name: row.values.first_name,
-        p_last_name: row.values.last_name,
-        p_other_names: value("other_names"),
-        p_date_of_birth: value("date_of_birth"),
-        p_admission_date: value("admission_date"),
-        p_sex: value("sex"),
-        p_nationality: value("nationality"),
-        p_district: value("district"),
-        p_traditional_authority: value("traditional_authority"),
-        p_village: value("village"),
-        p_residential_address: value("residential_address"),
-        p_student_phone: value("student_phone"),
-        p_student_email: value("student_email"),
-        p_previous_school: value("previous_school"),
-        p_guardian_1_name: value("guardian_1_name"),
-        p_guardian_1_relationship: value("guardian_1_relationship"),
-        p_guardian_1_phone: value("guardian_1_phone"),
-        p_guardian_1_email: value("guardian_1_email"),
-        p_guardian_2_name: value("guardian_2_name"),
-        p_guardian_2_relationship: value("guardian_2_relationship"),
-        p_guardian_2_phone: value("guardian_2_phone"),
-        p_guardian_2_email: value("guardian_2_email"),
-        p_class_id: row.classId,
-        p_academic_year_id: row.yearId,
-      });
-      rpcError = response.error;
+        const response = await supabase.rpc("register_student_import_row", {
+          p_school_id: schoolId,
+          p_student: studentPayload,
+        });
+        rpcError = response.error;
+        alreadyRegistered = Boolean(response.data && typeof response.data === "object"
+          && "already_registered" in response.data && response.data.already_registered);
       } catch (cause) {
         rpcError = { message: cause instanceof Error ? cause.message : "Registration request failed" };
       }
-      if (rpcError) { failed++; row.registrationError = rpcError.message || "Registration failed"; }
-      else { imported++; row.registrationError = undefined; }
+      if (rpcError) {
+        failed++;
+        row.registrationError = rpcError.message || "Registration failed";
+      } else {
+        imported++;
+        if (alreadyRegistered) recovered++;
+        row.registrationError = alreadyRegistered ? "Recovered safely from an earlier attempt; no duplicate was created" : undefined;
+      }
       setProgress({ done: index + 1, total: pending.length });
-      setRows(current => current.map(item => item.line === row.line ? { ...item, errors: [...row.errors], imported: !rpcError, registrationError: row.registrationError } : item));
+      setRows(current => current.map(item => item.line === row.line
+        ? { ...item, errors: [...row.errors], imported: !rpcError, registrationError: row.registrationError }
+        : item));
     }
-    setBusy(false); setResult({ imported, failed, skipped: invalidCount });
+    setBusy(false); setResult({ imported, failed, skipped: invalidCount, recovered });
     if (imported) onImported();
   }
 
@@ -210,12 +244,12 @@ export default function StudentBulkImport({ schoolId, classes, years, students, 
       {rows.length > 0 && <>
         <p className="workspace-muted">{rows.length} rows · {validCount} ready · {invalidCount} need attention. You can import ready rows while correcting the others. No records are created until you select Import.</p>
         <div className="workspace-table-wrap"><table className="workspace-table"><thead><tr><th>Line</th><th>Student</th><th>Class / year</th><th>Validation</th></tr></thead><tbody>
-          {rows.slice(0, 30).map(row => <tr key={row.line}><td>{row.line}</td><td>{[row.values.first_name,row.values.other_names,row.values.last_name].filter(Boolean).join(" ")}</td><td>{row.values.class_name} · {row.values.academic_year}</td><td>{row.imported ? "Imported" : row.errors.length ? row.errors.join("; ") : row.registrationError ?? "Ready"}</td></tr>)}
+          {rows.slice(0, 30).map(row => <tr key={row.line}><td>{row.line}</td><td>{[row.values.first_name,row.values.other_names,row.values.last_name].filter(Boolean).join(" ")}</td><td>{row.values.class_name} · {row.values.academic_year}</td><td>{row.imported ? row.registrationError ?? "Imported" : row.errors.length ? row.errors.join("; ") : row.registrationError ?? "Ready"}</td></tr>)}
         </tbody></table></div>
         {rows.length > 30 && <p className="workspace-muted">Showing first 30 rows. All {rows.length} rows are validated.</p>}
         <button type="button" className="workspace-primary compact" disabled={busy || !validCount} onClick={() => void importRows()}>{busy ? "Importing…" : `Import ${validCount} students`}</button>
         {busy && <p role="status">Imported {progress.done} of {progress.total} rows…</p>}
-        {result && <p role="status">Import finished: {result.imported} registered, {result.failed} registration failures, {result.skipped} skipped because of validation. Imported rows are marked so they cannot be submitted twice in this preview. Registration failures remain retryable; fix validation issues and upload the corrected file again.</p>}
+        {result && <p role="status">Import finished: {result.imported} registered or safely recovered ({result.recovered} recovered from an earlier attempt), {result.failed} registration failures, {result.skipped} skipped because of validation. Imported rows are locked in this preview. Failed rows remain retryable; the server records each successful row atomically so retrying after a timeout cannot create a second student.</p>}
       </>}
     </div>
   </details>;
