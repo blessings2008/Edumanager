@@ -43,6 +43,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   const [reference, setReference] = useState("");
   const [notes, setNotes] = useState("");
   const [busy, setBusy] = useState(false);
+  const [feeCheckoutBusy, setFeeCheckoutBusy] = useState(false);
   const [notice, setNotice] = useState("");
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -161,6 +162,56 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
     } catch (e) { setError(e instanceof Error ? e.message : "The payment could not be recorded."); }
     finally { setBusy(false); }
   }
+
+  async function createOnlineFeeCheckout() {
+    if (!selectedAccount || !canWrite || feeCheckoutBusy) return;
+    const numericAmount = Number(amount);
+    if (!Number.isSafeInteger(numericAmount) || numericAmount <= 0 || numericAmount > selectedAccount.outstanding_balance) {
+      setError("Online fee checkout requires a whole MWK amount within the outstanding balance."); return;
+    }
+    setFeeCheckoutBusy(true); setError(""); setNotice("");
+    try {
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/finance/paychangu/fee-checkout`, {
+        method: "POST", headers: { Authorization: `Bearer ${accessToken}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ studentId: selectedAccount.student_id, academicYearId: selectedAccount.academic_year_id,
+          amount: numericAmount, requestId: crypto.randomUUID() }),
+      });
+      const body: unknown = await response.json().catch(() => null);
+      const data = body && typeof body === "object" && "data" in body ? (body as {data?:unknown}).data : null;
+      if (!response.ok || !data || typeof data !== "object" || !("checkoutUrl" in data) || typeof (data as {checkoutUrl?:unknown}).checkoutUrl !== "string") {
+        const message = body && typeof body === "object" && "message" in body && typeof (body as {message?:unknown}).message === "string"
+          ? (body as {message:string}).message : "Online fee checkout could not be created.";
+        throw new Error(message);
+      }
+      window.location.assign((data as {checkoutUrl:string}).checkoutUrl);
+    } catch (e) { setError(e instanceof Error ? e.message : "Online fee checkout could not be created."); setFeeCheckoutBusy(false); }
+  }
+
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const txRef = params.get("feePayment");
+    if (!txRef || !/^fee_[A-Za-z0-9_-]{12,100}$/.test(txRef)) return;
+    params.delete("feePayment");
+    const query = params.toString();
+    window.history.replaceState({}, "", window.location.pathname + (query ? `?${query}` : "") + window.location.hash);
+    let cancelled = false;
+    void (async () => {
+      for (let attempt = 0; attempt < 6 && !cancelled; attempt++) {
+        try {
+          const response = await fetch(`${API_URL}/api/v1/payments/paychangu/fee/status/${encodeURIComponent(txRef)}`, { headers: { Accept: "application/json" }, cache: "no-store" });
+          const body: unknown = await response.json().catch(() => null);
+          const data = body && typeof body === "object" && "data" in body ? (body as {data?:unknown}).data : null;
+          if (response.ok && data && typeof data === "object" && "status" in data && (data as {status?:unknown}).status === "confirmed") {
+            if (!cancelled) { setNotice("Online fee payment confirmed. The student's balance has been updated and a receipt has been issued."); await loadAccounts(); }
+            return;
+          }
+        } catch { /* Retry verification; the provider redirect is not proof of payment. */ }
+        await new Promise(resolve => setTimeout(resolve, 2000));
+      }
+      if (!cancelled) setNotice("Payment is still being verified. Refresh the student account shortly; do not pay again while the transaction is pending.");
+    })();
+    return () => { cancelled = true; };
+  }, [schoolId, loadAccounts]);
 
   async function createPackage(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
