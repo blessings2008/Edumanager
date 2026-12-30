@@ -404,10 +404,13 @@ begin
   select count(*) into pending_payroll_runs
   from public.school_payroll_runs r
   where r.school_id=p_school_id
-    and r.period_end between period_row.period_start and period_row.period_end
-    and (r.status='draft'
-      or (r.status='approved' and r.journal_entry_id is null)
-      or (r.status='paid' and (r.journal_entry_id is null or r.payment_journal_entry_id is null)));
+    and (
+    (r.period_end between period_row.period_start and period_row.period_end
+      and (r.status='draft' or (r.status in ('approved','paid') and r.journal_entry_id is null)))
+    or (r.status='paid'
+      and (r.paid_at at time zone 'Africa/Blantyre')::date between period_row.period_start and period_row.period_end
+      and r.payment_journal_entry_id is null)
+  );
 
   return jsonb_build_object(
     'periodId',p_financial_period_id,'periodStatus',period_row.status,
@@ -436,10 +439,13 @@ begin
     select count(*) into unresolved_runs
     from public.school_payroll_runs r
     where r.school_id=new.school_id
-      and r.period_end between new.period_start and new.period_end
-      and (r.status='draft'
-        or (r.status='approved' and r.journal_entry_id is null)
-        or (r.status='paid' and (r.journal_entry_id is null or r.payment_journal_entry_id is null)));
+      and (
+      (r.period_end between new.period_start and new.period_end
+        and (r.status='draft' or (r.status in ('approved','paid') and r.journal_entry_id is null)))
+      or (r.status='paid'
+        and (r.paid_at at time zone 'Africa/Blantyre')::date between new.period_start and new.period_end
+        and r.payment_journal_entry_id is null)
+    );
     if unresolved_runs>0 then
       raise exception 'Resolve % payroll run(s): approve drafts and ensure payroll accrual and payment journals are recorded before closing this period',unresolved_runs;
     end if;
