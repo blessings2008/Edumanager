@@ -107,6 +107,11 @@ begin
   end if;
   select id into actor_id from public.users where auth_user_id=state_row.actor_auth_user_id and status='active';
   if actor_id is null then raise exception 'The authorising school user is no longer active'; end if;
+  if not exists(select 1 from public.school_memberships m
+    where m.school_id=state_row.school_id and m.user_id=actor_id
+      and m.status='active' and m.role in ('school_owner','school_admin')) then
+    raise exception 'The authorising user no longer has school payment administration access';
+  end if;
   update private.school_paychangu_connect_states set consumed_at=now()
     where state_hash=p_state_hash;
   insert into private.school_paychangu_connections(
