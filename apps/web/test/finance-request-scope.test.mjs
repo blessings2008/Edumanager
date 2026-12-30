@@ -206,6 +206,13 @@ test("payroll payment requires a selected school bank or cash account and record
   assert.match(payrollLedger, /employer_contributions_payable/);
 });
 
+test("payroll payslips expose PAYE and employee deductions separately", () => {
+  assert.match(payroll, /<th>PAYE<\\/th>/);
+  assert.match(payroll, /<th>EMPLOYEE DEDUCTIONS<\\/th>/);
+  assert.match(payroll, /<span>Employer contributions<\\/span>/);
+  assert.match(payroll, /paye\\)\\}/);
+});
+
 test("financial period close readiness and database guard include unresolved payroll", () => {
   assert.match(payrollLedger, /pendingPayrollRuns/);
   assert.match(payrollLedger, /guard_school_financial_period_payroll_close/);
