@@ -252,11 +252,6 @@ end;
 $function$;
 
 -- Link timetable teacher selections to real school memberships; keep teacher_name as a historical display snapshot.
-create trigger schedule_entries_validate_teacher_assignment
-before insert or update of teacher_membership_id,school_id,class_id,schedule_id
-on public.schedule_entries
-for each row execute function public.set_updated_at();
-
 create or replace function public.validate_schedule_entry_teacher()
 returns trigger language plpgsql
 security definer
