@@ -70,33 +70,29 @@ export default function SchoolSettings({ schoolId, onNotify }: {
     if (!supabase) { setError("Secure school settings are unavailable."); setLoading(false); return; }
     setLoading(true);
     setError("");
-    const { data, error: loadError } = await supabase.rpc("get_school_settings", { p_school_id: schoolId });
-    if (loadError) {
-      setError(loadError.message || "School settings could not be loaded.");
+    try {
+      const { data, error: loadError } = await supabase.rpc("get_school_settings", { p_school_id: schoolId });
+      if (loadError) throw new Error(loadError.message || "School settings could not be loaded.");
+      const row = Array.isArray(data) ? data[0] as SchoolSettingsRecord | undefined : undefined;
+      if (!row || typeof row.school_id !== "string") throw new Error("EduManager could not verify the school settings record.");
+      setRecord(row);
+      setDraft({
+        school_name: row.school_name ?? "",
+        school_type: row.school_type ?? "other",
+        education_levels: Array.isArray(row.education_levels) ? row.education_levels : [],
+        registration_number: row.registration_number ?? "",
+        phone: row.phone ?? "",
+        email: row.email ?? "",
+        website: row.website ?? "",
+        district: row.district ?? "",
+        physical_address: row.physical_address ?? "",
+      });
+    } catch (cause) {
       setRecord(null);
+      setError(cause instanceof Error ? cause.message : "School settings could not be loaded. Check your connection and try again.");
+    } finally {
       setLoading(false);
-      return;
     }
-    const row = Array.isArray(data) ? data[0] as SchoolSettingsRecord | undefined : undefined;
-    if (!row || typeof row.school_id !== "string") {
-      setError("EduManager could not verify the school settings record.");
-      setRecord(null);
-      setLoading(false);
-      return;
-    }
-    setRecord(row);
-    setDraft({
-      school_name: row.school_name ?? "",
-      school_type: row.school_type ?? "other",
-      education_levels: Array.isArray(row.education_levels) ? row.education_levels : [],
-      registration_number: row.registration_number ?? "",
-      phone: row.phone ?? "",
-      email: row.email ?? "",
-      website: row.website ?? "",
-      district: row.district ?? "",
-      physical_address: row.physical_address ?? "",
-    });
-    setLoading(false);
   }, [schoolId]);
 
   useEffect(() => { void loadSettings(); }, [loadSettings]);
@@ -119,25 +115,27 @@ export default function SchoolSettings({ schoolId, onNotify }: {
     }
     setSaving(true);
     setError("");
-    const { error: saveError } = await supabase.rpc("update_school_settings", {
-      p_school_id: schoolId,
-      p_school_name: draft.school_name.trim(),
-      p_school_type: draft.school_type,
-      p_education_levels: draft.education_levels,
-      p_registration_number: draft.registration_number.trim() || null,
-      p_phone: draft.phone.trim() || null,
-      p_email: draft.email.trim() || null,
-      p_website: draft.website.trim() || null,
-      p_district: draft.district.trim() || null,
-      p_physical_address: draft.physical_address.trim() || null,
-    });
-    setSaving(false);
-    if (saveError) {
-      setError(saveError.message || "School settings could not be saved.");
-      return;
+    try {
+      const { error: saveError } = await supabase.rpc("update_school_settings", {
+        p_school_id: schoolId,
+        p_school_name: draft.school_name.trim(),
+        p_school_type: draft.school_type,
+        p_education_levels: draft.education_levels,
+        p_registration_number: draft.registration_number.trim() || null,
+        p_phone: draft.phone.trim() || null,
+        p_email: draft.email.trim() || null,
+        p_website: draft.website.trim() || null,
+        p_district: draft.district.trim() || null,
+        p_physical_address: draft.physical_address.trim() || null,
+      });
+      if (saveError) throw new Error(saveError.message || "School settings could not be saved.");
+      onNotify("School profile settings updated.");
+      await loadSettings();
+    } catch (cause) {
+      setError(cause instanceof Error ? cause.message : "School settings could not be saved. Check your connection and try again.");
+    } finally {
+      setSaving(false);
     }
-    onNotify("School profile settings updated.");
-    await loadSettings();
   };
 
   if (loading) return <WorkspaceContentSkeleton />;
