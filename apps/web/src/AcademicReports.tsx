@@ -157,8 +157,9 @@ function makeZip(files: { name: string; data: Uint8Array }[]) {
   return output;
 }
 
-export default function AcademicReports({ schoolId, students, years, terms, canRead }: {
+export default function AcademicReports({ schoolId, students, years, terms, canRead, onOpenStudent }: {
   schoolId: string; students: StudentOption[]; years: AcademicYear[]; terms: AcademicTerm[]; canRead: boolean;
+  onOpenStudent?: (studentId: string) => void;
 }) {
   const [studentId, setStudentId] = useState("");
   const [yearId, setYearId] = useState("");
@@ -337,7 +338,7 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
       </div>
       <p className="academic-reports-note">Select a term to print an individual report card or export available student report cards as a ZIP of PDF files.</p>
       {bulkProgress && <p className="academic-reports-note" role="status">{bulkProgress}</p>}
-      {selectedStudent && <div className="academic-reports-student"><div><small>STUDENT</small><strong>{displayStudent(selectedStudent)}</strong></div><div><small>STUDENT ID</small><strong>{selectedStudent.student_id_number}</strong></div><div><small>ADMISSION NUMBER</small><strong>{selectedStudent.admission_number}</strong></div><div><small>STATUS</small><strong>{selectedStudent.status}</strong></div></div>}
+      {selectedStudent && <div className="academic-reports-student"><div><small>STUDENT</small><strong>{displayStudent(selectedStudent)}</strong></div><div><small>STUDENT ID</small><strong>{selectedStudent.student_id_number}</strong></div><div><small>ADMISSION NUMBER</small><strong>{selectedStudent.admission_number}</strong></div><div><small>STATUS</small><strong>{selectedStudent.status}</strong></div>{onOpenStudent && <button type="button" className="workspace-secondary" onClick={() => onOpenStudent(selectedStudent.id)}>Open student profile</button>}</div>}
     </section>
     {error && <div className="workspace-error"><AlertCircle size={16}/>{error}</div>}
     {studentId && <section className="workspace-card academic-reports-card">
