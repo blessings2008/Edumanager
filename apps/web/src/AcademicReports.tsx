@@ -285,7 +285,7 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
         return;
       }
       const zip = makeZip(files);
-      const url = URL.createObjectURL(new Blob([zip], { type: "application/zip" }));
+      const url = URL.createObjectURL(new Blob([zip.buffer as ArrayBuffer], { type: "application/zip" }));
       const link = document.createElement("a");
       link.href = url; link.download = "report-cards-" + year.name.replace(/[^a-zA-Z0-9_-]/g, "_") + "-" + term.name.replace(/[^a-zA-Z0-9_-]/g, "_") + ".zip";
       document.body.appendChild(link); link.click(); link.remove(); URL.revokeObjectURL(url);
