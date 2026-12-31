@@ -72,8 +72,8 @@ const statuses: { value: AttendanceStatus; label: string }[] = [
 function studentName(row: AttendanceRow) {
   return [row.first_name, row.other_names, row.last_name].filter(Boolean).join(" ");
 }
-export default function Attendance({ userId, schoolId, classes, years, canWrite, canManageStaffAttendance }: {
-  userId: string; schoolId: string; classes: SchoolClass[]; years: AcademicYear[]; canWrite: boolean; canManageStaffAttendance: boolean;
+export default function Attendance({ userId, schoolId, classes, years, canWrite, canManageStaffAttendance, onOpenStudent }: {
+  userId: string; schoolId: string; classes: SchoolClass[]; years: AcademicYear[]; canWrite: boolean; canManageStaffAttendance: boolean; onOpenStudent?: (studentId: string) => void;
 }) {
   const activeYear = years.find(year => year.status === "active");
   const activeClasses = useMemo(() => classes.filter(item => item.status === "active" && item.academic_year_id === activeYear?.id), [classes, activeYear?.id]);
@@ -596,7 +596,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       <div className="attendance-table-wrap"><table className="attendance-table">
         <thead><tr><th>STUDENT</th><th>ADMISSION NO.</th><th>ATTENDANCE</th><th>REMARKS</th></tr></thead>
         <tbody>{visibleRows.map(row => <tr key={row.student_id}>
-          <td><strong>{studentName(row)}</strong><small>{row.student_id_number}</small></td>
+          <td>{onOpenStudent ? <button type="button" className="attendance-student-link" onClick={() => onOpenStudent(row.student_id)}>{studentName(row)}</button> : <strong>{studentName(row)}</strong>}<small>{row.student_id_number}</small></td>
           <td>{row.admission_number}</td>
           <td><div className="attendance-status-options">{statuses.map(status => <button key={status.value} type="button" disabled={!canWrite} className={row.attendance_status === status.value ? `selected ${status.value}` : ""} onClick={() => updateRow(row.student_id, { attendance_status: status.value })}>{status.label}</button>)}</div></td>
           <td><input className="attendance-remarks" value={row.remarks ?? ""} disabled={!canWrite} maxLength={500} placeholder="Optional note" onChange={event => updateRow(row.student_id, { remarks: event.target.value })} /></td>
