@@ -47,6 +47,7 @@ type ParentAbsenceAlert = {
   alert_id: string;
   attendance_date: string;
   class_name: string;
+  student_id: string;
   student_name: string;
   guardian_name: string;
   channel: "sms" | "unavailable";
@@ -573,7 +574,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
         <thead><tr><th>DATE</th><th>STUDENT</th><th>CLASS</th><th>GUARDIAN</th><th>CHANNEL</th><th>STATUS</th></tr></thead>
         <tbody>{alertRows.map(row => <tr key={row.alert_id}>
           <td><strong>{displayDate(row.attendance_date)}</strong></td>
-          <td>{row.student_name}</td><td>{row.class_name}</td><td>{row.guardian_name}</td>
+          <td>{onOpenStudent ? <button type="button" className="attendance-student-link" onClick={() => onOpenStudent(row.student_id)}>{row.student_name}</button> : row.student_name}</td><td>{row.class_name}</td><td>{row.guardian_name}</td>
           <td><span className="attendance-channel-pill">{row.channel === "sms" ? "SMS" : "Unavailable"}</span></td>
           <td><span className={`attendance-alert-status ${row.alert_status}`}>{row.alert_status.replaceAll("_", " ")}</span></td>
         </tr>)}</tbody>
