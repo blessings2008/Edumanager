@@ -5,7 +5,7 @@ import test from "node:test";
 const importer = await readFile(new URL("../src/StudentBulkImport.tsx", import.meta.url), "utf8");
 const workspace = await readFile(new URL("../src/SchoolWorkspace.tsx", import.meta.url), "utf8");
 const styles = await readFile(new URL("../src/workspace.css", import.meta.url), "utf8");
-const importMigration = await readFile(new URL("../../../supabase/migrations/20261231130000_student_import_idempotency.sql", import.meta.url), "utf8");
+const importMigration = await readFile(new URL("../../../supabase/migrations/20261231055202_student_import_idempotency.sql", import.meta.url), "utf8");
 const postgresHarness = await readFile(new URL("../../api/test/school-records-migration-postgres.integration.test.ts", import.meta.url), "utf8");
 
 test("bulk student import is permission-gated and uses the idempotent registration RPC", () => {
