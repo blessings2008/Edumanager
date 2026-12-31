@@ -29,7 +29,8 @@ type Notice = {
 };
 type NoticeDraft = { title: string; body: string; category: NoticeCategory; audience: NoticeAudience };
 type SmsCreditPackage = { id: string; code: string; display_name: string; credits: number; price_mwk: number };
-type SmsWallet = { balanceCredits: number; reservedCredits: number; availableCredits: number; packages: SmsCreditPackage[] };
+type SmsLedgerEntry = { id: string; entryType: string; creditsDelta: number; balanceAfter: number; amountMwk: number | null; description: string; createdAt: string };
+type SmsWallet = { balanceCredits: number; reservedCredits: number; availableCredits: number; packages: SmsCreditPackage[]; recentTransactions: SmsLedgerEntry[] };
 
 const categories: { value: NoticeCategory | "all"; label: string }[] = [
   { value: "all", label: "All categories" },
@@ -131,7 +132,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
             !!p && typeof p === "object" && typeof (p as SmsCreditPackage).id === "string"
             && typeof (p as SmsCreditPackage).credits === "number" && typeof (p as SmsCreditPackage).price_mwk === "number") : [];
           setSmsWallet({ balanceCredits: Number(data.balanceCredits ?? 0), reservedCredits: Number(data.reservedCredits ?? 0),
-            availableCredits: Number(data.availableCredits ?? 0), packages });
+            availableCredits: Number(data.availableCredits ?? 0), packages,\n            recentTransactions: Array.isArray(data.recentTransactions) ? data.recentTransactions as SmsLedgerEntry[] : [] });
           setSmsWalletError("");
         } else { setSmsWallet(null); setSmsWalletError("SMS credit balance is temporarily unavailable."); }
       }
@@ -375,6 +376,13 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
           </button>
         </article>)}
       </div> : canWrite && <p className="notice-sms-error">Credit packages are not available yet.</p>}
+      {smsWallet?.recentTransactions.length ? <div className="notice-sms-history">
+        <h3>Recent SMS credit activity</h3>
+        {smsWallet.recentTransactions.map((entry) => <div key={entry.id}>
+          <span><strong>{entry.description}</strong><small>{new Date(entry.createdAt).toLocaleString()}</small></span>
+          <strong className={entry.creditsDelta < 0 ? "spent" : "added"}>{entry.creditsDelta > 0 ? "+" : ""}{entry.creditsDelta.toLocaleString()} credits</strong>
+        </div>)}
+      </div> : null}
       <p className="notice-sms-footnote">Payments are processed through EduManager's central PayChangu account. Credits are added only after payment verification.</p>
     </section>
 
