@@ -2,11 +2,11 @@
 -- Wallet changes and SMS acceptance are recorded transactionally and idempotently.
 
 -- Central, database-backed unit pricing. Provider cost is a conservative current
--- landed cost per segment based on TumaSend's 10,000-SMS bundle plus its 3% fee.
+-- conservative landed cost per segment based on TumaSend's 1,000-SMS bundle plus its 3% fee.
 create table private.platform_sms_billing_settings (
   singleton boolean primary key default true check (singleton),
   price_per_sms_segment_mwk integer not null default 24 check (price_per_sms_segment_mwk between 1 and 10000),
-  provider_cost_per_segment_mwk numeric(12,4) not null default 14.6775 check (provider_cost_per_segment_mwk >= 0),
+  provider_cost_per_segment_mwk numeric(12,4) not null default 15.4500 check (provider_cost_per_segment_mwk >= 0),
   paychangu_collection_fee_bps integer not null default 300 check (paychangu_collection_fee_bps between 0 and 10000),
   minimum_topup_credits integer not null default 100 check (minimum_topup_credits between 1 and 1000000),
   updated_at timestamptz not null default now()
