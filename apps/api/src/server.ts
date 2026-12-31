@@ -73,7 +73,7 @@ import {
   createPlatformSubscriptionPaymentConfirmer,
   createPlatformSubscriptionInvoicesReader,
   createSchoolEntitlementChecker,
-  createTumaSendSchoolNoticeSmsDispatcher,
+  createSchoolSmsWalletReader,\n  createSchoolSmsCheckoutIntentCreator,\n  createSchoolSmsCheckoutAttacher,\n  createTumaSendSchoolNoticeSmsDispatcher,
   createTumaSendDeliveryEventRecorder,
   createPayChanguCheckoutIntentCreator,
   createPayChanguCheckoutAttacher,
@@ -108,7 +108,7 @@ const app = buildApp(config, true, supabase ? {
   resolveTenantContext: createSupabaseTenantContextResolver(supabase),
   readSchoolProfile: createSupabaseSchoolProfileReader(supabase),
   readSchoolRecords: createSupabaseSchoolRecordsReader(supabase),
-  checkSchoolEntitlement: createSchoolEntitlementChecker(supabase),
+  checkSchoolEntitlement: createSchoolEntitlementChecker(supabase),\n  readSchoolSmsWallet: createSchoolSmsWalletReader(supabase),
   ...(config.tumasendApiKey && config.tumasendSmsSenderId ? {
     dispatchSchoolNoticeSms: createTumaSendSchoolNoticeSmsDispatcher(
       supabase, config.tumasendApiKey, config.tumasendSmsSenderId,
@@ -193,7 +193,7 @@ const app = buildApp(config, true, supabase ? {
     readSchoolFeePayChanguCheckout: createSchoolFeePayChanguCheckoutReader(supabase),
     confirmSchoolFeePayChanguPayment: createSchoolFeePayChanguPaymentConfirmer(supabase),
     failSchoolFeePayChanguCheckout: createSchoolFeePayChanguCheckoutFailureMarker(supabase),
-    createPayChanguCheckoutIntent: createPayChanguCheckoutIntentCreator(supabase),
+    createSchoolSmsCheckoutIntent: createSchoolSmsCheckoutIntentCreator(supabase),\n    attachSchoolSmsCheckout: createSchoolSmsCheckoutAttacher(supabase),\n    createPayChanguCheckoutIntent: createPayChanguCheckoutIntentCreator(supabase),
     attachPayChanguCheckout: createPayChanguCheckoutAttacher(supabase),
     readPayChanguCheckoutIntent: createPayChanguCheckoutIntentReader(supabase),
     confirmPayChanguPayment: createPayChanguPaymentConfirmer(supabase),
