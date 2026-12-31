@@ -210,7 +210,7 @@ begin
     return jsonb_build_object('status','confirmed','credits',checkout.credits);
   end if;
   if checkout.status not in ('pending','checkout_created')
-    or checkout.expires_at<=now() or p_paid_amount<>checkout.amount_mwk
+    or checkout.expires_at<=now() or p_paid_amount<checkout.amount_mwk
   then raise exception 'SMS payment does not match an active checkout'; end if;
 
   insert into private.school_sms_wallets(school_id,balance_credits,reserved_credits)
