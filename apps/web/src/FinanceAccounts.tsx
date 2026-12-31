@@ -26,9 +26,9 @@ function nameOf(student?: StudentOption) {
   return student ? [student.first_name, student.other_names, student.last_name].filter(Boolean).join(" ") : "Student";
 }
 
-export default function FinanceAccounts({ schoolId, accessToken, canRead, canWrite, manualOnly = false, studentScopeId, students, years, classes }: {
+export default function FinanceAccounts({ schoolId, accessToken, canRead, canWrite, manualOnly = false, studentScopeId, students, years, classes, onOpenStudent }: {
   schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; manualOnly?: boolean; studentScopeId?: string;
-  students: StudentOption[]; years: YearOption[]; classes: ClassOption[]; enrolments: EnrolmentOption[];
+  students: StudentOption[]; years: YearOption[]; classes: ClassOption[]; enrolments: EnrolmentOption[]; onOpenStudent?: (studentId: string) => void;
 }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [activeSection, setActiveSection] = useState<"student-accounts" | "collections" | "accounting" | "expenses" | "income">("student-accounts");
@@ -356,7 +356,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
       : <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">No fee balances have been assigned for this academic year yet. Create a fee structure to assign charges to enrolled students.</div>}
     {selectedAccount && canWrite && <form onSubmit={recordPayment} className="rounded-xl border border-slate-200 bg-white p-5">
       <div className="mb-4 flex items-center gap-2"><ReceiptText className="h-5 w-5 text-slate-600"/><h3 className="font-semibold text-slate-800">Record a payment</h3></div>
-      <p className="mb-4 text-sm text-slate-500">{nameOf(students.find(s=>s.id===selectedAccount.student_id))} · Outstanding {money(selectedAccount.outstanding_balance,selectedAccount.currency_code)}</p>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-slate-500">{nameOf(students.find(s=>s.id===selectedAccount.student_id))} · Outstanding {money(selectedAccount.outstanding_balance,selectedAccount.currency_code)}</p>{onOpenStudent && <button type="button" className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50" onClick={() => onOpenStudent(selectedAccount.student_id)}>Open student profile</button>}</div>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm font-medium">Amount<input required min="0.01" step="0.01" type="number" value={amount} onChange={e=>setAmount(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2"/></label>
         <label className="text-sm font-medium">Payment method<select value={method} onChange={e=>setMethod(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2"><option value="cash">Cash</option><option value="airtel_money">Airtel Money</option><option value="mpamba">Mpamba</option><option value="bank_transfer">Bank transfer</option><option value="cheque">Cheque</option><option value="other">Other</option></select></label>
