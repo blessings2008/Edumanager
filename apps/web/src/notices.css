@@ -158,3 +158,13 @@
 .notice-sms-history small{font-size:10px;color:var(--workspace-muted,#718096)}
 .notice-sms-history>div>strong{font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
 .notice-sms-history .added{color:#15803d}.notice-sms-history .spent{color:#b45309}
+
+.notice-sms-topup{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:15px;align-items:end}
+.notice-sms-topup label{grid-column:1/-1;font-size:12px;font-weight:700;color:var(--workspace-text,#14243a)}
+.notice-sms-topup input{width:100%;min-height:42px;padding:9px 11px;border:1px solid var(--workspace-border,#dce3ed);border-radius:9px;background:var(--workspace-subtle,#f7f9fc);color:var(--workspace-text,#14243a);font:inherit}
+.notice-sms-price{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:10px;background:var(--workspace-subtle,#f4f7fb)}
+.notice-sms-price span{font-size:11px;color:var(--workspace-muted,#718096)}
+.notice-sms-price strong{font-size:15px;color:var(--workspace-text,#14243a);font-variant-numeric:tabular-nums}
+.notice-sms-topup>.notice-button{grid-column:1/-1;justify-content:center}
+.notice-sms-topup>.notice-sms-footnote{grid-column:1/-1}
+@media(max-width:720px){.notice-sms-topup{grid-template-columns:1fr}.notice-sms-topup label,.notice-sms-topup>.notice-button,.notice-sms-topup>.notice-sms-footnote{grid-column:1}}
