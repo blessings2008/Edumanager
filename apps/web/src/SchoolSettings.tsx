@@ -25,6 +25,8 @@ type SchoolSettingsRecord = {
   school_status: string;
   updated_at: string;
 };
+type SchoolFeatureKey = "students" | "academics" | "attendance" | "finance" | "communications" | "staff";
+type SchoolFeatureSetting = { feature_key: SchoolFeatureKey; enabled: boolean; updated_at: string | null };
 type SchoolSettingsDraft = {
   school_name: string;
   school_type: string;
@@ -52,6 +54,14 @@ const educationOptions = [
   { value: "technical_vocational", label: "Technical / vocational" },
   { value: "other", label: "Other" },
 ];
+const featureLabels: Record<SchoolFeatureKey, { title: string; description: string }> = {
+  students: { title: "Student management", description: "Student register, profiles and enrolment records." },
+  academics: { title: "Academics and assessments", description: "Academic years, classes, subjects, assessments and reports." },
+  attendance: { title: "Attendance", description: "Student attendance registers and parent absence alerts." },
+  finance: { title: "Finance", description: "Fee accounts, collections, accounting and finance records." },
+  communications: { title: "School notices", description: "School announcements and parent-portal notices." },
+  staff: { title: "Staff and payroll", description: "Staff directory, leave and payroll workflows." },
+};
 const emptyDraft: SchoolSettingsDraft = {
   school_name: "", school_type: "other", education_levels: ["primary"],
   registration_number: "", phone: "", email: "", website: "", district: "", physical_address: "",
@@ -65,6 +75,43 @@ export default function SchoolSettings({ schoolId, onNotify }: {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
+  const [features, setFeatures] = useState<SchoolFeatureSetting[]>([]);
+  const [featuresLoading, setFeaturesLoading] = useState(true);
+  const [featuresError, setFeaturesError] = useState("");
+  const [featureSaving, setFeatureSaving] = useState<SchoolFeatureKey | null>(null);
+
+  const loadFeatures = useCallback(async () => {
+    if (!supabase) { setFeaturesError("Secure feature settings are unavailable."); setFeaturesLoading(false); return; }
+    setFeaturesLoading(true);
+    setFeaturesError("");
+    const { data, error: loadError } = await supabase.rpc("get_school_feature_settings", { p_school_id: schoolId });
+    if (loadError || !Array.isArray(data)) {
+      setFeatures([]);
+      setFeaturesError(loadError?.message || "School feature settings could not be loaded.");
+    } else {
+      const valid = data.filter((row): row is SchoolFeatureSetting => typeof row === "object" && row !== null
+        && ["students","academics","attendance","finance","communications","staff"].includes(String((row as SchoolFeatureSetting).feature_key))
+        && typeof (row as SchoolFeatureSetting).enabled === "boolean") as SchoolFeatureSetting[];
+      setFeatures(valid);
+      if (valid.length !== 6) setFeaturesError("The feature settings response was incomplete. Refresh before changing a feature.");
+    }
+    setFeaturesLoading(false);
+  }, [schoolId]);
+
+  const updateFeature = async (featureKey: SchoolFeatureKey, enabled: boolean) => {
+    if (!supabase || featureSaving) return;
+    setFeatureSaving(featureKey);
+    setFeaturesError("");
+    const { error: updateError } = await supabase.rpc("update_school_feature_setting", {
+      p_school_id: schoolId, p_feature_key: featureKey, p_enabled: enabled,
+    });
+    if (updateError) setFeaturesError(updateError.message || "The feature setting could not be updated.");
+    else {
+      setFeatures(current => current.map(item => item.feature_key === featureKey ? { ...item, enabled, updated_at: new Date().toISOString() } : item));
+      onNotify(`${featureLabels[featureKey].title} ${enabled ? "enabled" : "disabled"}.`);
+    }
+    setFeatureSaving(null);
+  };
 
   const loadSettings = useCallback(async () => {
     if (!supabase) { setError("Secure school settings are unavailable."); setLoading(false); return; }
@@ -95,7 +142,7 @@ export default function SchoolSettings({ schoolId, onNotify }: {
     }
   }, [schoolId]);
 
-  useEffect(() => { void loadSettings(); }, [loadSettings]);
+  useEffect(() => { void loadSettings(); void loadFeatures(); }, [loadSettings, loadFeatures]);
 
   const toggleLevel = (level: string, checked: boolean) => {
     setDraft((current) => ({
@@ -173,6 +220,9 @@ export default function SchoolSettings({ schoolId, onNotify }: {
       </form>
     </section>
     <aside className="school-settings-side">
+      <section className="school-settings-card school-feature-settings"><div className="school-settings-section"><strong>School feature controls</strong><span>Only the school owner can change these switches. Disabled features are blocked by the backend as well as hidden from navigation.</span></div>
+        {featuresLoading ? <WorkspaceContentSkeleton /> : featuresError ? <div className="school-settings-error" role="alert"><p>{featuresError}</p><button className="workspace-secondary" type="button" onClick={() => void loadFeatures()}><RefreshCw size={14}/> Retry</button></div> : <div className="school-feature-list">{features.map(feature => <label className="school-feature-row" key={feature.feature_key}><span><strong>{featureLabels[feature.feature_key].title}</strong><small>{featureLabels[feature.feature_key].description}</small></span><input type="checkbox" checked={feature.enabled} disabled={featureSaving !== null} onChange={event => void updateFeature(feature.feature_key,event.target.checked)} aria-label={`${feature.enabled ? "Disable" : "Enable"} ${featureLabels[feature.feature_key].title}`}/></label>)}</div>}
+      </section>
       <section className="school-settings-card"><div className="school-settings-section"><strong>Protected configuration</strong></div><p>School number, workspace address, country, time zone and currency are protected from editing here. Currency changes require a separate finance review so existing fee schedules and invoices are not affected.</p><div className="school-settings-readonly"><span>Country</span><strong>{record.country_code}</strong><span>School status</span><strong>{record.school_status}</strong></div></section>
       <section className="school-settings-card"><div className="school-settings-section"><strong>Change history</strong></div><p>Every successful profile update is recorded in the school audit history. The last recorded update was {new Date(record.updated_at).toLocaleString()}.</p></section>
     </aside>
