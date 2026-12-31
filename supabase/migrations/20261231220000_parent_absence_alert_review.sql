@@ -10,7 +10,10 @@ alter table public.attendance_parent_alerts
   add constraint attendance_parent_alerts_status_check
   check (status in ('pending_review','missing_contact','cancelled','sent','failed','reviewed'));
 
-create or replace function public.get_parent_absence_alerts(
+-- The previous function returns a different OUT-column shape; PostgreSQL requires a drop before replacement.
+drop function if exists public.get_parent_absence_alerts(uuid,date,date);
+
+create function public.get_parent_absence_alerts(
   p_school_id uuid,
   p_from_date date default null,
   p_to_date date default null
