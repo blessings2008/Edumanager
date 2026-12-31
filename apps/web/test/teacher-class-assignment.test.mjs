@@ -3,7 +3,7 @@ import { readFile } from "node:fs/promises";
 import test from "node:test";
 
 const migration = await readFile(new URL("../../../supabase/migrations/20261231055152_teacher_class_assignment_security.sql", import.meta.url), "utf8");
-const academicMigration = await readFile(new URL("../../../supabase/migrations/20261231120000_teacher_academic_scope_guards.sql", import.meta.url), "utf8");
+const academicMigration = await readFile(new URL("../../../supabase/migrations/20261231055158_teacher_academic_scope_guards.sql", import.meta.url), "utf8");
 const schedules = await readFile(new URL("../src/SchoolSchedules.tsx", import.meta.url), "utf8");
 const workspace = await readFile(new URL("../src/SchoolWorkspace.tsx", import.meta.url), "utf8");
 const integration = await readFile(new URL("../../api/test/school-records-migration-postgres.integration.test.ts", import.meta.url), "utf8");
