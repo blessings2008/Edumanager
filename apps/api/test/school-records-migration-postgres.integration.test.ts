@@ -1033,7 +1033,7 @@ SELECT set_config('request.jwt.claim.sub', '${authTeacher}', true);
 SELECT count(*) FROM public.students;
 COMMIT;
 `);
-  assert.equal(teacherVisible.split("\n").at(-1), "0", "Teachers must not receive broad student-record access");
+  assert.equal(teacherVisible.split("\n").at(-1), "1", "Teachers must see only the student in their assigned class");
 
   runPsql(`
 BEGIN;
