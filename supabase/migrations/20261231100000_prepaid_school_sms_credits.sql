@@ -72,7 +72,7 @@ create table private.school_notice_sms_reservations (
 create index school_notice_sms_reservations_school_idx
   on private.school_notice_sms_reservations(school_id,created_at);
 
-revoke all on private.platform_sms_credit_packages, private.school_sms_wallets,
+revoke all on private.platform_sms_billing_settings, private.school_sms_wallets,
   private.school_sms_credit_ledger, private.school_sms_checkout_sessions,
   private.school_notice_sms_reservations from public,anon,authenticated;
 -- All access is mediated by the narrowly scoped SECURITY DEFINER RPCs below.
