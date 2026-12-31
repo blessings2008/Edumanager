@@ -75,7 +75,7 @@ export default function SchoolSettings({ schoolId, onNotify }: {
       if (loadError) throw new Error(loadError.message || "School settings could not be loaded.");
       const row = Array.isArray(data) ? data[0] as SchoolSettingsRecord | undefined : undefined;
       if (!row || typeof row.school_id !== "string") throw new Error("EduManager could not verify the school settings record.");
-      setRecord({ ...row, school_id_number: row.school_number } as SchoolSettingsRecord);
+      setRecord(row);
       setDraft({
         school_name: row.school_name ?? "",
         school_type: row.school_type ?? "other",
@@ -145,7 +145,7 @@ export default function SchoolSettings({ schoolId, onNotify }: {
     <section className="school-settings-card">
       <div className="school-settings-heading"><span className="school-settings-icon"><Building2 size={19}/></span><div><h2>School profile</h2><p>Maintain the official details used across your EduManager workspace.</p></div></div>
       <div className="school-settings-identifiers">
-        <div><span>School ID</span><strong>{record.school_id_number}</strong></div>
+        <div><span>School ID</span><strong>{record.school_number}</strong></div>
         <div><span>Workspace address</span><strong>{record.school_slug}</strong></div>
         <div><span>Configured currency</span><strong>{record.currency_code}</strong></div>
         <div><span>Time zone</span><strong>{record.timezone}</strong></div>
