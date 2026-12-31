@@ -953,7 +953,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       `));
       runPsql(`
         INSERT INTO public.school_payroll_runs(id,school_id,period_start,period_end,status,created_by)
-        VALUES('${payroll(4)}','${S1}','2031-01-01','2031-12-31','draft','${appUser(people.admin)}')
+        VALUES('${payroll(4)}','${S1}','2031-01-01','2031-01-31','draft','${appUser(people.admin)}')
       `);
       const readiness = JSON.parse(runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.get_school_financial_period_close_readiness('${S1}','${payrollPeriodId}'::uuid)::text
