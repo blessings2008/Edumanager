@@ -88,6 +88,7 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
     .filter((entry) => entry.schedule_id === selectedSchedule?.id)
     .sort((a,b) => a.day_of_week - b.day_of_week || a.start_time.localeCompare(b.start_time)),
   [entries, selectedSchedule?.id]);
+  const entriesByDay = useMemo(() => weekdays.map((day, index) => ({ day, dayNumber: index + 1, entries: selectedEntries.filter(entry => entry.day_of_week === index + 1) })).filter(group => group.entries.length > 0), [selectedEntries]);
   const activeClasses = useMemo(() => classes.filter((item) => item.status === "active"
     && item.academic_year_id === selectedSchedule?.academic_year_id), [classes, selectedSchedule?.academic_year_id]);
 
@@ -354,10 +355,10 @@ export default function SchoolSchedules({ schoolId, years, classes, canManage }:
             <div className="schedule-entry-actions"><button className="workspace-secondary" type="button" onClick={() => setShowEntryForm(false)}>Cancel</button><button className="workspace-primary" type="submit" disabled={busy}>{busy ? "Saving…" : "Save lesson and assign ID"}</button></div>
           </form>}
           {selectedEntries.length === 0 ? <div className="schedule-empty-entries"><Clock3 size={19}/><span>No lessons have been added to this schedule yet.</span></div> :
-            <div className="schedule-entry-list">{selectedEntries.map((entry) => <article className="schedule-entry-row" key={entry.id}>
-              <div className="schedule-entry-time"><strong>{entry.start_time.slice(0,5)}</strong><small>{entry.end_time.slice(0,5)}</small></div>
-              <div className="schedule-entry-main"><strong>{entry.subject}</strong><small>{className(entry.class_id)} · {weekdays[entry.day_of_week-1] ?? "Day"}{entry.teacher_name ? ` · ${entry.teacher_name}` : ""}{entry.room ? ` · ${entry.room}` : ""}</small><code>{entry.entry_number}</code></div>
-            </article>)}</div>}
+            <div className="schedule-entry-list">{entriesByDay.map(group => <section className="schedule-entry-day" key={group.dayNumber} aria-label={`${group.day} lessons`}><h5>{group.day}<span>{group.entries.length} {group.entries.length === 1 ? "lesson" : "lessons"}</span></h5>{group.entries.map((entry) => <article className="schedule-entry-row" key={entry.id}>
+              <div className="schedule-entry-time"><strong>{entry.start_time.slice(0,5)}</strong><small>to {entry.end_time.slice(0,5)}</small></div>
+              <div className="schedule-entry-main"><strong>{entry.subject}</strong><small>{className(entry.class_id)}{entry.teacher_name ? ` · ${entry.teacher_name}` : ""}{entry.room ? ` · ${entry.room}` : ""}</small><code>{entry.entry_number}</code></div>
+            </article>)}</section>)}</div>}
           {canManage && selectedSchedule.status === "draft" && <div className="schedule-publish-row"><button className="workspace-primary" onClick={() => void publishSchedule()} disabled={busy}><ShieldCheck size={15}/>Publish schedule</button><small>Publishing makes this timetable the active reference for staff and classes.</small></div>}
         </section>}
       </div>}

@@ -48,10 +48,21 @@ function createDataApi(config: SupabaseAdapterConfig) {
       signal: AbortSignal.timeout(8000),
     });
     if (!response.ok) {
+      let payload: unknown = null;
+      try { payload = await response.clone().json(); } catch { /* Error bodies are optional and may not be JSON. */ }
+      const errorPayload = isRecord(payload) ? payload : {};
+      const code = typeof errorPayload.code === "string" && /^[A-Z0-9]{2,10}$/.test(errorPayload.code)
+        ? errorPayload.code : undefined;
+      const message = typeof errorPayload.message === "string" ? errorPayload.message.slice(0, 300) : undefined;
       if (response.status === 401 || response.status === 403) {
-        throw Object.assign(new Error("Supabase request was not authorized."), { statusCode: response.status });
+        throw Object.assign(new Error("Supabase request was not authorized."), {
+          statusCode: response.status, ...(code ? { supabaseCode: code } : {}),
+        });
       }
-      throw new Error("Supabase data request failed.");
+      throw Object.assign(new Error("Supabase data request failed."), {
+        statusCode: response.status, ...(code ? { supabaseCode: code } : {}),
+        ...(message ? { supabaseMessage: message } : {}),
+      });
     }
     return await response.json() as T;
   }

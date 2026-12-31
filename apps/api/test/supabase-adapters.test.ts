@@ -17,6 +17,7 @@ import {
   createSupabaseParentPortalSessionReader,
   createSupabaseParentPortalSessionRevoker,
   createSupabaseFinanceBalanceReader,
+  createSupabaseFinanceAccountPaymentRecorder,
   createSupabaseFinanceInvoiceDraftCreator,
   createSupabaseFinanceInvoiceIssuer,
   createSupabaseFinancePaymentRecorder,
@@ -942,4 +943,40 @@ test("reconciliation adapters load school-scoped statement and ledger data and c
   assert.equal((importRpc?.body as Record<string, unknown>).p_reconciliation_id, reconciliationId);
   assert.equal((importRpc?.body as Record<string, unknown>).p_source_name, "bank.csv");
   assert.equal(((importRpc?.body as Record<string, unknown>).p_lines as unknown[]).length, 1);
+});
+
+
+test("student account payment recorder preserves safe Supabase error metadata", async () => {
+  const recorder = createSupabaseFinanceAccountPaymentRecorder({
+    ...config,
+    fetcher: async () => jsonResponse({
+      code: "P0001",
+      message: "Create an open financial period covering the payment date before recording it",
+      details: null,
+      hint: null,
+    }, 400),
+  });
+  await assert.rejects(
+    recorder({
+      schoolId: "d0000000-0000-4000-8000-000000000004",
+      studentId: "e0000000-0000-4000-8000-000000000005",
+      academicYearId: "f0000000-0000-4000-8000-000000000006",
+      amount: 1000,
+      paymentMethod: "cash",
+      reference: "",
+      payerName: "",
+      paidAt: null,
+      notes: "",
+      accessToken: "valid.access.token.value",
+    }),
+    (error: unknown) => {
+      assert.ok(error instanceof Error);
+      assert.equal(error.message, "Supabase data request failed.");
+      assert.equal((error as Error & { statusCode?: number }).statusCode, 400);
+      assert.equal((error as Error & { supabaseCode?: string }).supabaseCode, "P0001");
+      assert.equal((error as Error & { supabaseMessage?: string }).supabaseMessage,
+        "Create an open financial period covering the payment date before recording it");
+      return true;
+    },
+  );
 });

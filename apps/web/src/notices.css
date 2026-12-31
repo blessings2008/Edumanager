@@ -87,7 +87,7 @@
 .notice-form input,.notice-form textarea,.notice-form select{width:100%;min-height:40px;padding:10px 11px;color:#14402f;background:#fbfcfc;border:1px solid #dce0da;border-radius:8px;font:inherit;font-size:12px;outline:none}
 .notice-form input:focus,.notice-form textarea:focus,.notice-form select:focus{border-color:#2f6b55;box-shadow:0 0 0 3px rgba(68,139,119,.12)}
 .notice-form textarea{min-height:150px;resize:vertical;line-height:1.6}
-.notice-form-grid{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.notice-form-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
 .notice-form-hint{display:flex;align-items:flex-start;gap:7px;margin:0;color:#556158;font-size:12px;line-height:1.5}
 .notice-form-hint svg{flex:none;margin-top:1px;color:#1d4a3a}
 .notice-form .notice-error{margin:0}

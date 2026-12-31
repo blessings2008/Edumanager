@@ -5,3 +5,5 @@
 .school-settings-heading p,.school-settings-side p{overflow-wrap:anywhere}
 .school-settings-readonly{min-width:0;grid-template-columns:minmax(0,1fr) auto;column-gap:12px}
 .school-settings-readonly strong{text-align:right;overflow-wrap:anywhere}
+
+.school-feature-list{display:grid;gap:0}.school-feature-row{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:13px 0;border-top:1px solid var(--workspace-border,#e5e7eb)}.school-feature-row>span{display:grid;gap:4px;min-width:0}.school-feature-row strong{font-size:13px;color:var(--workspace-text,#172033)}.school-feature-row small{font-size:12px;line-height:1.45;color:var(--workspace-muted,#64748b)}.school-feature-row input{width:18px;height:18px;flex:0 0 auto;accent-color:var(--workspace-primary,#2563eb)}.school-feature-settings .school-settings-section{display:grid;gap:6px;margin-bottom:12px}

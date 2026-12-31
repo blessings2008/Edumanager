@@ -2926,8 +2926,29 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       if (!isRecord(result)) throw new Error("Invalid student account payment response");
       return reply.code(201).send({ data: result });
     } catch (error) {
-      request.log.error({ err: error }, "Student account payment recording failed");
-      return reply.code(503).send({ error: "Service Unavailable", message: "The payment could not be recorded. Check the student's balance and payment details." });
+      const failure = isRecord(error) ? error : {};
+      const supabaseCode = typeof failure.supabaseCode === "string" ? failure.supabaseCode : undefined;
+      const supabaseMessage = typeof failure.supabaseMessage === "string" ? failure.supabaseMessage : "";
+      request.log.error({
+        err: error,
+        ...(supabaseCode ? { supabaseCode } : {}),
+        upstreamStatus: typeof failure.statusCode === "number" ? failure.statusCode : undefined,
+      }, "Student account payment recording failed");
+
+      const knownBusinessMessages = new Map<string, { status: number; message: string }>([
+        ["Enter a valid payment amount with no more than two decimal places", { status: 400, message: "Enter a valid payment amount with no more than two decimal places." }],
+        ["Select a supported payment method", { status: 400, message: "Select a supported payment method." }],
+        ["Create an open financial period covering the payment date before recording it", { status: 409, message: "The payment date is not covered by an open financial period. Ask a finance administrator to open the correct period." }],
+        ["No fee balance exists for this student and academic year", { status: 409, message: "No fee balance exists for this student in the selected academic year." }],
+        ["Payment exceeds the student's outstanding fee balance", { status: 409, message: "The payment is greater than the student's outstanding balance." }],
+        ["You do not have permission to record fee payments", { status: 403, message: "You do not have permission to record fee payments." }],
+      ]);
+      const knownFailure = supabaseCode === "P0001" ? knownBusinessMessages.get(supabaseMessage) : undefined;
+      if (knownFailure) return reply.code(knownFailure.status).send({
+        error: knownFailure.status === 403 ? "Forbidden" : knownFailure.status === 400 ? "Bad Request" : "Conflict",
+        message: knownFailure.message,
+      });
+      return reply.code(503).send({ error: "Service Unavailable", message: "The payment could not be recorded because the finance service is temporarily unavailable. The attempt has been logged for investigation." });
     }
   });
 

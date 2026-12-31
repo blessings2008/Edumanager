@@ -26,9 +26,9 @@ function nameOf(student?: StudentOption) {
   return student ? [student.first_name, student.other_names, student.last_name].filter(Boolean).join(" ") : "Student";
 }
 
-export default function FinanceAccounts({ schoolId, accessToken, canRead, canWrite, manualOnly = false, studentScopeId, students, years, classes }: {
+export default function FinanceAccounts({ schoolId, accessToken, canRead, canWrite, manualOnly = false, studentScopeId, students, years, classes, onOpenStudent }: {
   schoolId: string; accessToken: string; canRead: boolean; canWrite: boolean; manualOnly?: boolean; studentScopeId?: string;
-  students: StudentOption[]; years: YearOption[]; classes: ClassOption[]; enrolments: EnrolmentOption[];
+  students: StudentOption[]; years: YearOption[]; classes: ClassOption[]; enrolments: EnrolmentOption[]; onOpenStudent?: (studentId: string) => void;
 }) {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [activeSection, setActiveSection] = useState<"student-accounts" | "collections" | "accounting" | "expenses" | "income">("student-accounts");
@@ -267,7 +267,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   const accountStudentIds = new Set(accounts.filter(a => !selectedYear || a.academic_year_id === selectedYear).map(a => a.student_id));
   const availableStudents = students.filter(s => accountStudentIds.has(s.id) && (!studentScopeId || s.id === studentScopeId));
 
-  const sectionNavigation = canRead ? <nav className="fa-section-switch" aria-label="Finance sections">
+  const sectionNavigation = canRead && !studentScopeId ? <nav className="fa-section-switch" aria-label="Finance sections">
     <button type="button" aria-current={activeSection === "student-accounts" ? "page" : undefined} onClick={() => setActiveSection("student-accounts")}><Wallet size={15}/> Fee accounts</button>
     <button type="button" aria-current={activeSection === "collections" ? "page" : undefined} onClick={() => setActiveSection("collections")}><ReceiptText size={15}/> Collections</button>
     <button type="button" aria-current={activeSection === "expenses" ? "page" : undefined} onClick={() => setActiveSection("expenses")}><ReceiptText size={15}/> Expenses</button>
@@ -297,7 +297,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   return <section className="finance-accounts space-y-6">
     {sectionNavigation}
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h2 className="text-xl font-semibold">Student fee balances</h2><p className="mt-1 text-sm text-slate-500">Set class charges, review balances and record payments against a student's account.</p></div>
+      <div><h2 className="text-xl font-semibold">{studentScopeId ? "Student fee account" : "Student fee balances"}</h2><p className="mt-1 text-sm text-slate-500">{studentScopeId ? "Review this student’s fee balance and payment history." : "Set class charges, review balances and record payments against a student’s account."}</p></div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600"><Wallet className="mr-2 inline h-4 w-4" /> Account-based fee ledger</div>
       </div>
@@ -322,7 +322,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
     </div>
     {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"><AlertCircle className="mr-2 inline h-4 w-4"/>{error}</div>}
     {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700"><CheckCircle2 className="mr-2 inline h-4 w-4"/>{notice}</div>}
-    {canWrite && <div className="rounded-xl border border-slate-200 bg-white p-4">
+    {canWrite && !studentScopeId && <div className="rounded-xl border border-slate-200 bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h3 className="font-semibold text-slate-800">Class fee setup</h3><p className="text-sm text-slate-500">Assign fee components to active students in a class.</p></div>
         <button type="button" onClick={()=>setShowPackageSetup(v=>!v)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium">{showPackageSetup ? "Close setup" : "Create fee structure"}</button>
@@ -356,7 +356,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
       : <div className="rounded-xl border border-dashed border-slate-300 p-8 text-center text-sm text-slate-500">No fee balances have been assigned for this academic year yet. Create a fee structure to assign charges to enrolled students.</div>}
     {selectedAccount && canWrite && <form onSubmit={recordPayment} className="rounded-xl border border-slate-200 bg-white p-5">
       <div className="mb-4 flex items-center gap-2"><ReceiptText className="h-5 w-5 text-slate-600"/><h3 className="font-semibold text-slate-800">Record a payment</h3></div>
-      <p className="mb-4 text-sm text-slate-500">{nameOf(students.find(s=>s.id===selectedAccount.student_id))} · Outstanding {money(selectedAccount.outstanding_balance,selectedAccount.currency_code)}</p>
+      <div className="mb-4 flex flex-wrap items-center justify-between gap-2"><p className="text-sm text-slate-500">{nameOf(students.find(s=>s.id===selectedAccount.student_id))} · Outstanding {money(selectedAccount.outstanding_balance,selectedAccount.currency_code)}</p>{onOpenStudent && <button type="button" className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs font-medium hover:bg-slate-50" onClick={() => onOpenStudent(selectedAccount.student_id)}>Open student profile</button>}</div>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="text-sm font-medium">Amount<input required min="0.01" step="0.01" type="number" value={amount} onChange={e=>setAmount(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2"/></label>
         <label className="text-sm font-medium">Payment method<select value={method} onChange={e=>setMethod(e.target.value)} className="mt-1 block w-full rounded-lg border border-slate-300 px-3 py-2"><option value="cash">Cash</option><option value="airtel_money">Airtel Money</option><option value="mpamba">Mpamba</option><option value="bank_transfer">Bank transfer</option><option value="cheque">Cheque</option><option value="other">Other</option></select></label>

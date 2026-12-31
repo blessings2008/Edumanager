@@ -47,11 +47,14 @@ type ParentAbsenceAlert = {
   alert_id: string;
   attendance_date: string;
   class_name: string;
+  student_id: string;
   student_name: string;
   guardian_name: string;
   channel: "sms" | "unavailable";
-  alert_status: "pending_review" | "missing_contact" | "cancelled" | "sent" | "failed";
+  alert_status: "pending_review" | "missing_contact" | "cancelled" | "sent" | "failed" | "reviewed";
   created_at: string;
+  reviewed_at: string | null;
+  review_note: string | null;
 };
 type AttendanceReportRow = {
   attendance_date: string;
@@ -72,8 +75,8 @@ const statuses: { value: AttendanceStatus; label: string }[] = [
 function studentName(row: AttendanceRow) {
   return [row.first_name, row.other_names, row.last_name].filter(Boolean).join(" ");
 }
-export default function Attendance({ userId, schoolId, classes, years, canWrite, canManageStaffAttendance }: {
-  userId: string; schoolId: string; classes: SchoolClass[]; years: AcademicYear[]; canWrite: boolean; canManageStaffAttendance: boolean;
+export default function Attendance({ userId, schoolId, classes, years, canWrite, canManageStaffAttendance, onOpenStudent }: {
+  userId: string; schoolId: string; classes: SchoolClass[]; years: AcademicYear[]; canWrite: boolean; canManageStaffAttendance: boolean; onOpenStudent?: (studentId: string) => void;
 }) {
   const activeYear = years.find(year => year.status === "active");
   const activeClasses = useMemo(() => classes.filter(item => item.status === "active" && item.academic_year_id === activeYear?.id), [classes, activeYear?.id]);
@@ -92,6 +95,8 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
   const [alertRows, setAlertRows] = useState<ParentAbsenceAlert[]>([]);
   const [alertLoading, setAlertLoading] = useState(false);
   const [alertError, setAlertError] = useState("");
+  const [alertNotes, setAlertNotes] = useState<Record<string,string>>({});
+  const [reviewingAlertId, setReviewingAlertId] = useState("");
   const [loading, setLoading] = useState(false);
   const [reportLoading, setReportLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -280,6 +285,29 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
     setAlertLoading(false);
   }, [userId, schoolId, fromDate, toDate]);
 
+  const reviewAlert = async (alertId: string, decision: "reviewed" | "cancelled") => {
+    const note = (alertNotes[alertId] ?? "").trim();
+    if (!supabase || !schoolId || !canWrite || !note || note.length < 5 || note.length > 500 || reviewingAlertId) return;
+    setReviewingAlertId(alertId);
+    setAlertError("");
+    try {
+      const { error: reviewError } = await supabase.rpc("review_parent_absence_alert", {
+        p_school_id: schoolId, p_alert_id: alertId, p_decision: decision, p_note: note,
+      });
+      if (reviewError) setAlertError(reviewError.message || "The parent alert could not be reviewed.");
+      else {
+        setAlertNotes(current => ({ ...current, [alertId]: "" }));
+        setNotice(decision === "reviewed" ? "Parent alert marked as reviewed. No message was sent." : "Parent alert dismissed. No message was sent.");
+        await loadAlerts();
+      }
+    } catch (cause) {
+      setAlertError(cause instanceof Error ? cause.message : "The parent alert could not be reviewed.");
+    } finally {
+      setReviewingAlertId("");
+    }
+  };
+
+
   useEffect(() => {
     const updateConnection = () => setIsOnline(navigator.onLine);
     window.addEventListener("online", updateConnection);
@@ -296,6 +324,8 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
     setReportRows([]);
     setStaffRows([]);
     setAlertRows([]);
+    setAlertNotes({});
+    setReviewingAlertId("");
     setPendingSyncCount(0);
     setLoading(false);
     setReportLoading(false);
@@ -563,19 +593,21 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       </div>
     </> : tab === "alerts" ? alertLoading ? <WorkspaceContentSkeleton /> : <>
       <div className="attendance-alert-notice"><BellRing size={16} /><span>Alerts are created when an absent mark is submitted. They are queued for review only; EduManager does not send SMS or email automatically.</span></div>
-      <div className="attendance-stats attendance-report-stats">
+      <div className="attendance-stats attendance-alert-stats">
         <article><strong>{alertRows.length}</strong><span>Total alerts</span></article>
         <article className="absent"><strong>{alertRows.filter(row => row.alert_status === "pending_review").length}</strong><span>Pending review</span></article>
         <article><strong>{alertRows.filter(row => row.alert_status === "missing_contact").length}</strong><span>Missing contact</span></article>
         <article><strong>{alertRows.filter(row => row.alert_status === "cancelled").length}</strong><span>Cancelled</span></article>
+        <article><strong>{alertRows.filter(row => row.alert_status === "reviewed").length}</strong><span>Reviewed</span></article>
       </div>
       {!alertRows.length ? <div className="attendance-empty"><BellRing size={28} /><strong>No parent absence alerts</strong><span>Alerts for submitted absences will appear here for linked guardians. Missing or unapproved SMS contacts will be flagged.</span></div> : <div className="attendance-table-wrap"><table className="attendance-table attendance-report-table">
-        <thead><tr><th>DATE</th><th>STUDENT</th><th>CLASS</th><th>GUARDIAN</th><th>CHANNEL</th><th>STATUS</th></tr></thead>
+        <thead><tr><th>DATE</th><th>STUDENT</th><th>CLASS</th><th>GUARDIAN</th><th>CHANNEL</th><th>STATUS</th><th>REVIEW</th></tr></thead>
         <tbody>{alertRows.map(row => <tr key={row.alert_id}>
           <td><strong>{displayDate(row.attendance_date)}</strong></td>
-          <td>{row.student_name}</td><td>{row.class_name}</td><td>{row.guardian_name}</td>
+          <td>{onOpenStudent ? <button type="button" className="attendance-student-link" onClick={() => onOpenStudent(row.student_id)}>{row.student_name}</button> : row.student_name}</td><td>{row.class_name}</td><td>{row.guardian_name}</td>
           <td><span className="attendance-channel-pill">{row.channel === "sms" ? "SMS" : "Unavailable"}</span></td>
-          <td><span className={`attendance-alert-status ${row.alert_status}`}>{row.alert_status.replaceAll("_", " ")}</span></td>
+          <td><span className={`attendance-alert-status ${row.alert_status}`}>{row.alert_status.replaceAll("_", " ")}</span>{row.reviewed_at && <small>Reviewed {displayDate(row.reviewed_at.slice(0,10))}</small>}{row.review_note && <small>{row.review_note}</small>}</td>
+          <td>{row.alert_status === "pending_review" && canWrite ? <div className="attendance-alert-review"><input aria-label={`Review note for ${row.student_name}`} value={alertNotes[row.alert_id] ?? ""} maxLength={500} placeholder="Review note (min. 5 characters)" onChange={event => setAlertNotes(current => ({ ...current, [row.alert_id]: event.target.value }))}/><div><button type="button" disabled={reviewingAlertId !== "" || (alertNotes[row.alert_id] ?? "").trim().length < 5} onClick={() => void reviewAlert(row.alert_id,"reviewed")}>{reviewingAlertId === row.alert_id ? "Saving…" : "Mark reviewed"}</button><button type="button" disabled={reviewingAlertId !== "" || (alertNotes[row.alert_id] ?? "").trim().length < 5} onClick={() => void reviewAlert(row.alert_id,"cancelled")}>Dismiss</button></div></div> : <span className="attendance-review-readonly">{row.review_note || (row.alert_status === "pending_review" ? "Review permission required" : "—")}</span>}</td>
         </tr>)}</tbody>
       </table></div>}
     </> : !activeYear || !activeClasses.length ? <div className="attendance-empty"><ClipboardCheck size={28} /><strong>No active class available</strong><span>Create an active academic year and class before taking attendance.</span></div> : tab === "register" ? loading ? <WorkspaceContentSkeleton /> : !rows.length ? <div className="attendance-empty"><Users size={28} /><strong>No students enrolled in this class</strong><span>Only active students with an enrolment covering the selected date appear here.</span></div> : <>
@@ -596,7 +628,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       <div className="attendance-table-wrap"><table className="attendance-table">
         <thead><tr><th>STUDENT</th><th>ADMISSION NO.</th><th>ATTENDANCE</th><th>REMARKS</th></tr></thead>
         <tbody>{visibleRows.map(row => <tr key={row.student_id}>
-          <td><strong>{studentName(row)}</strong><small>{row.student_id_number}</small></td>
+          <td>{onOpenStudent ? <button type="button" className="attendance-student-link" onClick={() => onOpenStudent(row.student_id)}>{studentName(row)}</button> : <strong>{studentName(row)}</strong>}<small>{row.student_id_number}</small></td>
           <td>{row.admission_number}</td>
           <td><div className="attendance-status-options">{statuses.map(status => <button key={status.value} type="button" disabled={!canWrite} className={row.attendance_status === status.value ? `selected ${status.value}` : ""} onClick={() => updateRow(row.student_id, { attendance_status: status.value })}>{status.label}</button>)}</div></td>
           <td><input className="attendance-remarks" value={row.remarks ?? ""} disabled={!canWrite} maxLength={500} placeholder="Optional note" onChange={event => updateRow(row.student_id, { remarks: event.target.value })} /></td>
