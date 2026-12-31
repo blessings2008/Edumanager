@@ -1308,21 +1308,18 @@ export function createSchoolSmsWalletReader(config: SupabaseAdapterConfig) {
     if (!isUuid(input.schoolId) || input.accessToken.length < 20) {
       throw Object.assign(new Error("A valid authenticated school is required."), { statusCode: 400 });
     }
-    const [wallet, packages] = await Promise.all([
-      api.request<unknown>("/rest/v1/rpc/get_school_sms_wallet", input.accessToken, {
-        method: "POST", body: JSON.stringify({ p_school_id: input.schoolId }),
-      }),
-      api.request<unknown>("/rest/v1/rpc/list_school_sms_credit_packages", input.accessToken, { method: "POST", body: "{}" }),
-    ]);
-    if (!isRecord(wallet) || !Array.isArray(packages)) throw new Error("SMS credit information is unavailable.");
-    return { ...wallet, packages };
+    const wallet = await api.request<unknown>("/rest/v1/rpc/get_school_sms_wallet", input.accessToken, {
+      method: "POST", body: JSON.stringify({ p_school_id: input.schoolId }),
+    });
+    if (!isRecord(wallet)) throw new Error("SMS credit information is unavailable.");
+    return wallet;
   };
 }
 
 export function createSchoolSmsCheckoutIntentCreator(config: SupabaseAdapterConfig) {
   const rpc = createPayChanguServiceRpc(config, "create_school_sms_checkout_intent");
-  return (input: { schoolId: string; packageId: string; txRef: string; idempotencyKey: string }) =>
-    rpc({ p_school_id: input.schoolId, p_package_id: input.packageId, p_tx_ref: input.txRef, p_idempotency_key: input.idempotencyKey });
+  return (input: { schoolId: string; credits: number; txRef: string; idempotencyKey: string }) =>
+    rpc({ p_school_id: input.schoolId, p_credits: input.credits, p_tx_ref: input.txRef, p_idempotency_key: input.idempotencyKey });
 }
 
 export function createSchoolSmsCheckoutAttacher(config: SupabaseAdapterConfig) {
