@@ -70,7 +70,7 @@ const studentRegistrationMigration = await readFile(
   new URL("../../../supabase/migrations/20261205214845_student_registration_identifiers_and_profiles.sql", import.meta.url), "utf8",
 );
 const studentImportIdempotencyMigration = await readFile(
-  new URL("../../../supabase/migrations/20261231130000_student_import_idempotency.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261231055202_student_import_idempotency.sql", import.meta.url), "utf8",
 );
 const schoolSubjectsMigration = await readFile(
   new URL("../../../supabase/migrations/20261209093641_school_subjects_and_class_assignments.sql", import.meta.url), "utf8",
@@ -88,10 +88,10 @@ const scheduleCascadeMigration = await readFile(
   new URL("../../../supabase/migrations/20261209214938_fix_timetable_cascade_and_insert_lifecycle.sql", import.meta.url), "utf8",
 );
 const teacherClassAssignmentMigration = await readFile(
-  new URL("../../../supabase/migrations/20261231110000_teacher_class_assignment_security.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261231055152_teacher_class_assignment_security.sql", import.meta.url), "utf8",
 );
 const teacherAcademicScopeMigration = await readFile(
-  new URL("../../../supabase/migrations/20261231120000_teacher_academic_scope_guards.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20261231055158_teacher_academic_scope_guards.sql", import.meta.url), "utf8",
 );
 const staffHrMigration = await readFile(
   new URL("../../../supabase/migrations/20261209093647_staff_hr_management.sql", import.meta.url), "utf8",
