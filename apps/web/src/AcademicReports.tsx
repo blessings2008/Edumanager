@@ -277,13 +277,16 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
     const doc = page.document;
     doc.body.textContent = "Preparing report card and calculating class position…";
     const cohort: { studentId: string; rows: TranscriptRow[] }[] = [];
+    let cohortLoadFailed = false;
     if (supabase) {
       for (const student of students.filter(item => item.status === "active")) {
         const { data, error: queryError } = await supabase.rpc("get_student_academic_transcript", {
           p_school_id: schoolId, p_student_id: student.id,
           p_academic_year_id: term.academic_year_id, p_term_id: termId,
         });
-        if (!queryError && Array.isArray(data) && data.every(parseTranscriptRow) && data.length) {
+        if (queryError || !Array.isArray(data) || !data.every(parseTranscriptRow)) {
+          cohortLoadFailed = true;
+        } else if (data.length) {
           cohort.push({ studentId: student.id, rows: data as TranscriptRow[] });
         }
       }
