@@ -14,12 +14,14 @@ const API_URL = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-
 type NoticeCategory = "academic" | "events" | "administration" | "urgent";
 type NoticeAudience = "all_school" | "students" | "teaching_staff" | "parents_guardians" | "all_staff";
 type NoticeStatus = "published" | "draft" | "archived";
+type NoticeFeeTarget = "all_parents" | "outstanding_balance" | "paid_up";
 type Notice = {
   notice_id: string;
   title: string;
   body: string;
   category: NoticeCategory;
   audience: NoticeAudience;
+  fee_target: NoticeFeeTarget;
   notice_status: NoticeStatus;
   pinned: boolean;
   published_at: string | null;
@@ -27,7 +29,7 @@ type Notice = {
   updated_at: string;
   author_name: string;
 };
-type NoticeDraft = { title: string; body: string; category: NoticeCategory; audience: NoticeAudience };
+type NoticeDraft = { title: string; body: string; category: NoticeCategory; audience: NoticeAudience; feeTarget: NoticeFeeTarget };
 type SmsLedgerEntry = { id: string; entryType: string; creditsDelta: number; balanceAfter: number; amountMwk: number | null; description: string; createdAt: string };
 type SmsWallet = { balanceCredits: number; reservedCredits: number; availableCredits: number; pricePerSmsSegmentMwk: number; minimumTopupCredits: number; recentTransactions: SmsLedgerEntry[] };
 
@@ -45,7 +47,7 @@ const audiences: { value: NoticeAudience; label: string }[] = [
   { value: "parents_guardians", label: "Parents and guardians" },
   { value: "all_staff", label: "All staff" },
 ];
-const emptyDraft: NoticeDraft = { title: "", body: "", category: "academic", audience: "all_school" };
+const emptyDraft: NoticeDraft = { title: "", body: "", category: "academic", audience: "all_school", feeTarget: "all_parents" };
 
 function displayDate(value: string | null) {
   if (!value) return "Not published";
@@ -56,6 +58,11 @@ function displayDate(value: string | null) {
 }
 function audienceLabel(value: NoticeAudience) {
   return audiences.find((item) => item.value === value)?.label ?? "Whole school";
+}
+function feeTargetLabel(value: NoticeFeeTarget) {
+  if (value === "outstanding_balance") return "Parents with outstanding fees";
+  if (value === "paid_up") return "Parents with fully paid fees";
+  return "All parents";
 }
 function categoryLabel(value: NoticeCategory) {
   return categories.find((item) => item.value === value)?.label ?? "Academic";
@@ -252,7 +259,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
     if (notice) {
       setEditingId(notice.notice_id);
       setDraftPinned(notice.pinned);
-      setDraft({ title: notice.title, body: notice.body, category: notice.category, audience: notice.audience });
+      setDraft({ title: notice.title, body: notice.body, category: notice.category, audience: notice.audience, feeTarget: notice.fee_target ?? "all_parents" });
     } else {
       setEditingId(null);
       setDraftPinned(false);
@@ -284,6 +291,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
       p_category: draft.category,
       p_audience: draft.audience,
       p_status: status,
+      p_fee_target: draft.feeTarget,
       p_pinned: status === "published" && pinned,
     });
     setSaving(false);
@@ -323,6 +331,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
       p_category: notice.category,
       p_audience: notice.audience,
       p_status: status,
+      p_fee_target: notice.fee_target ?? "all_parents",
       p_pinned: status === "published" && pinned,
     });
     setSaving(false);
@@ -437,6 +446,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
               <div className="notice-card-meta">
                 <span><CalendarDays size={13}/>{displayDate(notice.published_at ?? notice.created_at)}</span>
                 <span><Users size={13}/>{audienceLabel(notice.audience)}</span>
+                {(notice.audience === "all_school" || notice.audience === "parents_guardians") && notice.fee_target !== "all_parents" && <span>{feeTargetLabel(notice.fee_target)}</span>}
                 <span>By {notice.author_name}</span>
                 <span className={"notice-category-label " + notice.category}>{categoryLabel(notice.category)}</span>
               </div>
@@ -462,6 +472,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
         {error && <div className="notice-error"><span>{error}</span></div>}
         <div className="notice-modal-body">{selected.body}</div>
         <div className="notice-modal-audience"><Users size={15}/><span>Intended audience</span><strong>{audienceLabel(selected.audience)}</strong></div>
+        {(selected.audience === "all_school" || selected.audience === "parents_guardians") && <div className="notice-modal-audience"><Users size={15}/><span>Parent fee filter</span><strong>{feeTargetLabel(selected.fee_target ?? "all_parents")}</strong></div>}
         <div className="notice-modal-actions">
           <button className="notice-button notice-button-light" onClick={() => setSelected(null)} disabled={saving}>Close</button>
           {canWrite && <button className="notice-button notice-button-light" onClick={() => openComposer(selected)} disabled={saving}><Pencil size={14}/> Edit</button>}
@@ -483,7 +494,10 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
           <label>Message<textarea required minLength={10} maxLength={5000} rows={7} value={draft.body} onChange={(event) => setDraft({ ...draft, body: event.target.value })} placeholder="Write a clear message for your school community…"/></label>
           <div className="notice-form-grid">
             <label>Category<Select value={draft.category} onChange={(event) => setDraft({ ...draft, category: event.target.value as NoticeCategory })}>{categories.slice(1).map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</Select></label>
-            <label>Intended audience<Select value={draft.audience} onChange={(event) => setDraft({ ...draft, audience: event.target.value as NoticeAudience })}>{audiences.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</Select></label>
+            <label>Intended audience<Select value={draft.audience} onChange={(event) => setDraft({ ...draft, audience: event.target.value as NoticeAudience, feeTarget: event.target.value === "students" || event.target.value === "teaching_staff" || event.target.value === "all_staff" ? "all_parents" : draft.feeTarget })}>{audiences.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}</Select></label>
+            <label>Parent fee filter<Select value={draft.feeTarget} disabled={draft.audience !== "all_school" && draft.audience !== "parents_guardians"} onChange={(event) => setDraft({ ...draft, feeTarget: event.target.value as NoticeFeeTarget })}>
+              <option value="all_parents">All parents</option><option value="outstanding_balance">Outstanding fee balance</option><option value="paid_up">Fully paid fees</option>
+            </Select></label>
           </div>
           {error && <div className="notice-error"><span>{error}</span></div>}
           <p className="notice-form-hint"><BellRing size={14}/> Publishing makes eligible notices visible in the parent portal and may queue SMS for guardians who have opted in, using the school's configured provider. Check delivery status for pending or failed messages.</p>
