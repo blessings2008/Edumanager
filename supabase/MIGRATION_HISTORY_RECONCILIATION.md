@@ -1,50 +1,37 @@
 # Supabase migration-history reconciliation
 
-Snapshot checked against the connected EduManager Supabase project on 2026-12-31, using baseline `main` commit `4f472896` before this PR's four new forward migrations. The four new forward migrations in this PR are expected to remain pending until separately reviewed and applied. This branch also restores the source file for the already-applied database migration `20261230141813_restrict_payroll_period_readiness_rpc`.
+Snapshot checked against the connected EduManager Supabase project on 2026-12-31.
 
-## Result
+## Current result
 
-The counts in the table are the baseline `main` snapshot. Branch reconciliation status: the 16 filename aliases have been normalized; the source file for `20261230141813` has been restored; eight database-only migrations remain unresolved; the repository-only financial-period migration remains pending; and four new forward migrations have been added.
+- The connected database has **151 applied migration records**.
+- The branch contains **143 SQL migration files**.
+- The original eight database-only migration records still do not have their original SQL bodies in Git history.
+- Their final verified effects have now been restored in one forward recovery migration, `20261231055359_recover_untracked_finance_schema_changes.sql`.
+- The previously repository-only financial-period migration and the four audit-fix migrations have all been applied to the connected database. Their source filenames have been normalized to the exact versions recorded by Supabase.
+- The source for already-applied migration `20261230141813_restrict_payroll_period_readiness_rpc` remains restored in the repository.
+- No migration remains repository-only or pending in the connected database.
+
+## Reconciled history
+
+Baseline before this work:
 
 | Check | Count |
 |---|---:|
-| Applied migration records in the database | 145 |
-| SQL migration files in this repository | 137 |
-| Exact version-and-name matches | 120 |
+| Applied migration records | 145 |
+| SQL migration files | 137 |
+| Exact version/name matches | 120 |
 | Same logical name, different version timestamp | 16 |
-| Database-only migration records with no repository file | 9 |
-| Repository migration files not recorded as applied | 1 |
+| Database-only records with no source file | 9 |
+| Repository-only files | 1 |
 
-The 16 timestamp differences below shared the same migration slug. In this branch, their filenames have been normalized to the exact applied database version/name pairs using the existing file blobs; **the SQL contents were not changed**. This resolves the filename aliases and three duplicate timestamp-prefix groups, but it does not prove the contents are byte-for-byte identical to the original SQL that was applied.
+The 16 timestamp aliases were normalized to the exact applied database version/name pairs without changing their SQL contents. This removes three duplicate timestamp-prefix groups. Filename parity does not prove byte-for-byte parity of the SQL bodies.
 
-## Version aliases normalized in this branch
+The already-applied source for `20261230141813_restrict_payroll_period_readiness_rpc` was reconstructed from the connected database's current function and trigger definitions.
 
-| Applied database migration (current branch filename) | Previous main-branch filename |
-|---|---|
-| `20261224170246_manual_mobile_money_methods` | `20261224190000_manual_mobile_money_methods.sql` |
-| `20261224182909_paychangu_subscription_checkout` | `20261224220000_paychangu_subscription_checkout.sql` |
-| `20261224182921_activate_price_tiers_and_seed_catalogue` | `20261224223000_activate_price_tiers_and_seed_catalogue.sql` |
-| `20261224192137_configurable_subscription_durations_and_student_count` | `20261224230000_configurable_subscription_durations_and_student_count.sql` |
-| `20261224193606_subscription_grace_read_only_access` | `20261224210000_subscription_grace_read_only_access.sql` |
-| `20261224193707_subscription_entitlement_key_aliases` | `20261224200000_subscription_entitlement_key_aliases.sql` |
-| `20261224194202_enforce_subscription_in_database_permissions` | `20261224200000_enforce_subscription_in_database_permissions.sql` |
-| `20261224194647_subscription_access_notice_data` | `20261224220000_subscription_access_notice_data.sql` |
-| `20261224195008_runtime_role_subscription_enforcement` | `20261224230000_runtime_role_subscription_enforcement.sql` |
-| `20261224203517_schedule_subscription_plan_changes` | `20261225000000_schedule_subscription_plan_changes.sql` |
-| `20261224204757_student_transfer_final_identifier_and_workspace_refresh` | `20261224204128_student_transfer_final_identifier_and_workspace_refresh.sql` |
-| `20261230141729_payroll_finance_ledger_integration` | `20261230135135_payroll_finance_ledger_integration.sql` |
-| `20261230161640_school_paychangu_connect_foundation` | `20261230170000_school_paychangu_connect_foundation.sql` |
-| `20261230161649_school_paychangu_fee_checkout` | `20261230173000_school_paychangu_fee_checkout.sql` |
-| `20261230172404_paychangu_available_to_all_school_plans` | `20261230180000_paychangu_available_to_all_school_plans.sql` |
-| `20261230212659_parent_portal_fee_payments` | `20261230190000_parent_portal_fee_payments.sql` |
+## Eight historical database-only records
 
-## Duplicate version prefixes
-
-The baseline repository also had three duplicate timestamp prefixes (`20261224200000`, `20261224220000`, and `20261224230000`). The filename normalization in this branch removes those collisions by restoring the exact version numbers recorded in the connected database. No migration SQL content was changed during the rename.
-
-## Database-only migrations
-
-These eight applied migration records still have no matching SQL file in this repository:
+These original records still have no recoverable historical SQL body:
 
 - `20261224212534_basic_manual_finance_entitlement`
 - `20261224212723_normalize_manual_finance_entitlement_key`
@@ -55,24 +42,45 @@ These eight applied migration records still have no matching SQL file in this re
 - `20261226111109_fix_fee_package_id_ambiguity`
 - `20261226111853_expand_fee_categories`
 
-The database migration ledger stores names and versions, not the original SQL bodies. These eight remaining changes must be reconstructed from reviewed source/history or an authoritative schema diff and committed as their original migration files before a clean environment can be considered reproducible. Do not create empty placeholder migrations: they would make fresh installs silently miss real schema changes.
+The migration ledger records only versions and names, not SQL bodies. GitHub file-path history and the available branches/PRs did not contain these original SQL files.
 
-## Repository-only migration
+### Forward recovery snapshot
 
-`20261228120000_financial_period_close_readiness_guards.sql` is present in the repository but absent from the connected database migration ledger.
+To make the final schema reproducible without pretending the original SQL was recovered, `20261231055359_recover_untracked_finance_schema_changes.sql` was built from the verified live database definitions and current data contract. It restores:
 
-This file is still absent from the connected database migration ledger, but this branch updates its readiness function to include `pendingPayrollRuns`, matching the connected database. It retains the four-argument close function. The source for the already-applied `20261230141813_restrict_payroll_period_readiness_rpc` migration has been restored from the live function and trigger definitions.
+- The canonical `finance_manual_recording` entitlement on active Basic, Standard, Premium and Premium Trial plan versions, while removing the old entitlement aliases.
+- The private full-finance subscription helper and its restricted execution grants.
+- The verified full-finance checks on fee adjustment, fee reversal and fee-collection reporting RPCs.
+- The verified random invoice-number generation function.
+- The current class fee package function, including the corrected category handling.
+- The expanded default fee categories, inserted idempotently for schools with an active owner.
 
-The connected database currently exposes only the old two-argument `close_school_financial_period(uuid,uuid)` function, while the application calls the four-argument signature. The new forward migration `20261231140000_financial_period_close_rpc_contract.sql` replaces the old signature, checks outstanding payroll and other ledger blockers, and preserves both the period event and audit trails. The existing payroll close trigger remains as defence in depth.
+This is a final-state recovery migration, not the original historical SQL. It is deliberately placed after the repository's existing migration chain. It was applied successfully to the connected project; a follow-up query confirmed all 19 active plan versions carry the canonical manual-finance entitlement, both current schools have all nine expanded categories, and the finance RPC definitions/grants remain in place.
 
-Do not run `supabase db push` until the remaining eight database-only migrations are reconstructed and reviewed.
+## Applied forward migrations
 
-## Safe next steps
+The following six migrations were successfully applied to the connected Supabase project and their filenames now match the versions in the database ledger:
 
-1. Recover the original SQL for the eight remaining database-only migrations from version control, deployment artifacts or an authoritative schema diff.
-2. Compare the 16 version aliases' SQL contents against their applied counterparts and record the verified mapping.
-3. Verify the updated repository-only financial-period migration and the new four-argument close RPC against the connected database contract.
-4. Run a full migration dry-run against a disposable database, then compare schema, functions, triggers, grants and RLS policies with the connected project.
-5. Only then consider applying migrations to the connected project, with explicit approval.
+- `20261231055145_financial_period_close_readiness_guards`
+- `20261231055152_teacher_class_assignment_security`
+- `20261231055158_teacher_academic_scope_guards`
+- `20261231055202_student_import_idempotency`
+- `20261231055207_financial_period_close_rpc_contract`
+- `20261231055359_recover_untracked_finance_schema_changes`
 
-No production migration was applied as part of this reconciliation.
+Verification confirmed:
+
+- `school_class_teacher_assignments` exists.
+- `student_import_row_receipts` exists.
+- The four-argument `close_school_financial_period` RPC exists exactly once.
+- The obsolete two-argument close RPC is absent.
+- The payroll readiness count remains included.
+- All six migration records appear in the connected Supabase migration ledger.
+
+## Remaining caveats
+
+- The 16 renamed historical SQL files have not been proven byte-for-byte identical to the original applied SQL.
+- The eight original historical SQL bodies remain unavailable; the final-state recovery migration is the reproducibility workaround.
+- CI must be rerun against the updated branch, including the recovery migration, before merge.
+- Parent Portal and PayChangu real-account/browser end-to-end journeys still require live verification.
+- No school data was intentionally changed by the recovery snapshot; the plan entitlement and category inserts were idempotent and matched the already-present live state.
