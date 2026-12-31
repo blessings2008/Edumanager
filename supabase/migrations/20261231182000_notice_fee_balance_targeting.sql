@@ -207,7 +207,9 @@ begin
               and b.outstanding_balance>0))
       )
     group by sg.guardian_id
-    on conflict (notice_id,guardian_id,channel) do nothing;
+    on conflict (notice_id,guardian_id,channel) do update
+      set status='awaiting_provider',failure_reason=null,attempt_count=0
+      where public.school_notice_deliveries.status='cancelled';
 
     update public.school_notice_deliveries d
     set status='cancelled',failure_reason=null
@@ -328,3 +330,9 @@ grant execute on function public.get_parent_portal_session(text) to postgres, se
 
 comment on column public.school_notices.fee_target is
   'Parent notice fee-balance audience: all_parents, outstanding_balance, or paid_up. Uses confirmed ledger allocations.';
+
+-- Re-evaluate recipient eligibility when a published notice's fee filter changes.
+drop trigger if exists school_notices_queue_parent_sms on public.school_notices;
+create trigger school_notices_queue_parent_sms
+after insert or update of status, audience, fee_target on public.school_notices
+for each row execute function private.queue_school_notice_sms();
