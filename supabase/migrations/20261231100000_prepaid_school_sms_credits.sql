@@ -383,11 +383,11 @@ begin
 end;
 $fn$;
 
-revoke all on function public.create_school_sms_checkout_intent(uuid,uuid,text,text) from public,anon,authenticated;
+revoke all on function public.create_school_sms_checkout_intent(uuid,integer,text,text) from public,anon,authenticated;
 revoke all on function public.attach_school_sms_checkout(text,text) from public,anon,authenticated;
 revoke all on function public.get_school_sms_checkout_intent(text) from public,anon,authenticated;
 revoke all on function public.confirm_school_sms_payment(text,text,integer,text,text) from public,anon,authenticated;
-grant execute on function public.create_school_sms_checkout_intent(uuid,uuid,text,text) to service_role;
+grant execute on function public.create_school_sms_checkout_intent(uuid,integer,text,text) to service_role;
 grant execute on function public.attach_school_sms_checkout(text,text) to service_role;
 grant execute on function public.get_school_sms_checkout_intent(text) to service_role;
 grant execute on function public.confirm_school_sms_payment(text,text,integer,text,text) to service_role;
