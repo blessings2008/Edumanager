@@ -1255,7 +1255,8 @@ export function createTumaSendSchoolNoticeSmsDispatcher(
       // parent portal. Keep the message short to control per-recipient cost.
       // Keep this template below one GSM-7 or UCS-2 segment, including Unicode titles.
       // One accepted recipient therefore consumes exactly one SMS segment credit.
-      const message = `EduManager: ${title.slice(0, 18)} - Parent Portal`;
+      const shortTitle = Array.from(title).slice(0, 18).join("");
+      const message = `EduManager: ${shortTitle} - Parent Portal`;
 
       if (offset > 0) await new Promise(resolve => setTimeout(resolve, 120));
       let response: Response;
