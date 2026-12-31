@@ -5,10 +5,11 @@ Snapshot checked against the connected EduManager Supabase project on 2026-12-31
 ## Current result
 
 - The connected database has **151 applied migration records**.
-- The branch contains **143 SQL migration files**.
+- The branch contains **144 SQL migration files**.
 - The original eight database-only migration records still do not have their original SQL bodies in Git history.
 - Their final verified effects have now been restored in one forward recovery migration, `20261231055359_recover_untracked_finance_schema_changes.sql`.
 - The previously repository-only financial-period migration and the four audit-fix migrations have all been applied to the connected database. Their source filenames have been normalized to the exact versions recorded by Supabase.
+- A further security migration revokes direct RPC execution from two trigger-only SECURITY DEFINER functions; both remain attached to their existing triggers.
 - The source for already-applied migration `20261230141813_restrict_payroll_period_readiness_rpc` remains restored in the repository.
 - No migration remains repository-only or pending in the connected database.
 
@@ -67,6 +68,7 @@ The following six migrations were successfully applied to the connected Supabase
 - `20261231055202_student_import_idempotency`
 - `20261231055207_financial_period_close_rpc_contract`
 - `20261231055359_recover_untracked_finance_schema_changes`
+- `20261231055524_revoke_trigger_function_rpc_execution`
 
 Verification confirmed:
 
@@ -80,6 +82,8 @@ Verification confirmed:
 ## Remaining caveats
 
 - The 16 renamed historical SQL files have not been proven byte-for-byte identical to the original applied SQL.
+- Supabase's security advisor still reports a broad set of SECURITY DEFINER RPCs executable by authenticated users. These are app-facing RPCs and require a separate function-by-function authorization review; indiscriminately revoking them would break legitimate application flows.
+- The advisor also flags RLS-disabled tables in the private schema. A direct grants check found no anon or authenticated table privileges on those private tables; only service_role has direct table grants. RLS was not enabled blindly because doing so without deliberate policies could break trusted internal access.
 - The eight original historical SQL bodies remain unavailable; the final-state recovery migration is the reproducibility workaround.
 - CI must be rerun against the updated branch, including the recovery migration, before merge.
 - Parent Portal and PayChangu real-account/browser end-to-end journeys still require live verification.
