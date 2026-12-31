@@ -1253,7 +1253,9 @@ export function createTumaSendSchoolNoticeSmsDispatcher(
       const title = firstRecipient.row.notice_title.trim();
       // SMS is a concise alert; the full notice stays in the authenticated
       // parent portal. Keep the message short to control per-recipient cost.
-      const message = `EduManager notice: ${title.slice(0, 95)}. Read the full notice in the Parent Portal.`;
+      // Keep this template below one GSM-7 or UCS-2 segment, including Unicode titles.
+      // One accepted recipient therefore consumes exactly one SMS segment credit.
+      const message = `EduManager: ${title.slice(0, 18)} - Parent Portal`;
 
       if (offset > 0) await new Promise(resolve => setTimeout(resolve, 120));
       let response: Response;
