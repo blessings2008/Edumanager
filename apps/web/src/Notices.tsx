@@ -28,6 +28,8 @@ type Notice = {
   author_name: string;
 };
 type NoticeDraft = { title: string; body: string; category: NoticeCategory; audience: NoticeAudience };
+type SmsCreditPackage = { id: string; code: string; display_name: string; credits: number; price_mwk: number };
+type SmsWallet = { balanceCredits: number; reservedCredits: number; availableCredits: number; packages: SmsCreditPackage[] };
 
 const categories: { value: NoticeCategory | "all"; label: string }[] = [
   { value: "all", label: "All categories" },
@@ -67,7 +69,7 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
   schoolId?: string; canRead?: boolean; canWrite?: boolean; onNotify: (message: string) => void;
 }) {
   const [items, setItems] = useState<Notice[]>([]);
-  const [deliverySummary, setDeliverySummary] = useState<{ eligible_recipients: number; awaiting_provider: number; queued: number; sent: number; delivered: number; failed: number; cancelled: number } | null>(null);
+  const [smsWallet, setSmsWallet] = useState<SmsWallet | null>(null);\n  const [smsWalletError, setSmsWalletError] = useState("");\n  const [buyingSms, setBuyingSms] = useState("");\n  const [deliverySummary, setDeliverySummary] = useState<{ eligible_recipients: number; awaiting_provider: number; queued: number; sent: number; delivered: number; failed: number; cancelled: number } | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [dispatching, setDispatching] = useState(false);
@@ -115,6 +117,25 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
       failed: Number(delivery.failed ?? 0),
       cancelled: Number(delivery.cancelled ?? 0),
     } : null);
+    try {
+      const { data: sessionData } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (token) {
+        const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/sms-credits`, {
+          headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, cache: "no-store",
+        });
+        const payload: unknown = await response.json().catch(() => null);
+        if (response.ok && payload && typeof payload === "object" && "data" in payload) {
+          const data = (payload as { data: Record<string, unknown> }).data;
+          const packages = Array.isArray(data.packages) ? data.packages.filter((p): p is SmsCreditPackage =>
+            !!p && typeof p === "object" && typeof (p as SmsCreditPackage).id === "string"
+            && typeof (p as SmsCreditPackage).credits === "number" && typeof (p as SmsCreditPackage).price_mwk === "number") : [];
+          setSmsWallet({ balanceCredits: Number(data.balanceCredits ?? 0), reservedCredits: Number(data.reservedCredits ?? 0),
+            availableCredits: Number(data.availableCredits ?? 0), packages });
+          setSmsWalletError("");
+        } else { setSmsWallet(null); setSmsWalletError("SMS credit balance is temporarily unavailable."); }
+      }
+    } catch { setSmsWallet(null); setSmsWalletError("SMS credit balance is temporarily unavailable."); }
     setLoading(false);
   }, [schoolId, canRead]);
 
@@ -169,6 +190,30 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
     } finally {
       setDispatching(false);
     }
+  };
+
+  const buySmsCredits = async (packageId: string) => {
+    if (!supabase || !schoolId || buyingSms) return;
+    setBuyingSms(packageId);
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      const token = sessionData.session?.access_token;
+      if (sessionError || !token) throw new Error("Your session has expired. Sign in again.");
+      const response = await fetch(`${API_URL}/api/v1/schools/${encodeURIComponent(schoolId)}/sms-credits/checkout`, {
+        method: "POST", headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json", Accept: "application/json" },
+        body: JSON.stringify({ packageId, requestId: crypto.randomUUID() }), cache: "no-store",
+      });
+      const payload: unknown = await response.json().catch(() => null);
+      const data = payload && typeof payload === "object" && "data" in payload ? (payload as { data: { checkoutUrl?: unknown } }).data : null;
+      if (!response.ok || !data) {
+        const message = payload && typeof payload === "object" && "message" in payload && typeof payload.message === "string" ? payload.message : "SMS credit checkout could not be started.";
+        throw new Error(message);
+      }
+      if (typeof data.checkoutUrl === "string") { window.location.assign(data.checkoutUrl); return; }
+      await loadNotices();
+      onNotify("SMS credits are already confirmed.");
+    } catch (reason) { onNotify(reason instanceof Error ? reason.message : "SMS credit checkout could not be started."); }
+    finally { setBuyingSms(""); }
   };
 
   const openComposer = (notice?: Notice) => {
@@ -284,6 +329,28 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
       <div className="notice-overview-item"><span className="notice-overview-icon pinned"><Pin size={17}/></span><div><strong>{counts.pinned}</strong><span>Pinned</span></div></div>
       <div className="notice-overview-item"><span className="notice-overview-icon drafts"><BellRing size={17}/></span><div><strong>{deliverySummary ? deliverySummary.eligible_recipients : "—"}</strong><span>SMS-eligible parents</span></div></div>
     </div>
+
+    <section className="notice-sms-wallet">
+      <div className="notice-sms-wallet-heading">
+        <div><span className="notice-eyebrow">PREPAID SMS</span><h2>School SMS credits</h2><p>SMS is sent only when the school has enough available credits.</p></div>
+        <button className="notice-button notice-button-light" onClick={() => void loadNotices()} disabled={loading}><RefreshCw size={14}/> Refresh balance</button>
+      </div>
+      {smsWalletError ? <p className="notice-sms-error">{smsWalletError}</p> : <div className="notice-sms-balance">
+        <div><strong>{smsWallet?.availableCredits.toLocaleString() ?? "—"}</strong><span>Available credits</span></div>
+        <div><strong>{smsWallet?.reservedCredits.toLocaleString() ?? "—"}</strong><span>Reserved for sending</span></div>
+        <div><strong>{smsWallet?.balanceCredits.toLocaleString() ?? "—"}</strong><span>Total remaining</span></div>
+      </div>}
+      {canWrite && smsWallet?.packages.length ? <div className="notice-sms-packages">
+        {smsWallet.packages.map((pkg) => <article key={pkg.id}>
+          <div><strong>{pkg.display_name}</strong><span>{pkg.credits.toLocaleString()} SMS credits</span></div>
+          <strong>MWK {pkg.price_mwk.toLocaleString()}</strong>
+          <button className="notice-button notice-button-primary" onClick={() => void buySmsCredits(pkg.id)} disabled={!!buyingSms}>
+            {buyingSms === pkg.id ? <LoaderCircle className="notice-spin" size={14}/> : null} Buy credits
+          </button>
+        </article>)}
+      </div> : canWrite && <p className="notice-sms-error">Credit packages are not available yet.</p>}
+      <p className="notice-sms-footnote">Payments are processed through EduManager's central PayChangu account. Credits are added only after payment verification.</p>
+    </section>
 
     <div className="notice-content-panel">
       <div className="notice-controls">
