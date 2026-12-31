@@ -8,7 +8,7 @@ import { Select } from "./SearchableSelect";
 
 type SchoolSettingsRecord = {
   school_id: string;
-  school_id_number: string;
+  school_number: string;
   school_name: string;
   school_slug: string;
   school_type: string;
@@ -75,7 +75,7 @@ export default function SchoolSettings({ schoolId, onNotify }: {
       if (loadError) throw new Error(loadError.message || "School settings could not be loaded.");
       const row = Array.isArray(data) ? data[0] as SchoolSettingsRecord | undefined : undefined;
       if (!row || typeof row.school_id !== "string") throw new Error("EduManager could not verify the school settings record.");
-      setRecord(row);
+      setRecord({ ...row, school_id_number: row.school_number } as SchoolSettingsRecord);
       setDraft({
         school_name: row.school_name ?? "",
         school_type: row.school_type ?? "other",
