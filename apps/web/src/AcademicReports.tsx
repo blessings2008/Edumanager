@@ -88,7 +88,8 @@ function makeReportCardPdf(student: StudentOption, term: AcademicTerm, year: Aca
     "STUDENT REPORT CARD", year.name + " - " + term.name, "",
     "Student: " + displayStudent(student), "Student ID: " + student.student_id_number,
     "Admission number: " + student.admission_number,
-    "Class: " + [...new Set(rows.map(row => row.class_name + (row.stream ? " - " + row.stream : "")))].join(", "),\n    "Class position: " + (rank ? rank.position + " of " + rank.classSize : "Not ranked - no scored results"),
+    "Class: " + [...new Set(rows.map(row => row.class_name + (row.stream ? " - " + row.stream : "")))].join(", "),
+    "Class position: " + (rank ? rank.position + " of " + rank.classSize : "Not ranked - no scored results"),
     "", "SUBJECT | ASSESSMENT | RESULT | % | GRADE",
     ...rows.map(row => row.subject_name + " | " + row.assessment_title + " | " + (row.score_status === "scored" ? row.marks + "/" + row.total_marks : row.score_status) + " | " + (row.percentage === null ? "-" : row.percentage.toFixed(1) + "%") + " | " + (row.grade_code || "-")),
     "", "Teacher remarks:",
@@ -313,7 +314,8 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
       [row.subject_name, row.assessment_title, row.score_status === "scored" ? `${row.marks} / ${row.total_marks}` : row.score_status,
        row.percentage === null ? "—" : `${row.percentage.toFixed(1)}%`, row.grade_code || "—", row.remarks || "—"].forEach(value => { tr.insertCell().textContent = value; });
     });
-    add("p", "Class position: " + (rank ? rank.position + " of " + rank.classSize : "Not ranked - no scored results"));\n    add("p", "Ranking uses overall percentage (total scored marks divided by total possible marks); absent and exempt results are excluded. Equal percentages share a position.");
+    add("p", "Class position: " + (rank ? rank.position + " of " + rank.classSize : "Not ranked - no scored results"));
+    add("p", "Ranking uses overall percentage (total scored marks divided by total possible marks); absent and exempt results are excluded. Equal percentages share a position.");
     page.focus();
   };
 
@@ -328,6 +330,7 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
     setBulkExporting(true); setError(""); setBulkProgress("Preparing " + eligible.length + " student records…");
     const files: { name: string; data: Uint8Array }[] = [];
     const failures: string[] = [];
+    const reportRows: { student: StudentOption; rows: TranscriptRow[] }[] = [];
     try {
       for (let index = 0; index < eligible.length; index++) {
         const student = eligible[index];
