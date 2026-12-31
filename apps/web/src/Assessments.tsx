@@ -42,6 +42,8 @@ export default function Assessments({ schoolId, years, terms, classes, canWrite,
   const [gradeScaleError, setGradeScaleError] = useState("");
   const [gradeDraft, setGradeDraft] = useState({ grade_band_id: "", grade_code: "", label: "", min_percentage: "", max_percentage: "", sort_order: "1", remark: "" });
   const [selectedYearId, setSelectedYearId] = useState(years.find((item)=>item.status==="active")?.id??years[0]?.id??"");
+  const [assessmentSearch, setAssessmentSearch] = useState("");
+  const [assessmentView, setAssessmentView] = useState<"all"|"pending"|"draft"|"published">("all");
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
@@ -66,7 +68,12 @@ export default function Assessments({ schoolId, years, terms, classes, canWrite,
     return register.filter((item) => [item.student_name, item.student_id_number, item.admission_number]
       .some((value) => value.toLocaleLowerCase().includes(query)));
   }, [register, registerSearch]);
-  const listAssessments = selectedYearId ? assessments.filter((item)=>item.academic_year_id===selectedYearId) : assessments;
+  const listAssessments = useMemo(() => assessments.filter((item) =>
+    (!selectedYearId || item.academic_year_id === selectedYearId)
+    && (assessmentView === "all" || (assessmentView === "pending" ? item.assessment_status === "draft" && item.score_count < item.roster_count : item.assessment_status === assessmentView))
+    && [item.title,item.class_name,item.stream ?? "",item.subject_code,item.subject_name,item.term_name]
+      .join(" ").toLocaleLowerCase().includes(assessmentSearch.trim().toLocaleLowerCase())
+  ), [assessments,selectedYearId,assessmentView,assessmentSearch]);
 
   const load = useCallback(async()=>{
     if(!supabase){setError("Secure assessment records are unavailable.");setLoading(false);return;}
@@ -254,7 +261,7 @@ export default function Assessments({ schoolId, years, terms, classes, canWrite,
 
   return <>
     <div className="assessment-summary"><div><span><ClipboardList size={18}/></span><div><strong>Assessments & results</strong><p>{listAssessments.length} assessments in the selected academic year</p></div></div>{canWrite&&<button className="workspace-primary" disabled={years.length===0} onClick={openCreate}><Plus size={15}/> Create assessment</button>}</div>
-    <div className="assessment-list-toolbar"><label>Academic year<Select value={selectedYearId} onChange={(event)=>setSelectedYearId(event.target.value)}><option value="">All academic years</option>{years.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</Select></label><button className="workspace-secondary" onClick={()=>void load()}><RefreshCw size={14}/> Refresh</button></div>
+    <div className="assessment-list-search"><label htmlFor="assessment-search">Search assessments</label><input id="assessment-search" type="search" value={assessmentSearch} onChange={(event)=>setAssessmentSearch(event.target.value)} placeholder="Search title, class, subject or term"/></div><div className="assessment-list-filters" role="group" aria-label="Assessment status filter"><button type="button" aria-pressed={assessmentView==="all"} onClick={()=>setAssessmentView("all")}>All assessments</button><button type="button" aria-pressed={assessmentView==="pending"} onClick={()=>setAssessmentView("pending")}>Pending marks</button><button type="button" aria-pressed={assessmentView==="draft"} onClick={()=>setAssessmentView("draft")}>Draft</button><button type="button" aria-pressed={assessmentView==="published"} onClick={()=>setAssessmentView("published")}>Published</button></div><div className="assessment-list-toolbar"><label>Academic year<Select value={selectedYearId} onChange={(event)=>setSelectedYearId(event.target.value)}><option value="">All academic years</option>{years.map((item)=><option key={item.id} value={item.id}>{item.name}</option>)}</Select></label><button className="workspace-secondary" onClick={()=>void load()}><RefreshCw size={14}/> Refresh</button></div>
     {error&&<div className="workspace-error"><strong>Assessment records need attention</strong><p>{error}</p></div>}
     <section className="workspace-card">{loading?<WorkspaceContentSkeleton />:listAssessments.length?<div className="assessment-list">{listAssessments.map((item)=><article key={item.assessment_id}><div className="assessment-list-icon"><BookOpen size={17}/></div><div className="assessment-list-main"><strong>{item.title}</strong><p>{item.class_name}{item.stream?" · "+item.stream:""} · {item.subject_code} {item.subject_name}</p><small>{item.term_name} · {dateLabel(item.assessment_date)} · {item.assessment_type}</small></div><div className="assessment-list-meta"><span className={"record-status status-"+item.assessment_status}>{item.assessment_status}</span><small>{item.score_count}/{item.roster_count} results</small></div><button className="workspace-secondary" onClick={()=>setSelectedAssessmentId(item.assessment_id)}>Open register</button></article>)}</div>:<div className="assessment-empty"><ClipboardList size={20}/><strong>No assessments yet</strong><span>Create a term-based assessment for a subject assigned to a class.</span></div>}</section>
     <section className="workspace-card assessment-grade-scale">
