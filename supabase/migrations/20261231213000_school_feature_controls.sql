@@ -85,7 +85,8 @@ begin
 end;
 $function$;
 
-revoke all on function private.has_school_permission(uuid,text) from public, anon, authenticated;
+revoke all on function private.has_school_permission(uuid,text) from public, anon;
+grant execute on function private.has_school_permission(uuid,text) to authenticated;
 
 -- Hide disabled modules from the permission list as well as denying their RPCs.
 create or replace function public.get_my_school_permissions(p_school_id uuid)
