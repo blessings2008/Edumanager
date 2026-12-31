@@ -1312,7 +1312,7 @@ export function createSchoolSmsWalletReader(config: SupabaseAdapterConfig) {
       api.request<unknown>("/rest/v1/rpc/get_school_sms_wallet", input.accessToken, {
         method: "POST", body: JSON.stringify({ p_school_id: input.schoolId }),
       }),
-      api.request<unknown>("/rest/v1/rpc/list_school_sms_credit_packages", input.accessToken),
+      api.request<unknown>("/rest/v1/rpc/list_school_sms_credit_packages", input.accessToken, { method: "POST", body: "{}" }),
     ]);
     if (!isRecord(wallet) || !Array.isArray(packages)) throw new Error("SMS credit information is unavailable.");
     return { ...wallet, packages };
