@@ -319,6 +319,8 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
     setReportRows([]);
     setStaffRows([]);
     setAlertRows([]);
+    setAlertNotes({});
+    setReviewingAlertId("");
     setPendingSyncCount(0);
     setLoading(false);
     setReportLoading(false);
@@ -591,14 +593,16 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
         <article className="absent"><strong>{alertRows.filter(row => row.alert_status === "pending_review").length}</strong><span>Pending review</span></article>
         <article><strong>{alertRows.filter(row => row.alert_status === "missing_contact").length}</strong><span>Missing contact</span></article>
         <article><strong>{alertRows.filter(row => row.alert_status === "cancelled").length}</strong><span>Cancelled</span></article>
+        <article><strong>{alertRows.filter(row => row.alert_status === "reviewed").length}</strong><span>Reviewed</span></article>
       </div>
       {!alertRows.length ? <div className="attendance-empty"><BellRing size={28} /><strong>No parent absence alerts</strong><span>Alerts for submitted absences will appear here for linked guardians. Missing or unapproved SMS contacts will be flagged.</span></div> : <div className="attendance-table-wrap"><table className="attendance-table attendance-report-table">
-        <thead><tr><th>DATE</th><th>STUDENT</th><th>CLASS</th><th>GUARDIAN</th><th>CHANNEL</th><th>STATUS</th></tr></thead>
+        <thead><tr><th>DATE</th><th>STUDENT</th><th>CLASS</th><th>GUARDIAN</th><th>CHANNEL</th><th>STATUS</th><th>REVIEW</th></tr></thead>
         <tbody>{alertRows.map(row => <tr key={row.alert_id}>
           <td><strong>{displayDate(row.attendance_date)}</strong></td>
           <td>{onOpenStudent ? <button type="button" className="attendance-student-link" onClick={() => onOpenStudent(row.student_id)}>{row.student_name}</button> : row.student_name}</td><td>{row.class_name}</td><td>{row.guardian_name}</td>
           <td><span className="attendance-channel-pill">{row.channel === "sms" ? "SMS" : "Unavailable"}</span></td>
-          <td><span className={`attendance-alert-status ${row.alert_status}`}>{row.alert_status.replaceAll("_", " ")}</span></td>
+          <td><span className={`attendance-alert-status ${row.alert_status}`}>{row.alert_status.replaceAll("_", " ")}</span>{row.reviewed_at && <small>Reviewed {displayDate(row.reviewed_at.slice(0,10))}</small>}{row.review_note && <small>{row.review_note}</small>}</td>
+          <td>{row.alert_status === "pending_review" ? <div className="attendance-alert-review"><input aria-label={`Review note for ${row.student_name}`} value={alertNotes[row.alert_id] ?? ""} maxLength={500} placeholder="Review note (min. 5 characters)" onChange={event => setAlertNotes(current => ({ ...current, [row.alert_id]: event.target.value }))}/><div><button type="button" disabled={reviewingAlertId !== "" || (alertNotes[row.alert_id] ?? "").trim().length < 5} onClick={() => void reviewAlert(row.alert_id,"reviewed")}>{reviewingAlertId === row.alert_id ? "Saving…" : "Mark reviewed"}</button><button type="button" disabled={reviewingAlertId !== "" || (alertNotes[row.alert_id] ?? "").trim().length < 5} onClick={() => void reviewAlert(row.alert_id,"cancelled")}>Dismiss</button></div></div> : <span className="attendance-review-readonly">{row.review_note || "—"}</span>}</td>
         </tr>)}</tbody>
       </table></div>}
     </> : !activeYear || !activeClasses.length ? <div className="attendance-empty"><ClipboardCheck size={28} /><strong>No active class available</strong><span>Create an active academic year and class before taking attendance.</span></div> : tab === "register" ? loading ? <WorkspaceContentSkeleton /> : !rows.length ? <div className="attendance-empty"><Users size={28} /><strong>No students enrolled in this class</strong><span>Only active students with an enrolment covering the selected date appear here.</span></div> : <>
