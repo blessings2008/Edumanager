@@ -51,8 +51,10 @@ type ParentAbsenceAlert = {
   student_name: string;
   guardian_name: string;
   channel: "sms" | "unavailable";
-  alert_status: "pending_review" | "missing_contact" | "cancelled" | "sent" | "failed";
+  alert_status: "pending_review" | "missing_contact" | "cancelled" | "sent" | "failed" | "reviewed";
   created_at: string;
+  reviewed_at: string | null;
+  review_note: string | null;
 };
 type AttendanceReportRow = {
   attendance_date: string;
@@ -93,6 +95,8 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
   const [alertRows, setAlertRows] = useState<ParentAbsenceAlert[]>([]);
   const [alertLoading, setAlertLoading] = useState(false);
   const [alertError, setAlertError] = useState("");
+  const [alertNotes, setAlertNotes] = useState<Record<string,string>>({});
+  const [reviewingAlertId, setReviewingAlertId] = useState("");
   const [loading, setLoading] = useState(false);
   const [reportLoading, setReportLoading] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -254,6 +258,23 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
     }
     setStaffLoading(false);
   }, [userId, schoolId, attendanceDate, canManageStaffAttendance]);
+
+  const reviewAlert = async (alertId: string, decision: "reviewed" | "cancelled") => {
+    const note = (alertNotes[alertId] ?? "").trim();
+    if (!supabase || !schoolId || !note || note.length < 5 || note.length > 500 || reviewingAlertId) return;
+    setReviewingAlertId(alertId);
+    setAlertError("");
+    const { error: reviewError } = await supabase.rpc("review_parent_absence_alert", {
+      p_school_id: schoolId, p_alert_id: alertId, p_decision: decision, p_note: note,
+    });
+    if (reviewError) setAlertError(reviewError.message || "The parent alert could not be reviewed.");
+    else {
+      setAlertNotes(current => ({ ...current, [alertId]: "" }));
+      setNotice(decision === "reviewed" ? "Parent alert marked as reviewed. No message was sent." : "Parent alert dismissed. No message was sent.");
+      await loadAlerts();
+    }
+    setReviewingAlertId("");
+  };
 
   const loadAlerts = useCallback(async () => {
     const requestId = ++alertRequestSequence.current;
