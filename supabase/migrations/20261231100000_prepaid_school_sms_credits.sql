@@ -1,37 +1,19 @@
 -- Prepaid SMS credits for school notice delivery.
 -- Wallet changes and SMS acceptance are recorded transactionally and idempotently.
 
-create table private.platform_sms_credit_packages (
-  id uuid primary key default gen_random_uuid(),
-  code text not null unique check (code in ('starter','growth','business')),
-  display_name text not null,
-  credits integer not null check (credits > 0),
-  provider_bundle_cost_mwk integer not null check (provider_bundle_cost_mwk > 0),
-  provider_processing_fee_bps integer not null default 300 check (provider_processing_fee_bps between 0 and 10000),
-  -- 50% markup on landed provider cost; retail price also absorbs the 3% collection fee.
-  markup_bps integer not null default 5000 check (markup_bps between 0 and 10000),
-  school_price_mwk integer not null check (school_price_mwk > 0),
-  is_active boolean not null default true,
-  sort_order integer not null default 0,
-  created_at timestamptz not null default now(),
+-- Central, database-backed unit pricing. Provider cost is a conservative current
+-- landed cost per segment based on TumaSend's 10,000-SMS bundle plus its 3% fee.
+create table private.platform_sms_billing_settings (
+  singleton boolean primary key default true check (singleton),
+  price_per_sms_segment_mwk integer not null default 24 check (price_per_sms_segment_mwk between 1 and 10000),
+  provider_cost_per_segment_mwk numeric(12,4) not null default 14.6775 check (provider_cost_per_segment_mwk >= 0),
+  paychangu_collection_fee_bps integer not null default 300 check (paychangu_collection_fee_bps between 0 and 10000),
+  minimum_topup_credits integer not null default 100 check (minimum_topup_credits between 1 and 1000000),
   updated_at timestamptz not null default now()
 );
+insert into private.platform_sms_billing_settings(singleton) values(true)
+on conflict(singleton) do nothing;
 
-insert into private.platform_sms_credit_packages
-  (code,display_name,credits,provider_bundle_cost_mwk,provider_processing_fee_bps,markup_bps,school_price_mwk,sort_order)
-values
-  ('starter','Starter',1000,15000,300,5000,23200,1),
-  ('growth','Growth',2500,36750,300,5000,56800,2),
-  ('business','Business',10000,142500,300,5000,220200,3)
-on conflict (code) do update set
-  display_name=excluded.display_name,
-  credits=excluded.credits,
-  provider_bundle_cost_mwk=excluded.provider_bundle_cost_mwk,
-  provider_processing_fee_bps=excluded.provider_processing_fee_bps,
-  markup_bps=excluded.markup_bps,
-  school_price_mwk=excluded.school_price_mwk,
-  sort_order=excluded.sort_order,
-  updated_at=now();
 
 create table private.school_sms_wallets (
   school_id uuid primary key references public.schools(id) on delete restrict,
@@ -63,7 +45,6 @@ create index school_sms_credit_ledger_school_created_idx
 create table private.school_sms_checkout_sessions (
   id uuid primary key default gen_random_uuid(),
   school_id uuid not null references public.schools(id) on delete restrict,
-  package_id uuid not null references private.platform_sms_credit_packages(id) on delete restrict,
   tx_ref text not null unique check (length(tx_ref) between 12 and 100),
   idempotency_key text not null unique,
   status text not null default 'pending'
@@ -97,16 +78,6 @@ revoke all on private.platform_sms_credit_packages, private.school_sms_wallets,
 -- All access is mediated by the narrowly scoped SECURITY DEFINER RPCs below.
 -- In particular, the ledger is not directly writable or mutable by API roles.
 
-create or replace function public.list_school_sms_credit_packages()
-returns table (id uuid,code text,display_name text,credits integer,price_mwk integer)
-language sql stable security definer set search_path=''
-as $fn$
-  select p.id,p.code,p.display_name,p.credits,p.school_price_mwk
-  from private.platform_sms_credit_packages p
-  where p.is_active
-  order by p.sort_order,p.credits;
-$fn$;
-
 create or replace function public.get_school_sms_wallet(p_school_id uuid)
 returns jsonb
 language plpgsql stable security definer set search_path=''
@@ -121,6 +92,8 @@ begin
     'balanceCredits',coalesce(w.balance_credits,0),
     'reservedCredits',coalesce(w.reserved_credits,0),
     'availableCredits',coalesce(w.balance_credits-w.reserved_credits,0),
+    'pricePerSmsSegmentMwk',(select price_per_sms_segment_mwk from private.platform_sms_billing_settings where singleton),
+    'minimumTopupCredits',(select minimum_topup_credits from private.platform_sms_billing_settings where singleton),
     'recentTransactions',coalesce((
       select jsonb_agg(jsonb_build_object(
         'id',l.id,'entryType',l.entry_type,'creditsDelta',l.credits_delta,
@@ -137,52 +110,52 @@ begin
 end;
 $fn$;
 
-revoke all on function public.list_school_sms_credit_packages() from public,anon;
-grant execute on function public.list_school_sms_credit_packages() to authenticated,service_role;
 revoke all on function public.get_school_sms_wallet(uuid) from public,anon;
 grant execute on function public.get_school_sms_wallet(uuid) to authenticated;
 
 -- Checkout creation is called only by the API after it has authorized an active
 -- school owner/admin. Payment confirmation is called only after PayChangu verification.
 create or replace function public.create_school_sms_checkout_intent(
-  p_school_id uuid,p_package_id uuid,p_tx_ref text,p_idempotency_key text
+  p_school_id uuid,p_credits integer,p_tx_ref text,p_idempotency_key text
 ) returns jsonb
 language plpgsql security definer set search_path=''
 as $fn$
 declare
-  package_row private.platform_sms_credit_packages%rowtype;
+  settings private.platform_sms_billing_settings%rowtype;
   prior private.school_sms_checkout_sessions%rowtype;
   created private.school_sms_checkout_sessions%rowtype;
+  purchase_amount integer;
 begin
-  if p_school_id is null or p_package_id is null
-    or p_tx_ref !~ '^[A-Za-z0-9_-]{12,100}$'
+  if p_school_id is null or p_credits is null or p_tx_ref !~ '^[A-Za-z0-9_-]{12,100}$'
     or p_idempotency_key is null or length(p_idempotency_key)<8 or length(p_idempotency_key)>120
-  then raise exception 'A valid school, package and idempotency key are required'; end if;
+  then raise exception 'A valid school, credit quantity and idempotency key are required'; end if;
+
+  select * into settings from private.platform_sms_billing_settings where singleton;
+  if not found then raise exception 'SMS billing is not configured'; end if;
+  if p_credits<settings.minimum_topup_credits or p_credits>1000000 then
+    raise exception 'Top up between % and 1,000,000 SMS credits',settings.minimum_topup_credits;
+  end if;
+  purchase_amount := p_credits * settings.price_per_sms_segment_mwk;
+  if purchase_amount>100000000 then raise exception 'SMS top-up amount exceeds the payment limit'; end if;
 
   select * into prior from private.school_sms_checkout_sessions
     where idempotency_key=p_idempotency_key;
   if found then
-    if prior.school_id<>p_school_id or prior.package_id<>p_package_id then
-      raise exception 'Idempotency key was already used for another SMS purchase';
-    end if;
+    if prior.school_id<>p_school_id or prior.credits<>p_credits then
+      raise exception 'Idempotency key was already used for a different SMS top-up'; end if;
     return jsonb_build_object('txRef',prior.tx_ref,'status',prior.status,
       'amount',prior.amount_mwk,'currency',prior.currency,'credits',prior.credits,
       'checkoutUrl',prior.checkout_url);
   end if;
 
-  select * into package_row from private.platform_sms_credit_packages
-    where id=p_package_id and is_active;
-  if not found then raise exception 'The selected SMS credit package is unavailable'; end if;
-
   insert into private.school_sms_checkout_sessions(
-    school_id,package_id,tx_ref,idempotency_key,credits,amount_mwk
-  ) values (
-    p_school_id,p_package_id,p_tx_ref,p_idempotency_key,
-    package_row.credits,package_row.school_price_mwk
-  ) returning * into created;
+    school_id,tx_ref,idempotency_key,credits,amount_mwk
+  ) values (p_school_id,p_tx_ref,p_idempotency_key,p_credits,purchase_amount)
+  returning * into created;
 
   return jsonb_build_object('txRef',created.tx_ref,'status',created.status,
-    'amount',created.amount_mwk,'currency',created.currency,'credits',created.credits);
+    'amount',created.amount_mwk,'currency',created.currency,'credits',created.credits,
+    'pricePerCredit',settings.price_per_sms_segment_mwk);
 end;
 $fn$;
 
@@ -237,7 +210,7 @@ begin
     return jsonb_build_object('status','confirmed','credits',checkout.credits);
   end if;
   if checkout.status not in ('pending','checkout_created')
-    or checkout.expires_at<=now() or p_paid_amount<checkout.amount_mwk
+    or checkout.expires_at<=now() or p_paid_amount<>checkout.amount_mwk
   then raise exception 'SMS payment does not match an active checkout'; end if;
 
   insert into private.school_sms_wallets(school_id,balance_credits,reserved_credits)
@@ -257,7 +230,7 @@ begin
   ) values (
     checkout.school_id,'purchase',checkout.credits,wallet.balance_credits,
     checkout.amount_mwk,
-    (select ceil(provider_bundle_cost_mwk*(1+provider_processing_fee_bps/10000.0))::bigint from private.platform_sms_credit_packages where id=checkout.package_id),
+    (select round(provider_cost_per_segment_mwk*checkout.credits)::bigint from private.platform_sms_billing_settings where singleton),
     'paychangu_sms_checkout',checkout.tx_ref,'sms-purchase:'||checkout.tx_ref,
     'Prepaid SMS credits purchased',
     jsonb_build_object('providerReference',p_provider_reference,'providerMode',p_provider_mode)
