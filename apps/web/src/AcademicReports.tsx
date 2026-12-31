@@ -52,20 +52,48 @@ function parseTranscriptRow(value: unknown): value is TranscriptRow {
 }
 
 
+
+type ClassRank = { position: number; classSize: number };
+function calculateClassRanks(records: { studentId: string; rows: TranscriptRow[] }[]) {
+  const byClass = new Map<string, { studentId: string; percentage: number }[]>();
+  for (const record of records) {
+    const classId = record.rows[0]?.class_id;
+    if (!classId) continue;
+    const scored = record.rows.filter(row => row.class_id === classId && row.score_status === "scored"
+      && row.marks !== null && Number.isFinite(row.marks) && Number.isFinite(row.total_marks) && row.total_marks > 0);
+    const totalMarks = scored.reduce((sum, row) => sum + (row.marks ?? 0), 0);
+    const totalPossible = scored.reduce((sum, row) => sum + row.total_marks, 0);
+    if (totalPossible <= 0) continue;
+    const percentage = Math.round((totalMarks / totalPossible) * 10000) / 100;
+    const group = byClass.get(classId) ?? [];
+    group.push({ studentId: record.studentId, percentage });
+    byClass.set(classId, group);
+  }
+  const ranks = new Map<string, ClassRank>();
+  for (const group of byClass.values()) {
+    group.sort((a, b) => b.percentage - a.percentage);
+    group.forEach((entry, index) => {
+      const position = group.findIndex(candidate => candidate.percentage === entry.percentage) + 1;
+      ranks.set(entry.studentId, { position, classSize: group.length });
+    });
+  }
+  return ranks;
+}
+
 function pdfSafe(value: string) {
   return value.normalize("NFKD").replace(/[^\x20-\x7E]/g, "").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
 }
-function makeReportCardPdf(student: StudentOption, term: AcademicTerm, year: AcademicYear, rows: TranscriptRow[]) {
+function makeReportCardPdf(student: StudentOption, term: AcademicTerm, year: AcademicYear, rows: TranscriptRow[], rank?: ClassRank | null) {
   const sourceLines = [
     "STUDENT REPORT CARD", year.name + " - " + term.name, "",
     "Student: " + displayStudent(student), "Student ID: " + student.student_id_number,
     "Admission number: " + student.admission_number,
-    "Class: " + [...new Set(rows.map(row => row.class_name + (row.stream ? " - " + row.stream : "")))].join(", "),
+    "Class: " + [...new Set(rows.map(row => row.class_name + (row.stream ? " - " + row.stream : "")))].join(", "),\n    "Class position: " + (rank ? rank.position + " of " + rank.classSize : "Not ranked - no scored results"),
     "", "SUBJECT | ASSESSMENT | RESULT | % | GRADE",
     ...rows.map(row => row.subject_name + " | " + row.assessment_title + " | " + (row.score_status === "scored" ? row.marks + "/" + row.total_marks : row.score_status) + " | " + (row.percentage === null ? "-" : row.percentage.toFixed(1) + "%") + " | " + (row.grade_code || "-")),
     "", "Teacher remarks:",
     ...rows.filter(row => row.remarks).map(row => row.subject_name + ": " + row.remarks),
-    "", "Published results only. No overall average or class position is calculated.",
+    "", "Overall percentage is calculated from total scored marks divided by total possible marks. Absent and exempt results are excluded from ranking.",
   ];
   const lines = sourceLines.flatMap(line => {
     if (!line) return [""];
@@ -238,7 +266,7 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
   };
 
   // A report card is limited to a single term and published results.
-  const exportReportCard = () => {
+  const exportReportCard = async () => {
     if (!selectedStudent || !termId || !rows.length || loading) return;
     const term = terms.find(t => t.id === termId);
     const year = years.find(y => y.id === term?.academic_year_id);
@@ -246,6 +274,21 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
     const page = window.open("", "_blank");
     if (!page) { setError("Allow pop-ups to open the report card for printing or saving as PDF."); return; }
     const doc = page.document;
+    doc.body.textContent = "Preparing report card and calculating class position…";
+    const cohort: { studentId: string; rows: TranscriptRow[] }[] = [];
+    if (supabase) {
+      for (const student of students.filter(item => item.status === "active")) {
+        const { data, error: queryError } = await supabase.rpc("get_student_academic_transcript", {
+          p_school_id: schoolId, p_student_id: student.id,
+          p_academic_year_id: term.academic_year_id, p_term_id: termId,
+        });
+        if (!queryError && Array.isArray(data) && data.every(parseTranscriptRow) && data.length) {
+          cohort.push({ studentId: student.id, rows: data as TranscriptRow[] });
+        }
+      }
+    }
+    const rank = calculateClassRanks(cohort).get(selectedStudent.id) ?? null;
+    doc.body.textContent = "";
     doc.title = `Report card - ${displayStudent(selectedStudent)}`;
     const style = doc.createElement("style");
     style.textContent = "body{font:14px Arial,sans-serif;color:#172536;margin:32px}h1{margin-bottom:4px}p{line-height:1.5}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{border:1px solid #b8c2ce;padding:8px;text-align:left}th{background:#eef2f6}tr{break-inside:avoid}.actions{margin-bottom:20px}@media print{.actions{display:none}body{margin:12mm}thead{display:table-header-group}}";
@@ -270,7 +313,7 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
       [row.subject_name, row.assessment_title, row.score_status === "scored" ? `${row.marks} / ${row.total_marks}` : row.score_status,
        row.percentage === null ? "—" : `${row.percentage.toFixed(1)}%`, row.grade_code || "—", row.remarks || "—"].forEach(value => { tr.insertCell().textContent = value; });
     });
-    add("p", "Published assessment results only. No overall average or class position has been calculated.");
+    add("p", "Class position: " + (rank ? rank.position + " of " + rank.classSize : "Not ranked - no scored results"));\n    add("p", "Ranking uses overall percentage (total scored marks divided by total possible marks); absent and exempt results are excluded. Equal percentages share a position.");
     page.focus();
   };
 
@@ -298,8 +341,12 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
         }
         const studentRows = data as TranscriptRow[];
         if (!studentRows.length) continue;
-        const safeId = (student.student_id_number || student.admission_number || student.id).replace(/[^a-zA-Z0-9_-]/g, "_");
-        files.push({ name: safeId + "-report-card.pdf", data: makeReportCardPdf(student, term, year, studentRows) });
+        reportRows.push({ student, rows: studentRows });
+      }
+      const ranks = calculateClassRanks(reportRows.map(item => ({ studentId: item.student.id, rows: item.rows })));
+      for (const item of reportRows) {
+        const safeId = (item.student.student_id_number || item.student.admission_number || item.student.id).replace(/[^a-zA-Z0-9_-]/g, "_");
+        files.push({ name: safeId + "-report-card.pdf", data: makeReportCardPdf(item.student, term, year, item.rows, ranks.get(item.student.id) ?? null) });
       }
       if (!files.length) {
         setError(failures.length ? "No report cards were exported. " + failures.length + " student records could not be loaded." : "No published results were found for this term.");
