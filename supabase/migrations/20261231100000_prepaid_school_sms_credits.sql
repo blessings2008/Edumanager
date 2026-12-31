@@ -93,9 +93,8 @@ create index school_notice_sms_reservations_school_idx
 revoke all on private.platform_sms_credit_packages, private.school_sms_wallets,
   private.school_sms_credit_ledger, private.school_sms_checkout_sessions,
   private.school_notice_sms_reservations from public,anon,authenticated;
-grant select,insert,update,delete on private.platform_sms_credit_packages,
-  private.school_sms_wallets, private.school_sms_credit_ledger,
-  private.school_sms_checkout_sessions, private.school_notice_sms_reservations to service_role;
+-- All access is mediated by the narrowly scoped SECURITY DEFINER RPCs below.
+-- In particular, the ledger is not directly writable or mutable by API roles.
 
 create or replace function public.list_school_sms_credit_packages()
 returns table (id uuid,code text,display_name text,credits integer,price_mwk integer)
