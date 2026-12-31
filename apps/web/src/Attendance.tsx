@@ -588,7 +588,7 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
       </div>
     </> : tab === "alerts" ? alertLoading ? <WorkspaceContentSkeleton /> : <>
       <div className="attendance-alert-notice"><BellRing size={16} /><span>Alerts are created when an absent mark is submitted. They are queued for review only; EduManager does not send SMS or email automatically.</span></div>
-      <div className="attendance-stats attendance-report-stats">
+      <div className="attendance-stats attendance-alert-stats">
         <article><strong>{alertRows.length}</strong><span>Total alerts</span></article>
         <article className="absent"><strong>{alertRows.filter(row => row.alert_status === "pending_review").length}</strong><span>Pending review</span></article>
         <article><strong>{alertRows.filter(row => row.alert_status === "missing_contact").length}</strong><span>Missing contact</span></article>
