@@ -100,6 +100,7 @@ export default function SchoolSettings({ schoolId, onNotify }: {
 
   const updateFeature = async (featureKey: SchoolFeatureKey, enabled: boolean) => {
     if (!supabase || featureSaving) return;
+    if (!enabled && !window.confirm(`Disable ${featureLabels[featureKey].title}? Staff will lose access to this module until the school owner enables it again.`)) return;
     setFeatureSaving(featureKey);
     setFeaturesError("");
     const { error: updateError } = await supabase.rpc("update_school_feature_setting", {
