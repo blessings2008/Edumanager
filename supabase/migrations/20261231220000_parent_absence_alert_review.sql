@@ -83,7 +83,7 @@ begin
   if auth.uid() is null or not private.has_school_permission(p_school_id,'attendance:write') then
     raise exception 'You do not have permission to review parent absence alerts';
   end if;
-  if p_decision not in ('reviewed','cancelled') then
+  if p_decision is null or p_decision not in ('reviewed','cancelled') then
     raise exception 'Select a valid parent alert review decision';
   end if;
   if length(clean_note)<5 or length(clean_note)>500 then
