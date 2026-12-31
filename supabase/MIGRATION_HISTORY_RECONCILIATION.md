@@ -4,7 +4,7 @@ Snapshot checked against the connected EduManager Supabase project on 2026-12-31
 
 ## Current result
 
-- The connected database has **151 applied migration records**.
+- The connected database has **152 applied migration records**.
 - The branch contains **144 SQL migration files**.
 - The original eight database-only migration records still do not have their original SQL bodies in Git history.
 - Their final verified effects have now been restored in one forward recovery migration, `20261231055359_recover_untracked_finance_schema_changes.sql`.
@@ -60,7 +60,7 @@ This is a final-state recovery migration, not the original historical SQL. It is
 
 ## Applied forward migrations
 
-The following six migrations were successfully applied to the connected Supabase project and their filenames now match the versions in the database ledger:
+The following seven migrations were successfully applied to the connected Supabase project and their filenames now match the versions in the database ledger:
 
 - `20261231055145_financial_period_close_readiness_guards`
 - `20261231055152_teacher_class_assignment_security`
@@ -77,7 +77,7 @@ Verification confirmed:
 - The four-argument `close_school_financial_period` RPC exists exactly once.
 - The obsolete two-argument close RPC is absent.
 - The payroll readiness count remains included.
-- All six migration records appear in the connected Supabase migration ledger.
+- All seven migration records appear in the connected Supabase migration ledger.
 
 ## Remaining caveats
 
