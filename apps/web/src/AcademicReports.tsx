@@ -288,7 +288,7 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
         }
       }
     }
-    const rank = calculateClassRanks(cohort).get(selectedStudent.id) ?? null;
+    const rank = cohortLoadFailed ? null : calculateClassRanks(cohort).get(selectedStudent.id) ?? null;
     doc.body.textContent = "";
     doc.title = `Report card - ${displayStudent(selectedStudent)}`;
     const style = doc.createElement("style");
@@ -346,7 +346,7 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
         if (!studentRows.length) continue;
         reportRows.push({ student, rows: studentRows });
       }
-      const ranks = calculateClassRanks(reportRows.map(item => ({ studentId: item.student.id, rows: item.rows })));
+      const ranks = failures.length ? new Map<string, ClassRank>() : calculateClassRanks(reportRows.map(item => ({ studentId: item.student.id, rows: item.rows })));
       for (const item of reportRows) {
         const safeId = (item.student.student_id_number || item.student.admission_number || item.student.id).replace(/[^a-zA-Z0-9_-]/g, "_");
         files.push({ name: safeId + "-report-card.pdf", data: makeReportCardPdf(item.student, term, year, item.rows, ranks.get(item.student.id) ?? null) });
