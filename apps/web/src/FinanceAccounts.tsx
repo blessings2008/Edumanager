@@ -267,7 +267,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   const accountStudentIds = new Set(accounts.filter(a => !selectedYear || a.academic_year_id === selectedYear).map(a => a.student_id));
   const availableStudents = students.filter(s => accountStudentIds.has(s.id) && (!studentScopeId || s.id === studentScopeId));
 
-  const sectionNavigation = canRead ? <nav className="fa-section-switch" aria-label="Finance sections">
+  const sectionNavigation = canRead && !studentScopeId ? <nav className="fa-section-switch" aria-label="Finance sections">
     <button type="button" aria-current={activeSection === "student-accounts" ? "page" : undefined} onClick={() => setActiveSection("student-accounts")}><Wallet size={15}/> Fee accounts</button>
     <button type="button" aria-current={activeSection === "collections" ? "page" : undefined} onClick={() => setActiveSection("collections")}><ReceiptText size={15}/> Collections</button>
     <button type="button" aria-current={activeSection === "expenses" ? "page" : undefined} onClick={() => setActiveSection("expenses")}><ReceiptText size={15}/> Expenses</button>
@@ -297,7 +297,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
   return <section className="finance-accounts space-y-6">
     {sectionNavigation}
     <div className="flex flex-wrap items-start justify-between gap-3">
-      <div><h2 className="text-xl font-semibold">Student fee balances</h2><p className="mt-1 text-sm text-slate-500">Set class charges, review balances and record payments against a student's account.</p></div>
+      <div><h2 className="text-xl font-semibold">{studentScopeId ? "Student fee account" : "Student fee balances"}</h2><p className="mt-1 text-sm text-slate-500">{studentScopeId ? "Review this student’s fee balance and payment history." : "Set class charges, review balances and record payments against a student’s account."}</p></div>
       <div className="flex flex-wrap items-center gap-2">
         <div className="rounded-xl border border-slate-200 bg-white px-4 py-3 text-sm text-slate-600"><Wallet className="mr-2 inline h-4 w-4" /> Account-based fee ledger</div>
       </div>
@@ -322,7 +322,7 @@ export default function FinanceAccounts({ schoolId, accessToken, canRead, canWri
     </div>
     {error && <div role="alert" className="rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700"><AlertCircle className="mr-2 inline h-4 w-4"/>{error}</div>}
     {notice && <div role="status" className="rounded-lg border border-emerald-200 bg-emerald-50 p-3 text-sm text-emerald-700"><CheckCircle2 className="mr-2 inline h-4 w-4"/>{notice}</div>}
-    {canWrite && <div className="rounded-xl border border-slate-200 bg-white p-4">
+    {canWrite && !studentScopeId && <div className="rounded-xl border border-slate-200 bg-white p-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div><h3 className="font-semibold text-slate-800">Class fee setup</h3><p className="text-sm text-slate-500">Assign fee components to active students in a class.</p></div>
         <button type="button" onClick={()=>setShowPackageSetup(v=>!v)} className="rounded-lg border border-slate-300 px-3 py-2 text-sm font-medium">{showPackageSetup ? "Close setup" : "Create fee structure"}</button>
