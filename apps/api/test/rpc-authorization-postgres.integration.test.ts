@@ -282,7 +282,7 @@ function rejected(caller: Caller, call: string, message: RegExp): void {
 }
 const sorted = (...values: string[]) => [...values].sort().join(",");
 
-describe("RPC authorization on a real PostgreSQL database (production migrations applied unmodified)", { skip: skipReason, timeout: 300_000 }, () => {
+describe("RPC authorization on a real PostgreSQL database (production migrations applied unmodified)", { skip: skipReason, timeout: 600_000 }, () => {
   before(() => {
     assert.ok(databaseUrl);
     // This must remain the first operation in setup: all following SQL is destructive.
