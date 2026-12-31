@@ -1253,7 +1253,10 @@ export function createTumaSendSchoolNoticeSmsDispatcher(
       const title = firstRecipient.row.notice_title.trim();
       // SMS is a concise alert; the full notice stays in the authenticated
       // parent portal. Keep the message short to control per-recipient cost.
-      const message = `EduManager notice: ${title.slice(0, 95)}. Read the full notice in the Parent Portal.`;
+      // Keep this template below one GSM-7 or UCS-2 segment, including Unicode titles.
+      // One accepted recipient therefore consumes exactly one SMS segment credit.
+      const shortTitle = Array.from(title).slice(0, 18).join("");
+      const message = `EduManager: ${shortTitle} - Parent Portal`;
 
       if (offset > 0) await new Promise(resolve => setTimeout(resolve, 120));
       let response: Response;
@@ -1298,6 +1301,35 @@ export function createTumaSendSchoolNoticeSmsDispatcher(
   };
 }
 
+
+
+
+// ───────────────────────────── Prepaid school SMS credits ─────────────────────────────
+export function createSchoolSmsWalletReader(config: SupabaseAdapterConfig) {
+  const api = createDataApi(config);
+  return async (input: { schoolId: string; accessToken: string }): Promise<unknown> => {
+    if (!isUuid(input.schoolId) || input.accessToken.length < 20) {
+      throw Object.assign(new Error("A valid authenticated school is required."), { statusCode: 400 });
+    }
+    const wallet = await api.request<unknown>("/rest/v1/rpc/get_school_sms_wallet", input.accessToken, {
+      method: "POST", body: JSON.stringify({ p_school_id: input.schoolId }),
+    });
+    if (!isRecord(wallet)) throw new Error("SMS credit information is unavailable.");
+    return wallet;
+  };
+}
+
+export function createSchoolSmsCheckoutIntentCreator(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "create_school_sms_checkout_intent");
+  return (input: { schoolId: string; credits: number; txRef: string; idempotencyKey: string }) =>
+    rpc({ p_school_id: input.schoolId, p_credits: input.credits, p_tx_ref: input.txRef, p_idempotency_key: input.idempotencyKey });
+}
+
+export function createSchoolSmsCheckoutAttacher(config: SupabaseAdapterConfig) {
+  const rpc = createPayChanguServiceRpc(config, "attach_school_sms_checkout");
+  return (input: { txRef: string; checkoutUrl: string }) =>
+    rpc({ p_tx_ref: input.txRef, p_checkout_url: input.checkoutUrl });
+}
 
 export type TumaSendDeliveryEventRecorder = (input: {
   batchId: string;
@@ -1362,17 +1394,25 @@ export function createPayChanguCheckoutAttacher(config: SupabaseAdapterConfig) {
 }
 
 export function createPayChanguCheckoutIntentReader(config: SupabaseAdapterConfig) {
-  const rpc = createPayChanguServiceRpc(config, "get_school_paychangu_checkout_intent");
-  return (input: { txRef: string }) => rpc({ p_tx_ref: input.txRef });
+  const subscriptionRpc = createPayChanguServiceRpc(config, "get_school_paychangu_checkout_intent");
+  const smsRpc = createPayChanguServiceRpc(config, "get_school_sms_checkout_intent");
+  return (input: { txRef: string }) => input.txRef.startsWith("sms_")
+    ? smsRpc({ p_tx_ref: input.txRef }) : subscriptionRpc({ p_tx_ref: input.txRef });
 }
 
 export function createPayChanguPaymentConfirmer(config: SupabaseAdapterConfig) {
-  const rpc = createPayChanguServiceRpc(config, "confirm_school_paychangu_payment");
+  const subscriptionRpc = createPayChanguServiceRpc(config, "confirm_school_paychangu_payment");
+  const smsRpc = createPayChanguServiceRpc(config, "confirm_school_sms_payment");
   return (input: { txRef: string; providerReference: string; amount: number; currency: string; mode: string }) =>
-    rpc({
-      p_tx_ref: input.txRef, p_provider_reference: input.providerReference,
-      p_paid_amount: input.amount, p_currency: input.currency, p_provider_mode: input.mode,
-    });
+    input.txRef.startsWith("sms_")
+      ? smsRpc({
+          p_tx_ref: input.txRef, p_provider_reference: input.providerReference,
+          p_paid_amount: input.amount, p_currency: input.currency, p_provider_mode: input.mode,
+        })
+      : subscriptionRpc({
+          p_tx_ref: input.txRef, p_provider_reference: input.providerReference,
+          p_paid_amount: input.amount, p_currency: input.currency, p_provider_mode: input.mode,
+        });
 }
 
 

@@ -31,6 +31,10 @@ export type ParentPinSetter = (input: { studentIdNumber: string; activationHash:
 export type FinanceReceiptReader = (input: { schoolId: string; paymentId: string; accessToken: string }) => Promise<unknown | null>;
 export type FinancePaymentReverser = (input: { schoolId: string; paymentId: string; reason: string; accessToken: string }) => Promise<unknown | null>;
 
+export type SchoolSmsWalletReader = (input: { schoolId: string; accessToken: string }) => Promise<unknown>;
+export type SchoolSmsCheckoutIntentCreator = (input: { schoolId: string; credits: number; txRef: string; idempotencyKey: string }) => Promise<unknown>;
+export type SchoolSmsCheckoutAttacher = (input: { txRef: string; checkoutUrl: string }) => Promise<unknown>;
+
 export type SchoolPlatformSubscriptionReader = (input: { schoolId: string; accessToken: string }) => Promise<unknown>;
 export type PlatformSubscriptionBillingSettingsReader = (input: { actorAuthUserId: string }) => Promise<unknown>;
 export type PlatformSubscriptionBillingSettingsUpdater = (input: {
@@ -142,6 +146,9 @@ export interface ApiDependencies {
   readFinanceReconciliationWorkspace?: FinanceReconciliationWorkspaceReader;
   financeReconciliationActions?: FinanceReconciliationActions;
   readSchoolPlatformSubscription?: SchoolPlatformSubscriptionReader;
+  readSchoolSmsWallet?: SchoolSmsWalletReader;
+  createSchoolSmsCheckoutIntent?: SchoolSmsCheckoutIntentCreator;
+  attachSchoolSmsCheckout?: SchoolSmsCheckoutAttacher;
   readPlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsReader;
   updatePlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsUpdater;
   readSchoolPayChanguCheckoutOptions?: SchoolPayChanguCheckoutOptionsReader;
@@ -1256,6 +1263,79 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     catch (error) {
       request.log.error({ err: error }, "School subscription plan options lookup failed");
       return reply.code(503).send({ error: "Service Unavailable", message: "Subscription plan options are temporarily unavailable." });
+    }
+  });
+
+  app.get("/api/v1/schools/:schoolId/sms-credits", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    const { schoolId } = request.params as { schoolId?: string };
+    if (!schoolId || schoolId !== context.schoolId || !context.permissions?.includes("notices:read")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to view SMS credits." });
+    }
+    const reader = protectedDependencies.readSchoolSmsWallet;
+    const accessToken = request.authenticatedPrincipal?.accessToken;
+    if (!reader || !accessToken) return reply.code(503).send({ error: "Service Unavailable", message: "SMS credit billing is not configured." });
+    try { return { data: await reader({ schoolId, accessToken }) }; }
+    catch (error) {
+      request.log.error({ err: error, schoolId }, "School SMS wallet read failed");
+      return reply.code(503).send({ error: "Service Unavailable", message: "SMS credit information is temporarily unavailable." });
+    }
+  });
+
+  app.post("/api/v1/schools/:schoolId/sms-credits/checkout", {
+    preHandler: [requireAuthentication, requireTenantContext],
+  }, async (request, reply) => {
+    reply.header("Cache-Control", "no-store");
+    const principal = request.authenticatedPrincipal;
+    const context = request.tenantContext;
+    const { schoolId } = request.params as { schoolId?: string };
+    const body = request.body;
+    const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+    if (!principal?.authUserId || !context || !schoolId || schoolId !== context.schoolId) {
+      return reply.code(403).send({ error: "Forbidden", message: "A matching authenticated school context is required." });
+    }
+    if (context.role !== "school_owner" && context.role !== "school_admin") {
+      return reply.code(403).send({ error: "Forbidden", message: "Only school owners and administrators can purchase SMS credits." });
+    }
+    if (!isRecord(body) || typeof body.credits !== "number" || !Number.isSafeInteger(body.credits) || body.credits < 100 || body.credits > 1000000
+      || typeof body.requestId !== "string" || !uuid.test(body.requestId)) {
+      return reply.code(400).send({ error: "Bad Request", message: "Enter at least 100 SMS credits and provide a valid request ID." });
+    }
+    if (!config.paychanguSecretKey || !config.paychanguWebhookSecret || !config.apiPublicUrl
+      || !protectedDependencies.createSchoolSmsCheckoutIntent || !protectedDependencies.attachSchoolSmsCheckout) {
+      return reply.code(503).send({ error: "Service Unavailable", message: "Central PayChangu SMS checkout is not configured." });
+    }
+    try {
+      const txRef = `sms_${randomUUID().replace(/-/g, "")}`;
+      const intentValue = await protectedDependencies.createSchoolSmsCheckoutIntent({
+        schoolId: context.schoolId, credits: body.credits, txRef, idempotencyKey: body.requestId,
+      });
+      if (!isRecord(intentValue) || typeof intentValue.txRef !== "string"
+        || typeof intentValue.amount !== "string" && typeof intentValue.amount !== "number"
+        || !Number.isSafeInteger(Number(intentValue.amount)) || Number(intentValue.amount) < 1
+        || intentValue.currency !== "MWK" || typeof intentValue.status !== "string") {
+        throw new Error("The SMS checkout intent returned an invalid billing snapshot.");
+      }
+      if (intentValue.status === "confirmed") return reply.code(200).send({ data: { status: "confirmed", txRef: intentValue.txRef } });
+      let checkoutUrl = typeof intentValue.checkoutUrl === "string" ? intentValue.checkoutUrl : null;
+      if (!checkoutUrl) {
+        const session = await createPayChanguCheckout({
+          secretKey: config.paychanguSecretKey, amount: Number(intentValue.amount),
+          currency: "MWK", expectedMode: config.paychanguMode ?? "test", txRef: intentValue.txRef,
+          callbackUrl: `${config.apiPublicUrl}/api/v1/payments/paychangu/callback?schoolId=${encodeURIComponent(context.schoolId)}`,
+          returnUrl: `${config.webOrigins[0]}/?page=Notices&schoolId=${encodeURIComponent(context.schoolId)}&sms_payment=return&tx_ref=${encodeURIComponent(intentValue.txRef)}`,
+          title: "EduManager SMS credits", description: "Prepaid school SMS credits",
+        });
+        checkoutUrl = session.checkoutUrl;
+        await protectedDependencies.attachSchoolSmsCheckout({ txRef: intentValue.txRef, checkoutUrl });
+      }
+      return reply.code(201).send({ data: { status: "checkout_created", txRef: intentValue.txRef, amount: Number(intentValue.amount), currency: "MWK", checkoutUrl } });
+    } catch (error) {
+      request.log.error({ err: error, schoolId: context.schoolId }, "SMS credit checkout creation failed");
+      return reply.code(422).send({ error: "Unprocessable Entity", message: "The SMS credit checkout could not be created. Check the SMS credit quantity and try again." });
     }
   });
 

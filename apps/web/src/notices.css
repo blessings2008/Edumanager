@@ -128,3 +128,43 @@
  .notice-modal-actions{justify-content:stretch}
  .notice-modal-actions .notice-button{flex:1}
 }
+
+
+.notice-sms-wallet{margin:0 0 18px;padding:18px;border:1px solid var(--workspace-border,#dce3ed);border-radius:16px;background:var(--workspace-card,#fff);box-shadow:0 4px 18px rgba(18,42,75,.04)}
+.notice-sms-wallet-heading{display:flex;align-items:flex-start;justify-content:space-between;gap:16px}
+.notice-sms-wallet-heading h2{margin:3px 0 4px;font-size:18px;color:var(--workspace-text,#14243a)}
+.notice-sms-wallet-heading p,.notice-sms-footnote{margin:0;color:var(--workspace-muted,#718096);font-size:12px;line-height:1.5}
+.notice-sms-balance{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:15px}
+.notice-sms-balance>div{display:flex;flex-direction:column;gap:3px;padding:13px;border-radius:12px;background:var(--workspace-subtle,#f4f7fb)}
+.notice-sms-balance strong{font-size:22px;color:var(--workspace-text,#14243a);font-variant-numeric:tabular-nums}
+.notice-sms-balance span{font-size:11px;color:var(--workspace-muted,#718096)}
+.notice-sms-packages{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:10px;margin-top:13px}
+.notice-sms-packages article{display:flex;flex-direction:column;align-items:flex-start;gap:9px;padding:13px;border:1px solid var(--workspace-border,#dce3ed);border-radius:12px}
+.notice-sms-packages article>div{display:flex;flex-direction:column;gap:3px}
+.notice-sms-packages article>div strong{font-size:13px;color:var(--workspace-text,#14243a)}
+.notice-sms-packages article>div span{font-size:11px;color:var(--workspace-muted,#718096)}
+.notice-sms-packages article>strong{font-size:15px;color:var(--workspace-text,#14243a)}
+.notice-sms-packages .notice-button{width:100%;justify-content:center;margin-top:auto}
+.notice-sms-error{font-size:12px;color:#b45309;margin:12px 0 0}
+.notice-sms-footnote{margin-top:12px}
+@media(max-width:720px){.notice-sms-packages{grid-template-columns:1fr}.notice-sms-wallet-heading{align-items:flex-start;flex-direction:column}.notice-sms-wallet-heading>.notice-button{align-self:flex-end}}
+@media(max-width:560px){.notice-sms-balance{gap:7px}.notice-sms-balance>div{padding:10px}.notice-sms-balance strong{font-size:18px}.notice-sms-balance span{font-size:10px}}
+
+.notice-sms-history{margin-top:16px;border-top:1px solid var(--workspace-border,#dce3ed);padding-top:13px}
+.notice-sms-history h3{font-size:13px;margin:0 0 7px;color:var(--workspace-text,#14243a)}
+.notice-sms-history>div{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:9px 0;border-bottom:1px solid var(--workspace-border,#edf0f5)}
+.notice-sms-history>div>span{display:flex;flex-direction:column;gap:3px;min-width:0}
+.notice-sms-history>div>span strong{font-size:12px;color:var(--workspace-text,#14243a)}
+.notice-sms-history small{font-size:10px;color:var(--workspace-muted,#718096)}
+.notice-sms-history>div>strong{font-size:12px;white-space:nowrap;font-variant-numeric:tabular-nums}
+.notice-sms-history .added{color:#15803d}.notice-sms-history .spent{color:#b45309}
+
+.notice-sms-topup{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin-top:15px;align-items:end}
+.notice-sms-topup label{grid-column:1/-1;font-size:12px;font-weight:700;color:var(--workspace-text,#14243a)}
+.notice-sms-topup input{width:100%;min-height:42px;padding:9px 11px;border:1px solid var(--workspace-border,#dce3ed);border-radius:9px;background:var(--workspace-subtle,#f7f9fc);color:var(--workspace-text,#14243a);font:inherit}
+.notice-sms-price{display:flex;flex-direction:column;gap:4px;padding:10px 12px;border-radius:10px;background:var(--workspace-subtle,#f4f7fb)}
+.notice-sms-price span{font-size:11px;color:var(--workspace-muted,#718096)}
+.notice-sms-price strong{font-size:15px;color:var(--workspace-text,#14243a);font-variant-numeric:tabular-nums}
+.notice-sms-topup>.notice-button{grid-column:1/-1;justify-content:center}
+.notice-sms-topup>.notice-sms-footnote{grid-column:1/-1}
+@media(max-width:720px){.notice-sms-topup{grid-template-columns:1fr}.notice-sms-topup label,.notice-sms-topup>.notice-button,.notice-sms-topup>.notice-sms-footnote{grid-column:1}}
