@@ -141,6 +141,32 @@ export function Notices({ schoolId, canRead = true, canWrite = false, onNotify }
 
   useEffect(() => { void loadNotices(); }, [loadNotices]);
 
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const txRef = params.get("tx_ref");
+    if (params.get("sms_payment") !== "return" || !txRef?.startsWith("sms_") || !supabase) return;
+    void (async () => {
+      try {
+        const { data: sessionData } = await supabase.auth.getSession();
+        const token = sessionData.session?.access_token;
+        if (!token) return;
+        const response = await fetch(`${API_URL}/api/v1/payments/paychangu/status/${encodeURIComponent(txRef)}`, {
+          headers: { Authorization: `Bearer ${token}`, Accept: "application/json" }, cache: "no-store",
+        });
+        if (response.ok) {
+          onNotify("SMS credit payment verified. Your wallet has been updated.");
+          await loadNotices();
+        } else {
+          onNotify("Payment is not confirmed yet. Refresh your SMS balance in a moment.");
+        }
+      } catch {
+        onNotify("Payment confirmation is still pending. Refresh your SMS balance shortly.");
+      }
+    })();
+  }, [schoolId, loadNotices, onNotify]);
+
+
+
   const filtered = useMemo(() => items.filter((notice) =>
     (tab === "all" || notice.notice_status === tab)
     && (category === "all" || notice.category === category)
