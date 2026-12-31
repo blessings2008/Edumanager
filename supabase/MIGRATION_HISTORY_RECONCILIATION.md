@@ -1,6 +1,6 @@
 # Supabase migration-history reconciliation
 
-Snapshot checked against the connected EduManager Supabase project on 2026-12-31, using baseline `main` commit `4f472896` before this PR's three new forward migrations. The four new forward migrations in this PR are expected to remain pending until separately reviewed and applied. This branch also restores the source file for the already-applied database migration `20261230141813_restrict_payroll_period_readiness_rpc`.
+Snapshot checked against the connected EduManager Supabase project on 2026-12-31, using baseline `main` commit `4f472896` before this PR's four new forward migrations. The four new forward migrations in this PR are expected to remain pending until separately reviewed and applied. This branch also restores the source file for the already-applied database migration `20261230141813_restrict_payroll_period_readiness_rpc`.
 
 ## Result
 
@@ -17,7 +17,7 @@ The counts in the table are the baseline `main` snapshot. Branch reconciliation 
 
 The 16 timestamp differences below shared the same migration slug. In this branch, their filenames have been normalized to the exact applied database version/name pairs using the existing file blobs; **the SQL contents were not changed**. This resolves the filename aliases and three duplicate timestamp-prefix groups, but it does not prove the contents are byte-for-byte identical to the original SQL that was applied.
 
-## Version aliases to reconcile
+## Version aliases normalized in this branch
 
 | Applied database migration (current branch filename) | Previous main-branch filename |
 |---|---|
