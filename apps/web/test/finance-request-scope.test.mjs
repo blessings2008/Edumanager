@@ -194,7 +194,7 @@ test("period closure is serialized against reconciliation writes and recorded in
 });
 
 const payroll = await readFile(new URL("../src/PayrollManagement.tsx", import.meta.url), "utf8");
-const payrollLedger = await readFile(new URL("../../../supabase/migrations/20261230135135_payroll_finance_ledger_integration.sql", import.meta.url), "utf8");
+const payrollLedger = await readFile(new URL("../../../supabase/migrations/20261230141729_payroll_finance_ledger_integration.sql", import.meta.url), "utf8");
 
 test("payroll payment requires a selected school bank or cash account and records the ledger journal", () => {
   assert.match(payroll, /get_school_payroll_payment_accounts/);

@@ -66,8 +66,32 @@ const schoolNoticesMigration = await readFile(
 const schoolSettingsMigration = await readFile(
   new URL("../../../supabase/migrations/20261209093634_school_settings_management.sql", import.meta.url), "utf8",
 );
+const studentRegistrationMigration = await readFile(
+  new URL("../../../supabase/migrations/20261205214845_student_registration_identifiers_and_profiles.sql", import.meta.url), "utf8",
+);
+const studentImportIdempotencyMigration = await readFile(
+  new URL("../../../supabase/migrations/20261231055202_student_import_idempotency.sql", import.meta.url), "utf8",
+);
 const schoolSubjectsMigration = await readFile(
   new URL("../../../supabase/migrations/20261209093641_school_subjects_and_class_assignments.sql", import.meta.url), "utf8",
+);
+const scheduleIdentifiersMigration = await readFile(
+  new URL("../../../supabase/migrations/20261205230438_school_schedule_identifiers.sql", import.meta.url), "utf8",
+);
+const scheduleIntegrityMigration = await readFile(
+  new URL("../../../supabase/migrations/20261209132724_enforce_timetable_conflicts_and_published_schedule_protection.sql", import.meta.url), "utf8",
+);
+const scheduleReassignmentMigration = await readFile(
+  new URL("../../../supabase/migrations/20261209132737_prevent_schedule_entry_reassignment.sql", import.meta.url), "utf8",
+);
+const scheduleCascadeMigration = await readFile(
+  new URL("../../../supabase/migrations/20261209214938_fix_timetable_cascade_and_insert_lifecycle.sql", import.meta.url), "utf8",
+);
+const teacherClassAssignmentMigration = await readFile(
+  new URL("../../../supabase/migrations/20261231055152_teacher_class_assignment_security.sql", import.meta.url), "utf8",
+);
+const teacherAcademicScopeMigration = await readFile(
+  new URL("../../../supabase/migrations/20261231055158_teacher_academic_scope_guards.sql", import.meta.url), "utf8",
 );
 const staffHrMigration = await readFile(
   new URL("../../../supabase/migrations/20261209093647_staff_hr_management.sql", import.meta.url), "utf8",
@@ -263,10 +287,15 @@ ALTER TABLE public.schools
   ADD COLUMN physical_address text;
 `);
   runPsql(schoolSettingsMigration);
+  runPsql(studentRegistrationMigration);
+  runPsql(studentImportIdempotencyMigration);
   runPsql(schoolSubjectsMigration);
+  runPsql(scheduleIdentifiersMigration);
+  runPsql(scheduleIntegrityMigration);
+  runPsql(scheduleReassignmentMigration);
+  runPsql(scheduleCascadeMigration);
+  runPsql(teacherClassAssignmentMigration);
   runPsql(staffHrMigration);
-  // The focused harness does not run the permanent student-ID migration.
-  runPsql(`ALTER TABLE public.students ADD COLUMN student_id_number text;`);
   runPsql(assessmentsMigration);
   runPsql(gradingScalesMigration);
   // The focused test schema does not run the full parent-access migration.
@@ -284,6 +313,7 @@ CREATE TABLE public.parent_portal_sessions (
   runPsql(parentResultsMigration);
   runPsql(publishedGradeSnapshotsMigration);
   runPsql(academicTranscriptMigration);
+  runPsql(teacherAcademicScopeMigration);
   runPsql(guardianManagementMigration);
   runPsql(staffDocumentsMigration);
   runPsql(staffLeaveBalancesMigration);
@@ -349,6 +379,123 @@ VALUES ('${schoolA}','${studentA}','${classA}','${yearA}','2026-01-01','active')
 `);
 
   const teacherMembershipId = runPsql(`SELECT id FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}';`).split("\n").at(-1);
+
+  const unassignedTeacherVisibility = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT (SELECT count(*) FROM public.school_classes WHERE school_id='${schoolA}')::text
+  || ':' || (SELECT count(*) FROM public.students WHERE school_id='${schoolA}')::text;
+COMMIT;
+`);
+  assert.equal(unassignedTeacherVisibility.split("\n").at(-1),"0:0",
+    "A teacher without class assignments must not see school-wide classes or students");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT public.set_school_class_teacher('${schoolA}','${yearA}','${classA}','${teacherMembershipId}',true);
+COMMIT;
+`, true);
+  const selfAssignmentCount = runPsql(`SELECT count(*) FROM public.school_class_teacher_assignments WHERE school_id='${schoolA}';`);
+  assert.equal(selfAssignmentCount.split("\n").at(-1),"0",
+    "A teacher must not be able to assign themselves to a class");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.set_school_class_teacher('${schoolA}','${yearA}','${classA}','${teacherMembershipId}',true);
+COMMIT;
+`);
+
+  const assignedTeacherVisibility = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT (SELECT count(*) FROM public.school_classes WHERE school_id='${schoolA}')::text
+  || ':' || (SELECT count(*) FROM public.students WHERE school_id='${schoolA}')::text
+  || ':' || (SELECT count(*) FROM public.get_my_teaching_classes('${schoolA}'))::text
+  || ':' || (SELECT count(*) FROM public.get_student_attendance_register('${schoolA}','${classA}','2026-05-05'))::text;
+COMMIT;
+`);
+  assert.equal(assignedTeacherVisibility.split("\n").at(-1),"1:1:1:1",
+    "An assigned teacher should see only the assigned class, its enrolled students and its attendance register");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.set_school_class_teacher('${schoolA}','${yearA}','${classA}','${teacherMembershipId}',false);
+COMMIT;
+`);
+
+  const unassignedAgainVisibility = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT (SELECT count(*) FROM public.school_classes WHERE school_id='${schoolA}')::text
+  || ':' || (SELECT count(*) FROM public.students WHERE school_id='${schoolA}')::text;
+COMMIT;
+`);
+  assert.equal(unassignedAgainVisibility.split("\n").at(-1),"0:0",
+    "Removing a class assignment must immediately revoke that teacher's class and student visibility");
+
+  runPsql(`UPDATE public.schools SET school_number='00000001' WHERE id='${schoolA}';`);
+  const scheduleId = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+INSERT INTO public.school_schedules(school_id,academic_year_id,name,schedule_type,effective_from,effective_to)
+VALUES('${schoolA}','${yearA}','Teacher assignment test','class_timetable','2026-01-01','2026-12-31')
+RETURNING id;
+COMMIT;
+`).split("\n").at(-1);
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+INSERT INTO public.schedule_entries(
+  school_id,schedule_id,class_id,day_of_week,start_time,end_time,subject,teacher_name,teacher_membership_id
+) VALUES('${schoolA}','${scheduleId}','${classA}',1,'08:00','08:40','Mathematics','Teacher','${teacherMembershipId}');
+COMMIT;
+`);
+  const timetableAssignment = runPsql(`
+SELECT count(*) FROM public.school_class_teacher_assignments
+WHERE school_id='${schoolA}' AND class_id='${classA}' AND membership_id='${teacherMembershipId}' AND status='active';
+`);
+  assert.equal(timetableAssignment.split("\n").at(-1),"1",
+    "A linked teacher selected on a timetable entry must create a class assignment");
+
+  const timetableTeacherVisibility = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
+SELECT (SELECT count(*) FROM public.school_classes WHERE school_id='${schoolA}')::text
+  || ':' || (SELECT count(*) FROM public.students WHERE school_id='${schoolA}')::text;
+COMMIT;
+`);
+  assert.equal(timetableTeacherVisibility.split("\n").at(-1),"1:1",
+    "A timetable-linked teacher must receive access only to the assigned class");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+DELETE FROM public.school_schedules WHERE id='${scheduleId}' AND school_id='${schoolA}';
+SELECT public.set_school_class_teacher('${schoolA}','${yearA}','${classA}','${teacherMembershipId}',false);
+COMMIT;
+`);
+  // Restore the intended assigned-teacher fixture for the remaining staff,
+  // assessment and transcript integration checks.
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.set_school_class_teacher('${schoolA}','${yearA}','${classA}','${teacherMembershipId}',true);
+COMMIT;
+`);
 
   // Leave policies and balances must be tenant-scoped, reserve pending days,
   // deduct only approved paid leave, and reject requests above available balance.
@@ -806,7 +953,7 @@ SELECT set_config('app.school_id', '${schoolA}', true);
 SELECT string_agg(admission_number, ',' ORDER BY admission_number) FROM public.students;
 COMMIT;
 `);
-  assert.equal(visibleToA.split("\n").at(-1), "A-001", "School A must not see School B's student");
+  assert.equal(visibleToA.split("\n").at(-1), "ADM-2026-000001", "School A must not see School B's student");
 
   const inserted = runPsql(`
 BEGIN;
@@ -868,7 +1015,7 @@ SELECT set_config('request.jwt.claim.sub', '${authA}', true);
 SELECT string_agg(admission_number, ',' ORDER BY admission_number) FROM public.students;
 COMMIT;
 `);
-  assert.equal(adminVisible.split("\n").at(-1), "A-001,A-002", "School admin must see only their school's students");
+  assert.equal(adminVisible.split("\n").at(-1), "ADM-2026-000001,ADM-2026-000002", "School admin must see only their school's students");
 
   const otherSchoolVisible = runPsql(`
 BEGIN;
@@ -877,7 +1024,7 @@ SELECT set_config('request.jwt.claim.sub', '${authB}', true);
 SELECT string_agg(admission_number, ',' ORDER BY admission_number) FROM public.students;
 COMMIT;
 `);
-  assert.equal(otherSchoolVisible.split("\n").at(-1), "B-001", "School B admin must not see School A students");
+  assert.equal(otherSchoolVisible.split("\n").at(-1), "ADM-2026-000001", "School B admin must not see School A students");
 
   const teacherVisible = runPsql(`
 BEGIN;
@@ -886,7 +1033,7 @@ SELECT set_config('request.jwt.claim.sub', '${authTeacher}', true);
 SELECT count(*) FROM public.students;
 COMMIT;
 `);
-  assert.equal(teacherVisible.split("\n").at(-1), "0", "Teachers must not receive broad student-record access");
+  assert.equal(teacherVisible.split("\n").at(-1), "1", "Teachers must see only the student in their assigned class");
 
   runPsql(`
 BEGIN;
@@ -2326,6 +2473,39 @@ SELECT public.reverse_fee_payment(
 );
 COMMIT;
 `, true);
+
+  const importPayload = `jsonb_build_object(
+    'first_name','Bulk','last_name','Import','date_of_birth','2017-06-10',
+    'admission_date','2026-05-06','student_phone','+265888000222'
+  )`;
+  const firstImport = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+WITH imported AS (
+  SELECT public.register_student_import_row('${schoolA}',${importPayload}) AS result
+)
+SELECT (result->>'already_registered') || ':' || (result->>'student_id') FROM imported;
+COMMIT;
+`);
+  const firstImportParts = firstImport.split("\n").at(-1)?.split(":") ?? [];
+  assert.equal(firstImportParts[0],"false","First import request should register a new student");
+  const secondImport = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+WITH imported AS (
+  SELECT public.register_student_import_row('${schoolA}',${importPayload}) AS result
+)
+SELECT (result->>'already_registered') || ':' || (result->>'student_id') FROM imported;
+COMMIT;
+`);
+  const secondImportParts = secondImport.split("\n").at(-1)?.split(":") ?? [];
+  assert.equal(secondImportParts[0],"true","Retrying a committed row should return its existing student");
+  assert.equal(secondImportParts[1],firstImportParts[1],"A retry must return the same student ID");
+  const importCount = runPsql(`SELECT count(*) FROM public.students WHERE school_id='${schoolA}' AND first_name='Bulk' AND last_name='Import';`);
+  assert.equal(importCount.split("\n").at(-1),"1","A repeated import must never create a second student");
+
 
   const inactiveMembershipVisible = runPsql(`
 UPDATE public.school_memberships SET status = 'suspended'

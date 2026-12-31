@@ -226,22 +226,26 @@ INSERT INTO public.school_payroll_runs (id, school_id, period_start, period_end,
   ('${payroll(3)}','${S2}', DATE '2026-10-01', DATE '2026-10-31', 'draft', '${appUser(people.outsiderS2Admin)}');
 
 -- Academic structure and assessments. S1: draft + published. S2: one draft.
-INSERT INTO public.academic_years (id, school_id, name, starts_on, ends_on) VALUES
-  ('${year(1)}','${S1}','2026 S1', DATE '2026-01-01', DATE '2026-12-31'),
-  ('${year(2)}','${S2}','2026 S2', DATE '2026-01-01', DATE '2026-12-31');
+INSERT INTO public.academic_years (id, school_id, name, starts_on, ends_on, status) VALUES
+  ('${year(1)}','${S1}','2026 S1', DATE '2026-01-01', DATE '2026-12-31','active'),
+  ('${year(2)}','${S2}','2026 S2', DATE '2026-01-01', DATE '2026-12-31','active');
 INSERT INTO public.academic_terms (id, school_id, academic_year_id, name, starts_on, ends_on) VALUES
   ('${term(1)}','${S1}','${year(1)}','Term 1', DATE '2026-01-01', DATE '2026-04-30'),
   ('${term(2)}','${S2}','${year(2)}','Term 1', DATE '2026-01-01', DATE '2026-04-30');
 INSERT INTO public.school_classes (id, school_id, academic_year_id, name) VALUES
   ('${klass(1)}','${S1}','${year(1)}','Form 1'),
-  ('${klass(2)}','${S2}','${year(2)}','Form 1');
+  ('${klass(2)}','${S2}','${year(2)}','Form 1'),
+  ('${klass(3)}','${S1}','${year(1)}','Form 2');
 INSERT INTO public.school_subjects (id, school_id, code, name, created_by, updated_by) VALUES
   ('${subject(1)}','${S1}','MTH','Mathematics','${appUser(people.admin)}','${appUser(people.admin)}'),
   ('${subject(2)}','${S2}','MTH','Mathematics','${appUser(people.outsiderS2Admin)}','${appUser(people.outsiderS2Admin)}');
 INSERT INTO public.school_assessments (id, school_id, academic_year_id, term_id, class_id, subject_id, title, assessment_type, assessment_date, total_marks, status, published_at, created_by, updated_by) VALUES
   ('${assessment(1)}','${S1}','${year(1)}','${term(1)}','${klass(1)}','${subject(1)}','S1 draft assessment','test', DATE '2026-03-01', 50,'draft',     NULL,  '${appUser(people.admin)}','${appUser(people.admin)}'),
   ('${assessment(2)}','${S1}','${year(1)}','${term(1)}','${klass(1)}','${subject(1)}','S1 published assessment','test', DATE '2026-03-08', 50,'published', now(),'${appUser(people.admin)}','${appUser(people.admin)}'),
+  ('${assessment(4)}','${S1}','${year(1)}','${term(1)}','${klass(3)}','${subject(1)}','S1 unassigned class assessment','test', DATE '2026-03-10', 50,'draft',NULL,'${appUser(people.admin)}','${appUser(people.admin)}'),
   ('${assessment(3)}','${S2}','${year(2)}','${term(2)}','${klass(2)}','${subject(2)}','S2 draft assessment','test', DATE '2026-03-01', 50,'draft',     NULL,  '${appUser(people.outsiderS2Admin)}','${appUser(people.outsiderS2Admin)}');
+INSERT INTO public.school_class_teacher_assignments(school_id,academic_year_id,class_id,membership_id,assigned_by,status)
+VALUES ('${S1}','${year(1)}','${klass(1)}','${membership(3)}','${appUser(people.admin)}','active');
 
 -- Notices. S1: draft, published, archived. S2: published.
 INSERT INTO public.school_notices (id, school_id, title, body, category, audience, status, published_at, archived_at, created_by, updated_by) VALUES
@@ -524,9 +528,13 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       for (const person of ["student", "narrowedTeacher"] as Person[]) rejected({ person }, call, message);
     });
     it("rejects an S1 teacher asking for S2's assessments", () => rejected({ person: "teacher1" }, `public.get_school_assessments('${S2}')`, message));
-    it("returns the school's assessments to members with academics:read (administrator, owner, teacher)", () => {
-      const expected = sorted(assessment(1), assessment(2));
-      for (const person of ["admin", "owner", "teacher1"] as Person[]) assert.equal(rows({ person }, call, "assessment_id"), expected);
+    it("returns all school assessments to administrators but only assigned-class assessments to teachers", () => {
+      const schoolAssessments = sorted(assessment(1), assessment(2), assessment(4));
+      const assignedClassAssessments = sorted(assessment(1), assessment(2));
+      assert.equal(rows({ person: "admin" }, call, "assessment_id"), schoolAssessments);
+      assert.equal(rows({ person: "owner" }, call, "assessment_id"), schoolAssessments);
+      assert.equal(rows({ person: "teacher1" }, call, "assessment_id"), assignedClassAssessments);
+      assert.equal(rows({ person: "teacher2" }, call, "assessment_id"), "");
     });
     it("never includes another school's assessments, even when S2's year id is passed as a filter", () => {
       assert.ok(!rows({ person: "admin" }, call, "assessment_id").includes(assessment(3)));
@@ -534,7 +542,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       assert.equal(rows({ person: "outsiderS2Admin" }, `public.get_school_assessments('${S2}')`, "assessment_id"), assessment(3));
     });
     it("honours the academic-year filter within the school", () => {
-      assert.equal(rows({ person: "admin" }, `public.get_school_assessments('${S1}','${year(1)}')`, "assessment_id"), sorted(assessment(1), assessment(2)));
+      assert.equal(rows({ person: "admin" }, `public.get_school_assessments('${S1}','${year(1)}')`, "assessment_id"), sorted(assessment(1), assessment(2), assessment(4)));
     });
   });
 
@@ -932,6 +940,39 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S2}' AND system_key='utilities'),NULL,NULL
         )`,
         /permission/i);
+    });
+
+    it("uses the four-argument close RPC and blocks periods with unresolved payroll", () => {
+      const signatures = runPsql(`SELECT
+        (to_regprocedure('public.close_school_financial_period(uuid,uuid,boolean,boolean)') IS NOT NULL)::text
+        || ':' || (to_regprocedure('public.close_school_financial_period(uuid,uuid)') IS NULL)::text`);
+      assert.equal(signatures,"true:true","Only the reviewed four-argument close RPC should remain");
+
+      const payrollPeriodId = runPsql(asCallerCommitted({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Payroll readiness test','2031-01-01'::date,'2031-12-31'::date)->>'id'
+      `));
+      runPsql(`
+        INSERT INTO public.school_payroll_runs(id,school_id,period_start,period_end,status,created_by)
+        VALUES('${payroll(4)}','${S1}','2031-01-01','2031-01-31','draft','${appUser(people.admin)}')
+      `);
+      const readiness = JSON.parse(runPsql(asCallerCommitted({ person: "admin" }, `
+        SELECT public.get_school_financial_period_close_readiness('${S1}','${payrollPeriodId}'::uuid)::text
+      `))) as { pendingPayrollRuns: number };
+      assert.equal(readiness.pendingPayrollRuns,1,"Readiness must report unresolved payroll runs");
+
+      const payrollCloseError = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.close_school_financial_period('${S1}','${payrollPeriodId}'::uuid,true,true)
+      `),true);
+      assert.match(payrollCloseError,/Resolve 1 payroll run/);
+
+      const cleanPeriodId = runPsql(asCallerCommitted({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Clean close test','2032-01-01'::date,'2032-12-31'::date)->>'id'
+      `));
+      const closed = runPsql(asCallerCommitted({ person: "admin" }, `
+        SELECT public.close_school_financial_period('${S1}','${cleanPeriodId}'::uuid,true,true)
+      `));
+      assert.equal(closed,"t","The frontend's four-argument close request should close a ready period");
+      assert.equal(runPsql(`SELECT status FROM public.school_financial_periods WHERE school_id='${S1}' AND id='${cleanPeriodId}'::uuid`),"closed");
     });
   });
 });

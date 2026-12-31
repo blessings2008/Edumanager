@@ -127,9 +127,14 @@ export default function AuthApp() {
     if (!supabase) return;
     setBusy(true);
     setMessage("");
-    const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-    setBusy(false);
-    if (error) showError(error.message);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+      if (error) showError(error.message);
+    } catch {
+      showError("Sign-in could not reach the authentication service. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleSignUp(event: FormEvent<HTMLFormElement>) {
@@ -138,16 +143,21 @@ export default function AuthApp() {
     if (password.length < 10) { showError("Choose a password with at least 10 characters."); return; }
     if (fullName.trim().length < 2) { showError("Enter your full name."); return; }
     setBusy(true); setMessage("");
-    const { data, error } = await supabase.auth.signUp({
-      email: email.trim(), password,
-      options: { data: { full_name: fullName.trim() }, emailRedirectTo: `${window.location.origin}/?auth=signup` },
-    });
-    setBusy(false);
-    if (error) { showError(error.message); return; }
-    if (data.session) setMessage("Your account has been created. You can now connect it to a school or register a school.");
-    else setMessage("Check your email and confirm your address before signing in.");
-    setMessageType("success");
-    setAuthMode("signin");
+    try {
+      const { data, error } = await supabase.auth.signUp({
+        email: email.trim(), password,
+        options: { data: { full_name: fullName.trim() }, emailRedirectTo: `${window.location.origin}/?auth=signup` },
+      });
+      if (error) { showError(error.message); return; }
+      if (data.session) setMessage("Your account has been created. You can now connect it to an active school.");
+      else setMessage("Check your email and confirm your address before signing in.");
+      setMessageType("success");
+      setAuthMode("signin");
+    } catch {
+      showError("Account creation could not reach the authentication service. Check your connection and try again.");
+    } finally {
+      setBusy(false);
+    }
   }
 
   async function handleReset() {
@@ -158,14 +168,19 @@ export default function AuthApp() {
     }
     setBusy(true);
     setMessage("");
-    const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
-      redirectTo: `${window.location.origin}/?auth=recovery`,
-    });
-    setBusy(false);
-    if (error) showError(error.message);
-    else {
-      setMessage("If an account exists for this email, a password-reset link will be sent.");
-      setMessageType("success");
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+        redirectTo: `${window.location.origin}/?auth=recovery`,
+      });
+      if (error) showError(error.message);
+      else {
+        setMessage("If an account exists for this email, a password-reset link will be sent.");
+        setMessageType("success");
+      }
+    } catch {
+      showError("The password-reset request could not reach the authentication service. Check your connection and try again.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -182,31 +197,41 @@ export default function AuthApp() {
     }
     setBusy(true);
     setMessage("");
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    setBusy(false);
-    if (error) {
-      showError(error.message);
-      return;
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) {
+        showError(error.message);
+        return;
+      }
+      setNewPassword("");
+      setConfirmPassword("");
+      setCredentialMode(null);
+      window.history.replaceState({}, document.title, window.location.origin);
+      setMessage("Your password has been updated. You can continue to your secure account.");
+      setMessageType("success");
+    } catch {
+      showError("The password could not be updated because the authentication service is unreachable. Try again.");
+    } finally {
+      setBusy(false);
     }
-    setNewPassword("");
-    setConfirmPassword("");
-    setCredentialMode(null);
-    window.history.replaceState({}, document.title, window.location.origin);
-    setMessage("Your password has been updated. You can continue to your secure account.");
-    setMessageType("success");
   }
 
   async function handleSignOut() {
     if (!supabase) return;
     setBusy(true);
-    const { error } = await supabase.auth.signOut();
-    setBusy(false);
-    if (error) showError(error.message);
-    else {
-      setPassword("");
-      setCredentialMode(null);
-      window.history.replaceState({}, document.title, window.location.origin);
-      setIdentity({ status: "checking" });
+    try {
+      const { error } = await supabase.auth.signOut();
+      if (error) showError(error.message);
+      else {
+        setPassword("");
+        setCredentialMode(null);
+        window.history.replaceState({}, document.title, window.location.origin);
+        setIdentity({ status: "checking" });
+      }
+    } catch {
+      showError("Sign-out could not reach the authentication service. Check your connection and try again.");
+    } finally {
+      setBusy(false);
     }
   }
 
@@ -226,7 +251,7 @@ export default function AuthApp() {
           <span className="auth-eyebrow">EMAIL CONFIRMATION</span>
           <h1>{confirmedByCallback ? "Your email is confirmed." : "Check your email to confirm your account."}</h1>
           <p className="auth-description">{confirmedByCallback
-            ? "Your EduManager email address has been verified. Continue to your account to accept school invitations or register a school."
+            ? "Your EduManager email address has been verified. Continue to your account to accept school invitations or connect to an active school."
             : "Open the confirmation link sent to your email address. Once verified, return here to sign in and connect your account to a school."}</p>
           {session
             ? <button className="auth-button" onClick={() => { setCredentialMode(null); window.history.replaceState({}, document.title, window.location.origin); }}>Continue to EduManager <ArrowRight size={17} /></button>
