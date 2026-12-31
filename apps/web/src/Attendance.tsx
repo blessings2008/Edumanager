@@ -290,16 +290,21 @@ export default function Attendance({ userId, schoolId, classes, years, canWrite,
     if (!supabase || !schoolId || !note || note.length < 5 || note.length > 500 || reviewingAlertId) return;
     setReviewingAlertId(alertId);
     setAlertError("");
-    const { error: reviewError } = await supabase.rpc("review_parent_absence_alert", {
-      p_school_id: schoolId, p_alert_id: alertId, p_decision: decision, p_note: note,
-    });
-    if (reviewError) setAlertError(reviewError.message || "The parent alert could not be reviewed.");
-    else {
-      setAlertNotes(current => ({ ...current, [alertId]: "" }));
-      setNotice(decision === "reviewed" ? "Parent alert marked as reviewed. No message was sent." : "Parent alert dismissed. No message was sent.");
-      await loadAlerts();
+    try {
+      const { error: reviewError } = await supabase.rpc("review_parent_absence_alert", {
+        p_school_id: schoolId, p_alert_id: alertId, p_decision: decision, p_note: note,
+      });
+      if (reviewError) setAlertError(reviewError.message || "The parent alert could not be reviewed.");
+      else {
+        setAlertNotes(current => ({ ...current, [alertId]: "" }));
+        setNotice(decision === "reviewed" ? "Parent alert marked as reviewed. No message was sent." : "Parent alert dismissed. No message was sent.");
+        await loadAlerts();
+      }
+    } catch (cause) {
+      setAlertError(cause instanceof Error ? cause.message : "The parent alert could not be reviewed.");
+    } finally {
+      setReviewingAlertId("");
     }
-    setReviewingAlertId("");
   };
 
 
