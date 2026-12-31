@@ -72,10 +72,10 @@ function calculateClassRanks(records: { studentId: string; rows: TranscriptRow[]
   const ranks = new Map<string, ClassRank>();
   for (const group of byClass.values()) {
     group.sort((a, b) => b.percentage - a.percentage);
-    group.forEach((entry, index) => {
+    for (const entry of group) {
       const position = group.findIndex(candidate => candidate.percentage === entry.percentage) + 1;
       ranks.set(entry.studentId, { position, classSize: group.length });
-    });
+    }
   }
   return ranks;
 }
