@@ -209,7 +209,7 @@ begin
     group by sg.guardian_id
     on conflict (notice_id,guardian_id,channel) do update
       set status='awaiting_provider',failure_reason=null,attempt_count=0
-      where public.school_notice_deliveries.status='cancelled';
+      where school_notice_deliveries.status='cancelled';
 
     update public.school_notice_deliveries d
     set status='cancelled',failure_reason=null
