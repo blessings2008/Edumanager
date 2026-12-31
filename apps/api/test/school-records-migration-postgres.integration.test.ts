@@ -380,38 +380,6 @@ VALUES ('${schoolA}','${studentA}','${classA}','${yearA}','2026-01-01','active')
 
   const teacherMembershipId = runPsql(`SELECT id FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}';`).split("\n").at(-1);
 
-  const importPayload = `jsonb_build_object(
-    'first_name','Bulk','last_name','Import','date_of_birth','2017-06-10',
-    'admission_date','2026-05-06','student_phone','+265888000222'
-  )`;
-  const firstImport = runPsql(`
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub','${authA}',true);
-WITH imported AS (
-  SELECT public.register_student_import_row('${schoolA}',${importPayload}) AS result
-)
-SELECT (result->>'already_registered') || ':' || (result->>'student_id') FROM imported;
-COMMIT;
-`);
-  const firstImportParts = firstImport.split("\n").at(-1)?.split(":") ?? [];
-  assert.equal(firstImportParts[0],"false","First import request should register a new student");
-  const secondImport = runPsql(`
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub','${authA}',true);
-WITH imported AS (
-  SELECT public.register_student_import_row('${schoolA}',${importPayload}) AS result
-)
-SELECT (result->>'already_registered') || ':' || (result->>'student_id') FROM imported;
-COMMIT;
-`);
-  const secondImportParts = secondImport.split("\n").at(-1)?.split(":") ?? [];
-  assert.equal(secondImportParts[0],"true","Retrying a committed row should return its existing student");
-  assert.equal(secondImportParts[1],firstImportParts[1],"A retry must return the same student ID");
-  const importCount = runPsql(`SELECT count(*) FROM public.students WHERE school_id='${schoolA}' AND first_name='Bulk' AND last_name='Import';`);
-  assert.equal(importCount.split("\n").at(-1),"1","A repeated import must never create a second student");
-
   const unassignedTeacherVisibility = runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
@@ -2505,6 +2473,39 @@ SELECT public.reverse_fee_payment(
 );
 COMMIT;
 `, true);
+
+  const importPayload = `jsonb_build_object(
+    'first_name','Bulk','last_name','Import','date_of_birth','2017-06-10',
+    'admission_date','2026-05-06','student_phone','+265888000222'
+  )`;
+  const firstImport = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+WITH imported AS (
+  SELECT public.register_student_import_row('${schoolA}',${importPayload}) AS result
+)
+SELECT (result->>'already_registered') || ':' || (result->>'student_id') FROM imported;
+COMMIT;
+`);
+  const firstImportParts = firstImport.split("\n").at(-1)?.split(":") ?? [];
+  assert.equal(firstImportParts[0],"false","First import request should register a new student");
+  const secondImport = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+WITH imported AS (
+  SELECT public.register_student_import_row('${schoolA}',${importPayload}) AS result
+)
+SELECT (result->>'already_registered') || ':' || (result->>'student_id') FROM imported;
+COMMIT;
+`);
+  const secondImportParts = secondImport.split("\n").at(-1)?.split(":") ?? [];
+  assert.equal(secondImportParts[0],"true","Retrying a committed row should return its existing student");
+  assert.equal(secondImportParts[1],firstImportParts[1],"A retry must return the same student ID");
+  const importCount = runPsql(`SELECT count(*) FROM public.students WHERE school_id='${schoolA}' AND first_name='Bulk' AND last_name='Import';`);
+  assert.equal(importCount.split("\n").at(-1),"1","A repeated import must never create a second student");
+
 
   const inactiveMembershipVisible = runPsql(`
 UPDATE public.school_memberships SET status = 'suspended'
