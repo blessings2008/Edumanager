@@ -85,6 +85,6 @@ Verification confirmed:
 - Supabase's security advisor still reports a broad set of SECURITY DEFINER RPCs executable by authenticated users. These are app-facing RPCs and require a separate function-by-function authorization review; indiscriminately revoking them would break legitimate application flows.
 - The advisor also flags RLS-disabled tables in the private schema. A direct grants check found no anon or authenticated table privileges on those private tables; only service_role has direct table grants. RLS was not enabled blindly because doing so without deliberate policies could break trusted internal access.
 - The eight original historical SQL bodies remain unavailable; the final-state recovery migration is the reproducibility workaround.
-- CI must be rerun against the updated branch, including the recovery migration, before merge.
+- GitHub Actions run [52912385729](https://github.com/blessings2008/Edumanager/actions/runs/52912385729) passed the full test suite, type-check and build on the reconciled branch.
 - Parent Portal and PayChangu real-account/browser end-to-end journeys still require live verification.
 - No school data was intentionally changed by the recovery snapshot; the plan entitlement and category inserts were idempotent and matched the already-present live state.
