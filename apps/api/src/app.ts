@@ -32,7 +32,7 @@ export type FinanceReceiptReader = (input: { schoolId: string; paymentId: string
 export type FinancePaymentReverser = (input: { schoolId: string; paymentId: string; reason: string; accessToken: string }) => Promise<unknown | null>;
 
 export type SchoolSmsWalletReader = (input: { schoolId: string; accessToken: string }) => Promise<unknown>;
-export type SchoolSmsCheckoutIntentCreator = (input: { schoolId: string; packageId: string; txRef: string; idempotencyKey: string }) => Promise<unknown>;
+export type SchoolSmsCheckoutIntentCreator = (input: { schoolId: string; credits: number; txRef: string; idempotencyKey: string }) => Promise<unknown>;
 export type SchoolSmsCheckoutAttacher = (input: { txRef: string; checkoutUrl: string }) => Promise<unknown>;
 
 export type SchoolPlatformSubscriptionReader = (input: { schoolId: string; accessToken: string }) => Promise<unknown>;
@@ -145,7 +145,10 @@ export interface ApiDependencies {
   reverseFinanceIncome?: FinanceIncomeReverser;
   readFinanceReconciliationWorkspace?: FinanceReconciliationWorkspaceReader;
   financeReconciliationActions?: FinanceReconciliationActions;
-  readSchoolPlatformSubscription?: SchoolPlatformSubscriptionReader;\n  readSchoolSmsWallet?: SchoolSmsWalletReader;\n  createSchoolSmsCheckoutIntent?: SchoolSmsCheckoutIntentCreator;\n  attachSchoolSmsCheckout?: SchoolSmsCheckoutAttacher;
+  readSchoolPlatformSubscription?: SchoolPlatformSubscriptionReader;
+  readSchoolSmsWallet?: SchoolSmsWalletReader;
+  createSchoolSmsCheckoutIntent?: SchoolSmsCheckoutIntentCreator;
+  attachSchoolSmsCheckout?: SchoolSmsCheckoutAttacher;
   readPlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsReader;
   updatePlatformSubscriptionBillingSettings?: PlatformSubscriptionBillingSettingsUpdater;
   readSchoolPayChanguCheckoutOptions?: SchoolPayChanguCheckoutOptionsReader;
@@ -1297,9 +1300,9 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     if (context.role !== "school_owner" && context.role !== "school_admin") {
       return reply.code(403).send({ error: "Forbidden", message: "Only school owners and administrators can purchase SMS credits." });
     }
-    if (!isRecord(body) || typeof body.packageId !== "string" || !uuid.test(body.packageId)
+    if (!isRecord(body) || typeof body.credits !== "number" || !Number.isSafeInteger(body.credits) || body.credits < 100 || body.credits > 1000000
       || typeof body.requestId !== "string" || !uuid.test(body.requestId)) {
-      return reply.code(400).send({ error: "Bad Request", message: "Choose an SMS credit package and provide a valid request ID." });
+      return reply.code(400).send({ error: "Bad Request", message: "Enter at least 100 SMS credits and provide a valid request ID." });
     }
     if (!config.paychanguSecretKey || !config.paychanguWebhookSecret || !config.apiPublicUrl
       || !protectedDependencies.createSchoolSmsCheckoutIntent || !protectedDependencies.attachSchoolSmsCheckout) {
@@ -1308,7 +1311,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
     try {
       const txRef = `sms_${randomUUID().replace(/-/g, "")}`;
       const intentValue = await protectedDependencies.createSchoolSmsCheckoutIntent({
-        schoolId: context.schoolId, packageId: body.packageId, txRef, idempotencyKey: body.requestId,
+        schoolId: context.schoolId, credits: body.credits, txRef, idempotencyKey: body.requestId,
       });
       if (!isRecord(intentValue) || typeof intentValue.txRef !== "string"
         || typeof intentValue.amount !== "string" && typeof intentValue.amount !== "number"
@@ -1332,7 +1335,7 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
       return reply.code(201).send({ data: { status: "checkout_created", txRef: intentValue.txRef, amount: Number(intentValue.amount), currency: "MWK", checkoutUrl } });
     } catch (error) {
       request.log.error({ err: error, schoolId: context.schoolId }, "SMS credit checkout creation failed");
-      return reply.code(422).send({ error: "Unprocessable Entity", message: "The SMS credit checkout could not be created. Check the selected package and try again." });
+      return reply.code(422).send({ error: "Unprocessable Entity", message: "The SMS credit checkout could not be created. Check the SMS credit quantity and try again." });
     }
   });
 
