@@ -56,7 +56,7 @@ function pdfSafe(value: string) {
   return value.normalize("NFKD").replace(/[^\x20-\x7E]/g, "").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
 }
 function makeReportCardPdf(student: StudentOption, term: AcademicTerm, year: AcademicYear, rows: TranscriptRow[]) {
-  const lines = [
+  const sourceLines = [
     "STUDENT REPORT CARD", year.name + " - " + term.name, "",
     "Student: " + displayStudent(student), "Student ID: " + student.student_id_number,
     "Admission number: " + student.admission_number,
@@ -67,20 +67,40 @@ function makeReportCardPdf(student: StudentOption, term: AcademicTerm, year: Aca
     ...rows.filter(row => row.remarks).map(row => row.subject_name + ": " + row.remarks),
     "", "Published results only. No overall average or class position is calculated.",
   ];
-  const commands = ["BT", "/F1 10 Tf", "50 790 Td", "14 TL"];
-  lines.forEach((line, index) => {
-    if (index) commands.push("T*");
-    commands.push("(" + pdfSafe(line.slice(0, 110)) + ") Tj");
+  const lines = sourceLines.flatMap(line => {
+    if (!line) return [""];
+    const words = line.split(/\s+/);
+    const wrapped: string[] = [];
+    let current = "";
+    words.forEach(word => {
+      const next = current ? current + " " + word : word;
+      if (next.length > 88 && current) { wrapped.push(current); current = word; }
+      else current = next;
+    });
+    if (current) wrapped.push(current);
+    return wrapped;
   });
-  commands.push("ET");
-  const stream = commands.join("\n");
-  const objects = [
+  const pageLines: string[][] = [];
+  for (let i = 0; i < lines.length; i += 48) pageLines.push(lines.slice(i, i + 48));
+  const pageCount = Math.max(1, pageLines.length);
+  const objects: string[] = [
     "<< /Type /Catalog /Pages 2 0 R >>",
-    "<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-    "<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 4 0 R >> >> /Contents 5 0 R >>",
+    "<< /Type /Pages /Kids [" + Array.from({ length: pageCount }, (_, i) => (4 + i * 2) + " 0 R").join(" ") + "] /Count " + pageCount + " >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
-    "<< /Length " + new TextEncoder().encode(stream).length + " >>\nstream\n" + stream + "\nendstream",
   ];
+  pageLines.forEach((page, index) => {
+    const pageObject = 4 + index * 2;
+    const contentObject = pageObject + 1;
+    const commands = ["BT", "/F1 10 Tf", "50 790 Td", "14 TL"];
+    page.forEach((line, lineIndex) => {
+      if (lineIndex) commands.push("T*");
+      commands.push("(" + pdfSafe(line) + ") Tj");
+    });
+    commands.push("ET");
+    const stream = commands.join("\n");
+    objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents " + contentObject + " 0 R >>");
+    objects.push("<< /Length " + new TextEncoder().encode(stream).length + " >>\nstream\n" + stream + "\nendstream");
+  });
   let pdf = "%PDF-1.4\n";
   const offsets = [0];
   objects.forEach((object, index) => {
