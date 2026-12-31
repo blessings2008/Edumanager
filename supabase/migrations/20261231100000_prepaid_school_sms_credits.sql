@@ -83,7 +83,7 @@ create index school_sms_checkout_school_history_idx
   on private.school_sms_checkout_sessions(school_id,created_at desc);
 
 create table private.school_notice_sms_reservations (
-  delivery_id uuid primary key references public.school_notice_deliveries(id) on delete restrict,
+  delivery_id uuid primary key references public.school_notice_deliveries(id) on delete cascade,
   school_id uuid not null references public.schools(id) on delete restrict,
   created_at timestamptz not null default now()
 );
@@ -257,7 +257,7 @@ begin
   ) values (
     checkout.school_id,'purchase',checkout.credits,wallet.balance_credits,
     checkout.amount_mwk,
-    (select provider_bundle_cost_mwk from private.platform_sms_credit_packages where id=checkout.package_id),
+    (select ceil(provider_bundle_cost_mwk*(1+provider_processing_fee_bps/10000.0))::bigint from private.platform_sms_credit_packages where id=checkout.package_id),
     'paychangu_sms_checkout',checkout.tx_ref,'sms-purchase:'||checkout.tx_ref,
     'Prepaid SMS credits purchased',
     jsonb_build_object('providerReference',p_provider_reference,'providerMode',p_provider_mode)
@@ -388,21 +388,15 @@ begin
         and reserved_credits>=changed_count;
       if not found then raise exception 'SMS wallet changed during dispatch; transaction rolled back'; end if;
 
-      for item in
-        select d.id from public.school_notice_deliveries d
-        where d.school_id=p_school_id and d.notice_id=p_notice_id
-          and d.channel='sms' and d.status='sent' and d.id=any(p_delivery_ids)
-      loop
-        insert into private.school_sms_credit_ledger(
-          school_id,entry_type,credits_delta,balance_after,reference_type,reference_id,
-          idempotency_key,description
-        ) values (
-          p_school_id,'usage',-1,
-          (select balance_credits from private.school_sms_wallets where school_id=p_school_id),
-          'school_notice_delivery',item.id::text,'sms-usage:'||item.id::text,
-          'Parent notice SMS accepted by TumaSend'
-        ) on conflict (school_id,idempotency_key) do nothing;
-      end loop;
+      insert into private.school_sms_credit_ledger(
+        school_id,entry_type,credits_delta,balance_after,reference_type,reference_id,
+        idempotency_key,description
+      ) values (
+        p_school_id,'usage',-changed_count,
+        (select balance_credits from private.school_sms_wallets where school_id=p_school_id),
+        'tumasend_sms_batch',p_batch_id,'sms-usage-batch:'||p_batch_id,
+        'Parent notice SMS accepted by TumaSend'
+      ) on conflict (school_id,idempotency_key) do nothing;
     else
       update private.school_sms_wallets
       set reserved_credits=reserved_credits-changed_count,updated_at=now()
