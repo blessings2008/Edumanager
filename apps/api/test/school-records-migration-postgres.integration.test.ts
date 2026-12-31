@@ -1024,7 +1024,7 @@ SELECT set_config('request.jwt.claim.sub', '${authB}', true);
 SELECT string_agg(admission_number, ',' ORDER BY admission_number) FROM public.students;
 COMMIT;
 `);
-  assert.equal(otherSchoolVisible.split("\n").at(-1), "B-001", "School B admin must not see School A students");
+  assert.equal(otherSchoolVisible.split("\n").at(-1), "ADM-2026-000001", "School B admin must not see School A students");
 
   const teacherVisible = runPsql(`
 BEGIN;
