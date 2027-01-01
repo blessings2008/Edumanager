@@ -62,6 +62,7 @@ const advancedFinanceMigrations = await Promise.all([
   "20261226195000_school_finance_budgets.sql",
   "20261226195010_school_finance_cost_centres.sql",
   "20270101080000_allow_fee_charge_journal_source.sql",
+  "20270101090000_paychangu_clearing_account_for_fee_posting.sql",
 ].map(fileName => readFile(
   new URL(`../../../supabase/migrations/${fileName}`, import.meta.url), "utf8",
 )));
@@ -964,6 +965,13 @@ INSERT INTO public.fee_payments(
   '78000000-0000-4000-8000-000000000001','${schoolA}','TEST-ACCOUNTING-RECEIPT-001',
   5000,'MWK','cash','confirmed','Accounting test payer',now(),'${userA}','${studentA}','${yearA}'
 );
+INSERT INTO public.fee_payments(
+  id,school_id,receipt_number,amount,currency_code,payment_method,status,payer_name,
+  paid_at,recorded_by,account_student_id,account_academic_year_id
+) VALUES (
+  '78000000-0000-4000-8000-000000000002','${schoolA}','TEST-ACCOUNTING-PAYCHANGU-001',
+  5000,'MWK','paychangu','confirmed','Online accounting test payer',now(),'${userA}','${studentA}','${yearA}'
+);
 `);
 
   const accountingPeriodId = runPsql(`
@@ -1050,13 +1058,47 @@ COMMIT;
   assert.equal(receiptPostRetry.split("\n").at(-1),"true",
     "Retrying an already allocated receipt does not create a duplicate journal");
 
+  const payChanguReceiptPost = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT (public.allocate_and_post_fee_receipt(
+  '${schoolA}','78000000-0000-4000-8000-000000000002',
+  '${accountingPeriodId}',
+  (SELECT id FROM public.school_chart_of_accounts
+    WHERE school_id='${schoolA}' AND system_key='paychangu_clearing'),
+  current_date,
+  '[{"chargeId":"77000000-0000-4000-8000-000000000001","amount":5000}]'::jsonb
+)->>'alreadyPosted');
+COMMIT;
+`);
+  assert.equal(payChanguReceiptPost.split("\n").at(-1),"false",
+    "A PayChangu-confirmed fee receipt posts to the dedicated clearing account");
+
+  const payChanguReceiptRetry = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT (public.allocate_and_post_fee_receipt(
+  '${schoolA}','78000000-0000-4000-8000-000000000002',
+  '${accountingPeriodId}',
+  (SELECT id FROM public.school_chart_of_accounts
+    WHERE school_id='${schoolA}' AND system_key='paychangu_clearing'),
+  current_date,
+  '[{"chargeId":"77000000-0000-4000-8000-000000000001","amount":5000}]'::jsonb
+)->>'alreadyPosted');
+COMMIT;
+`);
+  assert.equal(payChanguReceiptRetry.split("\n").at(-1),"true",
+    "Retrying a PayChangu receipt does not create a duplicate journal");
+
   runPsql(`
 BEGIN;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
 UPDATE public.fee_payments
 SET status='reversed',reversed_by='${userA}',reversed_at=now(),
   reversal_reason='Accounting lifecycle reversal test'
-WHERE id='78000000-0000-4000-8000-000000000001'
+WHERE id='78000000-0000-4000-8000-000000000002'
   AND school_id='${schoolA}';
 COMMIT;
 `);
@@ -1071,8 +1113,8 @@ SELECT count(*)::text || ':' ||
 FROM public.school_finance_journal_entries
 WHERE school_id='${schoolA}' AND financial_period_id='${accountingPeriodId}';
 `);
-  assert.equal(accountingJournalSummary.split("\n").at(-1),"3:1:1:1:20000.00:20000.00",
-    "Charge, receipt and reversal journals are all balanced and preserved");
+  assert.equal(accountingJournalSummary.split("\n").at(-1),"4:1:2:1:25000.00:25000.00",
+    "Charge, cash receipt, PayChangu receipt and reversal journals are all balanced and preserved");
 
   const accountingReversalLink = runPsql(`
 SELECT count(*)::text
@@ -1091,7 +1133,7 @@ WHERE reversal.school_id='${schoolA}' AND reversal.source_type='reversal'
 BEGIN;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
 UPDATE public.fee_payments SET status='reversed'
-WHERE id='78000000-0000-4000-8000-000000000001' AND school_id='${schoolA}';
+WHERE id='78000000-0000-4000-8000-000000000002' AND school_id='${schoolA}';
 COMMIT;
 `);
   const reversalCount = runPsql(`
@@ -1099,7 +1141,7 @@ SELECT count(*)::text FROM public.school_finance_journal_entries
 WHERE school_id='${schoolA}' AND source_type='reversal'
   AND source_id=(SELECT id FROM public.school_finance_journal_entries
     WHERE school_id='${schoolA}' AND source_type='fee_payment'
-      AND source_id='78000000-0000-4000-8000-000000000001');
+      AND source_id='78000000-0000-4000-8000-000000000002');
 `);
   assert.equal(reversalCount.split("\n").at(-1),"1",
     "Repeated status updates cannot create a second receipt reversal");
