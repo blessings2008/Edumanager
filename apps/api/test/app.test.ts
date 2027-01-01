@@ -1277,6 +1277,28 @@ function financeDependencies(permissions: string[], overrides: Partial<ApiDepend
   };
 }
 
+test("SMS wallet and credit checkout endpoints stay unavailable while SMS is coming soon", async () => {
+  const app = buildApp(config, false, financeDependencies(["notices:read", "notices:write"]));
+  try {
+    const wallet = await app.inject({
+      method: "GET",
+      url: `/api/v1/schools/${financeSchoolId}/sms-credits`,
+    });
+    assert.equal(wallet.statusCode, 503);
+    assert.match(wallet.json().message, /coming soon/i);
+
+    const checkout = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/sms-credits/checkout`,
+      payload: { credits: 100, requestId: "a6000000-0000-4000-8000-000000000006" },
+    });
+    assert.equal(checkout.statusCode, 503);
+    assert.match(checkout.json().message, /coming soon/i);
+  } finally {
+    await app.close();
+  }
+});
+
 test("GET finance invoices reads only the requested tenant and requires finance:read", async () => {
   const calls: unknown[] = [];
   const app = buildApp(config, false, financeDependencies(["finance:read"], {
