@@ -1234,8 +1234,8 @@ BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authB}',true);
 SELECT
-  (SELECT count(*) FROM public.fee_payments WHERE school_id='${schoolB}')::text || ':' ||
-  (SELECT count(*) FROM public.student_fee_charges WHERE school_id='${schoolB}')::text || ':' ||
+  (SELECT count(*) FROM public.fee_payments WHERE school_id='${schoolB}' AND id='${basicPaymentId}')::text || ':' ||
+  (SELECT count(*) FROM public.student_fee_charges WHERE school_id='${schoolB}' AND student_id='${studentB}' AND category_id='${categoryB}')::text || ':' ||
   (SELECT count(*) FROM public.school_chart_of_accounts WHERE school_id='${schoolB}')::text || ':' ||
   (SELECT count(*) FROM public.school_finance_trial_balance WHERE school_id='${schoolB}')::text || ':' ||
   (SELECT count(*) FROM public.school_financial_periods WHERE school_id='${schoolB}')::text;
