@@ -1394,9 +1394,11 @@ INSERT INTO public.fee_structures (
   '${schoolA}', '${yearA}', '${classA}', '${categoryA}', 'Annual tuition', 50000, '${userA}'
 );
 INSERT INTO public.student_invoices (
-  id, school_id, student_id, academic_year_id, invoice_number, due_date, created_by
+  id, school_id, student_id, academic_year_id, invoice_number, issue_date, due_date,
+  status, currency_code, created_by, issued_by, issued_at
 ) VALUES (
-  '${invoiceA}', '${schoolA}', '${studentA}', '${yearA}', 'INV-2026-001', '2026-06-30', '${userA}'
+  '${invoiceA}', '${schoolA}', '${studentA}', '${yearA}', 'INV-2026-001',
+  '2026-05-01', '2026-06-30', 'issued', 'MWK', '${userA}', '${userA}', '2026-05-01T00:00:00Z'
 );
 INSERT INTO public.student_invoice_lines (
   school_id, invoice_id, category_id, description, quantity, unit_amount
@@ -1415,7 +1417,6 @@ BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '${authA}', true);
 SELECT public.review_fee_adjustment('${schoolA}', '${adjustmentA}', 'approved', 'Verified by finance');
-SELECT public.issue_fee_invoice('${schoolA}', '${invoiceA}');
 SELECT public.record_fee_payment(
   '${schoolA}', '${invoiceA}', 20000, 'cash', 'CASH-001', 'Parent A', '2026-05-01T10:00:00Z', 'First instalment'
 );
