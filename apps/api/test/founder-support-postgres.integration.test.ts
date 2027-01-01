@@ -25,16 +25,22 @@ BEGIN
   -- Roles are cluster-wide, while CI runs several disposable database tests
   -- concurrently. Another test may create a role after our existence check.
   BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='anon') THEN CREATE ROLE anon NOLOGIN; END IF;
-  EXCEPTION WHEN duplicate_object THEN NULL;
+    BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN EXECUTE 'CREATE ROLE anon NOLOGIN'; END IF;
+  EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+  END;
+  EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
   END;
   BEGIN
-    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='authenticated') THEN CREATE ROLE authenticated NOLOGIN; END IF;
-  EXCEPTION WHEN duplicate_object THEN NULL;
+    BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN EXECUTE 'CREATE ROLE authenticated NOLOGIN'; END IF;
+  EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+  END;
+  EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
   END;
   BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='service_role') THEN CREATE ROLE service_role NOLOGIN BYPASSRLS; END IF;
-  EXCEPTION WHEN duplicate_object THEN NULL;
+  EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
   END;
   ALTER ROLE service_role BYPASSRLS;
 END
