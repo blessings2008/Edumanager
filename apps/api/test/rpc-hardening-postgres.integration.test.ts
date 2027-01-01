@@ -132,6 +132,7 @@ AS $$
   FROM (SELECT 1 FROM public.test_records LIMIT p_limit) limited_records;
 $$;
 GRANT EXECUTE ON FUNCTION public.count_test_records(integer) TO authenticated;
+REVOKE EXECUTE ON FUNCTION public.count_test_records(integer) FROM service_role, PUBLIC;
 
 CREATE TABLE public.students (school_id uuid NOT NULL);
 ALTER TABLE public.students ENABLE ROW LEVEL SECURITY;
