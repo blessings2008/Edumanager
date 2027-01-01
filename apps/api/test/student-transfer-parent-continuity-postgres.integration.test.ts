@@ -29,9 +29,9 @@ test("transferred source-school parent can activate, restore historical fees/res
     create schema public;
     create schema auth;
     create schema private;
-    do $roles$ begin create role anon; exception when duplicate_object then null; end $roles$;
-    do $roles$ begin create role authenticated; exception when duplicate_object then null; end $roles$;
-    do $roles$ begin create role service_role; exception when duplicate_object then null; end $roles$;
+    do $roles$ begin create role anon; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; end $roles$;
+    do $roles$ begin create role authenticated; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; end $roles$;
+    do $roles$ begin create role service_role; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; end $roles$;
     create function auth.uid() returns uuid language sql stable
       as $$ select nullif(current_setting('request.jwt.claim.sub', true), '')::uuid $$;
     create function private.has_school_permission(p_school_id uuid,p_permission text)
