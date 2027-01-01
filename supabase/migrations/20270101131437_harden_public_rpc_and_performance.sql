@@ -73,7 +73,8 @@ BEGIN
       );
 
     IF v_has_output_arguments THEN
-      -- OUT/INOUT/TABLE arguments already define the wrapper's return shape.
+      -- OUT/INOUT arguments are declared in the argument list; TABLE output columns
+      -- are omitted by pg_get_function_arguments and must be declared via RETURNS TABLE.
       v_returns_clause := '';
     ELSE
       v_returns_clause := format('RETURNS %s', v_function.result_type);
