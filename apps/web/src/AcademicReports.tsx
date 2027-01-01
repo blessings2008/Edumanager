@@ -85,11 +85,11 @@ function pdfSafe(value: string) {
     "—": "-", "–": "-", "−": "-", "‘": "'", "’": "'", "“": '"', "”": '"',
     "…": "...", "•": "-", "·": "-", " ": " ",
   };
-  const normalized = value.normalize("NFKD").replace(/[\\u2010-\\u2015\\u2212\\u2018\\u2019\\u201c\\u201d\\u2026\\u2022\\u00b7\\u00a0]/g, char => punctuation[char] ?? " ");
-  return normalized.replace(/[^\\x20-\\x7E]/g, "").replace(/\\\\/g, "\\\\\\\\").replace(/\\(/g, "\\\\(").replace(/\\)/g, "\\\\)");
+  const normalized = value.normalize("NFKD").replace(/[\u2010-\u2015\u2212\u2018\u2019\u201c\u201d\u2026\u2022\u00b7\u00a0]/g, char => punctuation[char] ?? " ");
+  return normalized.replace(/[^\x20-\x7E]/g, "").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
 }
 function wrapPdfLines(value: string, maxChars = 34, maxLines = 2) {
-  const words = value.trim().split(/\\s+/).filter(Boolean);
+  const words = value.trim().split(/\s+/).filter(Boolean);
   const lines: string[] = [];
   let line = "";
   for (const word of words) {
