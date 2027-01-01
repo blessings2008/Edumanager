@@ -587,6 +587,8 @@ USING (private.has_school_manual_finance_permission(school_id,'finance:read'));
 DROP POLICY IF EXISTS fee_packages_school_read ON public.fee_packages;
 CREATE POLICY fee_packages_school_read ON public.fee_packages FOR SELECT TO authenticated
 USING (private.has_school_manual_finance_permission(school_id,'finance:read'));
+-- These catalogue tables are read-only to app users; row access remains controlled by RLS.
+GRANT SELECT ON public.fee_packages, public.fee_package_items, public.fee_package_invoices TO authenticated;
 DROP POLICY IF EXISTS fee_payment_account_allocations_school_read ON public.fee_payment_account_allocations;
 CREATE POLICY fee_payment_account_allocations_school_read ON public.fee_payment_account_allocations FOR SELECT TO authenticated
 USING (private.has_school_manual_finance_permission(school_id,'finance:read'));
