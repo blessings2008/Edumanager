@@ -31,9 +31,9 @@ test("Founder oversight counts only entitled subscription periods and searches a
   runPsql(`
 DO $roles$
 BEGIN
-  BEGIN EXECUTE 'CREATE ROLE anon NOLOGIN'; EXCEPTION WHEN duplicate_object THEN NULL; END;
-  BEGIN EXECUTE 'CREATE ROLE authenticated NOLOGIN'; EXCEPTION WHEN duplicate_object THEN NULL; END;
-  BEGIN EXECUTE 'CREATE ROLE service_role NOLOGIN'; EXCEPTION WHEN duplicate_object THEN NULL; END;
+  BEGIN EXECUTE 'CREATE ROLE anon NOLOGIN'; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END;
+  BEGIN EXECUTE 'CREATE ROLE authenticated NOLOGIN'; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END;
+  BEGIN EXECUTE 'CREATE ROLE service_role NOLOGIN'; EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END;
 END
 $roles$;
 DROP SCHEMA IF EXISTS private CASCADE;

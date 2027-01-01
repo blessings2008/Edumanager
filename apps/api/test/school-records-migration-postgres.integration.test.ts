@@ -45,6 +45,38 @@ const financePaymentActionsMigration = await readFile(
 const feeCollectionReportingMigration = await readFile(
   new URL("../../../supabase/migrations/20261217072718_fee_collection_reporting.sql", import.meta.url), "utf8",
 );
+const paychanguClearingMigration = await readFile(
+  new URL("../../../supabase/migrations/20270101090000_paychangu_clearing_account_for_fee_posting.sql", import.meta.url), "utf8",
+);
+const financeEntitlementBoundaryMigration = await readFile(
+  new URL("../../../supabase/migrations/20270101100000_separate_manual_and_advanced_finance_entitlements.sql", import.meta.url), "utf8",
+);
+const schoolPayChanguMigrations = await Promise.all([
+  "20261230161640_school_paychangu_connect_foundation.sql",
+  "20261230161649_school_paychangu_fee_checkout.sql",
+].map(fileName => readFile(
+  new URL(`../../../supabase/migrations/${fileName}`, import.meta.url), "utf8",
+)));
+const advancedFinanceMigrations = await Promise.all([
+  "20261226084653_class_fee_packages_auto_assignment.sql",
+  "20261226102336_student_fee_accounts_without_invoices.sql",
+  "20261226194722_advanced_finance_accounting_foundation.sql",
+  "20261226194753_school_expense_and_supplier_management.sql",
+  "20261226194806_fee_category_income_mapping.sql",
+  "20261226194812_fee_payment_charge_allocation_foundation.sql",
+  "20261226194821_allocate_fee_payment_to_charges.sql",
+  "20261226194827_post_allocated_fee_receipt.sql",
+  "20261226194833_accrual_fee_charge_posting.sql",
+  "20261226194839_accrual_fee_receipt_posting.sql",
+  "20261226194846_balanced_receipt_reversals.sql",
+  "20261226194900_guard_posted_fee_charges.sql",
+  "20261226194906_atomic_fee_receipt_posting.sql",
+  "20261226195000_school_finance_budgets.sql",
+  "20261226195010_school_finance_cost_centres.sql",
+  "20270101080000_allow_fee_charge_journal_source.sql",
+].map(fileName => readFile(
+  new URL(`../../../supabase/migrations/${fileName}`, import.meta.url), "utf8",
+)));
 const attendanceMigration = await readFile(
   new URL("../../../supabase/migrations/20261207070245_student_attendance_management.sql", import.meta.url), "utf8",
 );
@@ -148,16 +180,25 @@ function runPsql(sql: string, expectFailure = false): string {
   if (result.error) throw result.error;
   if (expectFailure) assert.notEqual(result.status, 0, "Expected PostgreSQL to reject the operation.");
   else assert.equal(result.status, 0, `psql failed: ${result.stderr}`);
-  return result.stdout.trim();
+  return expectFailure ? `${result.stdout}\n${result.stderr}`.trim() : result.stdout.trim();
 }
 
 function resetSchema(): void {
   runPsql(`
 DO $roles$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN EXECUTE 'CREATE ROLE anon NOLOGIN'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN EXECUTE 'CREATE ROLE authenticated NOLOGIN'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN EXECUTE 'CREATE ROLE service_role NOLOGIN'; END IF;
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN EXECUTE 'CREATE ROLE anon NOLOGIN'; END IF;
+  EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+  END;
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN EXECUTE 'CREATE ROLE authenticated NOLOGIN'; END IF;
+  EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+  END;
+  BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN EXECUTE 'CREATE ROLE service_role NOLOGIN'; END IF;
+  EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+  END;
 END
 $roles$;
 DROP SCHEMA IF EXISTS public CASCADE;
@@ -167,6 +208,7 @@ DROP SCHEMA IF EXISTS storage CASCADE;
 CREATE SCHEMA public AUTHORIZATION CURRENT_USER;
 GRANT ALL ON SCHEMA public TO PUBLIC;
 CREATE SCHEMA auth;
+CREATE TABLE auth.users (id uuid primary key);
 CREATE SCHEMA private;
 CREATE SCHEMA storage;
 CREATE TABLE storage.buckets (
@@ -259,6 +301,38 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalo
   )
 $$;
 GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authenticated;
+CREATE OR REPLACE FUNCTION private.school_member_effective_permissions(p_school_id uuid,p_user_id uuid)
+RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $test$
+  SELECT coalesce((
+    SELECT private.school_role_permissions(m.role)
+    FROM public.school_memberships m
+    JOIN public.schools s ON s.id=m.school_id AND s.status='active'
+    JOIN public.users u ON u.id=m.user_id AND u.status='active'
+    WHERE m.school_id=p_school_id AND m.user_id=p_user_id AND m.status='active'
+  ),ARRAY[]::text[])
+$test$;
+CREATE OR REPLACE FUNCTION private.school_feature_enabled(p_school_id uuid,p_feature_key text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $test$
+  SELECT EXISTS(SELECT 1 FROM public.schools s WHERE s.id=p_school_id AND s.status='active')
+$test$;
+CREATE OR REPLACE FUNCTION public.platform_check_school_entitlement(
+  p_auth_user_id uuid,p_school_id uuid,p_entitlement_key text
+) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $test$
+  SELECT CASE
+    WHEN p_entitlement_key='finance' AND p_school_id='20000000-0000-4000-8000-000000000002'::uuid
+      THEN jsonb_build_object('allowed',false,'reason','entitlement_not_in_plan','accessMode','full')
+    ELSE jsonb_build_object('allowed',true,'reason','entitlement_granted','accessMode','full')
+  END
+$test$;
+CREATE OR REPLACE FUNCTION private.has_full_finance_subscription(p_school_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $test$
+  SELECT coalesce((public.platform_check_school_entitlement(auth.uid(),p_school_id,'finance')->>'allowed')::boolean,false)
+$test$;
+CREATE OR REPLACE FUNCTION private.random_numeric_code(p_length integer)
+RETURNS text LANGUAGE sql VOLATILE SET search_path=pg_catalog AS $rand$
+  SELECT string_agg((floor(random()*10)::integer)::text,'')
+  FROM generate_series(1,p_length)
+$rand$;
 `);
   runPsql(financeMigration);
   runPsql(financeInvoiceDraftMigration);
@@ -266,6 +340,7 @@ GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authentica
   runPsql(financeFeeSetupMigration);
   runPsql(financePaymentActionsMigration);
   runPsql(feeCollectionReportingMigration);
+  for (const migration of advancedFinanceMigrations) runPsql(migration);
   runPsql(attendanceMigration);
   runPsql(attendanceReportingMigration);
   runPsql(attendanceReportsSubmittedOnlyMigration);
@@ -287,6 +362,7 @@ ALTER TABLE public.schools
   ADD COLUMN physical_address text;
 `);
   runPsql(schoolSettingsMigration);
+  for (const migration of schoolPayChanguMigrations) runPsql(migration);
   runPsql(studentRegistrationMigration);
   runPsql(studentImportIdempotencyMigration);
   runPsql(schoolSubjectsMigration);
@@ -345,6 +421,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   public.students, public.guardians, public.student_guardians, public.class_enrolments
 TO ${role};
 
+INSERT INTO auth.users(id) VALUES
+  ('${authA}'),('${authB}'),('${authTeacher}'),('${authFinanceReader}'),('${authPayrollApprover}');
 INSERT INTO public.users (id, email, full_name, auth_user_id) VALUES
   ('${userA}', 'a@example.test', 'User A', '${authA}'),
   ('${userB}', 'b@example.test', 'User B', '${authB}'),
@@ -377,6 +455,83 @@ VALUES ('${schoolA}','${studentA}','${guardianA}','Parent',true,true);
 INSERT INTO public.class_enrolments (school_id,student_id,class_id,academic_year_id,start_date,status)
 VALUES ('${schoolA}','${studentA}','${classA}','${yearA}','2026-01-01','active');
 `);
+
+  // Apply after schools exist so this also verifies the backfill for existing
+  // charts, not only the seed path for newly created schools.
+  runPsql(paychanguClearingMigration);
+  const clearingAccounts = runPsql(`
+SELECT count(*) FILTER (WHERE system_key='paychangu_clearing')::text || ':' ||
+       count(*) FILTER (WHERE system_key='mobile_money_clearing')::text
+FROM public.school_chart_of_accounts WHERE school_id='${schoolA}';
+`);
+  assert.equal(clearingAccounts.split("\n").at(-1),"1:1",
+    "PayChangu and mobile-money clearing accounts are seeded for existing schools");
+  // Align the focused test schema with the current production role matrix and
+  // effective-permission override semantics before exercising finance RLS.
+  runPsql(`
+ALTER TABLE public.school_memberships
+  ADD COLUMN IF NOT EXISTS permissions_override text[];
+CREATE OR REPLACE FUNCTION private.school_role_permissions(p_role text)
+RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $roles$
+  SELECT CASE p_role
+    WHEN 'school_owner' THEN ARRAY[
+      'school:read','school:manage','users:manage','students:read','students:write',
+      'attendance:read','attendance:write','academics:read','academics:write',
+      'finance:read','finance:write','reports:read','notices:read','notices:write',
+      'staff:read','staff:leave:request','staff:payroll:read','staff:payroll:manage',
+      'staff:payroll:approve'
+    ]::text[]
+    WHEN 'school_admin' THEN ARRAY[
+      'school:read','users:manage','students:read','students:write',
+      'attendance:read','attendance:write','academics:read','academics:write',
+      'finance:read','finance:write','reports:read','notices:read','notices:write',
+      'staff:read','staff:leave:request','staff:payroll:read','staff:payroll:manage',
+      'staff:payroll:approve'
+    ]::text[]
+    WHEN 'school_staff' THEN ARRAY[
+      'school:read','students:read','students:write','attendance:read',
+      'attendance:write','academics:read','finance:read','reports:read',
+      'notices:read','staff:read','staff:leave:request'
+    ]::text[]
+    WHEN 'staff' THEN ARRAY[
+      'school:read','students:read','students:write','attendance:read',
+      'attendance:write','academics:read','finance:read','reports:read',
+      'notices:read','staff:read','staff:leave:request'
+    ]::text[]
+    WHEN 'teacher' THEN ARRAY[
+      'school:read','students:read','attendance:read','attendance:write',
+      'academics:read','academics:write','notices:read','staff:read',
+      'staff:leave:request'
+    ]::text[]
+    WHEN 'student' THEN ARRAY['portal:self:read']::text[]
+    WHEN 'guardian' THEN ARRAY['portal:self:read']::text[]
+    ELSE ARRAY[]::text[]
+  END
+$roles$;
+CREATE OR REPLACE FUNCTION private.school_member_effective_permissions(p_school_id uuid,p_user_id uuid)
+RETURNS text[] LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $effective$
+DECLARE
+  member_role text;
+  member_override text[];
+  role_permissions text[];
+BEGIN
+  IF p_school_id IS NULL OR p_user_id IS NULL THEN RETURN ARRAY[]::text[]; END IF;
+  SELECT m.role,m.permissions_override INTO member_role,member_override
+  FROM public.school_memberships m
+  JOIN public.schools s ON s.id=m.school_id AND s.status='active'
+  JOIN public.users u ON u.id=m.user_id AND u.status='active'
+  WHERE m.school_id=p_school_id AND m.user_id=p_user_id AND m.status='active';
+  IF member_role IS NULL THEN RETURN ARRAY[]::text[]; END IF;
+  role_permissions := private.school_role_permissions(member_role);
+  IF member_role='school_owner' OR member_override IS NULL THEN RETURN role_permissions; END IF;
+  RETURN coalesce(ARRAY(
+    SELECT permission FROM unnest(role_permissions) permission
+    WHERE permission=ANY(member_override) ORDER BY permission
+  ),ARRAY[]::text[]);
+END;
+$effective$;
+`);
+  runPsql(financeEntitlementBoundaryMigration);
 
   const teacherMembershipId = runPsql(`SELECT id FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}';`).split("\n").at(-1);
 
@@ -867,30 +1022,6 @@ SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
 SELECT count(*) FROM public.get_staff_attendance_register('${schoolA}','2026-05-04');
 COMMIT;
 `,true);
-const draftInvoiceId = runPsql(`
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', '${authA}', true);
-SELECT public.create_fee_invoice_draft('${schoolA}', '${studentA}', '${yearA}', '2026-12-31', 'Draft invoice test',
-  '[{"description":"Tuition fees","quantity":1,"unitAmount":125000}]'::jsonb)->>'invoice_id';
-COMMIT;
-`).split("\n").at(-1);
-  assert.ok(draftInvoiceId, "Draft invoice RPC should return an invoice identifier");
-  assert.match(draftInvoiceId, /^[0-9a-f-]{36}$/i, "Draft invoice RPC should return a valid invoice identifier");
-
-  const draftInvoiceState = runPsql(`
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', '${authA}', true);
-SELECT i.status || ':' || count(l.id)::text || ':' || sum(l.line_total)::text
-FROM public.student_invoices i JOIN public.student_invoice_lines l
-  ON l.school_id=i.school_id AND l.invoice_id=i.id
-WHERE i.id='${draftInvoiceId}' AND i.school_id='${schoolA}' GROUP BY i.status;
-COMMIT;
-`);
-  assert.equal(draftInvoiceState.split("\n").at(-1), "draft:1:125000.00",
-    "Draft invoice and all line items must be created atomically in the requested school");
-
   runPsql(`
 INSERT INTO public.fee_categories(id,school_id,code,name,created_by)
 VALUES ('66000000-0000-4000-8000-000000000001','${schoolA}','TUI-S1','Tuition fees','${userA}');
@@ -901,49 +1032,356 @@ INSERT INTO public.fee_structures(
   '66000000-0000-4000-8000-000000000001','Standard 1 tuition',125000,'${userA}'
 );
 `);
-  const classFeeInvoiceId = runPsql(`
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub','${authA}',true);
-SELECT (public.create_fee_invoice_draft(
-  '${schoolA}','${studentA}','${yearA}',null,'Class fee invoice',
-  '[{"description":"Standard 1 tuition","quantity":1,"unitAmount":125000,"categoryId":"66000000-0000-4000-8000-000000000001","feeStructureId":"67000000-0000-4000-8000-000000000001"}]'::jsonb
-)->>'invoice_id');
-COMMIT;
-`).split("\n").at(-1);
-  assert.match(classFeeInvoiceId ?? "", /^[0-9a-f-]{36}$/i,
-    "A class-specific fee structure can be invoiced for a student actively enrolled in that class");
 
+  // Exercise the complete accrual accounting lifecycle on PostgreSQL. The
+  // database is disposable CI infrastructure, so this fixture is isolated
+  // from all live school records.
   runPsql(`
-INSERT INTO public.school_classes(id,school_id,academic_year_id,name)
-VALUES ('68000000-0000-4000-8000-000000000001','${schoolA}','${yearA}','Standard 2');
-INSERT INTO public.fee_structures(
-  id,school_id,academic_year_id,class_id,category_id,name,amount,created_by
+INSERT INTO public.fee_packages(
+  id,school_id,academic_year_id,name,created_by
 ) VALUES (
-  '69000000-0000-4000-8000-000000000001','${schoolA}','${yearA}',
-  '68000000-0000-4000-8000-000000000001','66000000-0000-4000-8000-000000000001',
-  'Standard 2 tuition',125000,'${userA}'
+  '75000000-0000-4000-8000-000000000001','${schoolA}','${yearA}',
+  'Accounting lifecycle test','${userA}'
+);
+INSERT INTO public.fee_package_items(
+  id,school_id,package_id,category_id,name,amount,is_mandatory,position
+) VALUES (
+  '76000000-0000-4000-8000-000000000001','${schoolA}',
+  '75000000-0000-4000-8000-000000000001',
+  '66000000-0000-4000-8000-000000000001','Test tuition',10000,true,0
+);
+INSERT INTO public.student_fee_charges(
+  id,school_id,student_id,academic_year_id,class_id,package_id,package_item_id,
+  category_id,description,amount,currency_code,created_by
+) VALUES (
+  '77000000-0000-4000-8000-000000000001','${schoolA}','${studentA}','${yearA}','${classA}',
+  '75000000-0000-4000-8000-000000000001','76000000-0000-4000-8000-000000000001',
+  '66000000-0000-4000-8000-000000000001','Accounting lifecycle test',10000,'MWK','${userA}'
+);
+INSERT INTO public.fee_payments(
+  id,school_id,receipt_number,amount,currency_code,payment_method,status,payer_name,
+  paid_at,recorded_by,account_student_id,account_academic_year_id
+) VALUES (
+  '78000000-0000-4000-8000-000000000001','${schoolA}','TEST-ACCOUNTING-RECEIPT-001',
+  5000,'MWK','cash','confirmed','Accounting test payer',now(),'${userA}','${studentA}','${yearA}'
+);
+INSERT INTO public.fee_payments(
+  id,school_id,receipt_number,amount,currency_code,payment_method,status,payer_name,
+  paid_at,recorded_by,account_student_id,account_academic_year_id
+) VALUES (
+  '78000000-0000-4000-8000-000000000002','${schoolA}','TEST-ACCOUNTING-PAYCHANGU-001',
+  5000,'MWK','paychangu','confirmed','Online accounting test payer',now(),'${userA}','${studentA}','${yearA}'
 );
 `);
-  runPsql(`
+
+  const accountingPeriodId = runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authA}',true);
-SELECT public.create_fee_invoice_draft(
-  '${schoolA}','${studentA}','${yearA}',null,'Wrong class fee invoice',
-  '[{"description":"Standard 2 tuition","quantity":1,"unitAmount":125000,"categoryId":"66000000-0000-4000-8000-000000000001","feeStructureId":"69000000-0000-4000-8000-000000000001"}]'::jsonb
-);
+SELECT (public.create_school_financial_period(
+  '${schoolA}','Accounting lifecycle test',current_date-10,current_date+10
+)->>'id');
 COMMIT;
-`, true);
+`).split("\n").at(-1);
+  assert.match(accountingPeriodId ?? "", /^[0-9a-f-]{36}$/i,
+    "Finance writer can create an open period for the accounting lifecycle");
 
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', '${authA}', true);
-SELECT public.create_fee_invoice_draft('${schoolA}', '${studentB}', '${yearA}', null, '',
-  '[{"description":"Cross-school attempt","quantity":1,"unitAmount":100}]'::jsonb);
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.set_fee_category_income_account(
+  '${schoolA}','66000000-0000-4000-8000-000000000001',
+  (SELECT id FROM public.school_chart_of_accounts
+    WHERE school_id='${schoolA}' AND system_key='tuition_fee_income')
+);
 COMMIT;
-`, true);
+`);
+
+  const chargePost = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT (public.post_student_fee_charge(
+  '${schoolA}','77000000-0000-4000-8000-000000000001',
+  '${accountingPeriodId}',current_date
+)->>'alreadyPosted');
+COMMIT;
+`);
+  assert.equal(chargePost.split("\n").at(-1),"false",
+    "A fee charge posts a first balanced receivable and income journal");
+
+  const chargePostRetry = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT (public.post_student_fee_charge(
+  '${schoolA}','77000000-0000-4000-8000-000000000001',
+  '${accountingPeriodId}',current_date
+)->>'alreadyPosted');
+COMMIT;
+`);
+  assert.equal(chargePostRetry.split("\n").at(-1),"true",
+    "Retrying a fee charge posting is idempotent");
+
+  const receiptPost = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT (public.allocate_and_post_fee_receipt(
+  '${schoolA}','78000000-0000-4000-8000-000000000001',
+  '${accountingPeriodId}',
+  (SELECT id FROM public.school_chart_of_accounts
+    WHERE school_id='${schoolA}' AND system_key='cash_on_hand'),
+  current_date,
+  '[{"chargeId":"77000000-0000-4000-8000-000000000001","amount":5000}]'::jsonb
+)->>'alreadyPosted');
+COMMIT;
+`);
+  assert.equal(receiptPost.split("\n").at(-1),"false",
+    "A fully allocated receipt posts against student receivables");
+
+  const receiptPostRetry = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT (public.allocate_and_post_fee_receipt(
+  '${schoolA}','78000000-0000-4000-8000-000000000001',
+  '${accountingPeriodId}',
+  (SELECT id FROM public.school_chart_of_accounts
+    WHERE school_id='${schoolA}' AND system_key='cash_on_hand'),
+  current_date,
+  '[{"chargeId":"77000000-0000-4000-8000-000000000001","amount":5000}]'::jsonb
+)->>'alreadyPosted');
+COMMIT;
+`);
+  assert.equal(receiptPostRetry.split("\n").at(-1),"true",
+    "Retrying an already allocated receipt does not create a duplicate journal");
+
+  const payChanguReceiptPost = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT (public.allocate_and_post_fee_receipt(
+  '${schoolA}','78000000-0000-4000-8000-000000000002',
+  '${accountingPeriodId}',
+  (SELECT id FROM public.school_chart_of_accounts
+    WHERE school_id='${schoolA}' AND system_key='paychangu_clearing'),
+  current_date,
+  '[{"chargeId":"77000000-0000-4000-8000-000000000001","amount":5000}]'::jsonb
+)->>'alreadyPosted');
+COMMIT;
+`);
+  assert.equal(payChanguReceiptPost.split("\n").at(-1),"false",
+    "A PayChangu-confirmed fee receipt posts to the dedicated clearing account");
+
+  const payChanguReceiptRetry = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT (public.allocate_and_post_fee_receipt(
+  '${schoolA}','78000000-0000-4000-8000-000000000002',
+  '${accountingPeriodId}',
+  (SELECT id FROM public.school_chart_of_accounts
+    WHERE school_id='${schoolA}' AND system_key='paychangu_clearing'),
+  current_date,
+  '[{"chargeId":"77000000-0000-4000-8000-000000000001","amount":5000}]'::jsonb
+)->>'alreadyPosted');
+COMMIT;
+`);
+  assert.equal(payChanguReceiptRetry.split("\n").at(-1),"true",
+    "Retrying a PayChangu receipt does not create a duplicate journal");
+
+  runPsql(`
+BEGIN;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+UPDATE public.fee_payments
+SET status='reversed',reversed_by='${userA}',reversed_at=now(),
+  reversal_reason='Accounting lifecycle reversal test'
+WHERE id='78000000-0000-4000-8000-000000000002'
+  AND school_id='${schoolA}';
+COMMIT;
+`);
+
+  const accountingJournalSummary = runPsql(`
+SELECT count(*)::text || ':' ||
+  count(*) FILTER (WHERE source_type='fee_charge')::text || ':' ||
+  count(*) FILTER (WHERE source_type='fee_payment')::text || ':' ||
+  count(*) FILTER (WHERE source_type='reversal')::text || ':' ||
+  coalesce(sum(total_debit),0)::numeric(16,2)::text || ':' ||
+  coalesce(sum(total_credit),0)::numeric(16,2)::text
+FROM public.school_finance_journal_entries
+WHERE school_id='${schoolA}' AND financial_period_id='${accountingPeriodId}';
+`);
+  assert.equal(accountingJournalSummary.split("\n").at(-1),"4:1:2:1:25000.00:25000.00",
+    "Charge, cash receipt, PayChangu receipt and reversal journals are all balanced and preserved");
+
+  const accountingReversalLink = runPsql(`
+SELECT count(*)::text
+FROM public.school_finance_journal_entries reversal
+JOIN public.school_finance_journal_entries original
+  ON original.school_id=reversal.school_id AND original.id=reversal.reversal_of_id
+WHERE reversal.school_id='${schoolA}' AND reversal.source_type='reversal'
+  AND original.source_type='fee_payment'
+  AND reversal.total_debit=original.total_credit
+  AND reversal.total_credit=original.total_debit;
+`);
+  assert.equal(accountingReversalLink.split("\n").at(-1),"1",
+    "The receipt reversal is linked to the original and exactly swaps its debit and credit totals");
+
+  runPsql(`
+BEGIN;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+UPDATE public.fee_payments SET status='reversed'
+WHERE id='78000000-0000-4000-8000-000000000002' AND school_id='${schoolA}';
+COMMIT;
+`);
+  const reversalCount = runPsql(`
+SELECT count(*)::text FROM public.school_finance_journal_entries
+WHERE school_id='${schoolA}' AND source_type='reversal'
+  AND source_id=(SELECT id FROM public.school_finance_journal_entries
+    WHERE school_id='${schoolA}' AND source_type='fee_payment'
+      AND source_id='78000000-0000-4000-8000-000000000002');
+`);
+  assert.equal(reversalCount.split("\n").at(-1),"1",
+    "Repeated status updates cannot create a second receipt reversal");
+
+  // Legacy invoice creation and issuing are retired at the database boundary too.
+  const legacyInvoicePrivileges = runPsql(`
+SELECT has_function_privilege('authenticated',
+  'public.create_fee_invoice_draft(uuid,uuid,uuid,date,text,jsonb)','EXECUTE')::text
+  || ':' ||
+  has_function_privilege('authenticated',
+  'public.issue_fee_invoice(uuid,uuid)','EXECUTE')::text
+  || ':' ||
+  has_function_privilege('service_role',
+  'public.create_fee_invoice_draft(uuid,uuid,uuid,date,text,jsonb)','EXECUTE')::text
+  || ':' ||
+  has_function_privilege('service_role',
+  'public.issue_fee_invoice(uuid,uuid)','EXECUTE')::text;
+`);
+  assert.equal(legacyInvoicePrivileges,"false:false:false:false",
+    "Authenticated clients must not bypass the retired invoice API through direct RPC calls");
+
+  // Basic/manual finance access must remain usable without an advanced ledger period.
+  const basicStudent = "30000000-0000-4000-8000-000000000099";
+  const yearB = "50000000-0000-4000-8000-000000000002";
+  const classB = "60000000-0000-4000-8000-000000000002";
+  const categoryB = "66000000-0000-4000-8000-000000000002";
+  runPsql(`
+INSERT INTO public.academic_years(id,school_id,name,starts_on,ends_on,status)
+VALUES ('${yearB}','${schoolB}','2027','2027-01-01','2027-12-31','active');
+INSERT INTO public.school_classes(id,school_id,academic_year_id,name)
+VALUES ('${classB}','${schoolB}','${yearB}','Basic Standard 1');
+INSERT INTO public.students(id,school_id,admission_number,first_name,last_name)
+VALUES ('${basicStudent}','${schoolB}','B-MANUAL-001','Basic','Manual');
+INSERT INTO public.fee_categories(id,school_id,code,name,created_by)
+VALUES ('${categoryB}','${schoolB}','TUI-B','Basic tuition','${userB}');
+INSERT INTO public.class_enrolments(school_id,student_id,class_id,academic_year_id,start_date,status)
+VALUES ('${schoolB}','${basicStudent}','${classB}','${yearB}','2027-01-01','active');
+`);
+
+  const basicPermissionState = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT private.has_school_permission('${schoolB}','finance:write')::text || ':' ||
+  private.has_school_manual_finance_permission('${schoolB}','finance:write')::text;
+COMMIT;
+`);
+  assert.equal(basicPermissionState.split("\n").at(-1),"false:true",
+    "Basic manual-finance entitlement must not grant advanced finance permission");
+
+  const basicPackage = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT public.create_class_fee_package(
+  '${schoolB}','${yearB}',null,'${classB}','Basic plan fee package',current_date+30,
+  '[{"categoryId":"${categoryB}","name":"Tuition","amount":10000,"isMandatory":true}]'::jsonb
+)->>'package_id';
+COMMIT;
+`).split("\n").at(-1);
+  assert.match(basicPackage ?? "", /^[0-9a-f-]{36}$/i,
+    "Basic schools can still create fee packages for manual student-account recording");
+
+  const basicPaymentId = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT public.record_fee_account_payment(
+  '${schoolB}','${basicStudent}','${yearB}',5000,'cash',
+  'BASIC-MANUAL-001','Basic test payer',now(),'Manual recording without a ledger period'
+)->>'payment_id';
+COMMIT;
+`).split("\n").at(-1);
+  assert.match(basicPaymentId ?? "", /^[0-9a-f-]{36}$/i,
+    "Basic manual payment recording must not require an advanced financial period");
+
+  const basicManualVisibility = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT
+  (SELECT count(*) FROM public.fee_payments WHERE school_id='${schoolB}' AND id='${basicPaymentId}')::text || ':' ||
+  (SELECT count(*) FROM public.student_fee_charges WHERE school_id='${schoolB}' AND student_id='${basicStudent}' AND category_id='${categoryB}')::text || ':' ||
+  (SELECT count(*) FROM public.student_fee_account_balances
+   WHERE school_id='${schoolB}' AND student_id='${basicStudent}'
+     AND charged_total=10000 AND paid_total=5000 AND outstanding_balance=5000)::text || ':' ||
+  (SELECT count(*) FROM public.fee_categories WHERE school_id='${schoolB}' AND id='${categoryB}')::text || ':' ||
+  (SELECT count(*) FROM public.fee_packages WHERE school_id='${schoolB}' AND id='${basicPackage}')::text || ':' ||
+  (SELECT count(*) FROM public.fee_package_items WHERE school_id='${schoolB}' AND package_id='${basicPackage}')::text || ':' ||
+  (SELECT count(*) FROM public.school_chart_of_accounts WHERE school_id='${schoolB}')::text || ':' ||
+  (SELECT count(*) FROM public.school_finance_trial_balance WHERE school_id='${schoolB}')::text || ':' ||
+  (SELECT count(*) FROM public.school_financial_periods WHERE school_id='${schoolB}')::text;
+COMMIT;
+`);
+  assert.equal(basicManualVisibility.split("\n").at(-1),"1:1:1:1:1:1:0:0:0",
+    "Basic users can read fee payments and charges but cannot read the advanced ledger or periods");
+
+  const basicAdvancedPeriodAttempt = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT public.create_school_financial_period(
+  '${schoolB}','Basic must not create an advanced period',current_date-1,current_date+30
+);
+COMMIT;
+`,true);
+  assert.match(basicAdvancedPeriodAttempt,/permission to manage financial periods/i,
+    "Basic manual-finance access must not permit direct advanced period creation");
+
+  const basicAdvancedJournalAttempt = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT public.post_school_finance_journal(
+  '${schoolB}',gen_random_uuid(),current_date,'Basic direct journal bypass','manual',null,
+  'basic-direct-journal-001',
+  '[{"accountId":"40000000-0000-4000-8000-000000000001","debit":100,"credit":0},
+    {"accountId":"50000000-0000-4000-8000-000000000001","debit":0,"credit":100}]'::jsonb
+);
+COMMIT;
+`,true);
+  assert.match(basicAdvancedJournalAttempt,/permission to post school journal entries/i,
+    "Basic users cannot bypass the full-finance entitlement through direct journal RPCs");
+
+  // Remove only the disposable Basic-plan fixture so later tenant tests remain isolated.
+  runPsql(`
+DELETE FROM public.fee_payment_account_allocations
+WHERE school_id='${schoolB}' AND payment_id='${basicPaymentId}';
+DELETE FROM public.fee_payments WHERE school_id='${schoolB}' AND id='${basicPaymentId}';
+DELETE FROM public.student_fee_charges
+WHERE school_id='${schoolB}' AND student_id='${basicStudent}' AND category_id='${categoryB}';
+DELETE FROM public.fee_package_items WHERE school_id='${schoolB}' AND package_id='${basicPackage}';
+DELETE FROM public.fee_packages WHERE school_id='${schoolB}' AND id='${basicPackage}';
+DELETE FROM public.class_enrolments
+WHERE school_id='${schoolB}' AND student_id='${basicStudent}' AND class_id='${classB}';
+DELETE FROM public.fee_categories WHERE school_id='${schoolB}' AND id='${categoryB}';
+DELETE FROM public.school_classes WHERE school_id='${schoolB}' AND id='${classB}';
+DELETE FROM public.academic_years WHERE school_id='${schoolB}' AND id='${yearB}';
+DELETE FROM public.students WHERE school_id='${schoolB}' AND id='${basicStudent}';
+`);
 
   const visibleToA = runPsql(`
 BEGIN;
@@ -1054,9 +1492,10 @@ INSERT INTO public.fee_structures (
   '${schoolA}', '${yearA}', '${classA}', '${categoryA}', 'Annual tuition', 50000, '${userA}'
 );
 INSERT INTO public.student_invoices (
-  id, school_id, student_id, academic_year_id, invoice_number, due_date, created_by
+  id, school_id, student_id, academic_year_id, invoice_number, issue_date, due_date, currency_code, created_by
 ) VALUES (
-  '${invoiceA}', '${schoolA}', '${studentA}', '${yearA}', 'INV-2026-001', '2026-06-30', '${userA}'
+  '${invoiceA}', '${schoolA}', '${studentA}', '${yearA}', 'INV-2026-001',
+  '2026-05-01', '2026-06-30', 'MWK', '${userA}'
 );
 INSERT INTO public.student_invoice_lines (
   school_id, invoice_id, category_id, description, quantity, unit_amount
@@ -1072,10 +1511,13 @@ INSERT INTO public.student_fee_adjustments (
 
   runPsql(`
 BEGIN;
-SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+SET LOCAL ROLE authenticated;
 SELECT public.review_fee_adjustment('${schoolA}', '${adjustmentA}', 'approved', 'Verified by finance');
+RESET ROLE;
+-- Test setup runs as the database owner; app roles are separately verified as unable to issue invoices.
 SELECT public.issue_fee_invoice('${schoolA}', '${invoiceA}');
+SET LOCAL ROLE authenticated;
 SELECT public.record_fee_payment(
   '${schoolA}', '${invoiceA}', 20000, 'cash', 'CASH-001', 'Parent A', '2026-05-01T10:00:00Z', 'First instalment'
 );
@@ -1241,6 +1683,9 @@ COMMIT;
   assert.equal(teacherInvoices.split("\n").at(-1), "0",
     "Teachers without finance permission must not see invoices");
 
+  const schoolAInvoiceCount = runPsql(`
+SELECT count(*) FROM public.student_invoices WHERE school_id='${schoolA}';
+`);
   const financeReaderInvoices = runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
@@ -1248,8 +1693,20 @@ SELECT set_config('request.jwt.claim.sub', '${authFinanceReader}', true);
 SELECT count(*) FROM public.student_invoices;
 COMMIT;
 `);
-  assert.equal(financeReaderInvoices.split("\n").at(-1), "3",
-    "Finance-read staff can view their school's invoice records");
+  assert.equal(financeReaderInvoices.split("\n").at(-1), schoolAInvoiceCount.split("\n").at(-1),
+    "Finance-read staff can view every invoice belonging to their school");
+
+  const financeReaderInvoiceBalance = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authFinanceReader}', true);
+SELECT round(invoice_total)::text || ':' || round(paid_total)::text || ':' || round(outstanding_balance)::text
+FROM public.student_invoice_balances
+WHERE school_id='${schoolA}' AND invoice_id='${invoiceA}';
+COMMIT;
+`);
+  assert.equal(financeReaderInvoiceBalance.split("\n").at(-1), "45000:45000:0",
+    "Manual-finance invoice readers must see approved adjustments and the fully settled historical balance");
 
   runPsql(`
 BEGIN;
