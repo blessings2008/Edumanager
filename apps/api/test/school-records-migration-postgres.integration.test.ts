@@ -328,6 +328,11 @@ CREATE OR REPLACE FUNCTION private.has_full_finance_subscription(p_school_id uui
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $test$
   SELECT coalesce((public.platform_check_school_entitlement(auth.uid(),p_school_id,'finance')->>'allowed')::boolean,false)
 $test$;
+CREATE OR REPLACE FUNCTION private.random_numeric_code(p_length integer)
+RETURNS text LANGUAGE sql VOLATILE SET search_path=pg_catalog AS $rand$
+  SELECT string_agg((floor(random()*10)::integer)::text,'')
+  FROM generate_series(1,p_length)
+$rand$;
 `);
   runPsql(financeMigration);
   runPsql(financeInvoiceDraftMigration);
