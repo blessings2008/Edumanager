@@ -301,7 +301,7 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalo
 $$;
 GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authenticated;
 CREATE OR REPLACE FUNCTION private.school_member_effective_permissions(p_school_id uuid,p_user_id uuid)
-RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $
+RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $test$
   SELECT coalesce((
     SELECT private.school_role_permissions(m.role)
     FROM public.school_memberships m
@@ -309,24 +309,24 @@ RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog A
     JOIN public.users u ON u.id=m.user_id AND u.status='active'
     WHERE m.school_id=p_school_id AND m.user_id=p_user_id AND m.status='active'
   ),ARRAY[]::text[])
-$;
+$test$;
 CREATE OR REPLACE FUNCTION private.school_feature_enabled(p_school_id uuid,p_feature_key text)
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $test$
   SELECT EXISTS(SELECT 1 FROM public.schools s WHERE s.id=p_school_id AND s.status='active')
-$;
+$test$;
 CREATE OR REPLACE FUNCTION public.platform_check_school_entitlement(
   p_auth_user_id uuid,p_school_id uuid,p_entitlement_key text
-) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $
+) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $test$
   SELECT CASE
     WHEN p_entitlement_key='finance' AND p_school_id='20000000-0000-4000-8000-000000000002'::uuid
       THEN jsonb_build_object('allowed',false,'reason','entitlement_not_in_plan','accessMode','full')
     ELSE jsonb_build_object('allowed',true,'reason','entitlement_granted','accessMode','full')
   END
-$;
+$test$;
 CREATE OR REPLACE FUNCTION private.has_full_finance_subscription(p_school_id uuid)
-RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $test$
   SELECT coalesce((public.platform_check_school_entitlement(auth.uid(),p_school_id,'finance')->>'allowed')::boolean,false)
-$;
+$test$;
 `);
   runPsql(financeMigration);
   runPsql(financeInvoiceDraftMigration);
