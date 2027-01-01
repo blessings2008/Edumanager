@@ -1183,13 +1183,13 @@ SELECT has_function_privilege('authenticated',
   const categoryB = "66000000-0000-4000-8000-000000000002";
   runPsql(`
 INSERT INTO public.academic_years(id,school_id,name,starts_on,ends_on,status)
-VALUES ('${yearB}','${schoolB}','2026','2026-01-01','2026-12-31','active');
+VALUES ('${yearB}','${schoolB}','2027','2027-01-01','2027-12-31','active');
 INSERT INTO public.school_classes(id,school_id,academic_year_id,name)
 VALUES ('${classB}','${schoolB}','${yearB}','Basic Standard 1');
 INSERT INTO public.fee_categories(id,school_id,code,name,created_by)
 VALUES ('${categoryB}','${schoolB}','TUI-B','Basic tuition','${userB}');
 INSERT INTO public.class_enrolments(school_id,student_id,class_id,academic_year_id,start_date,status)
-VALUES ('${schoolB}','${studentB}','${classB}','${yearB}','2026-01-01','active');
+VALUES ('${schoolB}','${studentB}','${classB}','${yearB}','2027-01-01','active');
 `);
 
   const basicPermissionState = runPsql(`
