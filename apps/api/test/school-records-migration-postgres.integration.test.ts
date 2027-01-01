@@ -1696,6 +1696,18 @@ COMMIT;
   assert.equal(financeReaderInvoices.split("\n").at(-1), schoolAInvoiceCount.split("\n").at(-1),
     "Finance-read staff can view every invoice belonging to their school");
 
+  const financeReaderInvoiceBalance = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub', '${authFinanceReader}', true);
+SELECT round(invoice_total)::text || ':' || round(paid_total)::text || ':' || round(outstanding_balance)::text
+FROM public.student_invoice_balances
+WHERE school_id='${schoolA}' AND invoice_id='${invoiceA}';
+COMMIT;
+`);
+  assert.equal(financeReaderInvoiceBalance.split("\n").at(-1), "45000:20000:25000",
+    "Manual-finance invoice readers must see approved adjustments in historical invoice balances");
+
   runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
