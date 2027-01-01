@@ -470,14 +470,26 @@ FROM public.school_chart_of_accounts WHERE school_id='${schoolA}';
   // preserving the complete role matrix installed by the later staff migrations.
   runPsql(`
 CREATE OR REPLACE FUNCTION private.school_member_effective_permissions(p_school_id uuid,p_user_id uuid)
-RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $effective$
-  SELECT coalesce((
-    SELECT private.school_role_permissions(m.role)
-    FROM public.school_memberships m
-    JOIN public.schools s ON s.id=m.school_id AND s.status='active'
-    JOIN public.users u ON u.id=m.user_id AND u.status='active'
-    WHERE m.school_id=p_school_id AND m.user_id=p_user_id AND m.status='active'
-  ),ARRAY[]::text[])
+RETURNS text[] LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $effective$
+DECLARE
+  member_role text;
+  member_override text[];
+  role_permissions text[];
+BEGIN
+  IF p_school_id IS NULL OR p_user_id IS NULL THEN RETURN ARRAY[]::text[]; END IF;
+  SELECT m.role,m.permissions_override INTO member_role,member_override
+  FROM public.school_memberships m
+  JOIN public.schools s ON s.id=m.school_id AND s.status='active'
+  JOIN public.users u ON u.id=m.user_id AND u.status='active'
+  WHERE m.school_id=p_school_id AND m.user_id=p_user_id AND m.status='active';
+  IF member_role IS NULL THEN RETURN ARRAY[]::text[]; END IF;
+  role_permissions := private.school_role_permissions(member_role);
+  IF member_role='school_owner' OR member_override IS NULL THEN RETURN role_permissions; END IF;
+  RETURN coalesce(ARRAY(
+    SELECT permission FROM unnest(role_permissions) permission
+    WHERE permission=ANY(member_override) ORDER BY permission
+  ),ARRAY[]::text[]);
+END;
 $effective$;
 `);
   runPsql(financeEntitlementBoundaryMigration);
