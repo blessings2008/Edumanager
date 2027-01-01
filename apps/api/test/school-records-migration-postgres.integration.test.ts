@@ -208,6 +208,7 @@ DROP SCHEMA IF EXISTS storage CASCADE;
 CREATE SCHEMA public AUTHORIZATION CURRENT_USER;
 GRANT ALL ON SCHEMA public TO PUBLIC;
 CREATE SCHEMA auth;
+CREATE TABLE auth.users (id uuid primary key);
 CREATE SCHEMA private;
 CREATE SCHEMA storage;
 CREATE TABLE storage.buckets (
@@ -415,6 +416,8 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON
   public.students, public.guardians, public.student_guardians, public.class_enrolments
 TO ${role};
 
+INSERT INTO auth.users(id) VALUES
+  ('${authA}'),('${authB}'),('${authTeacher}'),('${authFinanceReader}'),('${authPayrollApprover}');
 INSERT INTO public.users (id, email, full_name, auth_user_id) VALUES
   ('${userA}', 'a@example.test', 'User A', '${authA}'),
   ('${userB}', 'b@example.test', 'User B', '${authB}'),
