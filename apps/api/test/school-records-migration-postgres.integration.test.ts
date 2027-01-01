@@ -1434,10 +1434,12 @@ INSERT INTO public.student_fee_adjustments (
   runPsql(`
 BEGIN;
 SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+SET LOCAL ROLE authenticated;
+SELECT public.review_fee_adjustment('${schoolA}', '${adjustmentA}', 'approved', 'Verified by finance');
+RESET ROLE;
 -- Test setup runs as the database owner; app roles are separately verified as unable to issue invoices.
 SELECT public.issue_fee_invoice('${schoolA}', '${invoiceA}');
 SET LOCAL ROLE authenticated;
-SELECT public.review_fee_adjustment('${schoolA}', '${adjustmentA}', 'approved', 'Verified by finance');
 SELECT public.record_fee_payment(
   '${schoolA}', '${invoiceA}', 20000, 'cash', 'CASH-001', 'Parent A', '2026-05-01T10:00:00Z', 'First instalment'
 );
