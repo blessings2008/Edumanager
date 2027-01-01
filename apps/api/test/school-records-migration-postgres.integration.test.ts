@@ -48,6 +48,12 @@ const feeCollectionReportingMigration = await readFile(
 const paychanguClearingMigration = await readFile(
   new URL("../../../supabase/migrations/20270101090000_paychangu_clearing_account_for_fee_posting.sql", import.meta.url), "utf8",
 );
+const schoolPayChanguMigrations = await Promise.all([
+  "20261230161640_school_paychangu_connect_foundation.sql",
+  "20261230161649_school_paychangu_fee_checkout.sql",
+].map(fileName => readFile(
+  new URL(`../../../supabase/migrations/${fileName}`, import.meta.url), "utf8",
+)));
 const advancedFinanceMigrations = await Promise.all([
   "20261226084653_class_fee_packages_auto_assignment.sql",
   "20261226102336_student_fee_accounts_without_invoices.sql",
@@ -320,6 +326,7 @@ ALTER TABLE public.schools
   ADD COLUMN physical_address text;
 `);
   runPsql(schoolSettingsMigration);
+  for (const migration of schoolPayChanguMigrations) runPsql(migration);
   runPsql(studentRegistrationMigration);
   runPsql(studentImportIdempotencyMigration);
   runPsql(schoolSubjectsMigration);
