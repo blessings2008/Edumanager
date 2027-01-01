@@ -9,7 +9,7 @@ The workflow exports:
 - Application schema, including the `public`, `private`, and `private_rpc` schemas.
 - Application table data.
 
-Supabase CLI intentionally excludes Supabase-managed schemas such as `auth` and `storage`, as well as extension-managed schemas. It also does not export Vault secrets or the bytes of files stored in Supabase Storage. This is a logical database backup, not a complete Supabase project image.
+Supabase CLI excludes Supabase-managed schema definitions such as `auth` and `storage`, as well as extension-managed schemas. Supabase's restore guide documents that the data-only dump includes Auth user data such as password hashes, MFA factor secrets and active refresh tokens. The workflow does not export Vault secrets or the bytes of files stored in Supabase Storage. Verify each decrypted archive contains the expected Auth data before relying on it; this is a logical database backup, not a complete Supabase project image.
 
 ## One-time setup
 
@@ -31,7 +31,7 @@ The scheduled workflow runs daily at 03:15 UTC (05:15 Malawi time). Each encrypt
 
 **Keep the schedule active:** GitHub automatically disables scheduled workflows in public repositories after 60 days without repository activity. If the repository has been quiet, check the Actions page and re-enable the schedule; do not assume daily backups are still running. The manual **Run workflow** action remains available while the workflow is enabled.
 
-**Important coverage limitation:** Supabase CLI excludes managed schemas such as `auth` and `storage`. This archive therefore does not contain Auth users, password hashes, MFA factors, refresh sessions, Storage metadata or Storage file bytes. It protects the application's custom database schemas and data, but it is not sufficient by itself to recreate every user account or uploaded file. Keep a separate recovery plan for Auth and Storage, and complete a restore drill before relying on this workflow.
+**Important coverage limitation:** The documented data-only dump includes Auth account data, but the CLI does not dump the managed Auth/Storage schema definitions, Vault secrets or Storage file bytes. A new target project must already have compatible Supabase-managed schemas. Storage file objects need a separate export/restore path. This workflow protects the application's custom database schemas and data plus the documented Auth data, but it is not a complete Supabase project image. Complete a restore drill before relying on it.
 
 ## Verify and decrypt a backup
 
