@@ -466,11 +466,48 @@ FROM public.school_chart_of_accounts WHERE school_id='${schoolA}';
 `);
   assert.equal(clearingAccounts.split("\n").at(-1),"1:1",
     "PayChangu and mobile-money clearing accounts are seeded for existing schools");
-  // Restore the effective-permission wrapper after focused migrations while
-  // preserving the complete role matrix installed by the later staff migrations.
+  // Align the focused test schema with the current production role matrix and
+  // effective-permission override semantics before exercising finance RLS.
   runPsql(`
 ALTER TABLE public.school_memberships
   ADD COLUMN IF NOT EXISTS permissions_override text[];
+CREATE OR REPLACE FUNCTION private.school_role_permissions(p_role text)
+RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path=pg_catalog AS $roles$
+  SELECT CASE p_role
+    WHEN 'school_owner' THEN ARRAY[
+      'school:read','school:manage','users:manage','students:read','students:write',
+      'attendance:read','attendance:write','academics:read','academics:write',
+      'finance:read','finance:write','reports:read','notices:read','notices:write',
+      'staff:read','staff:leave:request','staff:payroll:read','staff:payroll:manage',
+      'staff:payroll:approve'
+    ]::text[]
+    WHEN 'school_admin' THEN ARRAY[
+      'school:read','users:manage','students:read','students:write',
+      'attendance:read','attendance:write','academics:read','academics:write',
+      'finance:read','finance:write','reports:read','notices:read','notices:write',
+      'staff:read','staff:leave:request','staff:payroll:read','staff:payroll:manage',
+      'staff:payroll:approve'
+    ]::text[]
+    WHEN 'school_staff' THEN ARRAY[
+      'school:read','students:read','students:write','attendance:read',
+      'attendance:write','academics:read','finance:read','reports:read',
+      'notices:read','staff:read','staff:leave:request'
+    ]::text[]
+    WHEN 'staff' THEN ARRAY[
+      'school:read','students:read','students:write','attendance:read',
+      'attendance:write','academics:read','finance:read','reports:read',
+      'notices:read','staff:read','staff:leave:request'
+    ]::text[]
+    WHEN 'teacher' THEN ARRAY[
+      'school:read','students:read','attendance:read','attendance:write',
+      'academics:read','academics:write','notices:read','staff:read',
+      'staff:leave:request'
+    ]::text[]
+    WHEN 'student' THEN ARRAY['portal:self:read']::text[]
+    WHEN 'guardian' THEN ARRAY['portal:self:read']::text[]
+    ELSE ARRAY[]::text[]
+  END
+$roles$;
 CREATE OR REPLACE FUNCTION private.school_member_effective_permissions(p_school_id uuid,p_user_id uuid)
 RETURNS text[] LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $effective$
 DECLARE
