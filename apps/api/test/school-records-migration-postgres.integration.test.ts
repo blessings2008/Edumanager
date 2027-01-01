@@ -512,7 +512,7 @@ COMMIT;
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
-SELECT public.submit_staff_leave_request('${schoolA}','annual','2026-12-10','2026-12-12','Family commitment');
+SELECT public.submit_staff_leave_request('${schoolA}','annual',current_date+10,current_date+11,'Family commitment');
 COMMIT;
 `).split("\n").at(-1);
   assert.match(annualRequest ?? "", /^[0-9a-f-]{36}$/i, "Staff member should be able to submit a paid leave request within balance");
@@ -545,7 +545,7 @@ COMMIT;
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
-SELECT public.submit_staff_leave_request('${schoolA}','unpaid','2026-12-14','2026-12-14','Unpaid personal day');
+SELECT public.submit_staff_leave_request('${schoolA}','unpaid',current_date+14,current_date+14,'Unpaid personal day');
 COMMIT;
 `);
   const unpaidRequest = runPsql(`SELECT id FROM public.school_staff_leave_requests WHERE school_id='${schoolA}' AND leave_type='unpaid' ORDER BY created_at DESC LIMIT 1;`).split("\n").at(-1);
@@ -562,12 +562,12 @@ COMMIT;
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
-SELECT public.submit_staff_leave_request('${schoolA}','annual','2026-12-14','2026-12-24','Extended leave request');
+SELECT public.submit_staff_leave_request('${schoolA}','annual',current_date+14,current_date+24,'Extended leave request');
 COMMIT;
 `, true);
   const legacyCrossYearRequest = runPsql(`
 INSERT INTO public.school_staff_leave_requests(school_id,membership_id,leave_type,start_date,end_date,reason)
-SELECT '${schoolA}',id,'annual','2026-12-31','2027-01-04','Legacy cross-year pending request'
+SELECT '${schoolA}',id,'annual',date_trunc('year',current_date)::date+interval '1 year - 1 day',(date_trunc('year',current_date)::date+interval '1 year - 1 day')::date+4,'Legacy cross-year pending request'
 FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}'
 RETURNING id;
 `).split("\n").at(-1);
@@ -953,7 +953,7 @@ SELECT set_config('app.school_id', '${schoolA}', true);
 SELECT string_agg(admission_number, ',' ORDER BY admission_number) FROM public.students;
 COMMIT;
 `);
-  assert.equal(visibleToA.split("\n").at(-1), "ADM-2026-000001", "School A must not see School B's student");
+  assert.equal(visibleToA.split("\n").at(-1), `ADM-${new Date().getUTCFullYear()}-000001`, "School A must not see School B's student");
 
   const inserted = runPsql(`
 BEGIN;
@@ -1015,7 +1015,7 @@ SELECT set_config('request.jwt.claim.sub', '${authA}', true);
 SELECT string_agg(admission_number, ',' ORDER BY admission_number) FROM public.students;
 COMMIT;
 `);
-  assert.equal(adminVisible.split("\n").at(-1), "ADM-2026-000001,ADM-2026-000002", "School admin must see only their school's students");
+  assert.equal(adminVisible.split("\n").at(-1), `ADM-${new Date().getUTCFullYear()}-000001,ADM-${new Date().getUTCFullYear()}-000002`, "School admin must see only their school's students");
 
   const otherSchoolVisible = runPsql(`
 BEGIN;
@@ -1024,7 +1024,7 @@ SELECT set_config('request.jwt.claim.sub', '${authB}', true);
 SELECT string_agg(admission_number, ',' ORDER BY admission_number) FROM public.students;
 COMMIT;
 `);
-  assert.equal(otherSchoolVisible.split("\n").at(-1), "ADM-2026-000001", "School B admin must not see School A students");
+  assert.equal(otherSchoolVisible.split("\n").at(-1), `ADM-${new Date().getUTCFullYear()}-000001`, "School B admin must not see School A students");
 
   const teacherVisible = runPsql(`
 BEGIN;
