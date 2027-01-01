@@ -83,53 +83,107 @@ function calculateClassRanks(records: { studentId: string; rows: TranscriptRow[]
 function pdfSafe(value: string) {
   return value.normalize("NFKD").replace(/[^\x20-\x7E]/g, "").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
 }
-function makeReportCardPdf(student: StudentOption, term: AcademicTerm, year: AcademicYear, rows: TranscriptRow[], rank?: ClassRank | null) {
-  const sourceLines = [
-    "STUDENT REPORT CARD", year.name + " - " + term.name, "",
-    "Student: " + displayStudent(student), "Student ID: " + student.student_id_number,
-    "Admission number: " + student.admission_number,
-    "Class: " + [...new Set(rows.map(row => row.class_name + (row.stream ? " - " + row.stream : "")))].join(", "),
-    "Class position: " + (rank ? rank.position + " of " + rank.classSize : "Not ranked - no scored results"),
-    "", "SUBJECT | ASSESSMENT | RESULT | % | GRADE",
-    ...rows.map(row => row.subject_name + " | " + row.assessment_title + " | " + (row.score_status === "scored" ? row.marks + "/" + row.total_marks : row.score_status) + " | " + (row.percentage === null ? "-" : row.percentage.toFixed(1) + "%") + " | " + (row.grade_code || "-")),
-    "", "Teacher remarks:",
-    ...rows.filter(row => row.remarks).map(row => row.subject_name + ": " + row.remarks),
-    "", "Overall percentage is calculated from total scored marks divided by total possible marks. Absent and exempt results are excluded from ranking.",
-  ];
-  const lines = sourceLines.flatMap(line => {
-    if (!line) return [""];
-    const words = line.split(/\s+/);
-    const wrapped: string[] = [];
-    let current = "";
-    words.forEach(word => {
-      const next = current ? current + " " + word : word;
-      if (next.length > 88 && current) { wrapped.push(current); current = word; }
-      else current = next;
-    });
-    if (current) wrapped.push(current);
-    return wrapped;
-  });
-  const pageLines: string[][] = [];
-  for (let i = 0; i < lines.length; i += 48) pageLines.push(lines.slice(i, i + 48));
-  const pageCount = Math.max(1, pageLines.length);
+function reportCardMetrics(rows: TranscriptRow[]) {
+  const scored = rows.filter(row => row.score_status === "scored" && row.marks !== null && row.total_marks > 0);
+  const marks = scored.reduce((sum, row) => sum + (row.marks ?? 0), 0);
+  const possible = scored.reduce((sum, row) => sum + row.total_marks, 0);
+  return {
+    scored: scored.length,
+    total: rows.length,
+    percentage: possible > 0 ? marks / possible * 100 : null,
+    marks,
+    possible,
+    highest: scored.length ? Math.max(...scored.map(row => row.percentage ?? 0)) : null,
+  };
+}
+function makeReportCardPdf(student: StudentOption, term: AcademicTerm, year: AcademicYear, rows: TranscriptRow[], schoolName: string, rank?: ClassRank | null) {
+  const metrics = reportCardMetrics(rows);
+  const className = [...new Set(rows.map(row => row.class_name + (row.stream ? " - " + row.stream : "")))].join(", ") || "Not recorded";
+  const pageSize = 13;
+  const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const objects: string[] = [
     "<< /Type /Catalog /Pages 2 0 R >>",
     "<< /Type /Pages /Kids [" + Array.from({ length: pageCount }, (_, i) => (4 + i * 2) + " 0 R").join(" ") + "] /Count " + pageCount + " >>",
     "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica >>",
   ];
-  pageLines.forEach((page, index) => {
-    const pageObject = 4 + index * 2;
-    const contentObject = pageObject + 1;
-    const commands = ["BT", "/F1 10 Tf", "50 790 Td", "14 TL"];
-    page.forEach((line, lineIndex) => {
-      if (lineIndex) commands.push("T*");
-      commands.push("(" + pdfSafe(line) + ") Tj");
+  const text = (x: number, y: number, size: number, value: string, color = "0.10 0.16 0.24") =>
+    "BT /F1 " + size + " Tf " + color + " rg 1 0 0 1 " + x + " " + y + " Tm (" + pdfSafe(value) + ") Tj ET";
+  const rect = (x: number, y: number, w: number, h: number, color: string) =>
+    color + " rg " + x + " " + y + " " + w + " " + h + " re f";
+  const rule = (x: number, y: number, w: number, color = "0.83 0.87 0.91") =>
+    color + " RG 0.6 w " + x + " " + y + " m " + (x + w) + " " + y + " l S";
+  const clipped = (value: string, max: number) => value.length > max ? value.slice(0, max - 1) + "…" : value;
+  for (let pageIndex = 0; pageIndex < pageCount; pageIndex++) {
+    const commands: string[] = [];
+    commands.push(rect(0, 742, 595, 100, "0.07 0.13 0.23"));
+    commands.push(rect(0, 738, 595, 4, "0.12 0.72 0.82"));
+    commands.push(rect(38, 774, 42, 42, "0.10 0.72 0.82"));
+    commands.push(rect(48, 784, 22, 22, "1 1 1"));
+    commands.push(text(88, 802, 15, clipped(schoolName || "SCHOOL REPORT", 48), "1 1 1"));
+    commands.push(text(88, 782, 9, "OFFICIAL ACADEMIC RECORD", "0.72 0.83 0.91"));
+    commands.push(text(38, 712, 19, "STUDENT REPORT CARD"));
+    commands.push(text(38, 694, 10, year.name + "  |  " + term.name, "0.27 0.39 0.51"));
+    commands.push(rect(38, 612, 519, 62, "0.94 0.96 0.98"));
+    commands.push(text(52, 650, 8, "STUDENT NAME", "0.35 0.43 0.52"));
+    commands.push(text(52, 632, 12, clipped(displayStudent(student), 48)));
+    commands.push(text(330, 650, 8, "STUDENT ID", "0.35 0.43 0.52"));
+    commands.push(text(330, 632, 11, clipped(student.student_id_number, 28)));
+    commands.push(text(52, 620, 8, "ADMISSION: " + clipped(student.admission_number, 25), "0.27 0.39 0.51"));
+    commands.push(text(330, 620, 8, "CLASS: " + clipped(className, 32), "0.27 0.39 0.51"));
+    if (pageIndex === 0) {
+      const cards = [
+        { x: 38, label: "OVERALL SCORE", value: metrics.percentage === null ? "N/A" : metrics.percentage.toFixed(1) + "%" },
+        { x: 214, label: "ASSESSMENTS SCORED", value: String(metrics.scored) + " / " + String(metrics.total) },
+        { x: 390, label: "CLASS POSITION", value: rank ? rank.position + " of " + rank.classSize : "Not ranked" },
+      ];
+      for (const card of cards) {
+        commands.push(rect(card.x, 548, 167, 48, "0.91 0.95 0.97"));
+        commands.push(text(card.x + 12, 578, 7, card.label, "0.30 0.42 0.54"));
+        commands.push(text(card.x + 12, 558, 15, card.value, "0.05 0.34 0.48"));
+      }
+    }
+    commands.push(text(38, 526, 11, "SUBJECT PERFORMANCE"));
+    commands.push(rect(38, 500, 519, 19, "0.08 0.20 0.32"));
+    const columns = [48, 174, 300, 362, 424, 490];
+    ["SUBJECT", "ASSESSMENT", "MARKS", "SCORE", "GRADE", "TEACHER REMARKS"].forEach((label, i) => {
+      commands.push(text(columns[i], 507, 7, label, "1 1 1"));
     });
-    commands.push("ET");
+    const pageRows = rows.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize);
+    let y = 480;
+    pageRows.forEach((row, index) => {
+      if (index % 2 === 1) commands.push(rect(38, y - 7, 519, 25, "0.96 0.97 0.98"));
+      commands.push(text(48, y + 2, 8, clipped(row.subject_name, 20)));
+      commands.push(text(174, y + 2, 8, clipped(row.assessment_title, 19)));
+      commands.push(text(300, y + 2, 8, row.score_status === "scored" ? (row.marks ?? 0) + "/" + row.total_marks : clipped(row.score_status, 10)));
+      commands.push(text(362, y + 2, 8, row.percentage === null ? "—" : row.percentage.toFixed(1) + "%"));
+      commands.push(text(424, y + 2, 8, clipped(row.grade_code || "—", 8)));
+      commands.push(text(490, y + 2, 7, clipped(row.remarks || "—", 11)));
+      commands.push(rule(38, y - 8, 519, "0.88 0.90 0.93"));
+      y -= 27;
+    });
+    if (pageIndex === pageCount - 1) {
+      const bottom = Math.max(110, y - 18);
+      commands.push(text(38, bottom, 10, "ACADEMIC SUMMARY"));
+      commands.push(text(38, bottom - 17, 8, metrics.percentage === null
+        ? "No scored results are available for an overall percentage."
+        : "Weighted overall score: " + metrics.marks.toFixed(1) + " / " + metrics.possible.toFixed(1) + " (" + metrics.percentage.toFixed(1) + "%)."));
+      if (metrics.percentage !== null) {
+        commands.push(rect(38, bottom - 39, 300, 9, "0.88 0.91 0.94"));
+        commands.push(rect(38, bottom - 39, 300 * Math.max(0, Math.min(100, metrics.percentage)) / 100, 9, "0.08 0.64 0.75"));
+      }
+      commands.push(text(38, 70, 7, "Absent and exempt results are excluded from the overall score and class ranking.", "0.35 0.43 0.52"));
+      commands.push(text(38, 56, 7, "Teacher remarks are shown against each assessment where provided. Please contact the school for clarification.", "0.35 0.43 0.52"));
+      commands.push(rule(38, 42, 519));
+      commands.push(text(38, 28, 7, "SCHOOL AUTHORISED SIGNATURE", "0.35 0.43 0.52"));
+      commands.push(rule(220, 34, 120, "0.55 0.61 0.68"));
+      commands.push(text(380, 28, 7, "DATE: __________________", "0.35 0.43 0.52"));
+    }
+    commands.push(text(500, 20, 7, "Page " + (pageIndex + 1) + " of " + pageCount, "0.35 0.43 0.52"));
     const stream = commands.join("\n");
-    objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents " + contentObject + " 0 R >>");
+    const pageObject = 4 + pageIndex * 2;
+    objects.push("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 595 842] /Resources << /Font << /F1 3 0 R >> >> /Contents " + (pageObject + 1) + " 0 R >>");
     objects.push("<< /Length " + new TextEncoder().encode(stream).length + " >>\nstream\n" + stream + "\nendstream");
-  });
+  }
   let pdf = "%PDF-1.4\n";
   const offsets = [0];
   objects.forEach((object, index) => {
@@ -141,6 +195,26 @@ function makeReportCardPdf(student: StudentOption, term: AcademicTerm, year: Aca
   offsets.slice(1).forEach(offset => { pdf += String(offset).padStart(10, "0") + " 00000 n \n"; });
   pdf += "trailer\n<< /Size " + (objects.length + 1) + " /Root 1 0 R >>\nstartxref\n" + xref + "\n%%EOF";
   return new TextEncoder().encode(pdf);
+}
+function makeReportCardHtml(student: StudentOption, term: AcademicTerm, year: AcademicYear, rows: TranscriptRow[], schoolName: string, rank?: ClassRank | null) {
+  const metrics = reportCardMetrics(rows);
+  const className = [...new Set(rows.map(row => row.class_name + (row.stream ? " · " + row.stream : "")))].join(", ") || "Not recorded";
+  const esc = (value: string) => value.replace(/[&<>"']/g, char => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[char] ?? char));
+  const resultRows = rows.map(row => {
+    const percent = row.percentage === null ? "—" : row.percentage.toFixed(1) + "%";
+    return "<tr><td><strong>" + esc(row.subject_name) + "</strong></td><td>" + esc(row.assessment_title) + "</td><td>" + esc(row.score_status === "scored" ? (row.marks ?? 0) + " / " + row.total_marks : row.score_status) + "</td><td><strong>" + percent + "</strong></td><td>" + esc(row.grade_code || "—") + "</td><td>" + esc(row.remarks || "—") + "</td></tr>";
+  }).join("");
+  const score = metrics.percentage === null ? "Not available" : metrics.percentage.toFixed(1) + "%";
+  return "<!doctype html><html><head><meta charset='utf-8'><title>Report card - " + esc(displayStudent(student)) + "</title><style>" +
+    "@page{size:A4;margin:14mm}*{box-sizing:border-box}body{font:11px Arial,sans-serif;color:#18283a;margin:0;background:#fff}header{background:#102238;color:#fff;padding:22px 25px;border-bottom:5px solid #20b8d0}header .eyebrow{font-size:9px;letter-spacing:2px;color:#a8c4d6;font-weight:bold}header h1{font-size:22px;margin:8px 0 4px;color:#fff}header p{margin:0;color:#d1e0eb}.school{font-size:15px;font-weight:bold}.meta{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin:18px 0}.meta div,.metric{background:#f0f4f7;border:1px solid #dce4eb;border-radius:7px;padding:11px}.meta label,.metric label{display:block;font-size:8px;letter-spacing:1px;color:#63768a;font-weight:bold;margin-bottom:5px}.meta strong{font-size:11px}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:9px;margin:14px 0}.metric strong{font-size:17px;color:#0d5771}.section{font-size:11px;letter-spacing:1px;font-weight:bold;margin:20px 0 8px;color:#173b57}.results{width:100%;border-collapse:collapse;font-size:9px}.results th{background:#17344f;color:#fff;text-align:left;padding:9px 7px}.results td{padding:8px 7px;border-bottom:1px solid #dce4eb;vertical-align:top}.results tbody tr:nth-child(even){background:#f6f8fa}.results tr{break-inside:avoid}.progress{height:8px;background:#e1e8ed;border-radius:10px;overflow:hidden;margin-top:8px}.progress span{display:block;height:100%;background:#16a6bd}.summary{margin-top:15px;padding:12px;background:#f0f6f8;border-left:4px solid #16a6bd}.signature{display:grid;grid-template-columns:1fr 1fr;gap:50px;margin-top:42px}.signature div{border-top:1px solid #8493a1;padding-top:7px;font-size:8px;color:#53677b}.foot{border-top:1px solid #dce4eb;margin-top:24px;padding-top:8px;font-size:8px;color:#6a7b8d}@media print{body{print-color-adjust:exact;-webkit-print-color-adjust:exact}.no-print{display:none!important}header{break-inside:avoid}.results thead{display:table-header-group}.results tr{break-inside:avoid}}" +
+    "</style></head><body><header><div class='eyebrow'>OFFICIAL ACADEMIC RECORD</div><div class='school'>" + esc(schoolName || "School report") + "</div><h1>Student report card</h1><p>" + esc(year.name + " · " + term.name) + "</p></header>" +
+    "<div class='meta'><div><label>STUDENT NAME</label><strong>" + esc(displayStudent(student)) + "</strong></div><div><label>STUDENT ID</label><strong>" + esc(student.student_id_number) + "</strong></div><div><label>ADMISSION NUMBER</label><strong>" + esc(student.admission_number) + "</strong></div><div><label>CLASS / STREAM</label><strong>" + esc(className) + "</strong></div></div>" +
+    "<div class='metrics'><div class='metric'><label>OVERALL SCORE</label><strong>" + score + "</strong></div><div class='metric'><label>ASSESSMENTS SCORED</label><strong>" + metrics.scored + " / " + metrics.total + "</strong></div><div class='metric'><label>CLASS POSITION</label><strong>" + (rank ? rank.position + " of " + rank.classSize : "Not ranked") + "</strong></div></div>" +
+    "<div class='section'>SUBJECT PERFORMANCE</div><table class='results'><thead><tr><th>Subject</th><th>Assessment</th><th>Marks</th><th>Score</th><th>Grade</th><th>Teacher remarks</th></tr></thead><tbody>" + resultRows + "</tbody></table>" +
+    "<div class='summary'><strong>Academic summary</strong><p>" + (metrics.percentage === null ? "No scored results are available for an overall percentage." : "Weighted overall score: " + metrics.marks.toFixed(1) + " / " + metrics.possible.toFixed(1) + " (" + metrics.percentage.toFixed(1) + "%).") + "</p>" +
+    (metrics.percentage === null ? "" : "<div class='progress'><span style='width:" + Math.max(0, Math.min(100, metrics.percentage)) + "%'></span></div>") +
+    "<p>Absent and exempt results are excluded from the overall score and class ranking.</p></div><div class='signature'><div>School authorised signature</div><div>Date</div></div><div class='foot'>Generated by EduManager · Please contact the school for clarification of any result or remark.</div>" +
+    "<div class='no-print' style='margin-top:20px'><button onclick='window.print()'>Print / Save as PDF</button></div></body></html>";
 }
 function crc32(bytes: Uint8Array) {
   let crc = 0xffffffff;
@@ -186,8 +260,8 @@ function makeZip(files: { name: string; data: Uint8Array }[]) {
   return output;
 }
 
-export default function AcademicReports({ schoolId, students, years, terms, canRead, onOpenStudent }: {
-  schoolId: string; students: StudentOption[]; years: AcademicYear[]; terms: AcademicTerm[]; canRead: boolean;
+export default function AcademicReports({ schoolId, schoolName, students, years, terms, canRead, onOpenStudent }: {
+  schoolId: string; schoolName: string; students: StudentOption[]; years: AcademicYear[]; terms: AcademicTerm[]; canRead: boolean;
   onOpenStudent?: (studentId: string) => void;
 }) {
   const [studentId, setStudentId] = useState("");
@@ -292,33 +366,9 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
       }
     }
     const rank = cohortLoadFailed ? null : calculateClassRanks(cohort).get(selectedStudent.id) ?? null;
-    doc.body.textContent = "";
-    doc.title = `Report card - ${displayStudent(selectedStudent)}`;
-    const style = doc.createElement("style");
-    style.textContent = "body{font:14px Arial,sans-serif;color:#172536;margin:32px}h1{margin-bottom:4px}p{line-height:1.5}table{width:100%;border-collapse:collapse;margin-top:20px}th,td{border:1px solid #b8c2ce;padding:8px;text-align:left}th{background:#eef2f6}tr{break-inside:avoid}.actions{margin-bottom:20px}@media print{.actions{display:none}body{margin:12mm}thead{display:table-header-group}}";
-    doc.head.appendChild(style);
-    const add = (tag: string, content: string, parent: HTMLElement = doc.body) => {
-      const element = doc.createElement(tag); element.textContent = content; parent.appendChild(element); return element;
-    };
-    const actions = add("div", ""); actions.className = "actions";
-    const print = add("button", "Print / Save as PDF", actions);
-    print.addEventListener("click", () => page.print());
-    add("h1", "Student report card");
-    add("p", `${year.name} · ${term.name}`);
-    add("p", `Student: ${displayStudent(selectedStudent)}\nStudent ID: ${selectedStudent.student_id_number} · Admission: ${selectedStudent.admission_number}`);
-    const classNames = [...new Set(rows.map(row => row.class_name + (row.stream ? " · " + row.stream : "")))];
-    add("p", `Class: ${classNames.join(", ")}`);
-    const table = doc.createElement("table"); doc.body.appendChild(table);
-    const head = table.createTHead().insertRow();
-    ["Subject", "Assessment", "Result", "Percentage", "Grade", "Remarks"].forEach(label => { const cell = doc.createElement("th"); cell.textContent = label; head.appendChild(cell); });
-    const body = table.createTBody();
-    rows.forEach(row => {
-      const tr = body.insertRow();
-      [row.subject_name, row.assessment_title, row.score_status === "scored" ? `${row.marks} / ${row.total_marks}` : row.score_status,
-       row.percentage === null ? "—" : `${row.percentage.toFixed(1)}%`, row.grade_code || "—", row.remarks || "—"].forEach(value => { tr.insertCell().textContent = value; });
-    });
-    add("p", "Class position: " + (rank ? rank.position + " of " + rank.classSize : "Not ranked - no scored results"));
-    add("p", "Ranking uses overall percentage (total scored marks divided by total possible marks); absent and exempt results are excluded. Equal percentages share a position.");
+    doc.open();
+    doc.write(makeReportCardHtml(selectedStudent, term, year, rows, schoolName, rank));
+    doc.close();
     page.focus();
   };
 
@@ -352,7 +402,7 @@ export default function AcademicReports({ schoolId, students, years, terms, canR
       const ranks = failures.length ? new Map<string, ClassRank>() : calculateClassRanks(reportRows.map(item => ({ studentId: item.student.id, rows: item.rows })));
       for (const item of reportRows) {
         const safeId = (item.student.student_id_number || item.student.admission_number || item.student.id).replace(/[^a-zA-Z0-9_-]/g, "_");
-        files.push({ name: safeId + "-report-card.pdf", data: makeReportCardPdf(item.student, term, year, item.rows, ranks.get(item.student.id) ?? null) });
+        files.push({ name: safeId + "-report-card.pdf", data: makeReportCardPdf(item.student, term, year, item.rows, schoolName, ranks.get(item.student.id) ?? null) });
       }
       if (!files.length) {
         setError(failures.length ? "No report cards were exported. " + failures.length + " student records could not be loaded." : "No published results were found for this term.");
