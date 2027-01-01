@@ -1175,9 +1175,15 @@ SELECT has_function_privilege('authenticated',
   'public.create_fee_invoice_draft(uuid,uuid,uuid,date,text,jsonb)','EXECUTE')::text
   || ':' ||
   has_function_privilege('authenticated',
+  'public.issue_fee_invoice(uuid,uuid)','EXECUTE')::text
+  || ':' ||
+  has_function_privilege('service_role',
+  'public.create_fee_invoice_draft(uuid,uuid,uuid,date,text,jsonb)','EXECUTE')::text
+  || ':' ||
+  has_function_privilege('service_role',
   'public.issue_fee_invoice(uuid,uuid)','EXECUTE')::text;
 `);
-  assert.equal(legacyInvoicePrivileges,"false:false",
+  assert.equal(legacyInvoicePrivileges,"false:false:false:false",
     "Authenticated clients must not bypass the retired invoice API through direct RPC calls");
 
   // Basic/manual finance access must remain usable without an advanced ledger period.
