@@ -48,6 +48,9 @@ const feeCollectionReportingMigration = await readFile(
 const paychanguClearingMigration = await readFile(
   new URL("../../../supabase/migrations/20270101090000_paychangu_clearing_account_for_fee_posting.sql", import.meta.url), "utf8",
 );
+const financeEntitlementBoundaryMigration = await readFile(
+  new URL("../../../supabase/migrations/20270101100000_separate_manual_and_advanced_finance_entitlements.sql", import.meta.url), "utf8",
+);
 const schoolPayChanguMigrations = await Promise.all([
   "20261230161640_school_paychangu_connect_foundation.sql",
   "20261230161649_school_paychangu_fee_checkout.sql",
@@ -297,6 +300,29 @@ RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path = pg_catalo
   )
 $$;
 GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authenticated;
+CREATE OR REPLACE FUNCTION private.school_member_effective_permissions(p_school_id uuid,p_user_id uuid)
+RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $
+  SELECT coalesce(private.school_role_permissions(m.role),ARRAY[]::text[])
+  FROM public.school_memberships m
+  WHERE m.school_id=p_school_id AND m.user_id=p_user_id AND m.status='active'
+$;
+CREATE OR REPLACE FUNCTION private.school_feature_enabled(p_school_id uuid,p_feature_key text)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $
+  SELECT EXISTS(SELECT 1 FROM public.schools s WHERE s.id=p_school_id AND s.status='active')
+$;
+CREATE OR REPLACE FUNCTION public.platform_check_school_entitlement(
+  p_auth_user_id uuid,p_school_id uuid,p_entitlement_key text
+) RETURNS jsonb LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $
+  SELECT CASE
+    WHEN p_entitlement_key='finance' AND p_school_id='20000000-0000-4000-8000-000000000002'::uuid
+      THEN jsonb_build_object('allowed',false,'reason','entitlement_not_in_plan','accessMode','full')
+    ELSE jsonb_build_object('allowed',true,'reason','entitlement_granted','accessMode','full')
+  END
+$;
+CREATE OR REPLACE FUNCTION private.has_full_finance_subscription(p_school_id uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $
+  SELECT coalesce((public.platform_check_school_entitlement(auth.uid(),p_school_id,'finance')->>'allowed')::boolean,false)
+$;
 `);
   runPsql(financeMigration);
   runPsql(financeInvoiceDraftMigration);
@@ -421,6 +447,7 @@ VALUES ('${schoolA}','${studentA}','${classA}','${yearA}','2026-01-01','active')
   // Apply after schools exist so this also verifies the backfill for existing
   // charts, not only the seed path for newly created schools.
   runPsql(paychanguClearingMigration);
+  runPsql(financeEntitlementBoundaryMigration);
 
   const teacherMembershipId = runPsql(`SELECT id FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}';`).split("\n").at(-1);
 
