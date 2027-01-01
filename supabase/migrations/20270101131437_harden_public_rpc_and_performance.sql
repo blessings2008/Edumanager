@@ -328,13 +328,27 @@ BEGIN
       FROM pg_index existing_index
       WHERE existing_index.indrelid = c.conrelid
         AND existing_index.indisvalid
-        AND existing_index.indpred IS NULL
         AND existing_index.indexprs IS NULL
         AND existing_index.indnkeyatts >= cardinality(c.conkey)
         AND (
           SELECT array_agg(existing_index.indkey[position])
           FROM generate_series(0, cardinality(c.conkey) - 1) AS positions(position)
         ) = c.conkey
+        AND (
+          existing_index.indpred IS NULL
+          OR EXISTS (
+            -- A partial index on FK columns is still sufficient when its only
+            -- predicate is that one nullable FK column IS NOT NULL: rows with
+            -- any NULL FK component do not require a parent-key lookup.
+            SELECT 1
+            FROM unnest(c.conkey) AS fk_column(attnum)
+            JOIN pg_attribute fk_attribute
+              ON fk_attribute.attrelid = c.conrelid
+              AND fk_attribute.attnum = fk_column.attnum
+            WHERE pg_get_expr(existing_index.indpred, existing_index.indrelid)
+              = format('(%I IS NOT NULL)', fk_attribute.attname)
+          )
+        )
     )
   LOOP
     v_index_name :=
