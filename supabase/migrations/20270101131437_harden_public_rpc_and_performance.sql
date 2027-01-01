@@ -69,7 +69,7 @@ BEGIN
       AND EXISTS (
         SELECT 1
         FROM unnest(v_function.proargmodes) AS argument_modes(mode)
-        WHERE argument_modes.mode IN ('o', 'b', 't')
+        WHERE argument_modes.mode IN ('o', 'b')
       );
 
     IF v_has_output_arguments THEN
