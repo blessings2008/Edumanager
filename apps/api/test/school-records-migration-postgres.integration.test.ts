@@ -1192,6 +1192,7 @@ SELECT has_function_privilege('authenticated',
     "Authenticated clients must not bypass the retired invoice API through direct RPC calls");
 
   // Basic/manual finance access must remain usable without an advanced ledger period.
+  const basicStudent = "30000000-0000-4000-8000-000000000099";
   const yearB = "50000000-0000-4000-8000-000000000002";
   const classB = "60000000-0000-4000-8000-000000000002";
   const categoryB = "66000000-0000-4000-8000-000000000002";
@@ -1200,10 +1201,12 @@ INSERT INTO public.academic_years(id,school_id,name,starts_on,ends_on,status)
 VALUES ('${yearB}','${schoolB}','2027','2027-01-01','2027-12-31','active');
 INSERT INTO public.school_classes(id,school_id,academic_year_id,name)
 VALUES ('${classB}','${schoolB}','${yearB}','Basic Standard 1');
+INSERT INTO public.students(id,school_id,admission_number,first_name,last_name)
+VALUES ('${basicStudent}','${schoolB}','B-MANUAL-001','Basic','Manual');
 INSERT INTO public.fee_categories(id,school_id,code,name,created_by)
 VALUES ('${categoryB}','${schoolB}','TUI-B','Basic tuition','${userB}');
 INSERT INTO public.class_enrolments(school_id,student_id,class_id,academic_year_id,start_date,status)
-VALUES ('${schoolB}','${studentB}','${classB}','${yearB}','2027-01-01','active');
+VALUES ('${schoolB}','${basicStudent}','${classB}','${yearB}','2027-01-01','active');
 `);
 
   const basicPermissionState = runPsql(`
@@ -1235,7 +1238,7 @@ BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authB}',true);
 SELECT public.record_fee_account_payment(
-  '${schoolB}','${studentB}','${yearB}',5000,'cash',
+  '${schoolB}','${basicStudent}','${yearB}',5000,'cash',
   'BASIC-MANUAL-001','Basic test payer',now(),'Manual recording without a ledger period'
 )->>'payment_id';
 COMMIT;
@@ -1249,7 +1252,7 @@ SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authB}',true);
 SELECT
   (SELECT count(*) FROM public.fee_payments WHERE school_id='${schoolB}' AND id='${basicPaymentId}')::text || ':' ||
-  (SELECT count(*) FROM public.student_fee_charges WHERE school_id='${schoolB}' AND student_id='${studentB}' AND category_id='${categoryB}')::text || ':' ||
+  (SELECT count(*) FROM public.student_fee_charges WHERE school_id='${schoolB}' AND student_id='${basicStudent}' AND category_id='${categoryB}')::text || ':' ||
   (SELECT count(*) FROM public.school_chart_of_accounts WHERE school_id='${schoolB}')::text || ':' ||
   (SELECT count(*) FROM public.school_finance_trial_balance WHERE school_id='${schoolB}')::text || ':' ||
   (SELECT count(*) FROM public.school_financial_periods WHERE school_id='${schoolB}')::text;
