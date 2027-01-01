@@ -26,14 +26,20 @@ BEGIN
   -- concurrently. Another test may create a role after our existence check.
   BEGIN
     BEGIN
+    BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN EXECUTE 'CREATE ROLE anon NOLOGIN'; END IF;
+  EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+  END;
   EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
   END;
   EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
   END;
   BEGIN
     BEGIN
+    BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'authenticated') THEN EXECUTE 'CREATE ROLE authenticated NOLOGIN'; END IF;
+  EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
+  END;
   EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
   END;
   EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
