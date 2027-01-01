@@ -6,6 +6,7 @@ ALTER SCHEMA private_rpc OWNER TO postgres;
 REVOKE ALL ON SCHEMA private_rpc FROM PUBLIC, anon;
 GRANT USAGE ON SCHEMA private_rpc TO authenticated, service_role;
 REVOKE CREATE ON SCHEMA private_rpc FROM authenticated, service_role;
+COMMENT ON SCHEMA private_rpc IS 'Internal SECURITY DEFINER RPC implementations. Do not expose this schema through the Supabase Data API; public SECURITY INVOKER wrappers are the client entrypoints.';
 
 DO $rpc_hardening$
 DECLARE
@@ -296,6 +297,8 @@ BEGIN
       FROM pg_index existing_index
       WHERE existing_index.indrelid = c.conrelid
         AND existing_index.indisvalid
+        AND existing_index.indpred IS NULL
+        AND existing_index.indexprs IS NULL
         AND existing_index.indnkeyatts >= cardinality(c.conkey)
         AND (
           SELECT array_agg(existing_index.indkey[position])
