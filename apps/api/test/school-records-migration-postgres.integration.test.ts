@@ -1209,7 +1209,7 @@ SELECT private.has_school_permission('${schoolB}','finance:write')::text || ':' 
   private.has_school_manual_finance_permission('${schoolB}','finance:write')::text;
 COMMIT;
 `);
-  assert.equal(basicPermissionState.split("\\n").at(-1),"false:true",
+  assert.equal(basicPermissionState.split("\n").at(-1),"false:true",
     "Basic manual-finance entitlement must not grant advanced finance permission");
 
   const basicPackage = runPsql(`
@@ -1221,7 +1221,7 @@ SELECT public.create_class_fee_package(
   '[{"categoryId":"${categoryB}","name":"Tuition","amount":10000,"isMandatory":true}]'::jsonb
 )->>'package_id';
 COMMIT;
-`).split("\\n").at(-1);
+`).split("\n").at(-1);
   assert.match(basicPackage ?? "", /^[0-9a-f-]{36}$/i,
     "Basic schools can still create fee packages for manual student-account recording");
 
@@ -1234,7 +1234,7 @@ SELECT public.record_fee_account_payment(
   'BASIC-MANUAL-001','Basic test payer',now(),'Manual recording without a ledger period'
 )->>'payment_id';
 COMMIT;
-`).split("\\n").at(-1);
+`).split("\n").at(-1);
   assert.match(basicPaymentId ?? "", /^[0-9a-f-]{36}$/i,
     "Basic manual payment recording must not require an advanced financial period");
 
@@ -1250,7 +1250,7 @@ SELECT
   (SELECT count(*) FROM public.school_financial_periods WHERE school_id='${schoolB}')::text;
 COMMIT;
 `);
-  assert.equal(basicManualVisibility.split("\\n").at(-1),"1:1:0:0:0",
+  assert.equal(basicManualVisibility.split("\n").at(-1),"1:1:0:0:0",
     "Basic users can read fee payments and charges but cannot read the advanced ledger or periods");
 
   const basicAdvancedPeriodAttempt = runPsql(`
