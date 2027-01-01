@@ -1680,6 +1680,9 @@ COMMIT;
   assert.equal(teacherInvoices.split("\n").at(-1), "0",
     "Teachers without finance permission must not see invoices");
 
+  const schoolAInvoiceCount = runPsql(`
+SELECT count(*) FROM public.student_invoices WHERE school_id='${schoolA}';
+`);
   const financeReaderInvoices = runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
@@ -1687,8 +1690,8 @@ SELECT set_config('request.jwt.claim.sub', '${authFinanceReader}', true);
 SELECT count(*) FROM public.student_invoices;
 COMMIT;
 `);
-  assert.equal(financeReaderInvoices.split("\n").at(-1), "3",
-    "Finance-read staff can view their school's invoice records");
+  assert.equal(financeReaderInvoices.split("\n").at(-1), schoolAInvoiceCount.split("\n").at(-1),
+    "Finance-read staff can view every invoice belonging to their school");
 
   runPsql(`
 BEGIN;
