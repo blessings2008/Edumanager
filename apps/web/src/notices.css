@@ -168,3 +168,6 @@
 .notice-sms-topup>.notice-button{grid-column:1/-1;justify-content:center}
 .notice-sms-topup>.notice-sms-footnote{grid-column:1/-1}
 @media(max-width:720px){.notice-sms-topup{grid-template-columns:1fr}.notice-sms-topup label,.notice-sms-topup>.notice-button,.notice-sms-topup>.notice-sms-footnote{grid-column:1}}
+
+.notice-sms-coming-soon .notice-sms-wallet-heading{align-items:center}
+.notice-sms-coming-soon-label{display:inline-flex;align-items:center;justify-content:center;white-space:nowrap;padding:7px 11px;border:1px solid var(--workspace-border,#dce3ed);border-radius:999px;background:var(--workspace-subtle,#f4f7fb);color:var(--workspace-text,#334155);font-size:11px;font-weight:750;letter-spacing:.04em;text-transform:uppercase}

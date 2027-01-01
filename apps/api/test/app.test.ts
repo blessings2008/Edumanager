@@ -1277,6 +1277,28 @@ function financeDependencies(permissions: string[], overrides: Partial<ApiDepend
   };
 }
 
+test("SMS wallet and credit checkout endpoints stay unavailable while SMS is coming soon", async () => {
+  const app = buildApp(config, false, financeDependencies(["notices:read", "notices:write"]));
+  try {
+    const wallet = await app.inject({
+      method: "GET",
+      url: `/api/v1/schools/${financeSchoolId}/sms-credits`,
+    });
+    assert.equal(wallet.statusCode, 503);
+    assert.match(wallet.json().message, /coming soon/i);
+
+    const checkout = await app.inject({
+      method: "POST",
+      url: `/api/v1/schools/${financeSchoolId}/sms-credits/checkout`,
+      payload: { credits: 100, requestId: "a6000000-0000-4000-8000-000000000006" },
+    });
+    assert.equal(checkout.statusCode, 503);
+    assert.match(checkout.json().message, /coming soon/i);
+  } finally {
+    await app.close();
+  }
+});
+
 test("GET finance invoices reads only the requested tenant and requires finance:read", async () => {
   const calls: unknown[] = [];
   const app = buildApp(config, false, financeDependencies(["finance:read"], {
@@ -1899,10 +1921,10 @@ test("school notice SMS dispatch requires notices:write permission", async () =>
   }
 });
 
-test("school notice SMS dispatch passes only the authenticated tenant and returns aggregate counts", async () => {
+test("school notice SMS dispatch is disabled while messaging is coming soon", async () => {
   const schoolId = "11111111-1111-4111-8111-111111111111";
   const noticeId = "22222222-2222-4222-8222-222222222222";
-  let received: unknown = null;
+  let called = false;
   const app = buildApp(config, false, {
     authenticateRequest: async () => ({
       userId: "33333333-3333-4333-8333-333333333333",
@@ -1917,19 +1939,16 @@ test("school notice SMS dispatch passes only the authenticated tenant and return
       role: "school_admin",
       permissions: ["notices:read", "notices:write"],
     }),
-    dispatchSchoolNoticeSms: async (input) => {
-      received = input;
-      return { queued: 12, failed: 1, batches: 1 };
-    },
+    dispatchSchoolNoticeSms: async () => { called = true; return { queued: 12, failed: 1, batches: 1 }; },
   });
   try {
     const response = await app.inject({
       method: "POST",
       url: `/api/v1/schools/${schoolId}/notices/${noticeId}/dispatch-sms`,
     });
-    assert.equal(response.statusCode, 200);
-    assert.deepEqual(response.json(), { data: { queued: 12, failed: 1, batches: 1 } });
-    assert.deepEqual(received, { schoolId, noticeId, accessToken: "a".repeat(40) });
+    assert.equal(response.statusCode, 503);
+    assert.match(response.json().message, /coming soon/i);
+    assert.equal(called, false);
   } finally {
     await app.close();
   }
@@ -2203,10 +2222,11 @@ test("the seven-day subscription grace period keeps school write operations avai
       method: "POST",
       url: `/api/v1/schools/${financeSchoolId}/notices/${noticeId}/dispatch-sms`,
     });
-    assert.equal(response.statusCode, 200);
+    assert.equal(response.statusCode, 503);
+    assert.match(response.json().message, /coming soon/i);
     assert.equal(response.headers["x-edumanager-access-mode"], "grace");
     assert.equal(checkedKey, "school_access");
-    assert.equal(writes, 1);
+    assert.equal(writes, 0);
   } finally {
     await app.close();
   }
