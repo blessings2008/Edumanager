@@ -8,6 +8,36 @@ const skipReason = databaseUrl
   ? false
   : "Set EDUMANAGER_RPC_HARDENING_TEST_DATABASE_URL to run disposable PostgreSQL RPC hardening tests.";
 
+function assertDisposableTestDatabaseUrl(value: string): void {
+  let parsed: URL;
+  try {
+    parsed = new URL(value);
+  } catch {
+    throw new Error("Refusing destructive RPC hardening setup: invalid database URL.");
+  }
+
+  const databaseName = decodeURIComponent(parsed.pathname.replace(/^\\//, ""));
+  if (
+    (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") ||
+    !databaseName.endsWith("_test")
+  ) {
+    throw new Error(
+      `Refusing destructive RPC hardening setup against database "${databaseName || "(missing)"}". ` +
+      "EDUMANAGER_RPC_HARDENING_TEST_DATABASE_URL must target a dedicated database ending in _test.",
+    );
+  }
+}
+
+test("RPC hardening setup rejects non-test database URLs", () => {
+  assert.throws(
+    () => assertDisposableTestDatabaseUrl("postgresql://postgres:postgres@localhost:5432/edumanager"),
+    /must target a dedicated database ending in _test/,
+  );
+  assert.doesNotThrow(() =>
+    assertDisposableTestDatabaseUrl("postgresql://postgres:postgres@localhost:5432/edumanager_rpc_hardening_test"),
+  );
+});
+
 const hardeningMigration = await readFile(
   new URL("../../../supabase/migrations/20270101131437_harden_public_rpc_and_performance.sql", import.meta.url),
   "utf8",
@@ -61,6 +91,7 @@ function query(sql: string): string {
 }
 
 function resetDatabase(): void {
+  assertDisposableTestDatabaseUrl(databaseUrl as string);
   runPsql(`
 DO $roles$
 BEGIN
