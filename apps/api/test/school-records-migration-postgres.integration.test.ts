@@ -1288,6 +1288,23 @@ COMMIT;
   assert.match(basicAdvancedJournalAttempt,/permission to post school journal entries/i,
     "Basic users cannot bypass the full-finance entitlement through direct journal RPCs");
 
+  // Remove only the disposable Basic-plan fixture so later tenant tests remain isolated.
+  runPsql(`
+DELETE FROM public.fee_payment_account_allocations
+WHERE school_id='${schoolB}' AND payment_id='${basicPaymentId}';
+DELETE FROM public.fee_payments WHERE school_id='${schoolB}' AND id='${basicPaymentId}';
+DELETE FROM public.student_fee_charges
+WHERE school_id='${schoolB}' AND student_id='${basicStudent}' AND category_id='${categoryB}';
+DELETE FROM public.fee_package_items WHERE school_id='${schoolB}' AND package_id='${basicPackage}';
+DELETE FROM public.fee_packages WHERE school_id='${schoolB}' AND id='${basicPackage}';
+DELETE FROM public.class_enrolments
+WHERE school_id='${schoolB}' AND student_id='${basicStudent}' AND class_id='${classB}';
+DELETE FROM public.fee_categories WHERE school_id='${schoolB}' AND id='${categoryB}';
+DELETE FROM public.school_classes WHERE school_id='${schoolB}' AND id='${classB}';
+DELETE FROM public.academic_years WHERE school_id='${schoolB}' AND id='${yearB}';
+DELETE FROM public.students WHERE school_id='${schoolB}' AND id='${basicStudent}';
+`);
+
   const visibleToA = runPsql(`
 BEGIN;
 SET LOCAL ROLE ${role};
