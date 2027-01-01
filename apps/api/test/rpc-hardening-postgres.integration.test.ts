@@ -239,6 +239,14 @@ test("RPC hardening preserves the authenticated RPC contract and moves privilege
       query(`SELECT has_schema_privilege('authenticated', 'private_rpc', 'USAGE')::text;`),
       "true",
     );
+    assert.equal(
+      query(`SELECT has_schema_privilege('anon', 'private_rpc', 'USAGE')::text;`),
+      "false",
+    );
+    assert.equal(
+      query(`SELECT has_function_privilege('anon', 'private_rpc.get_my_test_record(uuid)', 'EXECUTE')::text;`),
+      "false",
+    );
   });
 
   await t.test("the public RPC still enforces auth.uid() and tenant ownership", () => {
