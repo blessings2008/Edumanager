@@ -45,6 +45,9 @@ const financePaymentActionsMigration = await readFile(
 const feeCollectionReportingMigration = await readFile(
   new URL("../../../supabase/migrations/20261217072718_fee_collection_reporting.sql", import.meta.url), "utf8",
 );
+const paychanguClearingMigration = await readFile(
+  new URL("../../../supabase/migrations/20270101090000_paychangu_clearing_account_for_fee_posting.sql", import.meta.url), "utf8",
+);
 const advancedFinanceMigrations = await Promise.all([
   "20261226084653_class_fee_packages_auto_assignment.sql",
   "20261226102336_student_fee_accounts_without_invoices.sql",
@@ -62,7 +65,6 @@ const advancedFinanceMigrations = await Promise.all([
   "20261226195000_school_finance_budgets.sql",
   "20261226195010_school_finance_cost_centres.sql",
   "20270101080000_allow_fee_charge_journal_source.sql",
-  "20270101090000_paychangu_clearing_account_for_fee_posting.sql",
 ].map(fileName => readFile(
   new URL(`../../../supabase/migrations/${fileName}`, import.meta.url), "utf8",
 )));
@@ -408,6 +410,10 @@ VALUES ('${schoolA}','${studentA}','${guardianA}','Parent',true,true);
 INSERT INTO public.class_enrolments (school_id,student_id,class_id,academic_year_id,start_date,status)
 VALUES ('${schoolA}','${studentA}','${classA}','${yearA}','2026-01-01','active');
 `);
+
+  // Apply after schools exist so this also verifies the backfill for existing
+  // charts, not only the seed path for newly created schools.
+  runPsql(paychanguClearingMigration);
 
   const teacherMembershipId = runPsql(`SELECT id FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}';`).split("\n").at(-1);
 
