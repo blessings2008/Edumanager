@@ -180,7 +180,7 @@ function runPsql(sql: string, expectFailure = false): string {
   if (result.error) throw result.error;
   if (expectFailure) assert.notEqual(result.status, 0, "Expected PostgreSQL to reject the operation.");
   else assert.equal(result.status, 0, `psql failed: ${result.stderr}`);
-  return result.stdout.trim();
+  return expectFailure ? `${result.stdout}\n${result.stderr}`.trim() : result.stdout.trim();
 }
 
 function resetSchema(): void {
