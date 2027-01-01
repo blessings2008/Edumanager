@@ -6,10 +6,10 @@ EduManager's Supabase project is on the Free plan, so this workflow creates an i
 
 The workflow exports:
 - Custom database roles.
-- Application schema, including the \`public\`, \`private\`, and \`private_rpc\` schemas.
+- Application schema, including the `public`, `private`, and `private_rpc` schemas.
 - Application table data.
 
-Supabase CLI intentionally excludes Supabase-managed schemas such as \`auth\` and \`storage\`, as well as extension-managed schemas. It also does not export Vault secrets or the bytes of files stored in Supabase Storage. This is a logical database backup, not a complete Supabase project image.
+Supabase CLI intentionally excludes Supabase-managed schemas such as `auth` and `storage`, as well as extension-managed schemas. It also does not export Vault secrets or the bytes of files stored in Supabase Storage. This is a logical database backup, not a complete Supabase project image.
 
 ## One-time setup
 
@@ -17,14 +17,14 @@ The repository is public, so the backup artifact is encrypted before it is uploa
 
 1. Install age on a trusted device.
 2. Generate a key pair:
-   \`\`\`bash
+   ```bash
    age-keygen -o edumanager-backup-key.txt
-   \`\`\`
-3. Keep \`edumanager-backup-key.txt\` offline in a safe place. Do not upload it to GitHub.
-4. Copy the public recipient printed by \`age-keygen\` (the value beginning with \`age1\`).
+   ```
+3. Keep `edumanager-backup-key.txt` offline in a safe place. Do not upload it to GitHub.
+4. Copy the public recipient printed by `age-keygen` (the value beginning with `age1`).
 5. In GitHub, open **Settings → Secrets and variables → Actions**:
-   - Add repository **variable** \`SUPABASE_BACKUP_AGE_RECIPIENT\` with the public age recipient.
-   - Add repository **secret** \`SUPABASE_DB_URL\` with the database connection string. Use SSL and the Supabase Session Pooler connection if the runner cannot reach the direct IPv6 database endpoint. Never put the password in the workflow file.
+   - Add repository **variable** `SUPABASE_BACKUP_AGE_RECIPIENT` with the public age recipient.
+   - Add repository **secret** `SUPABASE_DB_URL` with the database connection string. Use SSL and the Supabase Session Pooler connection if the runner cannot reach the direct IPv6 database endpoint. Never put the password in the workflow file.
 6. Open **Actions → Encrypted Supabase database backup → Run workflow** for the first backup.
 
 The scheduled workflow runs daily at 03:15 UTC (05:15 Malawi time). Each encrypted artifact is retained for 30 days.
@@ -33,16 +33,16 @@ The scheduled workflow runs daily at 03:15 UTC (05:15 Malawi time). Each encrypt
 
 Download the encrypted artifact from the workflow run, then verify and decrypt it on the trusted device holding the private key:
 
-\`\`\`bash
+```bash
 sha256sum -c edumanager-db-backup.tar.gz.age.sha256
-age --decrypt --identity edumanager-backup-key.txt \\
-  --output edumanager-db-backup.tar.gz \\
+age --decrypt --identity edumanager-backup-key.txt \
+  --output edumanager-db-backup.tar.gz \
   edumanager-db-backup.tar.gz.age
 mkdir edumanager-db-backup
 tar -xzf edumanager-db-backup.tar.gz -C edumanager-db-backup
-\`\`\`
+```
 
-The archive should contain \`roles.sql\`, \`schema.sql\`, and \`data.sql\`. Keep the decrypted files private and delete them securely after verification.
+The archive should contain `roles.sql`, `schema.sql`, and `data.sql`. Keep the decrypted files private and delete them securely after verification.
 
 ## Restore warning
 
