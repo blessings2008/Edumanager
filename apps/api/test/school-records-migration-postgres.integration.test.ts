@@ -512,7 +512,7 @@ COMMIT;
 BEGIN;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
-SELECT public.submit_staff_leave_request('${schoolA}','annual',current_date+10,current_date+12,'Family commitment');
+SELECT public.submit_staff_leave_request('${schoolA}','annual',current_date+10,current_date+11,'Family commitment');
 COMMIT;
 `).split("\n").at(-1);
   assert.match(annualRequest ?? "", /^[0-9a-f-]{36}$/i, "Staff member should be able to submit a paid leave request within balance");
