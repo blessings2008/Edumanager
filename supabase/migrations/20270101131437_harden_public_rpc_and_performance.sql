@@ -326,12 +326,8 @@ BEGIN
     HAVING NOT EXISTS (
       SELECT 1
       FROM pg_index existing_index
-      JOIN pg_class existing_index_class ON existing_index_class.oid = existing_index.indexrelid
-      JOIN pg_am existing_index_method ON existing_index_method.oid = existing_index_class.relam
       WHERE existing_index.indrelid = c.conrelid
-        AND existing_index_method.amname = 'btree'
         AND existing_index.indisvalid
-        AND existing_index.indisready
         AND existing_index.indpred IS NULL
         AND existing_index.indexprs IS NULL
         AND existing_index.indnkeyatts >= cardinality(c.conkey)
