@@ -953,7 +953,7 @@ SELECT set_config('app.school_id', '${schoolA}', true);
 SELECT string_agg(admission_number, ',' ORDER BY admission_number) FROM public.students;
 COMMIT;
 `);
-  assert.equal(visibleToA.split("\n").at(-1), "ADM-2026-000001", "School A must not see School B's student");
+  assert.equal(visibleToA.split("\n").at(-1), `ADM-${new Date().getUTCFullYear()}-000001`, "School A must not see School B's student");
 
   const inserted = runPsql(`
 BEGIN;
@@ -1015,7 +1015,7 @@ SELECT set_config('request.jwt.claim.sub', '${authA}', true);
 SELECT string_agg(admission_number, ',' ORDER BY admission_number) FROM public.students;
 COMMIT;
 `);
-  assert.equal(adminVisible.split("\n").at(-1), "ADM-2026-000001,ADM-2026-000002", "School admin must see only their school's students");
+  assert.equal(adminVisible.split("\n").at(-1), `ADM-${new Date().getUTCFullYear()}-000001,ADM-${new Date().getUTCFullYear()}-000002`, "School admin must see only their school's students");
 
   const otherSchoolVisible = runPsql(`
 BEGIN;
@@ -1024,7 +1024,7 @@ SELECT set_config('request.jwt.claim.sub', '${authB}', true);
 SELECT string_agg(admission_number, ',' ORDER BY admission_number) FROM public.students;
 COMMIT;
 `);
-  assert.equal(otherSchoolVisible.split("\n").at(-1), "ADM-2026-000001", "School B admin must not see School A students");
+  assert.equal(otherSchoolVisible.split("\n").at(-1), `ADM-${new Date().getUTCFullYear()}-000001`, "School B admin must not see School A students");
 
   const teacherVisible = runPsql(`
 BEGIN;
