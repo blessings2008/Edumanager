@@ -1268,8 +1268,11 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
 
   app.get("/api/v1/schools/:schoolId/sms-credits", {
     preHandler: [requireAuthentication, requireTenantContext],
-  }, async (_request, reply) => {
+  }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
+    if (!request.tenantContext?.permissions?.includes("notices:read")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to view SMS credits." });
+    }
     return reply.code(503).send({
       error: "Service Unavailable",
       message: "SMS messaging is coming soon. School notices remain available in the parent portal.",
@@ -1278,8 +1281,12 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
 
   app.post("/api/v1/schools/:schoolId/sms-credits/checkout", {
     preHandler: [requireAuthentication, requireTenantContext],
-  }, async (_request, reply) => {
+  }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
+    const context = request.tenantContext!;
+    if (context.role !== "school_owner" && context.role !== "school_admin") {
+      return reply.code(403).send({ error: "Forbidden", message: "Only school owners and administrators can purchase SMS credits." });
+    }
     return reply.code(503).send({
       error: "Service Unavailable",
       message: "SMS credit purchases are coming soon. No SMS payment will be collected at this time.",
@@ -1821,8 +1828,11 @@ export function buildApp(config: ApiConfig, logger: boolean | object = true, dep
 
   app.post("/api/v1/schools/:schoolId/notices/:noticeId/dispatch-sms", {
     preHandler: [requireAuthentication, requireTenantContext, requireSchoolSubscriptionWritable],
-  }, async (_request, reply) => {
+  }, async (request, reply) => {
     reply.header("Cache-Control", "no-store");
+    if (!request.tenantContext?.permissions?.includes("notices:write")) {
+      return reply.code(403).send({ error: "Forbidden", message: "You do not have permission to send school notices." });
+    }
     return reply.code(503).send({
       error: "Service Unavailable",
       message: "SMS messaging is coming soon. Published notices remain available in the parent portal.",
