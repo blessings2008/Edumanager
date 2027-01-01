@@ -466,6 +466,30 @@ FROM public.school_chart_of_accounts WHERE school_id='${schoolA}';
 `);
   assert.equal(clearingAccounts.split("\n").at(-1),"1:1",
     "PayChangu and mobile-money clearing accounts are seeded for existing schools");
+  // Later focused migrations may replace the initial permission stubs; restore the
+  // fixture's explicit role matrix before exercising the entitlement boundary.
+  runPsql(`
+CREATE OR REPLACE FUNCTION private.school_role_permissions(p_role text)
+RETURNS text[] LANGUAGE sql IMMUTABLE SET search_path = pg_catalog AS $roles$
+  SELECT CASE p_role
+    WHEN 'school_owner' THEN ARRAY['school:read','school:manage','users:manage','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','finance:read','finance:write','reports:read']::text[]
+    WHEN 'school_admin' THEN ARRAY['school:read','users:manage','students:read','students:write','attendance:read','attendance:write','academics:read','academics:write','finance:read','finance:write','reports:read']::text[]
+    WHEN 'school_staff' THEN ARRAY['school:read','students:read','students:write','attendance:read','attendance:write','academics:read','finance:read','reports:read']::text[]
+    WHEN 'teacher' THEN ARRAY['school:read','students:read','attendance:read','attendance:write','academics:read','academics:write']::text[]
+    ELSE ARRAY[]::text[]
+  END
+$roles$;
+CREATE OR REPLACE FUNCTION private.school_member_effective_permissions(p_school_id uuid,p_user_id uuid)
+RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $effective$
+  SELECT coalesce((
+    SELECT private.school_role_permissions(m.role)
+    FROM public.school_memberships m
+    JOIN public.schools s ON s.id=m.school_id AND s.status='active'
+    JOIN public.users u ON u.id=m.user_id AND u.status='active'
+    WHERE m.school_id=p_school_id AND m.user_id=p_user_id AND m.status='active'
+  ),ARRAY[]::text[])
+$effective$;
+`);
   runPsql(financeEntitlementBoundaryMigration);
 
   const teacherMembershipId = runPsql(`SELECT id FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}';`).split("\n").at(-1);
