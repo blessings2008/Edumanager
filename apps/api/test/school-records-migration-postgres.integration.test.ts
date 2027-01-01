@@ -965,7 +965,7 @@ SELECT (public.create_school_financial_period(
   '${schoolA}','Accounting lifecycle test',current_date-10,current_date+10
 )->>'id');
 COMMIT;
-`).split("\\n").at(-1);
+`).split("\n").at(-1);
   assert.match(accountingPeriodId ?? "", /^[0-9a-f-]{36}$/i,
     "Finance writer can create an open period for the accounting lifecycle");
 
@@ -991,7 +991,7 @@ SELECT (public.post_student_fee_charge(
 )->>'alreadyPosted');
 COMMIT;
 `);
-  assert.equal(chargePost.split("\\n").at(-1),"false",
+  assert.equal(chargePost.split("\n").at(-1),"false",
     "A fee charge posts a first balanced receivable and income journal");
 
   const chargePostRetry = runPsql(`
@@ -1004,7 +1004,7 @@ SELECT (public.post_student_fee_charge(
 )->>'alreadyPosted');
 COMMIT;
 `);
-  assert.equal(chargePostRetry.split("\\n").at(-1),"true",
+  assert.equal(chargePostRetry.split("\n").at(-1),"true",
     "Retrying a fee charge posting is idempotent");
 
   const receiptPost = runPsql(`
@@ -1021,7 +1021,7 @@ SELECT (public.allocate_and_post_fee_receipt(
 )->>'alreadyPosted');
 COMMIT;
 `);
-  assert.equal(receiptPost.split("\\n").at(-1),"false",
+  assert.equal(receiptPost.split("\n").at(-1),"false",
     "A fully allocated receipt posts against student receivables");
 
   const receiptPostRetry = runPsql(`
@@ -1038,7 +1038,7 @@ SELECT (public.allocate_and_post_fee_receipt(
 )->>'alreadyPosted');
 COMMIT;
 `);
-  assert.equal(receiptPostRetry.split("\\n").at(-1),"true",
+  assert.equal(receiptPostRetry.split("\n").at(-1),"true",
     "Retrying an already allocated receipt does not create a duplicate journal");
 
   runPsql(`
@@ -1062,7 +1062,7 @@ SELECT count(*)::text || ':' ||
 FROM public.school_finance_journal_entries
 WHERE school_id='${schoolA}' AND financial_period_id='${accountingPeriodId}';
 `);
-  assert.equal(accountingJournalSummary.split("\\n").at(-1),"3:1:1:1:20000.00:20000.00",
+  assert.equal(accountingJournalSummary.split("\n").at(-1),"3:1:1:1:20000.00:20000.00",
     "Charge, receipt and reversal journals are all balanced and preserved");
 
   const accountingReversalLink = runPsql(`
@@ -1075,7 +1075,7 @@ WHERE reversal.school_id='${schoolA}' AND reversal.source_type='reversal'
   AND reversal.total_debit=original.total_credit
   AND reversal.total_credit=original.total_debit;
 `);
-  assert.equal(accountingReversalLink.split("\\n").at(-1),"1",
+  assert.equal(accountingReversalLink.split("\n").at(-1),"1",
     "The receipt reversal is linked to the original and exactly swaps its debit and credit totals");
 
   runPsql(`
@@ -1092,7 +1092,7 @@ WHERE school_id='${schoolA}' AND source_type='reversal'
     WHERE school_id='${schoolA}' AND source_type='fee_payment'
       AND source_id='78000000-0000-4000-8000-000000000001');
 `);
-  assert.equal(reversalCount.split("\\n").at(-1),"1",
+  assert.equal(reversalCount.split("\n").at(-1),"1",
     "Repeated status updates cannot create a second receipt reversal");
 
   const classFeeInvoiceId = runPsql(`
