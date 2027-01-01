@@ -189,6 +189,18 @@ CREATE TABLE public.test_parents (id uuid PRIMARY KEY);
 CREATE TABLE public.test_children (
   parent_id uuid REFERENCES public.test_parents(id)
 );
+CREATE TABLE public.test_optional_children (
+  parent_id uuid
+);
+CREATE INDEX test_optional_children_parent_id_not_null_idx
+  ON public.test_optional_children (parent_id)
+  WHERE parent_id IS NOT NULL;
+ALTER TABLE public.test_optional_children
+  ADD CONSTRAINT test_optional_children_parent_id_fkey
+  FOREIGN KEY (parent_id) REFERENCES public.test_parents(id);
+CREATE TABLE private.test_children (
+  parent_id uuid REFERENCES public.test_parents(id)
+);
 `);
 }
 
@@ -289,6 +301,30 @@ test("RPC hardening preserves the authenticated RPC contract and moves privilege
         JOIN pg_class table_class ON table_class.oid = i.indrelid
         JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
         WHERE table_class.oid = 'public.test_children'::regclass
+          AND i.indisvalid
+          AND i.indnkeyatts >= 1
+          AND a.attname = 'parent_id'
+      )::text;`),
+      "true",
+    );
+    assert.equal(
+      query(`SELECT count(*)::text
+        FROM pg_index i
+        JOIN pg_class table_class ON table_class.oid = i.indrelid
+        JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+        WHERE table_class.oid = 'public.test_optional_children'::regclass
+          AND i.indisvalid
+          AND i.indnkeyatts >= 1
+          AND a.attname = 'parent_id';`),
+      "1",
+    );
+    assert.equal(
+      query(`SELECT EXISTS (
+        SELECT 1
+        FROM pg_index i
+        JOIN pg_class table_class ON table_class.oid = i.indrelid
+        JOIN pg_attribute a ON a.attrelid = i.indrelid AND a.attnum = i.indkey[0]
+        WHERE table_class.oid = 'private.test_children'::regclass
           AND i.indisvalid
           AND i.indnkeyatts >= 1
           AND a.attname = 'parent_id'
