@@ -1705,8 +1705,8 @@ FROM public.student_invoice_balances
 WHERE school_id='${schoolA}' AND invoice_id='${invoiceA}';
 COMMIT;
 `);
-  assert.equal(financeReaderInvoiceBalance.split("\n").at(-1), "45000:20000:25000",
-    "Manual-finance invoice readers must see approved adjustments in historical invoice balances");
+  assert.equal(financeReaderInvoiceBalance.split("\n").at(-1), "45000:45000:0",
+    "Manual-finance invoice readers must see approved adjustments and the fully settled historical balance");
 
   runPsql(`
 BEGIN;
