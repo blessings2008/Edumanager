@@ -620,6 +620,11 @@ USING (private.has_school_manual_finance_permission(school_id,'finance:read'));
 DROP POLICY IF EXISTS student_invoice_lines_finance_read ON public.student_invoice_lines;
 CREATE POLICY student_invoice_lines_finance_read ON public.student_invoice_lines FOR SELECT TO authenticated
 USING (private.has_school_manual_finance_permission(school_id,'finance:read'));
+-- Historical invoice balances include approved adjustments. Keep those rows readable
+-- for manual-finance users while all adjustment creation/review remains advanced-only.
+DROP POLICY IF EXISTS student_fee_adjustments_finance_read ON public.student_fee_adjustments;
+CREATE POLICY student_fee_adjustments_finance_read ON public.student_fee_adjustments FOR SELECT TO authenticated
+USING (private.has_school_manual_finance_permission(school_id,'finance:read'));
 DROP POLICY IF EXISTS student_invoices_finance_write ON public.student_invoices;
 DROP POLICY IF EXISTS student_invoice_lines_finance_write ON public.student_invoice_lines;
 DROP POLICY IF EXISTS student_invoice_lines_finance_update ON public.student_invoice_lines;
