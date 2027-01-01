@@ -123,7 +123,7 @@ function reportCardMetrics(rows: TranscriptRow[]) {
 function makeReportCardPdf(student: StudentOption, term: AcademicTerm, year: AcademicYear, rows: TranscriptRow[], schoolName: string, rank?: ClassRank | null) {
   const metrics = reportCardMetrics(rows);
   const className = [...new Set(rows.map(row => row.class_name + (row.stream ? " - " + row.stream : "")))].join(", ") || "Not recorded";
-  const pageSize = 13;
+  const pageSize = 12;
   const pageCount = Math.max(1, Math.ceil(rows.length / pageSize));
   const objects: string[] = [
     "<< /Type /Catalog /Pages 2 0 R >>",
