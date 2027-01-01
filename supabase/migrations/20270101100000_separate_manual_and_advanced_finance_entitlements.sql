@@ -53,7 +53,7 @@ begin
   end if;
   return true;
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION private.has_school_manual_finance_permission(p_school_id uuid, p_permission text)
@@ -212,7 +212,7 @@ begin
     'item_count',item_count,'student_count',student_count,'charge_count',charge_count,
     'currency_code',school_currency,'status','active');
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.create_fee_category(p_school_id uuid, p_code text, p_name text, p_description text DEFAULT ''::text)
@@ -256,7 +256,7 @@ begin
 
   return jsonb_build_object('category_id',category_id,'code',normalized_code,'name',btrim(p_name),'is_active',true);
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.create_fee_structure(p_school_id uuid, p_academic_year_id uuid, p_class_id uuid, p_category_id uuid, p_name text, p_amount numeric, p_due_date date DEFAULT NULL::date, p_is_mandatory boolean DEFAULT true)
@@ -318,7 +318,7 @@ begin
   return jsonb_build_object('structure_id',structure_id,'name',btrim(p_name),
     'amount',p_amount,'currency_code',school_currency,'status','active');
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.get_fee_payment_receipt(p_school_id uuid, p_payment_id uuid)
@@ -402,7 +402,7 @@ begin
     'allocations', coalesce(legacy_allocations, '[]'::jsonb) || coalesce(account_allocations, '[]'::jsonb)
   );
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.record_fee_account_payment(p_school_id uuid, p_student_id uuid, p_academic_year_id uuid, p_amount numeric, p_payment_method text, p_reference text DEFAULT ''::text, p_payer_name text DEFAULT ''::text, p_paid_at timestamp with time zone DEFAULT now(), p_notes text DEFAULT ''::text)
@@ -483,7 +483,7 @@ begin
     'amount',p_amount,'currency_code',account_row.currency_code,
     'outstanding_balance',outstanding-p_amount);
 end;
-$function$
+$function$;
 
 
 CREATE OR REPLACE FUNCTION public.record_fee_payment(p_school_id uuid, p_invoice_id uuid, p_amount numeric, p_payment_method text, p_reference text DEFAULT ''::text, p_payer_name text DEFAULT ''::text, p_paid_at timestamp with time zone DEFAULT now(), p_notes text DEFAULT ''::text)
@@ -562,7 +562,7 @@ begin
   return jsonb_build_object('payment_id',payment_id,'receipt_number',receipt,'amount',p_amount,
     'currency_code',invoice_row.currency_code,'outstanding_balance',outstanding-p_amount);
 end;
-$function$
+$function$;
 
 
 
