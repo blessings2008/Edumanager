@@ -142,7 +142,7 @@ function makeReportCardPdf(student: StudentOption, term: AcademicTerm, year: Aca
     commands.push(rect(0, 742, 595, 100, "0.07 0.13 0.23"));
     commands.push(rect(0, 738, 595, 4, "0.12 0.72 0.82"));
     commands.push(rect(38, 774, 42, 42, "0.10 0.72 0.82"));
-    const schoolMark = (schoolName.trim().split(/\\s+/).slice(0, 2).map(part => part[0]).join("") || "S").toUpperCase();
+    const schoolMark = (schoolName.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join("") || "S").toUpperCase();
     commands.push(text(48, 789, 13, schoolMark, "1 1 1"));
     commands.push(text(88, 802, 15, clipped(schoolName || "SCHOOL REPORT", 48), "1 1 1"));
     commands.push(text(88, 782, 9, "OFFICIAL ACADEMIC RECORD", "0.72 0.83 0.91"));
