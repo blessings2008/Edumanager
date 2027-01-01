@@ -24,7 +24,7 @@ The repository is public, so the backup artifact is encrypted before it is uploa
 4. Copy the public recipient printed by `age-keygen` (the value beginning with `age1`).
 5. In GitHub, open **Settings → Secrets and variables → Actions**:
    - Add repository **variable** `SUPABASE_BACKUP_AGE_RECIPIENT` with the public age recipient.
-   - Add repository **secret** `SUPABASE_DB_URL` with the database connection string. Use SSL and the Supabase Session Pooler connection if the runner cannot reach the direct IPv6 database endpoint. Never put the password in the workflow file.
+   - Add repository **secret** `SUPABASE_DB_URL` with the database connection string. Use SSL and the Supabase Session Pooler connection if the runner cannot reach the direct IPv6 database endpoint. Percent-encode special characters in the username/password before putting the URL in the secret. Never put the password in the workflow file.
 6. Open **Actions → Encrypted Supabase database backup → Run workflow** for the first backup.
 
 The scheduled workflow runs daily at 03:15 UTC (05:15 Malawi time). Each encrypted artifact is retained for 30 days.
@@ -46,6 +46,14 @@ The archive should contain `roles.sql`, `schema.sql`, and `data.sql`. Keep the d
 
 ## Restore warning
 
-Do not restore over the live database as a test. Restore into a separate disposable Supabase project first, with required extensions enabled. Supabase notes that default privileges on a new project can be broader than the privileges in a dump; review and revoke target default grants before restoring schema and data. A successful dump is not proof of a successful restore.
+Do not restore over the live database as a test. Restore into a separate disposable Supabase project first, with required extensions enabled. Supabase notes that a new project's default privileges can be broader than the privileges in a dump. Before restoring, review and apply the required default-privilege revocations for tables, functions and sequences (at minimum for `anon` and `authenticated` in `public`):
+
+```sql
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON TABLES FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON FUNCTIONS FROM anon, authenticated;
+ALTER DEFAULT PRIVILEGES IN SCHEMA public REVOKE ALL ON SEQUENCES FROM anon, authenticated;
+```
+
+Repeat the review before later restores into the same target database. A successful dump is not proof of a successful restore.
 
 A restore drill is still required before relying on this as the recovery plan. Also keep periodic encrypted copies outside GitHub; the 30-day Actions artifact is not the only copy that should exist.
