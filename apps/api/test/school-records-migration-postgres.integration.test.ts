@@ -302,9 +302,13 @@ $$;
 GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authenticated;
 CREATE OR REPLACE FUNCTION private.school_member_effective_permissions(p_school_id uuid,p_user_id uuid)
 RETURNS text[] LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $
-  SELECT coalesce(private.school_role_permissions(m.role),ARRAY[]::text[])
-  FROM public.school_memberships m
-  WHERE m.school_id=p_school_id AND m.user_id=p_user_id AND m.status='active'
+  SELECT coalesce((
+    SELECT private.school_role_permissions(m.role)
+    FROM public.school_memberships m
+    JOIN public.schools s ON s.id=m.school_id AND s.status='active'
+    JOIN public.users u ON u.id=m.user_id AND u.status='active'
+    WHERE m.school_id=p_school_id AND m.user_id=p_user_id AND m.status='active'
+  ),ARRAY[]::text[])
 $;
 CREATE OR REPLACE FUNCTION private.school_feature_enabled(p_school_id uuid,p_feature_key text)
 RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $
