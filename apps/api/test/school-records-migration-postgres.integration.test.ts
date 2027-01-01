@@ -1248,7 +1248,7 @@ SELECT public.create_school_financial_period(
 );
 COMMIT;
 `,true);
-  assert.match(basicAdvancedPeriodAttempt,/permission to create financial periods/i,
+  assert.match(basicAdvancedPeriodAttempt,/permission to manage financial periods/i,
     "Basic manual-finance access must not permit direct advanced period creation");
 
   const basicAdvancedJournalAttempt = runPsql(`
