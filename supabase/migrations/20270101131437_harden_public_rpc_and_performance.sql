@@ -185,6 +185,36 @@ BEGIN
     RAISE EXCEPTION 'Expected authenticated SECURITY DEFINER RPCs in public, but none were moved';
   END IF;
 
+  IF EXISTS (
+    SELECT 1
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND p.prosecdef
+      AND has_function_privilege('authenticated', p.oid, 'EXECUTE')
+  ) THEN
+    RAISE EXCEPTION 'Authenticated SECURITY DEFINER functions remain exposed in public';
+  END IF;
+
+  IF EXISTS (
+    SELECT 1
+    FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'private_rpc'
+      AND p.prosecdef
+      AND NOT EXISTS (
+        SELECT 1
+        FROM unnest(coalesce(p.proconfig, ARRAY[]::text[])) AS settings(setting)
+        WHERE setting LIKE 'search_path=%'
+      )
+  ) THEN
+    RAISE EXCEPTION 'A private SECURITY DEFINER RPC is missing its fixed search_path';
+  END IF;
+
+  IF has_schema_privilege('anon', 'private_rpc', 'USAGE') THEN
+    RAISE EXCEPTION 'anon must not have USAGE on private_rpc';
+  END IF;
+
   RAISE NOTICE 'Moved % authenticated SECURITY DEFINER RPC implementations to private_rpc', v_moved_count;
 END
 $rpc_hardening$;
