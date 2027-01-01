@@ -15,6 +15,7 @@ const depositAccountKeyByMethod: Record<string, string> = {
   mobile_money: "mobile_money_clearing",
   airtel_money: "mobile_money_clearing",
   mpamba: "mobile_money_clearing",
+  paychangu: "paychangu_clearing",
 };
 function isRecord(v: unknown): v is Record<string, unknown> { return typeof v === "object" && v !== null && !Array.isArray(v); }
 function today() { return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Blantyre", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
