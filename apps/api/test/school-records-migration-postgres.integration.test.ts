@@ -469,6 +469,8 @@ FROM public.school_chart_of_accounts WHERE school_id='${schoolA}';
   // Restore the effective-permission wrapper after focused migrations while
   // preserving the complete role matrix installed by the later staff migrations.
   runPsql(`
+ALTER TABLE public.school_memberships
+  ADD COLUMN IF NOT EXISTS permissions_override text[];
 CREATE OR REPLACE FUNCTION private.school_member_effective_permissions(p_school_id uuid,p_user_id uuid)
 RETURNS text[] LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path=pg_catalog AS $effective$
 DECLARE
