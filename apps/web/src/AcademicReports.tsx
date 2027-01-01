@@ -81,7 +81,31 @@ function calculateClassRanks(records: { studentId: string; rows: TranscriptRow[]
 }
 
 function pdfSafe(value: string) {
-  return value.normalize("NFKD").replace(/[^\x20-\x7E]/g, "").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+  const punctuation: Record<string, string> = {
+    "—": "-", "–": "-", "−": "-", "‘": "'", "’": "'", "“": '"', "”": '"',
+    "…": "...", "•": "-", "·": "-", " ": " ",
+  };
+  const normalized = value.normalize("NFKD").replace(/[\u2010-\u2015\u2212\u2018\u2019\u201c\u201d\u2026\u2022\u00b7\u00a0]/g, char => punctuation[char] ?? " ");
+  return normalized.replace(/[^\x20-\x7E]/g, "").replace(/\\/g, "\\\\").replace(/\(/g, "\\(").replace(/\)/g, "\\)");
+}
+function wrapPdfLines(value: string, maxChars = 34, maxLines = 2) {
+  const words = value.trim().split(/\s+/).filter(Boolean);
+  const lines: string[] = [];
+  let line = "";
+  for (const word of words) {
+    const next = line ? line + " " + word : word;
+    if (next.length <= maxChars) line = next;
+    else {
+      if (line) lines.push(line);
+      line = word.length > maxChars ? word.slice(0, maxChars) : word;
+      if (lines.length === maxLines - 1) break;
+    }
+  }
+  if (line && lines.length < maxLines) lines.push(line);
+  if (lines.join(" ").length < value.trim().length && lines.length) {
+    lines[lines.length - 1] = lines[lines.length - 1].replace(/[. ]+$/, "") + "...";
+  }
+  return lines;
 }
 function reportCardMetrics(rows: TranscriptRow[]) {
   const scored = rows.filter(row => row.score_status === "scored" && row.marks !== null && row.total_marks > 0);
@@ -118,7 +142,8 @@ function makeReportCardPdf(student: StudentOption, term: AcademicTerm, year: Aca
     commands.push(rect(0, 742, 595, 100, "0.07 0.13 0.23"));
     commands.push(rect(0, 738, 595, 4, "0.12 0.72 0.82"));
     commands.push(rect(38, 774, 42, 42, "0.10 0.72 0.82"));
-    commands.push(rect(48, 784, 22, 22, "1 1 1"));
+    const schoolMark = (schoolName.trim().split(/\\s+/).slice(0, 2).map(part => part[0]).join("") || "S").toUpperCase();
+    commands.push(text(48, 789, 13, schoolMark, "1 1 1"));
     commands.push(text(88, 802, 15, clipped(schoolName || "SCHOOL REPORT", 48), "1 1 1"));
     commands.push(text(88, 782, 9, "OFFICIAL ACADEMIC RECORD", "0.72 0.83 0.91"));
     commands.push(text(38, 712, 19, "STUDENT REPORT CARD"));
@@ -144,20 +169,22 @@ function makeReportCardPdf(student: StudentOption, term: AcademicTerm, year: Aca
     }
     commands.push(text(38, 526, 11, "SUBJECT PERFORMANCE"));
     commands.push(rect(38, 500, 519, 19, "0.08 0.20 0.32"));
-    const columns = [48, 174, 300, 362, 424, 490];
-    ["SUBJECT", "ASSESSMENT", "MARKS", "SCORE", "GRADE", "TEACHER REMARKS"].forEach((label, i) => {
+    const columns = [48, 145, 252, 320, 382, 435];
+    ["SUBJECT", "ASSESSMENT", "MARKS", "SCORE", "GRADE", "TEACHER NOTES"].forEach((label, i) => {
       commands.push(text(columns[i], 507, 7, label, "1 1 1"));
     });
     const pageRows = rows.slice(pageIndex * pageSize, (pageIndex + 1) * pageSize);
     let y = 480;
     pageRows.forEach((row, index) => {
       if (index % 2 === 1) commands.push(rect(38, y - 7, 519, 25, "0.96 0.97 0.98"));
-      commands.push(text(48, y + 2, 8, clipped(row.subject_name, 20)));
-      commands.push(text(174, y + 2, 8, clipped(row.assessment_title, 19)));
-      commands.push(text(300, y + 2, 8, row.score_status === "scored" ? (row.marks ?? 0) + "/" + row.total_marks : clipped(row.score_status, 10)));
-      commands.push(text(362, y + 2, 8, row.percentage === null ? "—" : row.percentage.toFixed(1) + "%"));
-      commands.push(text(424, y + 2, 8, clipped(row.grade_code || "—", 8)));
-      commands.push(text(490, y + 2, 7, clipped(row.remarks || "—", 11)));
+      commands.push(text(48, y + 2, 7.5, clipped(row.subject_name, 16)));
+      commands.push(text(145, y + 2, 7.5, clipped(row.assessment_title, 17)));
+      commands.push(text(252, y + 2, 7.5, row.score_status === "scored" ? (row.marks ?? 0) + "/" + row.total_marks : clipped(row.score_status, 10)));
+      commands.push(text(320, y + 2, 7.5, row.percentage === null ? "—" : row.percentage.toFixed(1) + "%"));
+      commands.push(text(382, y + 2, 7.5, clipped(row.grade_code || "—", 8)));
+      wrapPdfLines(row.remarks || "—").forEach((line, lineIndex) => {
+        commands.push(text(435, y + 6 - lineIndex * 9, 6.5, line));
+      });
       commands.push(rule(38, y - 8, 519, "0.88 0.90 0.93"));
       y -= 27;
     });
