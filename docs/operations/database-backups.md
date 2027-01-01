@@ -29,6 +29,10 @@ The repository is public, so the backup artifact is encrypted before it is uploa
 
 The scheduled workflow runs daily at 03:15 UTC (05:15 Malawi time). Each encrypted artifact is retained for 30 days.
 
+**Keep the schedule active:** GitHub automatically disables scheduled workflows in public repositories after 60 days without repository activity. If the repository has been quiet, check the Actions page and re-enable the schedule; do not assume daily backups are still running. The manual **Run workflow** action remains available while the workflow is enabled.
+
+**Important coverage limitation:** Supabase CLI excludes managed schemas such as `auth` and `storage`. This archive therefore does not contain Auth users, password hashes, MFA factors, refresh sessions, Storage metadata or Storage file bytes. It protects the application's custom database schemas and data, but it is not sufficient by itself to recreate every user account or uploaded file. Keep a separate recovery plan for Auth and Storage, and complete a restore drill before relying on this workflow.
+
 ## Verify and decrypt a backup
 
 Download the encrypted artifact from the workflow run, then verify and decrypt it on the trusted device holding the private key:
