@@ -320,10 +320,14 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
     runPsql(FOUNDER_SEED);
     run(after);
     runPsql(buildFixtures());
-    // Guard against a vacuous suite: the five functions must exist and be SECURITY DEFINER.
-    const definer = runPsql(`SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
-      WHERE n.nspname='public' AND p.prosecdef AND p.proname IN ('get_school_staff_leave_requests','get_my_staff_leave_requests','get_school_payroll_runs','get_school_assessments','get_school_notices')`);
-    assert.equal(definer, "5");
+    // Guard against a vacuous suite: privileged bodies live in the non-exposed schema,
+    // while the public PostgREST entrypoints remain invoker-security wrappers.
+    const privateDefiners = runPsql(`SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='private_rpc' AND p.prosecdef AND p.proname IN ('get_school_staff_leave_requests','get_my_staff_leave_requests','get_school_payroll_runs','get_school_assessments','get_school_notices')`);
+    const publicWrappers = runPsql(`SELECT count(*) FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='public' AND NOT p.prosecdef AND p.proname IN ('get_school_staff_leave_requests','get_my_staff_leave_requests','get_school_payroll_runs','get_school_assessments','get_school_notices')`);
+    assert.equal(privateDefiners, "5");
+    assert.equal(publicWrappers, "5");
   });
 
 
