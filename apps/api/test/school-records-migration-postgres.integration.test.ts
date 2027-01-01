@@ -459,6 +459,13 @@ VALUES ('${schoolA}','${studentA}','${classA}','${yearA}','2026-01-01','active')
   // Apply after schools exist so this also verifies the backfill for existing
   // charts, not only the seed path for newly created schools.
   runPsql(paychanguClearingMigration);
+  const clearingAccounts = runPsql(`
+SELECT count(*) FILTER (WHERE system_key='paychangu_clearing')::text || ':' ||
+       count(*) FILTER (WHERE system_key='mobile_money_clearing')::text
+FROM public.school_chart_of_accounts WHERE school_id='${schoolA}';
+`);
+  assert.equal(clearingAccounts.split("\n").at(-1),"1:1",
+    "PayChangu and mobile-money clearing accounts are seeded for existing schools");
   runPsql(financeEntitlementBoundaryMigration);
 
   const teacherMembershipId = runPsql(`SELECT id FROM public.school_memberships WHERE school_id='${schoolA}' AND user_id='${teacherUser}';`).split("\n").at(-1);
