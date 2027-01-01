@@ -16,7 +16,8 @@ function assertDisposableTestDatabaseUrl(value: string): void {
     throw new Error("Refusing destructive RPC hardening setup: invalid database URL.");
   }
 
-  const databaseName = decodeURIComponent(parsed.pathname.replace(/^\\//, ""));
+  const databasePath = parsed.pathname.startsWith("/") ? parsed.pathname.slice(1) : parsed.pathname;
+  const databaseName = decodeURIComponent(databasePath);
   if (
     (parsed.protocol !== "postgres:" && parsed.protocol !== "postgresql:") ||
     !databaseName.endsWith("_test")
