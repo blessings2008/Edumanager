@@ -12,6 +12,8 @@ const migrations = await Promise.all([
   "20261217072701_platform_subscription_plan_admin.sql",
   "20261217072730_platform_subscription_assignment.sql",
   "20261217072739_platform_subscription_entitlements.sql",
+  "20261224193606_subscription_grace_read_only_access.sql",
+  "20270101094320_restrict_school_entitlement_helper_execute.sql",
 ].map(name => readFile(new URL(`../../../supabase/migrations/${name}`, import.meta.url), "utf8")));
 
 function runPsql(sql: string, expectFailure = false): string {
@@ -162,6 +164,14 @@ SELECT (public.platform_check_my_school_entitlement(
 )->>'reason');
 `);
   assert.equal(jwtBoundResult, "false:subscription_inactive");
+
+  const helperPrivileges = runPsql(`
+SELECT
+  has_function_privilege('authenticated', 'public.platform_check_school_entitlement(uuid,uuid,text)', 'execute')
+  || ':' ||
+  has_function_privilege('service_role', 'public.platform_check_school_entitlement(uuid,uuid,text)', 'execute');
+`);
+  assert.equal(helperPrivileges, "false:true", "Only trusted server-side callers may execute the actor-parameterized entitlement helper.");
 
   const nonMember = runPsql(`
 SET request.jwt.claim.role='service_role';
