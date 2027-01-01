@@ -938,30 +938,6 @@ SELECT set_config('request.jwt.claim.sub','${authTeacher}',true);
 SELECT count(*) FROM public.get_staff_attendance_register('${schoolA}','2026-05-04');
 COMMIT;
 `,true);
-const draftInvoiceId = runPsql(`
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', '${authA}', true);
-SELECT public.create_fee_invoice_draft('${schoolA}', '${studentA}', '${yearA}', '2026-12-31', 'Draft invoice test',
-  '[{"description":"Tuition fees","quantity":1,"unitAmount":125000}]'::jsonb)->>'invoice_id';
-COMMIT;
-`).split("\n").at(-1);
-  assert.ok(draftInvoiceId, "Draft invoice RPC should return an invoice identifier");
-  assert.match(draftInvoiceId, /^[0-9a-f-]{36}$/i, "Draft invoice RPC should return a valid invoice identifier");
-
-  const draftInvoiceState = runPsql(`
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', '${authA}', true);
-SELECT i.status || ':' || count(l.id)::text || ':' || sum(l.line_total)::text
-FROM public.student_invoices i JOIN public.student_invoice_lines l
-  ON l.school_id=i.school_id AND l.invoice_id=i.id
-WHERE i.id='${draftInvoiceId}' AND i.school_id='${schoolA}' GROUP BY i.status;
-COMMIT;
-`);
-  assert.equal(draftInvoiceState.split("\n").at(-1), "draft:1:125000.00",
-    "Draft invoice and all line items must be created atomically in the requested school");
-
   runPsql(`
 INSERT INTO public.fee_categories(id,school_id,code,name,created_by)
 VALUES ('66000000-0000-4000-8000-000000000001','${schoolA}','TUI-S1','Tuition fees','${userA}');
@@ -1186,49 +1162,109 @@ WHERE school_id='${schoolA}' AND source_type='reversal'
   assert.equal(reversalCount.split("\n").at(-1),"1",
     "Repeated status updates cannot create a second receipt reversal");
 
-  const classFeeInvoiceId = runPsql(`
-BEGIN;
-SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub','${authA}',true);
-SELECT (public.create_fee_invoice_draft(
-  '${schoolA}','${studentA}','${yearA}',null,'Class fee invoice',
-  '[{"description":"Standard 1 tuition","quantity":1,"unitAmount":125000,"categoryId":"66000000-0000-4000-8000-000000000001","feeStructureId":"67000000-0000-4000-8000-000000000001"}]'::jsonb
-)->>'invoice_id');
-COMMIT;
-`).split("\n").at(-1);
-  assert.match(classFeeInvoiceId ?? "", /^[0-9a-f-]{36}$/i,
-    "A class-specific fee structure can be invoiced for a student actively enrolled in that class");
-
-  runPsql(`
-INSERT INTO public.school_classes(id,school_id,academic_year_id,name)
-VALUES ('68000000-0000-4000-8000-000000000001','${schoolA}','${yearA}','Standard 2');
-INSERT INTO public.fee_structures(
-  id,school_id,academic_year_id,class_id,category_id,name,amount,created_by
-) VALUES (
-  '69000000-0000-4000-8000-000000000001','${schoolA}','${yearA}',
-  '68000000-0000-4000-8000-000000000001','66000000-0000-4000-8000-000000000001',
-  'Standard 2 tuition',125000,'${userA}'
-);
+  // Legacy invoice creation and issuing are retired at the database boundary too.
+  const legacyInvoicePrivileges = runPsql(`
+SELECT has_function_privilege('authenticated',
+  'public.create_fee_invoice_draft(uuid,uuid,uuid,date,text,jsonb)','EXECUTE')::text
+  || ':' ||
+  has_function_privilege('authenticated',
+  'public.issue_fee_invoice(uuid,uuid)','EXECUTE')::text;
 `);
+  assert.equal(legacyInvoicePrivileges,"false:false",
+    "Authenticated clients must not bypass the retired invoice API through direct RPC calls");
+
+  // Basic/manual finance access must remain usable without an advanced ledger period.
+  const yearB = "50000000-0000-4000-8000-000000000002";
+  const classB = "60000000-0000-4000-8000-000000000002";
+  const categoryB = "66000000-0000-4000-8000-000000000002";
   runPsql(`
+INSERT INTO public.academic_years(id,school_id,name,starts_on,ends_on,status)
+VALUES ('${yearB}','${schoolB}','2026','2026-01-01','2026-12-31','active');
+INSERT INTO public.school_classes(id,school_id,academic_year_id,name)
+VALUES ('${classB}','${schoolB}','${yearB}','Basic Standard 1');
+INSERT INTO public.fee_categories(id,school_id,code,name,created_by)
+VALUES ('${categoryB}','${schoolB}','TUI-B','Basic tuition','${userB}');
+INSERT INTO public.class_enrolments(school_id,student_id,class_id,academic_year_id,start_date,status)
+VALUES ('${schoolB}','${studentB}','${classB}','${yearB}','2026-01-01','active');
+`);
+
+  const basicPermissionState = runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub','${authA}',true);
-SELECT public.create_fee_invoice_draft(
-  '${schoolA}','${studentA}','${yearA}',null,'Wrong class fee invoice',
-  '[{"description":"Standard 2 tuition","quantity":1,"unitAmount":125000,"categoryId":"66000000-0000-4000-8000-000000000001","feeStructureId":"69000000-0000-4000-8000-000000000001"}]'::jsonb
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT private.has_school_permission('${schoolB}','finance:write')::text || ':' ||
+  private.has_school_manual_finance_permission('${schoolB}','finance:write')::text;
+COMMIT;
+`);
+  assert.equal(basicPermissionState.split("\\n").at(-1),"false:true",
+    "Basic manual-finance entitlement must not grant advanced finance permission");
+
+  const basicPackage = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT public.create_class_fee_package(
+  '${schoolB}','${yearB}',null,'${classB}','Basic plan fee package',current_date+30,
+  '[{"categoryId":"${categoryB}","name":"Tuition","amount":10000,"isMandatory":true}]'::jsonb
+)->>'package_id';
+COMMIT;
+`).split("\\n").at(-1);
+  assert.match(basicPackage ?? "", /^[0-9a-f-]{36}$/i,
+    "Basic schools can still create fee packages for manual student-account recording");
+
+  const basicPaymentId = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT public.record_fee_account_payment(
+  '${schoolB}','${studentB}','${yearB}',5000,'cash',
+  'BASIC-MANUAL-001','Basic test payer',now(),'Manual recording without a ledger period'
+)->>'payment_id';
+COMMIT;
+`).split("\\n").at(-1);
+  assert.match(basicPaymentId ?? "", /^[0-9a-f-]{36}$/i,
+    "Basic manual payment recording must not require an advanced financial period");
+
+  const basicManualVisibility = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT
+  (SELECT count(*) FROM public.fee_payments WHERE school_id='${schoolB}')::text || ':' ||
+  (SELECT count(*) FROM public.student_fee_charges WHERE school_id='${schoolB}')::text || ':' ||
+  (SELECT count(*) FROM public.school_finance_trial_balance WHERE school_id='${schoolB}')::text || ':' ||
+  (SELECT count(*) FROM public.school_financial_periods WHERE school_id='${schoolB}')::text;
+COMMIT;
+`);
+  assert.equal(basicManualVisibility.split("\\n").at(-1),"1:1:0:0",
+    "Basic users can read fee payments and charges but cannot read the advanced ledger or periods");
+
+  const basicAdvancedPeriodAttempt = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT public.create_school_financial_period(
+  '${schoolB}','Basic must not create an advanced period',current_date-1,current_date+30
 );
 COMMIT;
-`, true);
+`,true);
+  assert.match(basicAdvancedPeriodAttempt,/permission to create financial periods/i,
+    "Basic manual-finance access must not permit direct advanced period creation");
 
-  runPsql(`
+  const basicAdvancedJournalAttempt = runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
-SELECT set_config('request.jwt.claim.sub', '${authA}', true);
-SELECT public.create_fee_invoice_draft('${schoolA}', '${studentB}', '${yearA}', null, '',
-  '[{"description":"Cross-school attempt","quantity":1,"unitAmount":100}]'::jsonb);
+SELECT set_config('request.jwt.claim.sub','${authB}',true);
+SELECT public.post_school_finance_journal(
+  '${schoolB}',gen_random_uuid(),current_date,'Basic direct journal bypass','manual',null,
+  'basic-direct-journal-001',
+  '[{"accountId":"40000000-0000-4000-8000-000000000001","debit":100,"credit":0},
+    {"accountId":"50000000-0000-4000-8000-000000000001","debit":0,"credit":100}]'::jsonb
+);
 COMMIT;
-`, true);
+`,true);
+  assert.match(basicAdvancedJournalAttempt,/permission to post school journal entries/i,
+    "Basic users cannot bypass the full-finance entitlement through direct journal RPCs");
 
   const visibleToA = runPsql(`
 BEGIN;
