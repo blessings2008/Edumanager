@@ -49,7 +49,7 @@ function runPsql(
     assert.equal(
       result.status,
       0,
-      \`psql exited with \${String(result.status)}: \${result.stderr}\`,
+      `psql exited with \${String(result.status)}: \${result.stderr}`,
     );
   }
 
@@ -61,7 +61,7 @@ function query(sql: string): string {
 }
 
 function resetDatabase(): void {
-  runPsql(\`
+  runPsql(`
 DO $roles$
 BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'anon') THEN
@@ -100,7 +100,7 @@ CREATE TABLE public.test_records (
   owner_id uuid NOT NULL
 );
 INSERT INTO public.test_records (id, owner_id)
-VALUES ('\${recordId}', '\${ownerId}');
+VALUES ('${recordId}', '${ownerId}');
 
 CREATE FUNCTION public.get_my_test_record(p_record_id uuid)
 RETURNS TABLE (id uuid, owner_id uuid)
@@ -156,7 +156,7 @@ CREATE TABLE public.test_parents (id uuid PRIMARY KEY);
 CREATE TABLE public.test_children (
   parent_id uuid REFERENCES public.test_parents(id)
 );
-\`);
+`);
 }
 
 test("RPC hardening preserves the authenticated RPC contract and moves privileged bodies", { skip: skipReason }, async (t) => {
@@ -165,57 +165,57 @@ test("RPC hardening preserves the authenticated RPC contract and moves privilege
 
   await t.test("public RPC wrappers are invoker-security and private implementations remain definer-security", () => {
     assert.equal(
-      query(\`SELECT prosecdef::text FROM pg_proc
-        WHERE oid = 'public.get_my_test_record(uuid)'::regprocedure;\`),
+      query(`SELECT prosecdef::text FROM pg_proc
+        WHERE oid = 'public.get_my_test_record(uuid)'::regprocedure;`),
       "false",
     );
     assert.equal(
-      query(\`SELECT prosecdef::text FROM pg_proc
-        WHERE oid = 'private_rpc.get_my_test_record(uuid)'::regprocedure;\`),
+      query(`SELECT prosecdef::text FROM pg_proc
+        WHERE oid = 'private_rpc.get_my_test_record(uuid)'::regprocedure;`),
       "true",
     );
     assert.equal(
-      query(\`SELECT has_function_privilege('authenticated', 'public.get_my_test_record(uuid)', 'EXECUTE')::text;\`),
+      query(`SELECT has_function_privilege('authenticated', 'public.get_my_test_record(uuid)', 'EXECUTE')::text;`),
       "true",
     );
     assert.equal(
-      query(\`SELECT has_function_privilege('anon', 'public.get_my_test_record(uuid)', 'EXECUTE')::text;\`),
+      query(`SELECT has_function_privilege('anon', 'public.get_my_test_record(uuid)', 'EXECUTE')::text;`),
       "false",
     );
     assert.equal(
-      query(\`SELECT has_function_privilege('authenticated', 'private_rpc.get_my_test_record(uuid)', 'EXECUTE')::text;\`),
+      query(`SELECT has_function_privilege('authenticated', 'private_rpc.get_my_test_record(uuid)', 'EXECUTE')::text;`),
       "true",
     );
     assert.equal(
-      query(\`SELECT has_function_privilege('service_role', 'public.count_test_records(integer)', 'EXECUTE')::text;\`),
+      query(`SELECT has_function_privilege('service_role', 'public.count_test_records(integer)', 'EXECUTE')::text;`),
       "false",
     );
     assert.equal(
-      query(\`SELECT has_schema_privilege('authenticated', 'private_rpc', 'USAGE')::text;\`),
+      query(`SELECT has_schema_privilege('authenticated', 'private_rpc', 'USAGE')::text;`),
       "true",
     );
   });
 
   await t.test("the public RPC still enforces auth.uid() and tenant ownership", () => {
     assert.equal(
-      query(\`SET ROLE authenticated;
-        SET request.jwt.claim.sub = '\${ownerId}';
-        SELECT count(*)::text FROM public.get_my_test_record('\${recordId}');
-        RESET ROLE;\`),
+      query(`SET ROLE authenticated;
+        SET request.jwt.claim.sub = '${ownerId}';
+        SELECT count(*)::text FROM public.get_my_test_record('${recordId}');
+        RESET ROLE;`),
       "1",
     );
     assert.equal(
-      query(\`SET ROLE authenticated;
-        SET request.jwt.claim.sub = '\${otherOwnerId}';
-        SELECT count(*)::text FROM public.get_my_test_record('\${recordId}');
-        RESET ROLE;\`),
+      query(`SET ROLE authenticated;
+        SET request.jwt.claim.sub = '${otherOwnerId}';
+        SELECT count(*)::text FROM public.get_my_test_record('${recordId}');
+        RESET ROLE;`),
       "0",
     );
 
     const unauthenticated = runPsql(
-      \`SET ROLE authenticated;
+      `SET ROLE authenticated;
        RESET request.jwt.claim.sub;
-       SELECT * FROM public.get_my_test_record('\${recordId}');\`,
+       SELECT * FROM public.get_my_test_record('${recordId}');`,
       { expectFailure: true },
     );
     assert.match(unauthenticated.stderr, /Authentication is required/);
@@ -223,34 +223,34 @@ test("RPC hardening preserves the authenticated RPC contract and moves privilege
 
   await t.test("default arguments and set-returning output shape survive wrapping", () => {
     assert.equal(
-      query(\`SET ROLE authenticated;
+      query(`SET ROLE authenticated;
         SELECT public.count_test_records()::text;
-        RESET ROLE;\`),
+        RESET ROLE;`),
       "1",
     );
     assert.equal(
-      query(\`SELECT pg_get_function_result('public.get_my_test_record(uuid)'::regprocedure);\`),
+      query(`SELECT pg_get_function_result('public.get_my_test_record(uuid)'::regprocedure);`),
       "TABLE(id uuid, owner_id uuid)",
     );
   });
 
   await t.test("RLS initplan expressions and foreign-key indexes are added", () => {
     assert.match(
-      query(\`SELECT qual FROM pg_policies
+      query(`SELECT qual FROM pg_policies
         WHERE schemaname = 'public'
           AND tablename = 'students'
-          AND policyname = 'students_runtime_select';\`),
+          AND policyname = 'students_runtime_select';`),
       /SELECT current_setting/,
     );
     assert.match(
-      query(\`SELECT with_check FROM pg_policies
+      query(`SELECT with_check FROM pg_policies
         WHERE schemaname = 'public'
           AND tablename = 'student_fee_adjustments'
-          AND policyname = 'student_fee_adjustments_finance_write';\`),
+          AND policyname = 'student_fee_adjustments_finance_write';`),
       /SELECT auth.uid/,
     );
     assert.equal(
-      query(\`SELECT EXISTS (
+      query(`SELECT EXISTS (
         SELECT 1
         FROM pg_index i
         JOIN pg_class table_class ON table_class.oid = i.indrelid
@@ -259,7 +259,7 @@ test("RPC hardening preserves the authenticated RPC contract and moves privilege
           AND i.indisvalid
           AND i.indnkeyatts >= 1
           AND a.attname = 'parent_id'
-      )::text;\`),
+      )::text;`),
       "true",
     );
   });
