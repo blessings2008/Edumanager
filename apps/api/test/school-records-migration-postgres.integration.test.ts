@@ -1414,11 +1414,10 @@ INSERT INTO public.fee_structures (
   '${schoolA}', '${yearA}', '${classA}', '${categoryA}', 'Annual tuition', 50000, '${userA}'
 );
 INSERT INTO public.student_invoices (
-  id, school_id, student_id, academic_year_id, invoice_number, issue_date, due_date,
-  status, currency_code, created_by, issued_by, issued_at
+  id, school_id, student_id, academic_year_id, invoice_number, issue_date, due_date, currency_code, created_by
 ) VALUES (
   '${invoiceA}', '${schoolA}', '${studentA}', '${yearA}', 'INV-2026-001',
-  '2026-05-01', '2026-06-30', 'issued', 'MWK', '${userA}', '${userA}', '2026-05-01T00:00:00Z'
+  '2026-05-01', '2026-06-30', 'MWK', '${userA}'
 );
 INSERT INTO public.student_invoice_lines (
   school_id, invoice_id, category_id, description, quantity, unit_amount
@@ -1434,8 +1433,10 @@ INSERT INTO public.student_fee_adjustments (
 
   runPsql(`
 BEGIN;
-SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub', '${authA}', true);
+-- Test setup runs as the database owner; app roles are separately verified as unable to issue invoices.
+SELECT public.issue_fee_invoice('${schoolA}', '${invoiceA}');
+SET LOCAL ROLE authenticated;
 SELECT public.review_fee_adjustment('${schoolA}', '${adjustmentA}', 'approved', 'Verified by finance');
 SELECT public.record_fee_payment(
   '${schoolA}', '${invoiceA}', 20000, 'cash', 'CASH-001', 'Parent A', '2026-05-01T10:00:00Z', 'First instalment'
