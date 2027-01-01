@@ -29,17 +29,17 @@ jobs:
 
       - name: Dump and encrypt database
         env:
-          SUPABASE_DB_URL: \${{ secrets.SUPABASE_DB_URL }}
-          AGE_RECIPIENT: \${{ vars.SUPABASE_BACKUP_AGE_RECIPIENT }}
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          AGE_RECIPIENT: ${{ vars.SUPABASE_BACKUP_AGE_RECIPIENT }}
         shell: bash
         run: |
           set -euo pipefail
 
-          if [[ -z "\${SUPABASE_DB_URL:-}" ]]; then
+          if [[ -z "${SUPABASE_DB_URL:-}" ]]; then
             echo "::error::Add SUPABASE_DB_URL as a GitHub Actions repository secret."
             exit 1
           fi
-          if [[ -z "\${AGE_RECIPIENT:-}" ]]; then
+          if [[ -z "${AGE_RECIPIENT:-}" ]]; then
             echo "::error::Add SUPABASE_BACKUP_AGE_RECIPIENT as a GitHub Actions repository variable."
             exit 1
           fi
@@ -75,9 +75,9 @@ jobs:
       - name: Store encrypted backup artifact
         uses: actions/upload-artifact@v4
         with:
-          name: edumanager-db-backup-\${{ github.run_id }}-\${{ github.run_attempt }}
+          name: edumanager-db-backup-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
-            \${{ runner.temp }}/edumanager-db-backup.tar.gz.age
-            \${{ runner.temp }}/edumanager-db-backup.tar.gz.age.sha256
+            ${{ runner.temp }}/edumanager-db-backup.tar.gz.age
+            ${{ runner.temp }}/edumanager-db-backup.tar.gz.age.sha256
           if-no-files-found: error
           retention-days: 30
