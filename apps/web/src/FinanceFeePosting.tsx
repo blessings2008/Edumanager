@@ -5,9 +5,17 @@ const API = (import.meta.env.VITE_EDUMANAGER_API_URL || "https://edumanager-api-
 type Charge = { id: string; studentId: string; academicYearId: string; categoryId: string; amount: number; allocated: number; currencyCode: string; posted: boolean };
 type Payment = { id: string; studentId: string; academicYearId: string; amount: number; currencyCode: string; receiptNumber: string; paymentMethod: string; posted: boolean };
 type Period = { id: string; name: string; status: string };
-type Account = { id: string; account_code: string; account_name: string; account_type: string; allow_posting: boolean; is_active: boolean };
+type Account = { id: string; account_code: string; account_name: string; account_type: string; system_key: string; allow_posting: boolean; is_active: boolean };
 type Workspace = { charges: Charge[]; payments: Payment[] };
 const empty: Workspace = { charges: [], payments: [] };
+const depositAccountKeyByMethod: Record<string, string> = {
+  cash: "cash_on_hand",
+  bank_transfer: "bank_accounts",
+  cheque: "bank_accounts",
+  mobile_money: "mobile_money_clearing",
+  airtel_money: "mobile_money_clearing",
+  mpamba: "mobile_money_clearing",
+};
 function isRecord(v: unknown): v is Record<string, unknown> { return typeof v === "object" && v !== null && !Array.isArray(v); }
 function today() { return new Intl.DateTimeFormat("en-CA", { timeZone: "Africa/Blantyre", year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date()); }
 
@@ -40,7 +48,9 @@ export default function FinanceFeePosting({ schoolId, accessToken, canRead, canW
   const payment = data.payments.find(p => p.id === paymentId);
   const eligible = data.charges.filter(c => payment && c.studentId === payment.studentId && c.academicYearId === payment.academicYearId && c.currencyCode === payment.currencyCode && c.posted);
   const openPeriods = periods.filter(p => p.status === "open");
-  const postingAccounts = accounts.filter(a => a.is_active && a.allow_posting && a.account_type === "asset");
+  const depositSystemKey = payment ? depositAccountKeyByMethod[payment.paymentMethod] ?? "" : "";
+  const postingAccounts = accounts.filter(a => a.is_active && a.allow_posting
+    && a.account_type === "asset" && a.system_key === depositSystemKey);
   async function submit(event: FormEvent, kind: "charge" | "payment") {
     event.preventDefault(); if (!canWrite || busy) return;
     const school = schoolId, token = accessToken;
@@ -80,7 +90,9 @@ export default function FinanceFeePosting({ schoolId, accessToken, canRead, canW
       </form>
       <form className="fa-journal-form" onSubmit={e => void submit(e,"payment")}>
         <label>Unposted receipt<select required value={paymentId} onChange={e => { setPaymentId(e.target.value); setAmounts({}); setDepositId(""); }}><option value="">Select receipt</option>{data.payments.filter(p => !p.posted).map(p => <option key={p.id} value={p.id}>{p.receiptNumber} · {p.currencyCode} {p.amount}</option>)}</select></label>
-        <label>Deposit account<select required value={depositId} onChange={e => setDepositId(e.target.value)}><option value="">Select matching account</option>{postingAccounts.map(a => <option key={a.id} value={a.id}>{a.account_code} · {a.account_name}</option>)}</select></label>
+        <label>Deposit account<select required value={depositId} disabled={!payment || !depositSystemKey || !postingAccounts.length} onChange={e => setDepositId(e.target.value)}><option value="">{!payment ? "Select a receipt first" : !depositSystemKey ? "Unsupported payment method" : !postingAccounts.length ? "No matching account configured" : "Select matching account"}</option>{postingAccounts.map(a => <option key={a.id} value={a.id}>{a.account_code} · {a.account_name}</option>)}</select></label>
+        {payment && !depositSystemKey && <p role="status">Ledger posting is not configured for {payment.paymentMethod} receipts. Record the payment using a supported method or configure the appropriate clearing account.</p>}
+        {payment && depositSystemKey && !postingAccounts.length && <p role="status">No active matching deposit account is available for this payment method. Check the chart of accounts before posting.</p>}
         {payment && <><p>Allocate the full receipt to the student's posted charges.</p>{eligible.map(c => <label key={c.id}>{c.categoryId} · {c.currencyCode} {Math.max(0,Number(c.amount)-Number(c.allocated))} remaining<input type="number" min="0" step="0.01" max={Math.max(0,Number(c.amount)-Number(c.allocated))} value={amounts[c.id] ?? ""} onChange={e => setAmounts(old => ({ ...old, [c.id]: e.target.value }))}/></label>)}</>}
         <div className="fa-journal-submit"><button disabled={busy || !periodId || !entryDate || !paymentId || !depositId}>Allocate and post receipt</button></div>
       </form>
