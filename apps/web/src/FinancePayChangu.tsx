@@ -65,7 +65,7 @@ export default function FinancePayChangu({ schoolId, accessToken, canManage }: {
 
   if (!canManage) return null;
   return <section className="fa-paychangu">
-    <div className="fa-paychangu-heading"><div><span>ONLINE FEE COLLECTION</span><h3>PayChangu connection</h3><p>Each school's payments go directly to its own PayChangu merchant account. Provider access can also be revoked in PayChangu Connected Apps.</p></div><span className={"fa-paychangu-status " + (connection.status === "connected" ? "connected" : "disconnected")}>{connection.status === "connected" ? "Connected" : connection.status === "loading" ? "Checking…" : "Not connected"}</span></div>
+    <div className="fa-paychangu-heading"><div><span>ONLINE FEE COLLECTION</span><h3>PayChangu connection</h3><p>Each school's payments go directly to its own PayChangu merchant account. Provider access can also be revoked in PayChangu Connected Apps.</p></div><span className={"fa-paychangu-status " + (connection.status === "connected" ? "connected" : "disconnected")}>{connection.status === "connected" ? `Connected · ${(connection.mode || "mode unknown").toUpperCase()}` : connection.status === "loading" ? "Checking…" : "Not connected"}</span></div>
     {connection.status === "connected" ? <div className="fa-paychangu-details">
       <div><small>Merchant</small><strong>{connection.merchantName || "Verified PayChangu merchant"}</strong></div>
       <div><small>Account email</small><strong>{connection.merchantEmail || "Not provided"}</strong></div>
