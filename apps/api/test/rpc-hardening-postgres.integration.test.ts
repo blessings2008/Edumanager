@@ -49,7 +49,7 @@ function runPsql(
     assert.equal(
       result.status,
       0,
-      `psql exited with \${String(result.status)}: \${result.stderr}`,
+      `psql exited with ${String(result.status)}: ${result.stderr}`,
     );
   }
 
