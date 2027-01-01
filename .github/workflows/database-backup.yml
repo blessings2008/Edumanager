@@ -1,0 +1,84 @@
+name: Encrypted Supabase database backup
+
+on:
+  schedule:
+    - cron: "15 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: edumanager-supabase-db-backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - name: Install Supabase CLI
+        uses: supabase/setup-cli@v3
+        with:
+          version: 3.8.0
+
+      - name: Install age encryption
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes age
+
+      - name: Dump and encrypt database
+        env:
+          SUPABASE_DB_URL: ${{ secrets.SUPABASE_DB_URL }}
+          AGE_RECIPIENT: ${{ vars.SUPABASE_BACKUP_AGE_RECIPIENT }}
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          if [[ -z "${SUPABASE_DB_URL:-}" ]]; then
+            echo "::error::Add SUPABASE_DB_URL as a GitHub Actions repository secret."
+            exit 1
+          fi
+          if [[ -z "${AGE_RECIPIENT:-}" ]]; then
+            echo "::error::Add SUPABASE_BACKUP_AGE_RECIPIENT as a GitHub Actions repository variable."
+            exit 1
+          fi
+
+          umask 077
+          backup_dir="$RUNNER_TEMP/edumanager-db-backup"
+          archive="$RUNNER_TEMP/edumanager-db-backup.tar.gz"
+          encrypted="$RUNNER_TEMP/edumanager-db-backup.tar.gz.age"
+          trap 'rm -rf "$backup_dir" "$archive"' EXIT
+          mkdir -p "$backup_dir"
+
+          # Supabase CLI excludes managed schemas (auth/storage/extensions).
+          # Dump custom roles, schema, and data separately as recommended by Supabase.
+          supabase db dump --remote="$SUPABASE_DB_URL" --role-only --file "$backup_dir/roles.sql"
+          supabase db dump --remote="$SUPABASE_DB_URL" --file "$backup_dir/schema.sql"
+          supabase db dump --remote="$SUPABASE_DB_URL" --data-only --use-copy \
+            -x storage.buckets_vectors \
+            -x storage.vector_indexes \
+            -x storage.buckets_analytics \
+            --file "$backup_dir/data.sql"
+
+          test -s "$backup_dir/roles.sql"
+          test -s "$backup_dir/schema.sql"
+          test -s "$backup_dir/data.sql"
+
+          tar -C "$backup_dir" -czf "$archive" roles.sql schema.sql data.sql
+          age --encrypt --recipient "$AGE_RECIPIENT" --output "$encrypted" "$archive"
+          (cd "$RUNNER_TEMP" && sha256sum "$(basename "$encrypted")" > "$(basename "$encrypted").sha256")
+
+          # Never upload the plaintext dump or archive as an Actions artifact.
+          rm -f "$archive"
+          rm -rf "$backup_dir"
+
+      - name: Store encrypted backup artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: edumanager-db-backup-${{ github.run_id }}-${{ github.run_attempt }}
+          path: |
+            ${{ runner.temp }}/edumanager-db-backup.tar.gz.age
+            ${{ runner.temp }}/edumanager-db-backup.tar.gz.age.sha256
+          if-no-files-found: error
+          retention-days: 30
