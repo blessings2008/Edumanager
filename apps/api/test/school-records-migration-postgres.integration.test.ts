@@ -45,6 +45,26 @@ const financePaymentActionsMigration = await readFile(
 const feeCollectionReportingMigration = await readFile(
   new URL("../../../supabase/migrations/20261217072718_fee_collection_reporting.sql", import.meta.url), "utf8",
 );
+const advancedFinanceMigrations = await Promise.all([
+  "20261226084653_class_fee_packages_auto_assignment.sql",
+  "20261226102336_student_fee_accounts_without_invoices.sql",
+  "20261226194722_advanced_finance_accounting_foundation.sql",
+  "20261226194753_school_expense_and_supplier_management.sql",
+  "20261226194806_fee_category_income_mapping.sql",
+  "20261226194812_fee_payment_charge_allocation_foundation.sql",
+  "20261226194821_allocate_fee_payment_to_charges.sql",
+  "20261226194827_post_allocated_fee_receipt.sql",
+  "20261226194833_accrual_fee_charge_posting.sql",
+  "20261226194839_accrual_fee_receipt_posting.sql",
+  "20261226194846_balanced_receipt_reversals.sql",
+  "20261226194900_guard_posted_fee_charges.sql",
+  "20261226194906_atomic_fee_receipt_posting.sql",
+  "20261226195000_school_finance_budgets.sql",
+  "20261226195010_school_finance_cost_centres.sql",
+  "20270101080000_allow_fee_charge_journal_source.sql",
+].map(fileName => readFile(
+  new URL(`../../../supabase/migrations/${fileName}`, import.meta.url), "utf8",
+)));
 const attendanceMigration = await readFile(
   new URL("../../../supabase/migrations/20261207070245_student_attendance_management.sql", import.meta.url), "utf8",
 );
@@ -266,6 +286,7 @@ GRANT EXECUTE ON FUNCTION private.has_school_permission(uuid,text) TO authentica
   runPsql(financeFeeSetupMigration);
   runPsql(financePaymentActionsMigration);
   runPsql(feeCollectionReportingMigration);
+  for (const migration of advancedFinanceMigrations) runPsql(migration);
   runPsql(attendanceMigration);
   runPsql(attendanceReportingMigration);
   runPsql(attendanceReportsSubmittedOnlyMigration);
@@ -901,6 +922,179 @@ INSERT INTO public.fee_structures(
   '66000000-0000-4000-8000-000000000001','Standard 1 tuition',125000,'${userA}'
 );
 `);
+
+  // Exercise the complete accrual accounting lifecycle on PostgreSQL. The
+  // database is disposable CI infrastructure, so this fixture is isolated
+  // from all live school records.
+  runPsql(`
+INSERT INTO public.fee_packages(
+  id,school_id,academic_year_id,name,created_by
+) VALUES (
+  '75000000-0000-4000-8000-000000000001','${schoolA}','${yearA}',
+  'Accounting lifecycle test','${userA}'
+);
+INSERT INTO public.fee_package_items(
+  id,school_id,package_id,category_id,name,amount,is_mandatory,position
+) VALUES (
+  '76000000-0000-4000-8000-000000000001','${schoolA}',
+  '75000000-0000-4000-8000-000000000001',
+  '66000000-0000-4000-8000-000000000001','Test tuition',10000,true,0
+);
+INSERT INTO public.student_fee_charges(
+  id,school_id,student_id,academic_year_id,class_id,package_id,package_item_id,
+  category_id,description,amount,currency_code,created_by
+) VALUES (
+  '77000000-0000-4000-8000-000000000001','${schoolA}','${studentA}','${yearA}','${classA}',
+  '75000000-0000-4000-8000-000000000001','76000000-0000-4000-8000-000000000001',
+  '66000000-0000-4000-8000-000000000001','Accounting lifecycle test',10000,'MWK','${userA}'
+);
+INSERT INTO public.fee_payments(
+  id,school_id,receipt_number,amount,currency_code,payment_method,status,payer_name,
+  paid_at,recorded_by,account_student_id,account_academic_year_id
+) VALUES (
+  '78000000-0000-4000-8000-000000000001','${schoolA}','TEST-ACCOUNTING-RECEIPT-001',
+  5000,'MWK','cash','confirmed','Accounting test payer',now(),'${userA}','${studentA}','${yearA}'
+);
+`);
+
+  const accountingPeriodId = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT (public.create_school_financial_period(
+  '${schoolA}','Accounting lifecycle test',current_date-10,current_date+10
+)->>'id');
+COMMIT;
+`).split("\\n").at(-1);
+  assert.match(accountingPeriodId ?? "", /^[0-9a-f-]{36}$/i,
+    "Finance writer can create an open period for the accounting lifecycle");
+
+  runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT public.set_fee_category_income_account(
+  '${schoolA}','66000000-0000-4000-8000-000000000001',
+  (SELECT id FROM public.school_chart_of_accounts
+    WHERE school_id='${schoolA}' AND system_key='tuition_fee_income')
+);
+COMMIT;
+`);
+
+  const chargePost = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT (public.post_student_fee_charge(
+  '${schoolA}','77000000-0000-4000-8000-000000000001',
+  '${accountingPeriodId}',current_date
+)->>'alreadyPosted');
+COMMIT;
+`);
+  assert.equal(chargePost.split("\\n").at(-1),"false",
+    "A fee charge posts a first balanced receivable and income journal");
+
+  const chargePostRetry = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT (public.post_student_fee_charge(
+  '${schoolA}','77000000-0000-4000-8000-000000000001',
+  '${accountingPeriodId}',current_date
+)->>'alreadyPosted');
+COMMIT;
+`);
+  assert.equal(chargePostRetry.split("\\n").at(-1),"true",
+    "Retrying a fee charge posting is idempotent");
+
+  const receiptPost = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT (public.allocate_and_post_fee_receipt(
+  '${schoolA}','78000000-0000-4000-8000-000000000001',
+  '${accountingPeriodId}',
+  (SELECT id FROM public.school_chart_of_accounts
+    WHERE school_id='${schoolA}' AND system_key='cash_on_hand'),
+  current_date,
+  '[{"chargeId":"77000000-0000-4000-8000-000000000001","amount":5000}]'::jsonb
+)->>'alreadyPosted');
+COMMIT;
+`);
+  assert.equal(receiptPost.split("\\n").at(-1),"false",
+    "A fully allocated receipt posts against student receivables");
+
+  const receiptPostRetry = runPsql(`
+BEGIN;
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+SELECT (public.allocate_and_post_fee_receipt(
+  '${schoolA}','78000000-0000-4000-8000-000000000001',
+  '${accountingPeriodId}',
+  (SELECT id FROM public.school_chart_of_accounts
+    WHERE school_id='${schoolA}' AND system_key='cash_on_hand'),
+  current_date,
+  '[{"chargeId":"77000000-0000-4000-8000-000000000001","amount":5000}]'::jsonb
+)->>'alreadyPosted');
+COMMIT;
+`);
+  assert.equal(receiptPostRetry.split("\\n").at(-1),"true",
+    "Retrying an already allocated receipt does not create a duplicate journal");
+
+  runPsql(`
+BEGIN;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+UPDATE public.fee_payments
+SET status='reversed',reversed_by='${userA}',reversed_at=now(),
+  reversal_reason='Accounting lifecycle reversal test'
+WHERE id='78000000-0000-4000-8000-000000000001'
+  AND school_id='${schoolA}';
+COMMIT;
+`);
+
+  const accountingJournalSummary = runPsql(`
+SELECT count(*)::text || ':' ||
+  count(*) FILTER (WHERE source_type='fee_charge')::text || ':' ||
+  count(*) FILTER (WHERE source_type='fee_payment')::text || ':' ||
+  count(*) FILTER (WHERE source_type='reversal')::text || ':' ||
+  coalesce(sum(total_debit),0)::numeric(16,2)::text || ':' ||
+  coalesce(sum(total_credit),0)::numeric(16,2)::text
+FROM public.school_finance_journal_entries
+WHERE school_id='${schoolA}' AND financial_period_id='${accountingPeriodId}';
+`);
+  assert.equal(accountingJournalSummary.split("\\n").at(-1),"3:1:1:1:20000.00:20000.00",
+    "Charge, receipt and reversal journals are all balanced and preserved");
+
+  const accountingReversalLink = runPsql(`
+SELECT count(*)::text
+FROM public.school_finance_journal_entries reversal
+JOIN public.school_finance_journal_entries original
+  ON original.school_id=reversal.school_id AND original.id=reversal.reversal_of_id
+WHERE reversal.school_id='${schoolA}' AND reversal.source_type='reversal'
+  AND original.source_type='fee_payment'
+  AND reversal.total_debit=original.total_credit
+  AND reversal.total_credit=original.total_debit;
+`);
+  assert.equal(accountingReversalLink.split("\\n").at(-1),"1",
+    "The receipt reversal is linked to the original and exactly swaps its debit and credit totals");
+
+  runPsql(`
+BEGIN;
+SELECT set_config('request.jwt.claim.sub','${authA}',true);
+UPDATE public.fee_payments SET status='reversed'
+WHERE id='78000000-0000-4000-8000-000000000001' AND school_id='${schoolA}';
+COMMIT;
+`);
+  const reversalCount = runPsql(`
+SELECT count(*)::text FROM public.school_finance_journal_entries
+WHERE school_id='${schoolA}' AND source_type='reversal'
+  AND source_id=(SELECT id FROM public.school_finance_journal_entries
+    WHERE school_id='${schoolA}' AND source_type='fee_payment'
+      AND source_id='78000000-0000-4000-8000-000000000001');
+`);
+  assert.equal(reversalCount.split("\\n").at(-1),"1",
+    "Repeated status updates cannot create a second receipt reversal");
+
   const classFeeInvoiceId = runPsql(`
 BEGIN;
 SET LOCAL ROLE authenticated;
