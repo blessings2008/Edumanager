@@ -58,6 +58,7 @@ jobs:
           supabase db dump --remote="$SUPABASE_DB_URL" --data-only --use-copy \
             --exclude storage.buckets_vectors \
             --exclude storage.vector_indexes \
+            --exclude storage.buckets_analytics \
             --file "$backup_dir/data.sql"
 
           test -s "$backup_dir/roles.sql"
