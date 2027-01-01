@@ -1325,6 +1325,9 @@ SELECT set_config('request.jwt.claim.sub','${authB}',true);
 SELECT
   (SELECT count(*) FROM public.fee_payments WHERE school_id='${schoolB}' AND id='${basicPaymentId}')::text || ':' ||
   (SELECT count(*) FROM public.student_fee_charges WHERE school_id='${schoolB}' AND student_id='${basicStudent}' AND category_id='${categoryB}')::text || ':' ||
+  (SELECT count(*) FROM public.student_fee_account_balances
+   WHERE school_id='${schoolB}' AND student_id='${basicStudent}'
+     AND charged_total=10000 AND paid_total=5000 AND outstanding_balance=5000)::text || ':' ||
   (SELECT count(*) FROM public.fee_categories WHERE school_id='${schoolB}' AND id='${categoryB}')::text || ':' ||
   (SELECT count(*) FROM public.fee_packages WHERE school_id='${schoolB}' AND id='${basicPackage}')::text || ':' ||
   (SELECT count(*) FROM public.fee_package_items WHERE school_id='${schoolB}' AND package_id='${basicPackage}')::text || ':' ||
@@ -1333,7 +1336,7 @@ SELECT
   (SELECT count(*) FROM public.school_financial_periods WHERE school_id='${schoolB}')::text;
 COMMIT;
 `);
-  assert.equal(basicManualVisibility.split("\n").at(-1),"1:1:1:1:1:0:0:0",
+  assert.equal(basicManualVisibility.split("\n").at(-1),"1:1:1:1:1:1:0:0:0",
     "Basic users can read fee payments and charges but cannot read the advanced ledger or periods");
 
   const basicAdvancedPeriodAttempt = runPsql(`
