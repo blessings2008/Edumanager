@@ -623,6 +623,6 @@ DROP POLICY IF EXISTS student_invoice_lines_finance_write ON public.student_invo
 DROP POLICY IF EXISTS student_invoice_lines_finance_update ON public.student_invoice_lines;
 DROP POLICY IF EXISTS student_invoice_lines_finance_delete_draft ON public.student_invoice_lines;
 
-REVOKE ALL ON FUNCTION public.create_fee_invoice_draft(uuid,uuid,uuid,date,text,jsonb) FROM PUBLIC,anon,authenticated;
-REVOKE ALL ON FUNCTION public.issue_fee_invoice(uuid,uuid) FROM PUBLIC,anon,authenticated;
+REVOKE ALL ON FUNCTION public.create_fee_invoice_draft(uuid,uuid,uuid,date,text,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+REVOKE ALL ON FUNCTION public.issue_fee_invoice(uuid,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
