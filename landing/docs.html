@@ -1,27 +1,31 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="no-js">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0b1730">
-<meta name="description" content="How to set up and use EduManager.">
+<meta name="description" content="Guides to setting up and using EduManager.">
+<meta property="og:title" content="Documentation | EduManager">
+<meta property="og:description" content="Guides to setting up and using EduManager.">
+<meta property="og:type" content="website">
 <title>Documentation | EduManager</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
+<script>document.documentElement.classList.remove('no-js')</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="wrap">
-<header>
+<header><div class="wrap">
 <a class="brand" href="index.html">edu<b>manager</b></a>
-<nav aria-label="Main"><a href="index.html#roles">Your role</a><a href="index.html#pricing">Pricing</a><a href="docs.html">Documentation</a><a href="support.html">Support</a><a href="https://edumanager-web-mvtd.onrender.com/?portal=parent">Parent portal</a><a class="btn" href="https://edumanager-web-mvtd.onrender.com">Sign in</a></nav>
-</header>
-<main id="main">
-<div class="doc"><h1>Documentation</h1><p>How to set up and use EduManager. What you see depends on your role and your school's plan.</p><nav aria-label="On this page"><a href="#start">Getting started</a><a href="#roles">Roles</a><a href="#students">Students</a><a href="#daily">Attendance and academics</a><a href="#fees">Fees</a><a href="#notices">Notices</a><a href="#parents">Parents</a><a href="#billing">Subscription</a></nav><div id="start"><h2>Getting started</h2><p>Your school is set up with EduManager first. Staff then join by invitation from the school.</p><ol><li>Sign in, or create an account using the email address that was invited.</li><li>Accept your invitation.</li><li>An owner or administrator creates the active academic year.</li><li>Create at least one class under that year. Most of the workspace unlocks after this.</li></ol></div><div id="roles"><h2>Roles</h2><ul><li><b>School owner and administrator:</b> set up the school, invite people and manage settings, timetables and notices.</li><li><b>School staff:</b> work in the areas they have been given permission for.</li><li><b>Teacher:</b> works with the classes assigned to them.</li><li><b>Parent or guardian:</b> uses the parent portal for a linked student.</li></ul></div><div id="students"><h2>Students and classes</h2><p>Register students under <b>Students</b>, one at a time or by bulk import from a CSV file. Check the import results, fix any rejected rows and import those again. Student transfers are handled under <b>Transfers</b>.</p></div><div id="daily"><h2>Attendance and academics</h2><ul><li><b>Attendance:</b> choose the class and date, mark each student and save. If your connection drops, check that saved entries have synced when you are back online.</li><li><b>Assessments:</b> create an assessment, enter marks and publish the results. Reopening published results requires a reason.</li><li><b>Academic reports:</b> produce report cards as PDF, or a ZIP file for a whole term.</li><li><b>Schedules:</b> owners and administrators manage timetables.</li></ul></div><div id="fees"><h2>Fees</h2><p>Under <b>Finance</b>, set up fees, check balances and record payments received in cash, by bank or by mobile money. Online collection uses the school's own PayChangu account and is part of Premium or available as an add-on.</p></div><div id="notices"><h2>Notices</h2><p>School administrators publish notices under <b>Notices</b>. SMS delivery is coming soon.</p></div><div id="parents"><h2>Parents and guardians</h2><p>Open the <a href="https://edumanager-web-mvtd.onrender.com/?portal=parent">parent portal</a>. The first time:</p><ol><li>Get the student ID number and a one-time setup code from the school.</li><li>Choose “First time here? Set up your PIN”.</li><li>Choose a PIN of 4 to 8 digits and confirm it.</li></ol><p>After that, sign in with the student ID and PIN. You can see fees, payment history, published results and notices, and pay online if the school has enabled it. Never share your PIN. If you lose it, contact the school office.</p></div><div id="billing"><h2>Subscription</h2><p>Owners can view the plan and invoices under <b>Subscription</b>. New schools get a 14-day Premium trial. If a payment is overdue, there is a 7-day grace period, after which access becomes read-only.</p></div></div>
+<button class="menu" type="button" aria-expanded="false" aria-controls="nav" onclick="this.setAttribute('aria-expanded',document.getElementById('nav').classList.toggle('open'))">Menu</button>
+<nav id="nav" aria-label="Main"><a href="features.html">Features</a><a href="pricing.html">Pricing</a><a href="docs.html" aria-current=page>Documentation</a><a href="support.html">Support</a><a class="btn" href="https://edumanager-web-mvtd.onrender.com">Sign in</a></nav>
+</div></header>
+<main id="main" class="wrap">
+<div class="head"><h1>Documentation</h1><p class="lead">Pick a guide. What you see in the app depends on your role and plan.</p></div><section><div class="grid"><a class="card" href="docs-getting-started.html"><h2>Getting started</h2><p>Join your school and complete the first setup.</p></a><a class="card" href="docs-students.html"><h2>Students and classes</h2><p>Register, import and transfer students.</p></a><a class="card" href="docs-academics.html"><h2>Attendance and academics</h2><p>Registers, assessments, report cards and timetables.</p></a><a class="card" href="docs-fees.html"><h2>Fees and notices</h2><p>Record fees and payments, and send notices.</p></a><a class="card" href="docs-parents.html"><h2>Parent portal</h2><p>Set up a PIN, check results and pay fees.</p></a><a class="card" href="docs-subscription.html"><h2>Subscription</h2><p>Your school’s plan, invoices and trial.</p></a></div></section>
 </main>
-<footer>
-<nav aria-label="Footer"><a href="docs.html">Documentation</a><a href="support.html">Support</a><a href="terms.html">Terms of service</a><a href="privacy.html">Privacy policy</a></nav>
-© 2027 EduManager. A Tambala Technologies product, Ntcheu, Malawi. <a href="mailto:tambalatechnologies@gmail.com">tambalatechnologies@gmail.com</a> · <a href="tel:+265892025111">0892 025 111</a>
-</footer>
-</div>
+<footer><div class="wrap">
+<div class="cols"><div><strong>Product</strong><a href="features.html">Features</a><a href="pricing.html">Pricing</a><a href="https://edumanager-web-mvtd.onrender.com/?portal=parent">Parent portal</a><a href="https://edumanager-web-mvtd.onrender.com">Sign in</a></div><div><strong>Help</strong><a href="docs.html">Documentation</a><a href="faq.html">Questions</a><a href="support.html">Support</a><a href="contact.html">Contact</a></div><div><strong>Company</strong><a href="about.html">About</a></div><div><strong>Legal</strong><a href="terms.html">Terms of service</a><a href="privacy.html">Privacy policy</a><a href="acceptable-use.html">Acceptable use</a></div></div>
+<div class="legal">© 2027 EduManager. A Tambala Technologies product. Ntcheu, Malawi.</div>
+</div></footer>
 </body>
 </html>

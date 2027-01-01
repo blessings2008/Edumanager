@@ -1,57 +1,43 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" class="no-js">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#0b1730">
 <meta name="description" content="School management made for Malawi: students, attendance, results, fees and a parent portal.">
+<meta property="og:title" content="EduManager | School management for Malawi">
+<meta property="og:description" content="School management made for Malawi: students, attendance, results, fees and a parent portal.">
+<meta property="og:type" content="website">
 <title>EduManager | School management for Malawi</title>
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="styles.css">
+<script>document.documentElement.classList.remove('no-js')</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="wrap">
-<header>
+<header><div class="wrap">
 <a class="brand" href="index.html">edu<b>manager</b></a>
-<nav aria-label="Main"><a href="index.html#roles">Your role</a><a href="index.html#pricing">Pricing</a><a href="docs.html">Documentation</a><a href="support.html">Support</a><a href="https://edumanager-web-mvtd.onrender.com/?portal=parent">Parent portal</a><a class="btn" href="https://edumanager-web-mvtd.onrender.com">Sign in</a></nav>
-</header>
-<main id="main">
-
+<button class="menu" type="button" aria-expanded="false" aria-controls="nav" onclick="this.setAttribute('aria-expanded',document.getElementById('nav').classList.toggle('open'))">Menu</button>
+<nav id="nav" aria-label="Main"><a href="features.html">Features</a><a href="pricing.html">Pricing</a><a href="docs.html">Documentation</a><a href="support.html">Support</a><a class="btn" href="https://edumanager-web-mvtd.onrender.com">Sign in</a></nav>
+</div></header>
+<main id="main" class="wrap">
 <div class="hero">
 <h1>Run the school.<br><span>Not the paperwork.</span></h1>
 <p class="lead">School management made for Malawi: students, attendance, results and fees in one place.</p>
-<div class="actions"><a class="btn" href="mailto:tambalatechnologies@gmail.com?subject=EduManager%20demo">Book a demo</a><a class="btn ghost" href="https://edumanager-web-mvtd.onrender.com">Sign in</a></div>
+<div class="actions"><a class="btn" href="mailto:tambalatechnologies@gmail.com?subject=EduManager%20demo">Book a demo</a><a class="btn ghost" href="features.html">See features</a></div>
 </div>
-<section id="roles">
-<h2>What do you do at your school?</h2>
+<section><h2>What do you do at your school?</h2>
 <div class="tabs" role="group" aria-label="Choose your role"><button type="button" aria-pressed="true" data-i="0">Head teacher</button><button type="button" aria-pressed="false" data-i="1">Bursar</button><button type="button" aria-pressed="false" data-i="2">Teacher</button><button type="button" aria-pressed="false" data-i="3">Parent</button></div>
-<div class="panel" aria-live="polite">
-<div class="say"><h3 id="rh">See the whole school in one place</h3><p id="rp">Students, attendance and fees on one overview.</p></div>
-<div class="screen"><small><span id="rs">OVERVIEW</span> · SAMPLE DATA</small><div id="rr"><div class="row"><span>Students</span><b>420</b></div><div class="row"><span>Present today</span><b>396</b></div><div class="row"><span>Classes</span><b>12</b></div><div class="row"><span>Fees collected</span><b>68%</b></div></div></div>
-</div>
-</section>
-<section><div class="grid">
-<div class="card"><h3>Separate for each school</h3><p>Built so that one school's records stay apart from another's.</p></div>
-<div class="card"><h3>Made for phones</h3><p>Designed mobile-first, with slow connections in mind.</p></div>
-<div class="card"><h3>Kwacha built in</h3><p>Fees, invoices and payments in MWK.</p></div>
-</div></section>
-<section id="pricing">
-<h2>Pay per term</h2>
-<p class="lead">New schools start with a 14-day Premium trial. Pay yearly (three terms) and save 10% on recurring charges.</p>
-<div class="grid"><div class="card"><h3>Basic</h3><p><b>MWK 150,000</b> per term<br>up to 200 students</p><p>201–500: MWK 280,000<br>501–1,000: MWK 450,000</p><ul><li>Student management</li><li>Classes</li><li>Attendance</li><li>Examinations and report cards</li><li>School announcements</li></ul></div><div class="card"><h3>Standard</h3><p><b>MWK 220,000</b> per term<br>up to 200 students</p><p>201–500: MWK 400,000<br>501–1,000: MWK 650,000</p><ul><li>Everything in Basic</li><li>Fee management</li><li>Timetables</li><li>Parent portal</li></ul></div><div class="card"><h3>Premium</h3><p><b>MWK 300,000</b> per term<br>up to 200 students</p><p>201–500: MWK 550,000<br>501–1,000: MWK 900,000</p><ul><li>Everything in Standard</li><li>Mobile-money fee collection</li><li>Multi-campus support</li><li>Priority support</li></ul></div></div>
-<p>Add-ons per term: parent portal on Basic MWK 50,000; mobile-money collection on Basic or Standard MWK 50,000; each additional campus MWK 100,000. Training is MWK 50,000 per session. Setup and data migration are quoted per school. Payment-provider charges are separate. SMS is coming soon. Above 1,000 students, <a href="mailto:tambalatechnologies@gmail.com?subject=EduManager%20demo">ask for a quote</a>.</p>
-</section>
-<section><h2>Bring your school on board</h2><p class="lead">School accounts are set up with you. Call 0892 025 111 or email us to arrange a demo.</p><div class="actions"><a class="btn" href="mailto:tambalatechnologies@gmail.com?subject=EduManager%20demo">Book a demo</a><a class="btn ghost" href="tel:+265892025111">Call 0892 025 111</a></div></section>
+<div class="panel" aria-live="polite"><div class="say"><h3 id="rh">See the whole school in one place</h3><p id="rp">Students, attendance and fees on one overview.</p></div><div class="screen"><small><span id="rs">OVERVIEW</span> · SAMPLE DATA</small><div id="rr"><div class="row"><span>Students</span><b>420</b></div><div class="row"><span>Present today</span><b>396</b></div><div class="row"><span>Classes</span><b>12</b></div><div class="row"><span>Fees collected</span><b>68%</b></div></div></div></div>
+</section><section><h2>See it with your school in mind</h2><p class="lead">Arrange a demo by phone or email.</p><div class="actions"><a class="btn" href="mailto:tambalatechnologies@gmail.com?subject=EduManager%20demo">Book a demo</a><a class="btn ghost" href="contact.html">Contact us</a></div></section>
 <script>
-const R=[{"h": "See the whole school in one place", "p": "Students, attendance and fees on one overview.", "s": "OVERVIEW", "r": "<div class=\"row\"><span>Students</span><b>420</b></div><div class=\"row\"><span>Present today</span><b>396</b></div><div class=\"row\"><span>Classes</span><b>12</b></div><div class=\"row\"><span>Fees collected</span><b>68%</b></div>"}, {"h": "Know who has paid", "p": "Issue invoices, record payments and keep payment history.", "s": "FEES", "r": "<div class=\"row\"><span>Invoiced</span><b>MWK 8,400,000</b></div><div class=\"row\"><span>Paid</span><b>MWK 5,712,000</b></div><div class=\"row\"><span>Outstanding</span><b>MWK 2,688,000</b></div><div class=\"row\"><span>Receipts today</span><b>14</b></div>"}, {"h": "Less time on paper", "p": "Take the register, enter marks and check the timetable.", "s": "FORM 2 REGISTER", "r": "<div class=\"row\"><span>Chikondi B.</span><b>Present</b></div><div class=\"row\"><span>Yamikani P.</span><b>Present</b></div><div class=\"row\"><span>Tadala M.</span><b>Absent</b></div><div class=\"row\"><span>Kondwani N.</span><b>Present</b></div>"}, {"h": "Know where you stand", "p": "See fee balances, published results and school notices.", "s": "FEE STATEMENT", "r": "<div class=\"row\"><span>Total billed</span><b>MWK 75,000</b></div><div class=\"row\"><span>Total paid</span><b>MWK 50,000</b></div><div class=\"row\"><span>Outstanding</span><b>MWK 25,000</b></div><div class=\"row\"><span>Latest results</span><b>Published</b></div>"}];
-const b=document.querySelectorAll('.tabs button');
+const R=[{"h": "See the whole school in one place", "p": "Students, attendance and fees on one overview.", "s": "OVERVIEW", "r": "<div class=\"row\"><span>Students</span><b>420</b></div><div class=\"row\"><span>Present today</span><b>396</b></div><div class=\"row\"><span>Classes</span><b>12</b></div><div class=\"row\"><span>Fees collected</span><b>68%</b></div>"}, {"h": "Know who has paid", "p": "Issue invoices, record payments and keep payment history.", "s": "FEES", "r": "<div class=\"row\"><span>Invoiced</span><b>MWK 8,400,000</b></div><div class=\"row\"><span>Paid</span><b>MWK 5,712,000</b></div><div class=\"row\"><span>Outstanding</span><b>MWK 2,688,000</b></div><div class=\"row\"><span>Receipts today</span><b>14</b></div>"}, {"h": "Less time on paper", "p": "Take the register, enter marks and check the timetable.", "s": "FORM 2 REGISTER", "r": "<div class=\"row\"><span>Chikondi B.</span><b>Present</b></div><div class=\"row\"><span>Yamikani P.</span><b>Present</b></div><div class=\"row\"><span>Tadala M.</span><b>Absent</b></div><div class=\"row\"><span>Kondwani N.</span><b>Present</b></div>"}, {"h": "Know where you stand", "p": "See fee balances, published results and school notices.", "s": "FEE STATEMENT", "r": "<div class=\"row\"><span>Total billed</span><b>MWK 75,000</b></div><div class=\"row\"><span>Total paid</span><b>MWK 50,000</b></div><div class=\"row\"><span>Outstanding</span><b>MWK 25,000</b></div><div class=\"row\"><span>Latest results</span><b>Published</b></div>"}];const b=document.querySelectorAll('.tabs button');
 b.forEach(x=>x.addEventListener('click',()=>{const r=R[x.dataset.i];rh.textContent=r.h;rp.textContent=r.p;rs.textContent=r.s;rr.innerHTML=r.r;b.forEach(y=>y.setAttribute('aria-pressed',y===x))}));
 </script>
 </main>
-<footer>
-<nav aria-label="Footer"><a href="docs.html">Documentation</a><a href="support.html">Support</a><a href="terms.html">Terms of service</a><a href="privacy.html">Privacy policy</a></nav>
-© 2027 EduManager. A Tambala Technologies product, Ntcheu, Malawi. <a href="mailto:tambalatechnologies@gmail.com">tambalatechnologies@gmail.com</a> · <a href="tel:+265892025111">0892 025 111</a>
-</footer>
-</div>
+<footer><div class="wrap">
+<div class="cols"><div><strong>Product</strong><a href="features.html">Features</a><a href="pricing.html">Pricing</a><a href="https://edumanager-web-mvtd.onrender.com/?portal=parent">Parent portal</a><a href="https://edumanager-web-mvtd.onrender.com">Sign in</a></div><div><strong>Help</strong><a href="docs.html">Documentation</a><a href="faq.html">Questions</a><a href="support.html">Support</a><a href="contact.html">Contact</a></div><div><strong>Company</strong><a href="about.html">About</a></div><div><strong>Legal</strong><a href="terms.html">Terms of service</a><a href="privacy.html">Privacy policy</a><a href="acceptable-use.html">Acceptable use</a></div></div>
+<div class="legal">© 2027 EduManager. A Tambala Technologies product. Ntcheu, Malawi.</div>
+</div></footer>
 </body>
 </html>
