@@ -762,8 +762,21 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         COMMIT;
       `);
 
-      // Ensure the fixture school's complete chart of accounts exists before accrual posting.
-      runPsql(`SELECT public.seed_school_chart_of_accounts('${S1}')`);
+      // Ensure the two accounts required by fee accrual exist and are postable.
+      // The chart seeder is service-role-only, so establish the fixture accounts
+      // directly rather than relying on an invocation under the test caller.
+      runPsql(`
+        INSERT INTO public.school_chart_of_accounts(
+          school_id,account_code,account_name,account_type,normal_balance,system_key,allow_posting,is_active
+        ) VALUES
+          ('${S1}','1100','Student Fee Receivables','asset','debit','student_fee_receivables',true,true),
+          ('${S1}','4200','Grants and Donations','income','credit','grants_donations',true,true)
+        ON CONFLICT (school_id,system_key) DO UPDATE SET
+          account_type=excluded.account_type,
+          normal_balance=excluded.normal_balance,
+          allow_posting=true,
+          is_active=true;
+      `);
       runPsql(asCaller({ person: "admin" }, `
         SELECT public.set_fee_category_income_account(
           '${S1}','${categoryId}',
