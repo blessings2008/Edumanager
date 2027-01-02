@@ -149,6 +149,7 @@ BEGIN
   BEGIN
     BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN EXECUTE 'CREATE ROLE service_role NOLOGIN'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'edumanager_runtime') THEN EXECUTE 'CREATE ROLE edumanager_runtime NOLOGIN'; END IF;
   EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
   END;
   EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
