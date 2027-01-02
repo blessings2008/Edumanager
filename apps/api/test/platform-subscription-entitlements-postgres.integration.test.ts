@@ -112,7 +112,7 @@ VALUES ('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-00000000
     INSERT INTO private.platform_subscription_plan_versions(
       plan_id,version,currency,amount,billing_interval,entitlements,limits,status,effective_from
     )
-    SELECT p.id,coalesce(max(pv.version),0)+1,'MWK',0,'termly',
+    SELECT p.id,coalesce(max(pv.version),0)+1,'MWK',23200,'termly',
       '{"students":true}'::jsonb,'{}'::jsonb,'active',now()
     FROM private.platform_subscription_plans p
     LEFT JOIN private.platform_subscription_plan_versions pv ON pv.plan_id=p.id
