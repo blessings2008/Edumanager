@@ -1,13 +1,21 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 
 const databaseUrl = process.env.EDUMANAGER_SCHOOL_RECORDS_TEST_DATABASE_URL;
 const skipReason = databaseUrl
   ? false
   : "Set EDUMANAGER_SCHOOL_RECORDS_TEST_DATABASE_URL to run disposable PostgreSQL school-record migration tests.";
+
+const migrationDirectory = new URL("../../../supabase/migrations/", import.meta.url);
+const migrationFiles = await readdir(migrationDirectory);
+const readMigrationBySuffix = async (suffix: string) => {
+  const matches = migrationFiles.filter(name => name.endsWith(suffix));
+  assert.equal(matches.length, 1, `Expected exactly one migration ending in ${suffix}; found ${matches.length}.`);
+  return readFile(new URL(matches[0], migrationDirectory), "utf8");
+};
 
 const initialMigration = await readFile(
   new URL("../../../supabase/migrations/20261111174756_initial_school_tenancy_foundation.sql", import.meta.url), "utf8",
@@ -45,12 +53,8 @@ const financePaymentActionsMigration = await readFile(
 const feeCollectionReportingMigration = await readFile(
   new URL("../../../supabase/migrations/20261217072718_fee_collection_reporting.sql", import.meta.url), "utf8",
 );
-const paychanguClearingMigration = await readFile(
-  new URL("../../../supabase/migrations/20270101090000_paychangu_clearing_account_for_fee_posting.sql", import.meta.url), "utf8",
-);
-const financeEntitlementBoundaryMigration = await readFile(
-  new URL("../../../supabase/migrations/20270101100000_separate_manual_and_advanced_finance_entitlements.sql", import.meta.url), "utf8",
-);
+const paychanguClearingMigration = await readMigrationBySuffix("_paychangu_clearing_account_for_fee_posting.sql");
+const financeEntitlementBoundaryMigration = await readMigrationBySuffix("_separate_manual_and_advanced_finance_entitlements.sql");
 const schoolPayChanguMigrations = await Promise.all([
   "20261230161640_school_paychangu_connect_foundation.sql",
   "20261230161649_school_paychangu_fee_checkout.sql",
@@ -73,8 +77,8 @@ const advancedFinanceMigrations = await Promise.all([
   "20261226194906_atomic_fee_receipt_posting.sql",
   "20261226195000_school_finance_budgets.sql",
   "20261226195010_school_finance_cost_centres.sql",
-  "20270101080000_allow_fee_charge_journal_source.sql",
-].map(fileName => readFile(
+  "_allow_fee_charge_journal_source.sql",
+].map(fileName => fileName.startsWith("_") ? readMigrationBySuffix(fileName) : readFile(
   new URL(`../../../supabase/migrations/${fileName}`, import.meta.url), "utf8",
 )));
 const attendanceMigration = await readFile(
