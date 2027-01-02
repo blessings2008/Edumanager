@@ -1021,3 +1021,28 @@ describe("private SECURITY DEFINER execution privileges", { skip: skipReason }, 
     assert.equal(trigger, "O", "The first-admin trial trigger must remain enabled.");
   });
 });
+
+
+describe("school invitation role escalation", { skip: skipReason }, () => {
+  it("allows administrators to invite ordinary staff but reserves administrator invitations for the owner", () => {
+    rejected(
+      { person: "admin" },
+      `private.create_school_invitation('${S1}','new-admin@authz-fixture.invalid','school_admin')`,
+      /Only the school owner can invite administrators/i
+    );
+
+    const staffInvite = JSON.parse(runPsql(asCallerCommitted({ person: "admin" }, `
+      SELECT private.create_school_invitation(
+        '${S1}','new-staff@authz-fixture.invalid','staff'
+      )::text
+    `))) as { role: string };
+    assert.equal(staffInvite.role, "staff");
+
+    const ownerInvite = JSON.parse(runPsql(asCallerCommitted({ person: "owner" }, `
+      SELECT private.create_school_invitation(
+        '${S1}','owner-approved-admin@authz-fixture.invalid','school_admin'
+      )::text
+    `))) as { role: string };
+    assert.equal(ownerInvite.role, "school_admin");
+  });
+});
