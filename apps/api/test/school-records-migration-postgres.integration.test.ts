@@ -46,10 +46,10 @@ const feeCollectionReportingMigration = await readFile(
   new URL("../../../supabase/migrations/20261217072718_fee_collection_reporting.sql", import.meta.url), "utf8",
 );
 const paychanguClearingMigration = await readFile(
-  new URL("../../../supabase/migrations/20270101090000_paychangu_clearing_account_for_fee_posting.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20270101113913_paychangu_clearing_account_for_fee_posting.sql", import.meta.url), "utf8",
 );
 const financeEntitlementBoundaryMigration = await readFile(
-  new URL("../../../supabase/migrations/20270101100000_separate_manual_and_advanced_finance_entitlements.sql", import.meta.url), "utf8",
+  new URL("../../../supabase/migrations/20270101113918_separate_manual_and_advanced_finance_entitlements.sql", import.meta.url), "utf8",
 );
 const schoolPayChanguMigrations = await Promise.all([
   "20261230161640_school_paychangu_connect_foundation.sql",
@@ -73,7 +73,7 @@ const advancedFinanceMigrations = await Promise.all([
   "20261226194906_atomic_fee_receipt_posting.sql",
   "20261226195000_school_finance_budgets.sql",
   "20261226195010_school_finance_cost_centres.sql",
-  "20270101080000_allow_fee_charge_journal_source.sql",
+  "20270101113908_allow_fee_charge_journal_source.sql",
 ].map(fileName => readFile(
   new URL(`../../../supabase/migrations/${fileName}`, import.meta.url), "utf8",
 )));

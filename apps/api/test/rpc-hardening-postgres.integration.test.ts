@@ -40,7 +40,7 @@ test("RPC hardening setup rejects non-test database URLs", () => {
 });
 
 const hardeningMigration = await readFile(
-  new URL("../../../supabase/migrations/20270101131437_harden_public_rpc_and_performance.sql", import.meta.url),
+  new URL("../../../supabase/migrations/20270101142620_harden_public_rpc_and_performance.sql", import.meta.url),
   "utf8",
 );
 

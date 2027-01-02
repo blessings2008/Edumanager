@@ -88,3 +88,16 @@ Verification confirmed:
 - GitHub Actions run [52912385729](https://github.com/blessings2008/Edumanager/actions/runs/52912385729) passed the full test suite, type-check and build on the reconciled branch.
 - Parent Portal and PayChangu real-account/browser end-to-end journeys still require live verification.
 - No school data was intentionally changed by the recovery snapshot; the plan entitlement and category inserts were idempotent and matched the already-present live state.
+
+## 2027-01-02 migration-history refresh
+
+A fresh comparison against the connected project found 167 applied migration records and 159 SQL migration files on the repository's main branch.
+
+- 145 file versions match the database ledger exactly.
+- 14 files have the same migration name as an applied database record, but a different numeric version.
+- Eight historical database-only records remain without their original SQL bodies. Their verified final-state effects are already represented by the forward recovery migration documented above.
+- No migration file has a name absent from the database ledger.
+
+Draft PR #285 renames the 14 timestamp-mismatched files to their existing applied database versions. The SQL contents are unchanged. This is a source-control alignment only; it does not modify the database migration ledger or apply any SQL.
+
+The eight historical records are not recreated or marked as new migrations. Their original SQL bodies remain unavailable, and the forward recovery migration remains the reproducibility mechanism.
