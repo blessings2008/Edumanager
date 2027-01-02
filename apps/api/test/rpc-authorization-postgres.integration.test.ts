@@ -737,14 +737,14 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       const chargeId = uuid("f", 5);
       const paymentId = uuid("f", 6);
       const periodId = runPsql(asCaller({ person: "admin" }, `
-        SELECT public.create_school_financial_period('${S1}','Other Fee Payment Test Period','2037-01-01'::date,'2037-12-31'::date)->>'id'
+        SELECT public.create_school_financial_period('${S1}','Other Fee Payment Test Period','2026-01-01'::date,'2026-12-31'::date)->>'id'
       `));
 
       runPsql(`
         INSERT INTO public.students(id,school_id,admission_number,student_id_number,first_name,last_name,admission_date)
         VALUES ('${studentId}','${S1}','FEE-OTHER-TEST-01','FEE-OTHER-TEST-01','Test','Student','2026-01-01');
         INSERT INTO public.class_enrolments(school_id,student_id,class_id,academic_year_id,start_date,status)
-        VALUES ('${S1}','${studentId}','${klass(1)}','${year(1)}','2037-01-01','active');
+        VALUES ('${S1}','${studentId}','${klass(1)}','${year(1)}','2026-01-01','active');
         INSERT INTO public.fee_categories(id,school_id,code,name,created_by)
         VALUES ('${categoryId}','${S1}','OTHER-TEST','Other fee test','${appUser(people.admin)}');
         INSERT INTO public.fee_packages(id,school_id,academic_year_id,academic_term_id,class_id,name,created_by)
@@ -767,7 +767,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         )
       `));
       runPsql(asCaller({ person: "admin" }, `
-        SELECT public.post_student_fee_charge('${S1}','${chargeId}'::uuid,'${periodId}'::uuid,'2037-01-10'::date)
+        SELECT public.post_student_fee_charge('${S1}','${chargeId}'::uuid,'${periodId}'::uuid,'2026-01-10'::date)
       `));
 
       runPsql(`
@@ -776,7 +776,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
           account_student_id,account_academic_year_id,paid_at
         ) VALUES (
           '${paymentId}','${S1}','FEE-OTHER-TEST-RECEIPT',10000,'MWK','other',
-          '${appUser(people.admin)}','${studentId}','${year(1)}','2037-01-11T10:00:00Z'
+          '${appUser(people.admin)}','${studentId}','${year(1)}','2026-01-11T10:00:00Z'
         );
         INSERT INTO public.fee_payment_account_allocations(school_id,payment_id,student_id,academic_year_id,amount)
         VALUES ('${S1}','${paymentId}','${studentId}','${year(1)}',10000);
@@ -788,7 +788,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         public.post_allocated_fee_receipt(
           '${S1}','${paymentId}'::uuid,'${periodId}'::uuid,
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
-          '2037-01-11'::date
+          '2026-01-11'::date
         )
       `, /select an active school cash, bank or mobile-money deposit account/i);
 
@@ -796,7 +796,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         SELECT (public.post_allocated_fee_receipt(
           '${S1}','${paymentId}'::uuid,'${periodId}'::uuid,
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'),
-          '2037-01-11'::date
+          '2026-01-11'::date
         )->>'id')
       `));
       const balanced = runPsql(`
