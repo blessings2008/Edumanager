@@ -144,7 +144,7 @@ FROM private.platform_subscription_plans WHERE code='school-standard';
 INSERT INTO private.school_subscriptions(
   school_id,plan_version_id,status,starts_at,current_period_start,current_period_end
 )
-SELECT '10000000-0000-4000-8000-000000000001',id,'active',now()-interval '1 day',
+SELECT '10000000-0000-4000-8000-000000000001',pv.id,'active',now()-interval '1 day',
   now()-interval '1 day',now()+interval '89 days'
 FROM private.platform_subscription_plan_versions pv
 JOIN private.platform_subscription_plans p ON p.id=pv.plan_id
