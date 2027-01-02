@@ -1,10 +1,18 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 
 const databaseUrl = process.env.EDUMANAGER_SUBSCRIPTION_ENTITLEMENT_TEST_DATABASE_URL;
 const skipReason = databaseUrl ? false : "Set EDUMANAGER_SUBSCRIPTION_ENTITLEMENT_TEST_DATABASE_URL for entitlement integration tests.";
+const migrationDirectory = new URL("../../../supabase/migrations/", import.meta.url);
+const migrationFiles = await readdir(migrationDirectory);
+const readMigrationBySuffix = async (suffix: string) => {
+  const matches = migrationFiles.filter(name => name.endsWith(suffix));
+  assert.equal(matches.length, 1, `Expected exactly one migration ending in ${suffix}; found ${matches.length}.`);
+  return readFile(new URL(matches[0], migrationDirectory), "utf8");
+};
+const manualFinanceMigration = await readMigrationBySuffix("_restore_manual_finance_plan_entitlement.sql");
 
 const migrations = await Promise.all([
   "20261217072652_platform_subscription_foundation.sql",
@@ -13,8 +21,8 @@ const migrations = await Promise.all([
   "20261217072730_platform_subscription_assignment.sql",
   "20261217072739_platform_subscription_entitlements.sql",
   "20261224193606_subscription_grace_read_only_access.sql",
-  "20270101095829_restrict_school_entitlement_helper_execute.sql",
-].map(name => readFile(new URL(`../../../supabase/migrations/${name}`, import.meta.url), "utf8")));
+  readMigrationBySuffix("_restrict_school_entitlement_helper_execute.sql"),
+].map(item => typeof item === "string" ? readFile(new URL(`../../../supabase/migrations/${item}`, import.meta.url), "utf8") : item));
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
@@ -217,4 +225,27 @@ SET ROLE service_role;
 DELETE FROM private.platform_subscription_settings;
 `, true);
   assert.match(deleteSettings, /cannot be deleted/i);
+
+  // New active plan versions must not lose the manual-fee entitlement when the catalogue is refreshed.
+  runPsql(`
+INSERT INTO private.platform_subscription_plans(code,display_name,status)
+VALUES ('basic','Basic','active'),('standard','Standard','active'),('premium','Premium','active'),('premium_trial','Premium Trial','active');
+INSERT INTO private.platform_subscription_plan_versions(
+  plan_id,version,currency,amount,billing_interval,entitlements,limits,status,effective_from
+)
+SELECT id,1,'MWK',100,'termly','{"students":true,"finance_manual":true,"manual_finance":true}'::jsonb,'{}'::jsonb,'active',now()
+FROM private.platform_subscription_plans
+WHERE code IN ('basic','standard','premium','premium_trial');
+`);
+  runPsql(manualFinanceMigration);
+  const restoredEntitlements = runPsql(`
+SELECT
+  count(*) FILTER (WHERE v.entitlements->>'finance_manual_recording'='true')::text || ':' ||
+  count(*) FILTER (WHERE v.entitlements ? 'finance_manual' OR v.entitlements ? 'manual_finance')::text || ':' ||
+  count(*) FILTER (WHERE p.code='basic' AND v.entitlements->>'communications'='true')::text
+FROM private.platform_subscription_plan_versions v
+JOIN private.platform_subscription_plans p ON p.id=v.plan_id
+WHERE p.code IN ('basic','standard','premium','premium_trial') AND v.version=1;
+`);
+  assert.equal(restoredEntitlements, "4:0:1", "Every active plan tier must include manual fee recording, and Basic must include communications.");
 });
