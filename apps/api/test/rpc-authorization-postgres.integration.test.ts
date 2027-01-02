@@ -809,7 +809,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         )
       `, /select an active school cash, bank or mobile-money deposit account/i);
 
-      const journalId = runPsql(asCaller({ person: "admin" }, `
+      const journalId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT (public.post_allocated_fee_receipt(
           '${S1}','${paymentId}'::uuid,'${periodId}'::uuid,
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'),
@@ -972,7 +972,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
 
     it("records non-fee income and posts a balanced cash/bank-to-income journal", () => {
       const periodId = runPsql(asCallerCommitted({ person: "admin" }, `
-        SELECT public.create_school_financial_period('${S1}','Income Test Period','2027-01-01'::date,'2027-12-31'::date)->>'id'
+        SELECT public.create_school_financial_period('${S1}','Income Test Period','2030-01-01'::date,'2030-12-31'::date)->>'id'
       `));
       rejected({ person: "admin" }, `public.record_school_finance_income(
         '${S1}','grant','Foreign currency grant','2027-02-01'::date,50000,'USD',
@@ -982,7 +982,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         /income currency must match the school accounting currency/i);
       const incomeId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT (public.record_school_finance_income(
-          '${S1}','grant','Community education grant','2027-02-01'::date,50000,'MWK',
+          '${S1}','grant','Community education grant','2030-02-01'::date,50000,'MWK',
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='grants_donations'),
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'),
           'bank_transfer','GRANT-TEST','Income integration test'
@@ -1010,14 +1010,14 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       assert.equal(cashFlow.reconciles, true);
 
       rejected({ person: "admin" },
-        `public.reverse_school_finance_income('${S1}','${incomeId}'::uuid,'2027-02-02'::date,'Missing cash confirmation',false)`,
+        `public.reverse_school_finance_income('${S1}','${incomeId}'::uuid,'2030-02-02'::date,'Missing cash confirmation',false)`,
         /confirm that no funds were received for this income or that the funds were returned/i);
       rejected({ person: "admin" },
-        `public.reverse_school_finance_income('${S1}','${incomeId}'::uuid,'2027-01-31'::date,'Before original income',true)`,
+        `public.reverse_school_finance_income('${S1}','${incomeId}'::uuid,'2030-01-31'::date,'Before original income',true)`,
         /reversal date cannot precede the original income journal date/i);
       const reversal = JSON.parse(runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.reverse_school_finance_income(
-          '${S1}','${incomeId}'::uuid,'2027-02-02'::date,'Duplicate grant receipt',true
+          '${S1}','${incomeId}'::uuid,'2030-02-02'::date,'Duplicate grant receipt',true
         )::text
       `))) as { status: string; reversalJournalEntryId: string; alreadyReversed: boolean; cashEffectConfirmed: boolean };
       assert.equal(reversal.status, "reversed");
@@ -1036,7 +1036,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       assert.equal(audit, "true");
       const repeated = JSON.parse(runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.reverse_school_finance_income(
-          '${S1}','${incomeId}'::uuid,'2027-02-03'::date,'Retry duplicate reversal',true
+          '${S1}','${incomeId}'::uuid,'2030-02-03'::date,'Retry duplicate reversal',true
         )::text
       `))) as { reversalJournalEntryId: string; alreadyReversed: boolean };
       assert.equal(repeated.alreadyReversed, true);
