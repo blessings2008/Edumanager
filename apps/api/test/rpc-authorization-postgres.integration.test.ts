@@ -736,7 +736,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       const itemId = uuid("f", 4);
       const chargeId = uuid("f", 5);
       const paymentId = uuid("f", 6);
-      const periodId = runPsql(asCaller({ person: "admin" }, `
+      const periodId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_financial_period('${S1}','Other Fee Payment Test Period','2026-01-01'::date,'2026-12-31'::date)->>'id'
       `));
 
@@ -777,7 +777,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
           allow_posting=true,
           is_active=true;
       `);
-      runPsql(asCaller({ person: "admin" }, `
+      runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.set_fee_category_income_account(
           '${S1}','${categoryId}',
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='grants_donations')
