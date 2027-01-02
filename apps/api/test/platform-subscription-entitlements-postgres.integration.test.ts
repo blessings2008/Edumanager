@@ -1,11 +1,18 @@
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readFile } from "node:fs/promises";
+import { readdir, readFile } from "node:fs/promises";
 import test from "node:test";
 
 const databaseUrl = process.env.EDUMANAGER_SUBSCRIPTION_ENTITLEMENT_TEST_DATABASE_URL;
 const skipReason = databaseUrl ? false : "Set EDUMANAGER_SUBSCRIPTION_ENTITLEMENT_TEST_DATABASE_URL for entitlement integration tests.";
-const manualFinanceMigration = await readFile(new URL("../../../supabase/migrations/20270102110000_restore_manual_finance_plan_entitlement.sql", import.meta.url), "utf8");
+const migrationDirectory = new URL("../../../supabase/migrations/", import.meta.url);
+const migrationFiles = await readdir(migrationDirectory);
+const readMigrationBySuffix = async (suffix: string) => {
+  const matches = migrationFiles.filter(name => name.endsWith(suffix));
+  assert.equal(matches.length, 1, `Expected exactly one migration ending in ${suffix}; found ${matches.length}.`);
+  return readFile(new URL(matches[0], migrationDirectory), "utf8");
+};
+const manualFinanceMigration = await readMigrationBySuffix("_restore_manual_finance_plan_entitlement.sql");
 
 const migrations = await Promise.all([
   "20261217072652_platform_subscription_foundation.sql",
@@ -14,8 +21,8 @@ const migrations = await Promise.all([
   "20261217072730_platform_subscription_assignment.sql",
   "20261217072739_platform_subscription_entitlements.sql",
   "20261224193606_subscription_grace_read_only_access.sql",
-  "20270101094320_restrict_school_entitlement_helper_execute.sql",
-].map(name => readFile(new URL(`../../../supabase/migrations/${name}`, import.meta.url), "utf8")));
+  readMigrationBySuffix("_restrict_school_entitlement_helper_execute.sql"),
+].map(item => typeof item === "string" ? readFile(new URL(`../../../supabase/migrations/${item}`, import.meta.url), "utf8") : item));
 
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
