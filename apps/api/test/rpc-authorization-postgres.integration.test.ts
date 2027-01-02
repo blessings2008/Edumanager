@@ -783,7 +783,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='grants_donations')
         )
       `));
-      runPsql(asCaller({ person: "admin" }, `
+      runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.post_student_fee_charge('${S1}','${chargeId}'::uuid,'${periodId}'::uuid,'2026-01-10'::date)
       `));
 
@@ -832,7 +832,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
   describe("school expense ledger workflow (real PostgreSQL)", () => {
     it("records an expense, enforces separate approval, and posts both accrual and payment journals", () => {
       const periodId = runPsql(asCallerCommitted({ person: "admin" }, `
-        SELECT public.create_school_financial_period('${S1}','Expense Test Period','2026-01-01'::date,'2026-12-31'::date)->>'id'
+        SELECT public.create_school_financial_period('${S1}','Expense Test Period','2027-01-01'::date,'2027-12-31'::date)->>'id'
       `));
       const supplierId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT (public.create_school_finance_supplier('${S1}','Fixture Supplier',NULL,NULL,'+265 999 000 000',NULL,NULL)->>'id')
@@ -841,14 +841,14 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         SELECT (public.create_school_finance_cost_centre('${S1}','ADMIN','Administration','Integration test')->>'id')
       `));
       rejected({ person: "admin" }, `public.create_school_finance_expense(
-        '${S1}','${supplierId}'::uuid,'Foreign currency expense','2026-12-26'::date,NULL,
+        '${S1}','${supplierId}'::uuid,'Foreign currency expense','2027-12-26'::date,NULL,
         12500.50,'USD',
         (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
         'ESCOM-USD','Currency guard test','${costCentreId}'::uuid)`,
         /expense currency must match the school accounting currency/i);
       const expenseId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_finance_expense(
-          '${S1}','${supplierId}'::uuid,'December electricity bill','2026-12-26'::date,NULL,
+          '${S1}','${supplierId}'::uuid,'December 2027 electricity bill','2027-12-26'::date,NULL,
           12500.50,'MWK',
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
           'ESCOM-TEST','Integration test expense','${costCentreId}'::uuid
@@ -872,7 +872,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         SELECT public.pay_school_finance_expense(
           '${S1}','${expenseId}'::uuid,
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='cash_on_hand'),
-          'cash','2026-12-26'::date,'CASH-TEST'
+          'cash','2027-12-26'::date,'CASH-TEST'
         )->>'status'
       `));
       assert.equal(payment, "paid");
@@ -1054,7 +1054,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
     it("does not allow a school administrator to create an expense in another school's ledger", () => {
       rejected({ person: "admin" },
         `public.create_school_finance_expense(
-          '${S2}',NULL,'Cross-school expense','2026-12-26'::date,NULL,100,'MWK',
+          '${S2}',NULL,'Cross-school expense','2027-12-26'::date,NULL,100,'MWK',
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S2}' AND system_key='utilities'),NULL,NULL
         )`,
         /permission/i);
