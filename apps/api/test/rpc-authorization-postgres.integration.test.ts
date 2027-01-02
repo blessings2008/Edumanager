@@ -729,10 +729,111 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
     });
   });
 
+  describe("other fee payment deposit posting (real PostgreSQL)", () => {
+    it("posts an 'other' receipt to an explicitly selected school deposit account", () => {
+      const studentId = uuid("f", 1);
+      const categoryId = uuid("f", 2);
+      const packageId = uuid("f", 3);
+      const itemId = uuid("f", 4);
+      const chargeId = uuid("f", 5);
+      const paymentId = uuid("f", 6);
+      const periodId = runPsql(asCallerCommitted({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Other Fee Payment Test Period','2026-01-01'::date,'2026-12-31'::date)->>'id'
+      `));
+
+      runPsql(`
+        BEGIN;
+        INSERT INTO public.students(id,school_id,admission_number,student_id_number,first_name,last_name,admission_date)
+        VALUES ('${studentId}','${S1}','FEE-OTHER-TEST-01','FEE-OTHER-TEST-01','Test','Student','2026-01-01');
+        INSERT INTO public.class_enrolments(school_id,student_id,class_id,academic_year_id,start_date,status)
+        VALUES ('${S1}','${studentId}','${klass(1)}','${year(1)}','2026-01-01','active');
+        INSERT INTO public.fee_categories(id,school_id,code,name,created_by)
+        VALUES ('${categoryId}','${S1}','OTHER-TEST','Other fee test','${appUser(people.admin)}');
+        INSERT INTO public.fee_packages(id,school_id,academic_year_id,academic_term_id,class_id,name,created_by)
+        VALUES ('${packageId}','${S1}','${year(1)}','${term(1)}','${klass(1)}','Other fee test package','${appUser(people.admin)}');
+        INSERT INTO public.fee_package_items(id,school_id,package_id,category_id,name,amount,is_mandatory,position)
+        VALUES ('${itemId}','${S1}','${packageId}','${categoryId}','Tuition test',10000,true,0);
+        INSERT INTO public.student_fee_charges(
+          id,school_id,student_id,academic_year_id,class_id,package_id,package_item_id,
+          category_id,description,amount,currency_code,created_by
+        ) VALUES (
+          '${chargeId}','${S1}','${studentId}','${year(1)}','${klass(1)}','${packageId}','${itemId}',
+          '${categoryId}','Tuition test',10000,'MWK','${appUser(people.admin)}'
+        );
+        COMMIT;
+      `);
+
+      // Ensure the two accounts required by fee accrual exist and are postable.
+      // The chart seeder is service-role-only, so establish the fixture accounts
+      // directly rather than relying on an invocation under the test caller.
+      runPsql(`
+        INSERT INTO public.school_chart_of_accounts(
+          school_id,account_code,account_name,account_type,normal_balance,system_key,allow_posting,is_active
+        ) VALUES
+          ('${S1}','1100','Student Fee Receivables','asset','debit','student_fee_receivables',true,true),
+          ('${S1}','4200','Grants and Donations','income','credit','grants_donations',true,true)
+        ON CONFLICT (school_id,system_key) DO UPDATE SET
+          account_type=excluded.account_type,
+          normal_balance=excluded.normal_balance,
+          allow_posting=true,
+          is_active=true;
+      `);
+      runPsql(asCallerCommitted({ person: "admin" }, `
+        SELECT public.set_fee_category_income_account(
+          '${S1}','${categoryId}',
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='grants_donations')
+        )
+      `));
+      runPsql(asCallerCommitted({ person: "admin" }, `
+        SELECT public.post_student_fee_charge('${S1}','${chargeId}'::uuid,'${periodId}'::uuid,'2026-01-10'::date)
+      `));
+
+      runPsql(`
+        INSERT INTO public.fee_payments(
+          id,school_id,receipt_number,amount,currency_code,payment_method,recorded_by,
+          account_student_id,account_academic_year_id,paid_at
+        ) VALUES (
+          '${paymentId}','${S1}','FEE-OTHER-TEST-RECEIPT',10000,'MWK','other',
+          '${appUser(people.admin)}','${studentId}','${year(1)}','2026-01-11T10:00:00Z'
+        );
+        INSERT INTO public.fee_payment_account_allocations(school_id,payment_id,student_id,academic_year_id,amount)
+        VALUES ('${S1}','${paymentId}','${studentId}','${year(1)}',10000);
+        INSERT INTO public.fee_payment_charge_allocations(school_id,payment_id,charge_id,amount,created_by)
+        VALUES ('${S1}','${paymentId}','${chargeId}',10000,'${appUser(people.admin)}');
+      `);
+
+      rejected({ person: "admin" }, `
+        public.post_allocated_fee_receipt(
+          '${S1}','${paymentId}'::uuid,'${periodId}'::uuid,
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
+          '2026-01-11'::date
+        )
+      `, /select an active school cash, bank or mobile-money deposit account/i);
+
+      const journalId = runPsql(asCallerCommitted({ person: "admin" }, `
+        SELECT (public.post_allocated_fee_receipt(
+          '${S1}','${paymentId}'::uuid,'${periodId}'::uuid,
+          (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'),
+          '2026-01-11'::date
+        )->>'id')
+      `));
+      const balanced = runPsql(`
+        SELECT (j.status='posted' AND j.total_debit=10000 AND j.total_credit=10000
+          AND count(*) FILTER (WHERE l.account_id=(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts') AND l.debit=10000)=1
+          AND count(*) FILTER (WHERE l.account_id=(SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='student_fee_receivables') AND l.credit=10000)=1)::text
+        FROM public.school_finance_journal_entries j
+        JOIN public.school_finance_journal_lines l ON l.school_id=j.school_id AND l.journal_entry_id=j.id
+        WHERE j.school_id='${S1}' AND j.id='${journalId}'::uuid
+        GROUP BY j.id,j.status,j.total_debit,j.total_credit
+      `);
+      assert.equal(balanced,"true");
+    });
+  });
+
   describe("school expense ledger workflow (real PostgreSQL)", () => {
     it("records an expense, enforces separate approval, and posts both accrual and payment journals", () => {
       const periodId = runPsql(asCallerCommitted({ person: "admin" }, `
-        SELECT public.create_school_financial_period('${S1}','Expense Test Period','2026-01-01'::date,'2026-12-31'::date)->>'id'
+        SELECT public.create_school_financial_period('${S1}','Expense Test Period','2027-01-01'::date,'2027-12-31'::date)->>'id'
       `));
       const supplierId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT (public.create_school_finance_supplier('${S1}','Fixture Supplier',NULL,NULL,'+265 999 000 000',NULL,NULL)->>'id')
@@ -741,14 +842,14 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         SELECT (public.create_school_finance_cost_centre('${S1}','ADMIN','Administration','Integration test')->>'id')
       `));
       rejected({ person: "admin" }, `public.create_school_finance_expense(
-        '${S1}','${supplierId}'::uuid,'Foreign currency expense','2026-12-26'::date,NULL,
+        '${S1}','${supplierId}'::uuid,'Foreign currency expense','2027-12-26'::date,NULL,
         12500.50,'USD',
         (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
         'ESCOM-USD','Currency guard test','${costCentreId}'::uuid)`,
         /expense currency must match the school accounting currency/i);
       const expenseId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.create_school_finance_expense(
-          '${S1}','${supplierId}'::uuid,'December electricity bill','2026-12-26'::date,NULL,
+          '${S1}','${supplierId}'::uuid,'December 2027 electricity bill','2027-12-26'::date,NULL,
           12500.50,'MWK',
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='utilities'),
           'ESCOM-TEST','Integration test expense','${costCentreId}'::uuid
@@ -772,7 +873,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         SELECT public.pay_school_finance_expense(
           '${S1}','${expenseId}'::uuid,
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='cash_on_hand'),
-          'cash','2026-12-26'::date,'CASH-TEST'
+          'cash','2027-12-26'::date,'CASH-TEST'
         )->>'status'
       `));
       assert.equal(payment, "paid");
@@ -872,17 +973,17 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
 
     it("records non-fee income and posts a balanced cash/bank-to-income journal", () => {
       const periodId = runPsql(asCallerCommitted({ person: "admin" }, `
-        SELECT public.create_school_financial_period('${S1}','Income Test Period','2027-01-01'::date,'2027-12-31'::date)->>'id'
+        SELECT public.create_school_financial_period('${S1}','Income Test Period','2030-01-01'::date,'2030-12-31'::date)->>'id'
       `));
       rejected({ person: "admin" }, `public.record_school_finance_income(
-        '${S1}','grant','Foreign currency grant','2027-02-01'::date,50000,'USD',
+        '${S1}','grant','Foreign currency grant','2030-02-01'::date,50000,'USD',
         (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='grants_donations'),
         (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'),
         'bank_transfer','GRANT-USD','Income currency guard test')`,
         /income currency must match the school accounting currency/i);
       const incomeId = runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT (public.record_school_finance_income(
-          '${S1}','grant','Community education grant','2027-02-01'::date,50000,'MWK',
+          '${S1}','grant','Community education grant','2030-02-01'::date,50000,'MWK',
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='grants_donations'),
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'),
           'bank_transfer','GRANT-TEST','Income integration test'
@@ -910,14 +1011,14 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       assert.equal(cashFlow.reconciles, true);
 
       rejected({ person: "admin" },
-        `public.reverse_school_finance_income('${S1}','${incomeId}'::uuid,'2027-02-02'::date,'Missing cash confirmation',false)`,
+        `public.reverse_school_finance_income('${S1}','${incomeId}'::uuid,'2030-02-02'::date,'Missing cash confirmation',false)`,
         /confirm that no funds were received for this income or that the funds were returned/i);
       rejected({ person: "admin" },
-        `public.reverse_school_finance_income('${S1}','${incomeId}'::uuid,'2027-01-31'::date,'Before original income',true)`,
+        `public.reverse_school_finance_income('${S1}','${incomeId}'::uuid,'2030-01-31'::date,'Before original income',true)`,
         /reversal date cannot precede the original income journal date/i);
       const reversal = JSON.parse(runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.reverse_school_finance_income(
-          '${S1}','${incomeId}'::uuid,'2027-02-02'::date,'Duplicate grant receipt',true
+          '${S1}','${incomeId}'::uuid,'2030-02-02'::date,'Duplicate grant receipt',true
         )::text
       `))) as { status: string; reversalJournalEntryId: string; alreadyReversed: boolean; cashEffectConfirmed: boolean };
       assert.equal(reversal.status, "reversed");
@@ -936,7 +1037,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       assert.equal(audit, "true");
       const repeated = JSON.parse(runPsql(asCallerCommitted({ person: "admin" }, `
         SELECT public.reverse_school_finance_income(
-          '${S1}','${incomeId}'::uuid,'2027-02-03'::date,'Retry duplicate reversal',true
+          '${S1}','${incomeId}'::uuid,'2030-02-03'::date,'Retry duplicate reversal',true
         )::text
       `))) as { reversalJournalEntryId: string; alreadyReversed: boolean };
       assert.equal(repeated.alreadyReversed, true);
@@ -954,7 +1055,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
     it("does not allow a school administrator to create an expense in another school's ledger", () => {
       rejected({ person: "admin" },
         `public.create_school_finance_expense(
-          '${S2}',NULL,'Cross-school expense','2026-12-26'::date,NULL,100,'MWK',
+          '${S2}',NULL,'Cross-school expense','2027-12-26'::date,NULL,100,'MWK',
           (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S2}' AND system_key='utilities'),NULL,NULL
         )`,
         /permission/i);
