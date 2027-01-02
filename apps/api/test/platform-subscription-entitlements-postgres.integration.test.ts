@@ -16,6 +16,11 @@ const migrations = await Promise.all([
   "20270101094320_restrict_school_entitlement_helper_execute.sql",
 ].map(name => readFile(new URL(`../../../supabase/migrations/${name}`, import.meta.url), "utf8")));
 
+const basicPlanCommunicationsMigration = await readFile(
+  new URL("../../../supabase/migrations/20270102090000_ensure_basic_plan_communications_entitlement.sql", import.meta.url),
+  "utf8",
+);
+
 function runPsql(sql: string, expectFailure = false): string {
   assert.ok(databaseUrl);
   const result = spawnSync("psql", [
@@ -98,6 +103,35 @@ INSERT INTO private.platform_founders(app_user_id,auth_user_id,status)
 VALUES ('30000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','active');
 `);
   for (const migration of migrations) runPsql(migration);
+
+  runPsql(`
+    INSERT INTO private.platform_subscription_plans(code,display_name,status)
+    VALUES ('basic','Basic','active')
+    ON CONFLICT (code) DO NOTHING;
+
+    INSERT INTO private.platform_subscription_plan_versions(
+      plan_id,version,currency,amount,billing_interval,entitlements,limits,status,effective_from
+    )
+    SELECT p.id,coalesce(max(pv.version),0)+1,'MWK',0,'termly',
+      '{"students":true}'::jsonb,'{}'::jsonb,'active',now()
+    FROM private.platform_subscription_plans p
+    LEFT JOIN private.platform_subscription_plan_versions pv ON pv.plan_id=p.id
+    WHERE p.code='basic'
+    GROUP BY p.id;
+  `);
+  runPsql(basicPlanCommunicationsMigration);
+  assert.equal(
+    runPsql(`
+      SELECT (pv.entitlements->>'communications')
+      FROM private.platform_subscription_plan_versions pv
+      JOIN private.platform_subscription_plans p ON p.id=pv.plan_id
+      WHERE p.code='basic' AND pv.status='active'
+      ORDER BY pv.version DESC LIMIT 1;
+    `),
+    "true",
+    "Every active Basic plan version must include school communications.",
+  );
+
 
   runPsql(`
 INSERT INTO private.platform_subscription_plans(code,display_name,status)
