@@ -5,6 +5,7 @@ import test from "node:test";
 
 const databaseUrl = process.env.EDUMANAGER_SUBSCRIPTION_ENTITLEMENT_TEST_DATABASE_URL;
 const skipReason = databaseUrl ? false : "Set EDUMANAGER_SUBSCRIPTION_ENTITLEMENT_TEST_DATABASE_URL for entitlement integration tests.";
+const manualFinanceMigration = await readFile(new URL("../../../supabase/migrations/20270102110000_restore_manual_finance_plan_entitlement.sql", import.meta.url), "utf8");
 
 const migrations = await Promise.all([
   "20261217072652_platform_subscription_foundation.sql",
@@ -217,4 +218,27 @@ SET ROLE service_role;
 DELETE FROM private.platform_subscription_settings;
 `, true);
   assert.match(deleteSettings, /cannot be deleted/i);
+
+  // New active plan versions must not lose the manual-fee entitlement when the catalogue is refreshed.
+  runPsql(`
+INSERT INTO private.platform_subscription_plans(code,display_name,status)
+VALUES ('basic','Basic','active'),('standard','Standard','active'),('premium','Premium','active'),('premium_trial','Premium Trial','active');
+INSERT INTO private.platform_subscription_plan_versions(
+  plan_id,version,currency,amount,billing_interval,entitlements,limits,status,effective_from
+)
+SELECT id,1,'MWK',100,'termly','{"students":true,"finance_manual":true,"manual_finance":true}'::jsonb,'{}'::jsonb,'active',now()
+FROM private.platform_subscription_plans
+WHERE code IN ('basic','standard','premium','premium_trial');
+`);
+  runPsql(manualFinanceMigration);
+  const restoredEntitlements = runPsql(`
+SELECT
+  count(*) FILTER (WHERE v.entitlements->>'finance_manual_recording'='true')::text || ':' ||
+  count(*) FILTER (WHERE v.entitlements ? 'finance_manual' OR v.entitlements ? 'manual_finance')::text || ':' ||
+  count(*) FILTER (WHERE p.code='basic' AND v.entitlements->>'communications'='true')::text
+FROM private.platform_subscription_plan_versions v
+JOIN private.platform_subscription_plans p ON p.id=v.plan_id
+WHERE p.code IN ('basic','standard','premium','premium_trial') AND v.version=1;
+`);
+  assert.equal(restoredEntitlements, "4:0:1", "Every active plan tier must include manual fee recording, and Basic must include communications.");
 });
