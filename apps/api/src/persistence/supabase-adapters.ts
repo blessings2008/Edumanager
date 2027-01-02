@@ -67,7 +67,50 @@ function createDataApi(config: SupabaseAdapterConfig) {
     return await response.json() as T;
   }
 
-  return { request };
+  async function requestAll<T>(path: string, accessToken: string, pageSize = 500): Promise<T[]> {
+    const rows: T[] = [];
+    let offset = 0;
+    let total: number | null = null;
+    while (total === null || offset < total) {
+      const url = new URL(path, base);
+      url.searchParams.set("limit", String(pageSize));
+      const response = await fetcher(url, {
+        method: "GET",
+        headers: {
+          apikey: config.publishableKey,
+          Authorization: `Bearer ${accessToken}`,
+          Accept: "application/json",
+          Prefer: "count=exact",
+          "Range-Unit": "items",
+          Range: `${offset}-${offset + pageSize - 1}`,
+        },
+        signal: AbortSignal.timeout(8000),
+      });
+      if (!response.ok) {
+        if (response.status === 401 || response.status === 403) {
+          throw Object.assign(new Error("Supabase request was not authorized."), { statusCode: response.status });
+        }
+        throw new Error("Supabase paged data request failed.");
+      }
+      const contentRange = response.headers.get("content-range");
+      const match = contentRange?.match(/^(?:\d+-\d+|\*)\/(\d+)$/);
+      if (!match) throw new Error("Supabase did not return an exact count for a paged finance query.");
+      const pageTotal = Number(match[1]);
+      if (!Number.isSafeInteger(pageTotal) || (total !== null && total !== pageTotal)) {
+        throw new Error("Supabase returned an inconsistent count for a paged finance query.");
+      }
+      total = pageTotal;
+      const page: unknown = await response.json();
+      if (!Array.isArray(page)) throw new Error("Supabase returned an invalid paged finance response.");
+      if (page.length === 0 && offset < total) throw new Error("Supabase returned an incomplete finance page.");
+      rows.push(...page as T[]);
+      offset += page.length;
+      if (offset < total && page.length < pageSize) throw new Error("Supabase returned a truncated finance page.");
+    }
+    return rows;
+  }
+
+  return { request, requestAll };
 }
 
 /**
@@ -1720,8 +1763,8 @@ export function createSupabaseFinanceReconciliationWorkspaceReader(config: Supab
     if (!isUuid(schoolId) || accessToken.length < 20 || (reconciliationId && !isUuid(reconciliationId))) return null;
     const school = new URLSearchParams({ school_id: `eq.${schoolId}` });
     const [accounts, periods, reconciliations] = await Promise.all([
-      api.request<unknown>(`/rest/v1/school_chart_of_accounts?select=id,school_id,account_code,account_name,account_type,system_key,is_active&${school.toString()}&account_type=eq.asset&system_key=in.(cash_on_hand,bank_accounts,mobile_money_clearing)&is_active=eq.true&order=account_code.asc`, accessToken),
-      api.request<unknown>(`/rest/v1/school_financial_periods?select=id,name,period_start,period_end,status&${school.toString()}&order=period_start.desc`, accessToken),
+      api.requestAll<unknown>(`/rest/v1/school_chart_of_accounts?select=id,school_id,account_code,account_name,account_type,system_key,is_active&${school.toString()}&account_type=eq.asset&system_key=in.(cash_on_hand,bank_accounts,mobile_money_clearing)&is_active=eq.true&order=account_code.asc`, accessToken),
+      api.requestAll<unknown>(`/rest/v1/school_financial_periods?select=id,name,period_start,period_end,status&${school.toString()}&order=period_start.desc`, accessToken),
       api.request<unknown>(`/rest/v1/school_finance_reconciliations?select=id,account_id,financial_period_id,statement_start,statement_end,opening_balance,closing_balance,currency_code,source_type,source_name,status,created_at,completed_at&${school.toString()}&order=statement_end.desc&limit=100`, accessToken),
     ]);
     if (!Array.isArray(accounts) || !Array.isArray(periods) || !Array.isArray(reconciliations)) return null;
@@ -1734,9 +1777,9 @@ export function createSupabaseFinanceReconciliationWorkspaceReader(config: Supab
     const session = sessions.find(row => row.id === reconciliationId);
     if (!session) return null;
     const [lines, events, matchedRows] = await Promise.all([
-      api.request<unknown>(`/rest/v1/school_finance_reconciliation_lines?select=id,line_number,transaction_date,description,external_reference,signed_amount,matched_journal_line_id,matched_at,ignored_at,ignored_reason&${scope.toString()}&order=transaction_date.asc,line_number.asc`, accessToken),
+      api.requestAll<unknown>(`/rest/v1/school_finance_reconciliation_lines?select=id,line_number,transaction_date,description,external_reference,signed_amount,matched_journal_line_id,matched_at,ignored_at,ignored_reason&${scope.toString()}&order=transaction_date.asc,line_number.asc`, accessToken),
       api.request<unknown>(`/rest/v1/school_finance_reconciliation_events?select=id,line_id,actor_user_id,event_type,reason,details,created_at&${scope.toString()}&order=created_at.desc&limit=100`, accessToken),
-      api.request<unknown>(`/rest/v1/school_finance_reconciliation_lines?select=matched_journal_line_id&school_id=eq.${schoolId}&matched_journal_line_id=not.is.null&limit=5000`, accessToken),
+      api.requestAll<unknown>(`/rest/v1/school_finance_reconciliation_lines?select=matched_journal_line_id&school_id=eq.${schoolId}&matched_journal_line_id=not.is.null`, accessToken),
     ]);
     if (!Array.isArray(lines) || !Array.isArray(events) || !Array.isArray(matchedRows)) return null;
     const accountId = String(session.account_id);
@@ -1746,18 +1789,22 @@ export function createSupabaseFinanceReconciliationWorkspaceReader(config: Supab
       school_id: `eq.${schoolId}`, status: "eq.posted",
       entry_date: `gte.${start}`,
     });
-    const entries = await api.request<unknown>(`/rest/v1/school_finance_journal_entries?select=id,entry_number,entry_date,description,source_type,status&${entryScope.toString()}&entry_date=lte.${end}&order=entry_date.asc&limit=1000`, accessToken);
+    const entries = await api.requestAll<unknown>(`/rest/v1/school_finance_journal_entries?select=id,entry_number,entry_date,description,source_type,status&${entryScope.toString()}&entry_date=lte.${end}&order=entry_date.asc`, accessToken);
     if (!Array.isArray(entries)) return null;
     const entryIds = (entries as Record<string, unknown>[]).map(row => row.id).filter((id): id is string => typeof id === "string" && isUuid(id));
     let ledgerLines: unknown[] = [];
     if (entryIds.length) {
-      const ids = entryIds.join(",");
       const lineScope = new URLSearchParams({
         school_id: `eq.${schoolId}`, account_id: `eq.${accountId}`,
       });
-      const rows = await api.request<unknown>(`/rest/v1/school_finance_journal_lines?select=id,journal_entry_id,line_number,description,debit,credit&${lineScope.toString()}&journal_entry_id=in.(${ids})&order=line_number.asc&limit=2000`, accessToken);
-      if (!Array.isArray(rows)) return null;
-      ledgerLines = rows;
+      const entryIdBatches: string[][] = [];
+      for (let index = 0; index < entryIds.length; index += 200) {
+        entryIdBatches.push(entryIds.slice(index, index + 200));
+      }
+      const lineBatches = await Promise.all(entryIdBatches.map(ids =>
+        api.requestAll<unknown>(`/rest/v1/school_finance_journal_lines?select=id,journal_entry_id,line_number,description,debit,credit&${lineScope.toString()}&journal_entry_id=in.(${ids.join(",")})&order=line_number.asc`, accessToken)
+      ));
+      ledgerLines = lineBatches.flat();
     }
     const matchedLedgerLineIds = (matchedRows as Record<string, unknown>[]).map(row => row.matched_journal_line_id).filter((id): id is string => typeof id === "string");
     return { accounts: accountRows, periods: periodRows, reconciliations: reconciliationRows, lines: lines as unknown[], ledgerEntries: entries as unknown[], ledgerLines, matchedLedgerLineIds, events: events as unknown[] };
