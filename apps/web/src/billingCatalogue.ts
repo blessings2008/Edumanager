@@ -39,8 +39,8 @@ export const TERM_PRICES: Record<PlanCode, Record<Exclude<BracketId, "over1000">
 
 /** What each plan adds. Standard includes Basic; Premium includes Standard. */
 export const PLAN_OWN_FEATURES: Record<PlanCode, string[]> = {
-  basic: ["Student management", "Classes", "Attendance", "Examinations", "Report cards"],
-  standard: ["Fee management", "Timetables", "Announcements", "Parent portal"],
+  basic: ["Student management", "Classes", "Attendance", "Examinations", "Report cards", "Announcements", "Manual fee recording"],
+  standard: ["Fee management", "Timetables", "Parent portal"],
   premium: ["Mobile-money collection", "Multi-campus support", "Priority support"],
 };
 const INCLUDES: Record<PlanCode, PlanCode | null> = { basic: null, standard: "basic", premium: "standard" };
@@ -59,8 +59,8 @@ export function allPlanFeatures(code: PlanCode): string[] {
  * Staff, payroll and transfers are not part of any agreed package, so no plan sets them.
  */
 const OWN_FLAGS: Record<PlanCode, string[]> = {
-  basic: ["students", "academics", "attendance"],
-  standard: ["finance", "communications", "parent_portal"],
+  basic: ["students", "academics", "attendance", "communications", "finance_manual_recording"],
+  standard: ["finance", "parent_portal"],
   premium: ["mobile_money", "multi_campus", "priority_support"],
 };
 export function planEntitlements(code: PlanCode): Record<string, true> {
@@ -71,7 +71,7 @@ export function planEntitlements(code: PlanCode): Record<string, true> {
 }
 const FLAG_LABELS: Record<string, string> = {
   students: "Student management", academics: "Classes, examinations, report cards and timetables", attendance: "Attendance",
-  finance: "Fee management", communications: "Announcements", parent_portal: "Parent portal",
+  finance: "Fee management", finance_manual_recording: "Manual fee recording", communications: "Announcements", parent_portal: "Parent portal",
   mobile_money: "Mobile-money collection", multi_campus: "Multi-campus support", priority_support: "Priority support",
   staff: "Staff administration", payroll: "Payroll", transfers: "Student transfers",
 };

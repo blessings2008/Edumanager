@@ -47,17 +47,17 @@ test("annual billing is three terms less 10%", () => {
 });
 
 test("package features are cumulative and use the agreed wording", () => {
-  assert.deepEqual(c.allPlanFeatures("basic"), ["Student management", "Classes", "Attendance", "Examinations", "Report cards"]);
-  assert.equal(c.allPlanFeatures("standard").length, 9);
+  assert.deepEqual(c.allPlanFeatures("basic"), ["Student management", "Classes", "Attendance", "Examinations", "Report cards", "Announcements", "Manual fee recording"]);
+  assert.equal(c.allPlanFeatures("standard").length, 10);
   assert.ok(c.allPlanFeatures("standard").includes("Parent portal"));
   assert.ok(!c.allPlanFeatures("standard").includes("Mobile-money collection"));
-  assert.equal(c.allPlanFeatures("premium").length, 12);
+  assert.equal(c.allPlanFeatures("premium").length, 13);
   assert.equal(c.includedPlan("basic"), null); assert.equal(c.includedPlan("premium"), "standard");
 });
 
 test("plan entitlement flags are cumulative and never include unpackaged modules", () => {
-  assert.deepEqual(Object.keys(c.planEntitlements("basic")).sort(), ["academics", "attendance", "students"]);
-  assert.ok(c.planEntitlements("standard").parent_portal && c.planEntitlements("standard").finance);
+  assert.deepEqual(Object.keys(c.planEntitlements("basic")).sort(), ["academics", "attendance", "communications", "finance_manual_recording", "students"]);
+  assert.ok(c.planEntitlements("standard").parent_portal && c.planEntitlements("standard").finance && c.planEntitlements("standard").finance_manual_recording && c.planEntitlements("standard").communications);
   assert.ok(!("mobile_money" in c.planEntitlements("standard")));
   assert.ok(c.planEntitlements("premium").mobile_money && c.planEntitlements("premium").multi_campus && c.planEntitlements("premium").priority_support);
   for (const plan of c.PLAN_CODES) for (const key of ["payroll", "staff", "transfers"]) assert.ok(!(key in c.planEntitlements(plan)));
