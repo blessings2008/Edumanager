@@ -149,6 +149,7 @@ BEGIN
   BEGIN
     BEGIN
     IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'service_role') THEN EXECUTE 'CREATE ROLE service_role NOLOGIN'; END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'edumanager_runtime') THEN EXECUTE 'CREATE ROLE edumanager_runtime NOLOGIN'; END IF;
   EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
   END;
   EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL;
@@ -991,5 +992,57 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       assert.equal(closed,"t","The frontend's four-argument close request should close a ready period");
       assert.equal(runPsql(`SELECT status FROM public.school_financial_periods WHERE school_id='${S1}' AND id='${cleanPeriodId}'::uuid`),"closed");
     });
+  });
+});
+
+describe("private SECURITY DEFINER execution privileges", { skip: skipReason }, () => {
+  it("keeps the trial grant trigger internal and limits runtime entitlement checks to required roles", () => {
+    const privileges = runPsql(`
+      SELECT
+        has_function_privilege('anon','private.grant_school_free_trial_on_first_admin()','EXECUTE')::text || ':' ||
+        has_function_privilege('authenticated','private.grant_school_free_trial_on_first_admin()','EXECUTE')::text || ':' ||
+        has_function_privilege('edumanager_runtime','private.grant_school_free_trial_on_first_admin()','EXECUTE')::text || ':' ||
+        has_function_privilege('anon','private.has_runtime_school_subscription_access(uuid,text,boolean)','EXECUTE')::text || ':' ||
+        has_function_privilege('authenticated','private.has_runtime_school_subscription_access(uuid,text,boolean)','EXECUTE')::text || ':' ||
+        has_function_privilege('edumanager_runtime','private.has_runtime_school_subscription_access(uuid,text,boolean)','EXECUTE')::text
+    `);
+    assert.equal(privileges, "false:false:false:false:true:true");
+
+    const trigger = runPsql(`
+      SELECT t.tgenabled::text
+      FROM pg_trigger t
+      JOIN pg_proc p ON p.oid=t.tgfoid
+      JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE NOT t.tgisinternal
+        AND n.nspname='private'
+        AND p.proname='grant_school_free_trial_on_first_admin'
+        AND t.tgname='school_memberships_grant_first_admin_trial'
+    `);
+    assert.equal(trigger, "O", "The first-admin trial trigger must remain enabled.");
+  });
+});
+
+
+describe("school invitation role escalation", { skip: skipReason }, () => {
+  it("allows administrators to invite ordinary staff but reserves administrator invitations for the owner", () => {
+    rejected(
+      { person: "admin" },
+      `private.create_school_invitation('${S1}','new-admin@authz-fixture.invalid','school_admin')`,
+      /Only the school owner can invite administrators/i
+    );
+
+    const staffInvite = JSON.parse(runPsql(asCallerCommitted({ person: "admin" }, `
+      SELECT private.create_school_invitation(
+        '${S1}','new-staff@authz-fixture.invalid','staff'
+      )::text
+    `))) as { role: string };
+    assert.equal(staffInvite.role, "staff");
+
+    const ownerInvite = JSON.parse(runPsql(asCallerCommitted({ person: "owner" }, `
+      SELECT private.create_school_invitation(
+        '${S1}','owner-approved-admin@authz-fixture.invalid','school_admin'
+      )::text
+    `))) as { role: string };
+    assert.equal(ownerInvite.role, "school_admin");
   });
 });
