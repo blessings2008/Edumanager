@@ -994,3 +994,30 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
     });
   });
 });
+
+describe("private SECURITY DEFINER execution privileges", { skip: skipReason }, () => {
+  it("keeps the trial grant trigger internal and limits runtime entitlement checks to required roles", () => {
+    const privileges = runPsql(`
+      SELECT
+        has_function_privilege('anon','private.grant_school_free_trial_on_first_admin()','EXECUTE')::text || ':' ||
+        has_function_privilege('authenticated','private.grant_school_free_trial_on_first_admin()','EXECUTE')::text || ':' ||
+        has_function_privilege('edumanager_runtime','private.grant_school_free_trial_on_first_admin()','EXECUTE')::text || ':' ||
+        has_function_privilege('anon','private.has_runtime_school_subscription_access(uuid,text,boolean)','EXECUTE')::text || ':' ||
+        has_function_privilege('authenticated','private.has_runtime_school_subscription_access(uuid,text,boolean)','EXECUTE')::text || ':' ||
+        has_function_privilege('edumanager_runtime','private.has_runtime_school_subscription_access(uuid,text,boolean)','EXECUTE')::text
+    `);
+    assert.equal(privileges, "false:false:false:false:true:true");
+
+    const trigger = runPsql(`
+      SELECT t.tgenabled::text
+      FROM pg_trigger t
+      JOIN pg_proc p ON p.oid=t.tgfoid
+      JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE NOT t.tgisinternal
+        AND n.nspname='private'
+        AND p.proname='grant_school_free_trial_on_first_admin'
+        AND t.tgname='school_memberships_grant_first_admin_trial'
+    `);
+    assert.equal(trigger, "O", "The first-admin trial trigger must remain enabled.");
+  });
+});
