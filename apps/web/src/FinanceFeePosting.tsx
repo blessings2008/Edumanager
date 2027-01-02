@@ -50,8 +50,11 @@ export default function FinanceFeePosting({ schoolId, accessToken, canRead, canW
   const eligible = data.charges.filter(c => payment && c.studentId === payment.studentId && c.academicYearId === payment.academicYearId && c.currencyCode === payment.currencyCode && c.posted);
   const openPeriods = periods.filter(p => p.status === "open");
   const depositSystemKey = payment ? depositAccountKeyByMethod[payment.paymentMethod] ?? "" : "";
+  const isOtherPayment = payment?.paymentMethod === "other";
   const postingAccounts = accounts.filter(a => a.is_active && a.allow_posting
-    && a.account_type === "asset" && a.system_key === depositSystemKey);
+    && a.account_type === "asset"
+    && ["cash_on_hand", "bank_accounts", "mobile_money_clearing"].includes(String(a.system_key))
+    && (isOtherPayment || a.system_key === depositSystemKey));
   async function submit(event: FormEvent, kind: "charge" | "payment") {
     event.preventDefault(); if (!canWrite || busy) return;
     const school = schoolId, token = accessToken;
@@ -91,9 +94,9 @@ export default function FinanceFeePosting({ schoolId, accessToken, canRead, canW
       </form>
       <form className="fa-journal-form" onSubmit={e => void submit(e,"payment")}>
         <label>Unposted receipt<select required value={paymentId} onChange={e => { setPaymentId(e.target.value); setAmounts({}); setDepositId(""); }}><option value="">Select receipt</option>{data.payments.filter(p => !p.posted).map(p => <option key={p.id} value={p.id}>{p.receiptNumber} · {p.currencyCode} {p.amount}</option>)}</select></label>
-        <label>Deposit account<select required value={depositId} disabled={!payment || !depositSystemKey || !postingAccounts.length} onChange={e => setDepositId(e.target.value)}><option value="">{!payment ? "Select a receipt first" : !depositSystemKey ? "Unsupported payment method" : !postingAccounts.length ? "No matching account configured" : "Select matching account"}</option>{postingAccounts.map(a => <option key={a.id} value={a.id}>{a.account_code} · {a.account_name}</option>)}</select></label>
-        {payment && !depositSystemKey && <p role="status">Ledger posting is not configured for {payment.paymentMethod} receipts. The accounting mapping must be added before this receipt can be posted.</p>}
-        {payment && depositSystemKey && !postingAccounts.length && <p role="status">No active matching deposit account is available for this payment method. Check the chart of accounts before posting.</p>}
+        <label>Deposit account<select required value={depositId} disabled={!payment || (!depositSystemKey && !isOtherPayment) || !postingAccounts.length} onChange={e => setDepositId(e.target.value)}><option value="">{!payment ? "Select a receipt first" : !depositSystemKey && !isOtherPayment ? "Unsupported payment method" : !postingAccounts.length ? "No eligible deposit account configured" : isOtherPayment ? "Select cash, bank or mobile-money account" : "Select matching account"}</option>{postingAccounts.map(a => <option key={a.id} value={a.id}>{a.account_code} · {a.account_name}</option>)}</select></label>
+        {payment && !depositSystemKey && !isOtherPayment && <p role="status">Ledger posting is not configured for {payment.paymentMethod} receipts. The accounting mapping must be added before this receipt can be posted.</p>}
+        {payment && (depositSystemKey || isOtherPayment) && !postingAccounts.length && <p role="status">No active eligible deposit account is available for this payment method. Check the chart of accounts before posting.</p>}
         {payment && <><p>Allocate the full receipt to the student's posted charges.</p>{eligible.map(c => <label key={c.id}>{c.categoryId} · {c.currencyCode} {Math.max(0,Number(c.amount)-Number(c.allocated))} remaining<input type="number" min="0" step="0.01" max={Math.max(0,Number(c.amount)-Number(c.allocated))} value={amounts[c.id] ?? ""} onChange={e => setAmounts(old => ({ ...old, [c.id]: e.target.value }))}/></label>)}</>}
         <div className="fa-journal-submit"><button disabled={busy || !periodId || !entryDate || !paymentId || !depositId}>Allocate and post receipt</button></div>
       </form>
