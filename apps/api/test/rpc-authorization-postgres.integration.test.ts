@@ -762,6 +762,8 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         COMMIT;
       `);
 
+      // Ensure the fixture school's complete chart of accounts exists before accrual posting.
+      runPsql(`SELECT public.seed_school_chart_of_accounts('${S1}')`);
       runPsql(asCaller({ person: "admin" }, `
         SELECT public.set_fee_category_income_account(
           '${S1}','${categoryId}',
