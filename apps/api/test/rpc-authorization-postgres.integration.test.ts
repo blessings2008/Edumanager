@@ -975,7 +975,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
         SELECT public.create_school_financial_period('${S1}','Income Test Period','2030-01-01'::date,'2030-12-31'::date)->>'id'
       `));
       rejected({ person: "admin" }, `public.record_school_finance_income(
-        '${S1}','grant','Foreign currency grant','2027-02-01'::date,50000,'USD',
+        '${S1}','grant','Foreign currency grant','2030-02-01'::date,50000,'USD',
         (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='grants_donations'),
         (SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'),
         'bank_transfer','GRANT-USD','Income currency guard test')`,
