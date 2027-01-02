@@ -331,6 +331,53 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
   });
 
 
+  describe("historical trial balance integrity (real PostgreSQL)", () => {
+    it("keeps posted balances visible after an account is deactivated while blocking new postings", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Inactive Account History Period','2041-01-01'::date,'2041-12-31'::date)->>'id'
+      `));
+      const bankId = runPsql(`SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'`);
+      const incomeId = runPsql(`SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='other_income'`);
+      const journalId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.post_school_finance_journal(
+          '${S1}','${periodId}'::uuid,'2041-03-15'::date,'Historical account balance test','manual',NULL,
+          'inactive-account-history-test-2041',
+          jsonb_build_array(
+            jsonb_build_object('accountId','${bankId}','description','Test deposit','debit',2500,'credit',0),
+            jsonb_build_object('accountId','${incomeId}','description','Test income','debit',0,'credit',2500)
+          ))->>'id')
+      `));
+      assert.match(journalId, /^[0-9a-f-]{36}$/i);
+
+      runPsql(`UPDATE public.school_chart_of_accounts SET is_active=false WHERE school_id='${S1}' AND id='${incomeId}'::uuid`);
+
+      const historicalBalance = runPsql(`
+        SELECT debit_total::text || ':' || credit_total::text
+        FROM public.school_finance_trial_balance
+        WHERE school_id='${S1}' AND account_id='${incomeId}'::uuid
+      `);
+      assert.equal(historicalBalance, "0.00:2500.00");
+
+      const statementAmount = runPsql(asCaller({ person: "admin" }, `
+        SELECT item->>'amount'
+        FROM public.get_school_financial_statements('${S1}','${periodId}'::uuid) report,
+          jsonb_array_elements(report->'incomeStatement'->'income') item
+        WHERE item->>'accountId'='${incomeId}'
+      `));
+      assert.equal(statementAmount, "2500.00");
+
+      rejected({ person: "admin" }, `
+        public.post_school_finance_journal(
+          '${S1}','${periodId}'::uuid,'2041-03-16'::date,'Inactive account posting must fail','manual',NULL,
+          'inactive-account-new-posting-2041',
+          jsonb_build_array(
+            jsonb_build_object('accountId','${bankId}','description','Test','debit',100,'credit',0),
+            jsonb_build_object('accountId','${incomeId}','description','Test','debit',0,'credit',100)
+          ))
+      `, /inactive or unavailable account/i);
+    });
+  });
+
   describe("bank and mobile-money reconciliation workflow (real PostgreSQL)", () => {
     it("matches statement movements to posted ledger lines and completes with an auditable zero variance", () => {
       const periodId = runPsql(asCallerCommitted({ person: "admin" }, `
