@@ -51,6 +51,9 @@ BEGIN
   ALTER ROLE service_role BYPASSRLS;
 END
 $roles$;
+-- Roles are cluster-wide and may already exist from an earlier isolated test database.
+-- Enforce the Supabase service-role attribute even when the role was pre-created.
+ALTER ROLE service_role BYPASSRLS;
 DROP SCHEMA IF EXISTS private CASCADE;
 DROP SCHEMA IF EXISTS public CASCADE;
 CREATE SCHEMA public AUTHORIZATION CURRENT_USER;
@@ -86,6 +89,7 @@ INSERT INTO public.users(id,auth_user_id,status,full_name,email) VALUES
 INSERT INTO private.platform_founders VALUES
  ('10000000-0000-4000-8000-000000000001','20000000-0000-4000-8000-000000000001','active');
 `);
+  assert.equal(runPsql("SELECT rolbypassrls::text FROM pg_roles WHERE rolname='service_role';"), "true");
   runPsql(migration);
 
   const permissions = runPsql(`
