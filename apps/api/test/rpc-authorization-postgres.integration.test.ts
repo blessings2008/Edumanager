@@ -741,6 +741,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       `));
 
       runPsql(`
+        BEGIN;
         INSERT INTO public.students(id,school_id,admission_number,student_id_number,first_name,last_name,admission_date)
         VALUES ('${studentId}','${S1}','FEE-OTHER-TEST-01','FEE-OTHER-TEST-01','Test','Student','2026-01-01');
         INSERT INTO public.class_enrolments(school_id,student_id,class_id,academic_year_id,start_date,status)
@@ -758,6 +759,7 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
           '${chargeId}','${S1}','${studentId}','${year(1)}','${klass(1)}','${packageId}','${itemId}',
           '${categoryId}','Tuition test',10000,'MWK','${appUser(people.admin)}'
         );
+        COMMIT;
       `);
 
       runPsql(asCaller({ person: "admin" }, `
