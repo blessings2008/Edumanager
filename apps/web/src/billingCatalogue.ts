@@ -39,8 +39,8 @@ export const TERM_PRICES: Record<PlanCode, Record<Exclude<BracketId, "over1000">
 
 /** What each plan adds. Standard includes Basic; Premium includes Standard. */
 export const PLAN_OWN_FEATURES: Record<PlanCode, string[]> = {
-  basic: ["Student management", "Classes", "Attendance", "Examinations", "Report cards", "Announcements", "Manual fee recording"],
-  standard: ["Fee management", "Timetables", "Parent portal"],
+  basic: ["Student management", "Classes", "Attendance", "Examinations", "Report cards", "Timetables", "Announcements", "Manual fee recording"],
+  standard: ["Fee management", "Parent portal"],
   premium: ["Mobile-money collection", "Multi-campus support", "Priority support"],
 };
 const INCLUDES: Record<PlanCode, PlanCode | null> = { basic: null, standard: "basic", premium: "standard" };
