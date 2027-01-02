@@ -457,6 +457,46 @@ describe("RPC authorization on a real PostgreSQL database (production migrations
       `);
       assert.equal(originalJournalStillPosted, "true");
     });
+
+    it("cancels an abandoned reconciliation with an audit reason and releases its statement range", () => {
+      const periodId = runPsql(asCaller({ person: "admin" }, `
+        SELECT public.create_school_financial_period('${S1}','Reconciliation Cancellation Period','2045-01-01'::date,'2045-12-31'::date)->>'id'
+      `));
+      const bankAccountId = runPsql(`SELECT id FROM public.school_chart_of_accounts WHERE school_id='${S1}' AND system_key='bank_accounts'`);
+      const sessionId = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.create_school_finance_reconciliation(
+          '${S1}','${bankAccountId}'::uuid,'${periodId}'::uuid,
+          '2045-01-01'::date,'2045-03-31'::date,1000,1000,'MWK','manual','Abandoned statement'
+        )->>'id')
+      `));
+      const call = `public.cancel_school_finance_reconciliation('${S1}','${sessionId}'::uuid,'Duplicate statement import')`;
+      rejected({ unauthenticated: true }, call, /Authentication is required/i);
+      rejected({ anonRole: true }, call, /permission denied for function/i);
+      rejected({ person: "teacher1" }, call, /Finance write permission required/i);
+      const cancelled = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.cancel_school_finance_reconciliation('${S1}','${sessionId}'::uuid,'Duplicate statement import')::text
+      `))) as { status: string; alreadyCancelled: boolean };
+      assert.equal(cancelled.status, "cancelled");
+      assert.equal(cancelled.alreadyCancelled, false);
+      const repeated = JSON.parse(runPsql(asCaller({ person: "admin" }, `
+        SELECT public.cancel_school_finance_reconciliation('${S1}','${sessionId}'::uuid,'Duplicate statement import')::text
+      `))) as { alreadyCancelled: boolean };
+      assert.equal(repeated.alreadyCancelled, true);
+      const secondSession = runPsql(asCaller({ person: "admin" }, `
+        SELECT (public.create_school_finance_reconciliation(
+          '${S1}','${bankAccountId}'::uuid,'${periodId}'::uuid,
+          '2045-01-01'::date,'2045-03-31'::date,1000,1000,'MWK','manual','Replacement statement'
+        )->>'id')
+      `));
+      assert.match(secondSession, /^[0-9a-f-]{36}$/i);
+      assert.equal(runPsql(`
+        SELECT (r.status='cancelled' AND e.event_type='cancelled' AND e.reason='Duplicate statement import')::text
+        FROM public.school_finance_reconciliations r
+        JOIN public.school_finance_reconciliation_events e
+          ON e.school_id=r.school_id AND e.reconciliation_id=r.id
+        WHERE r.id='${sessionId}'::uuid AND e.event_type='cancelled'
+      `), "true");
+    });
   });
 
   // Callers that must be refused for EVERY function because they have no valid active membership in S1.

@@ -1772,6 +1772,7 @@ export type FinanceReconciliationActions = {
   unmatch(input: { schoolId: string; reconciliationId: string; lineId: string; reason: string; accessToken: string }): Promise<unknown | null>;
   ignore(input: { schoolId: string; reconciliationId: string; lineId: string; reason: string; accessToken: string }): Promise<unknown | null>;
   complete(input: { schoolId: string; reconciliationId: string; accessToken: string }): Promise<unknown | null>;
+  cancel(input: { schoolId: string; reconciliationId: string; reason: string; accessToken: string }): Promise<unknown | null>;
 };
 
 export function createSupabaseFinanceReconciliationActions(config: SupabaseAdapterConfig): FinanceReconciliationActions {
@@ -1810,6 +1811,13 @@ export function createSupabaseFinanceReconciliationActions(config: SupabaseAdapt
     complete: async ({ schoolId,reconciliationId,accessToken }) => {
       if (![schoolId,reconciliationId].every(isUuid) || accessToken.length<20) return null;
       return rpc("complete_school_finance_reconciliation", { p_school_id:schoolId,p_reconciliation_id:reconciliationId }, accessToken);
+    },
+    cancel: async ({ schoolId,reconciliationId,reason,accessToken }) => {
+      if (![schoolId,reconciliationId].every(isUuid) || accessToken.length<20
+        || reason.trim().length<3 || reason.trim().length>400) return null;
+      return rpc("cancel_school_finance_reconciliation", {
+        p_school_id:schoolId,p_reconciliation_id:reconciliationId,p_reason:reason.trim(),
+      }, accessToken);
     },
   };
 }
